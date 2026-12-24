@@ -126,7 +126,8 @@ internal fun StylesScreen(store: Store, back: () -> Unit) {
                 item("top") {
                     Column(Modifier.widthIn(max = 720.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Now(store)
-                        val r = store.rows.firstOrNull(); if (r != null) Preview(listOf(r), store.style)
+                        // (three made-up works with every field a style may write, so two styles are told apart: the library's first work may be a bare file)
+                        Quiet("How it writes an article, a book and a chapter (made-up works):"); Preview(SAMPLES, store.style)
                         SearchField(q, { q = it }, "A name, a journal or a field")
                         if (q.isBlank()) Pick("Language", listOf("" to "the style's own") + languages(store), store.language, about = "The words a style writes itself: “and”, “pp.”, the months.") { store.takeLanguage(it) }
                     }
@@ -179,6 +180,19 @@ internal fun languages(store: Store): List<Pair<String, String>> {
     val l = store.styles.languages; val first = listOf("en-US", "en-GB", "fr-FR", "de-DE", "ja-JP").filter { it in l }
     fun name(t: String) = java.util.Locale.forLanguageTag(t).getDisplayName(java.util.Locale.ENGLISH).replaceFirstChar { it.uppercase() }
     return first.map { it to name(it) } + (l - first.toSet()).map { it to name(it) }.sortedBy { it.second }
+}
+
+/** A journal article, a book and a chapter, made up and complete: what a style is shown on where the person's own works may lack what it writes. */
+private val SAMPLES: List<Row> by lazy {
+    fun who(vararg n: Pair<String, String>) = n.map { (f, g) -> mapOf("family" to f, "given" to g) }
+    fun year(y: Int) = mapOf("date-parts" to listOf(listOf(y)))
+    listOf(
+        mapOf("id" to "sample-article", "type" to "article-journal", "title" to "Tidal memory in estuarine sediments", "author" to who("Okafor" to "Jide A.", "Lindqvist" to "Maja", "Haddad" to "Rania"),
+            "container-title" to "Journal of Coastal Studies", "volume" to "41", "issue" to "3", "page" to "201-219", "issued" to year(2019), "DOI" to "10.5555/jcs.2019.0412"),
+        mapOf("id" to "sample-book", "type" to "book", "title" to "The shape of the shore", "author" to who("Haddad" to "Rania"), "edition" to "2", "publisher" to "Marram Press", "publisher-place" to "Bergen", "issued" to year(2021)),
+        mapOf("id" to "sample-chapter", "type" to "chapter", "title" to "Ledgers of the tide", "author" to who("Brandt" to "Eva", "Imai" to "Sota"), "editor" to who("Novak" to "Petra"),
+            "container-title" to "Keeping accounts of water", "publisher" to "Marram Press", "publisher-place" to "Bergen", "page" to "55-78", "issued" to year(2022)),
+    ).map { Row(com.eumeter.eureferences.Shelf.Item(it), com.eumeter.eureferences.About()) }
 }
 
 /** Works as a style writes them. */

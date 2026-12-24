@@ -69,7 +69,9 @@ class CarryTest {
         assertEquals(listOf("wet"), c.row(id)!!.about.tags.map { it.name }); assertEquals(listOf("Ask about the cores"), p.row(id)!!.about.notes.map { it.text })
         assertEquals(0, c.carryDevices.single().waiting); assertTrue(c.carryNews!!.lines.joinToString(), "1 work changed on Phone (made up)." in c.carryNews!!.lines)
         // the same field changed on both before either knew: shown on both, settled on one for both
-        c.keep(id, c.row(id)!!.work.copy(title = "Mud, second edition")) {}; p.keep(id, p.row(id)!!.work.copy(title = "Mud and silt")) {}
+        // (the later of the two is kept, by the millisecond; two changes in the SAME millisecond are settled by the devices' names, which are
+        // drawn by chance, so this test once in a while kept the computer's: the phone's change is made plainly later)
+        c.keep(id, c.row(id)!!.work.copy(title = "Mud, second edition")) {}; Thread.sleep(8); p.keep(id, p.row(id)!!.work.copy(title = "Mud and silt")) {}
         repeat(2) { carry(File(cDir, "carry"), pCarry); p.carryLook(); c.carryLook() }
         assertEquals("Mud and silt", c.row(id)!!.work.title); assertEquals(1, c.carryDiffers.size); assertEquals(1, p.carryDiffers.size)
         Screen(c, 1280, 900).use {

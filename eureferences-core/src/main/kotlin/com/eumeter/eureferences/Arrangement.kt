@@ -237,11 +237,24 @@ class Placed(val csl: Map<String, Any?>, val work: Work, val about: About) {
         return sb.toString()
     }
 
-    /** Whether each of [folded] begins a word of it. */
-    fun says(folded: List<String>): Boolean = folded.all { words.contains(" $it") }
+    /**
+     * Whether each of [folded] is in it: anywhere in a word ("erosion" is found by "rosion"), but for a single letter, which must begin
+     * one, and for a phrase (typed in quotes, [split]), which must stand as those words in that order.
+     */
+    fun says(folded: List<String>): Boolean = folded.all { if (it.length < 2 || ' ' in it) words.contains(" $it") else words.contains(it) }
+    /** Whether each of [folded] begins a word of it: those come first in a list that was searched. */
+    fun starts(folded: List<String>): Boolean = folded.all { words.contains(" $it") }
 
     companion object {
-        fun split(query: String): List<String> = Names.fold(query).split(' ').filter { it.isNotEmpty() }
+        /** What was typed, as folded words; what stands between quotes is one of them, spaces and all: a phrase. */
+        fun split(query: String): List<String> {
+            if (query.none { it == '"' || it == '“' || it == '”' || it == '„' }) return Names.fold(query).split(' ').filter { it.isNotEmpty() }
+            val out = ArrayList<String>(); val rest = StringBuilder(); var i = 0
+            for (m in QUOTED.findAll(query)) { rest.append(query, i, m.range.first).append(' '); i = m.range.last + 1; Names.fold(m.groupValues[1]).takeIf { it.isNotEmpty() }?.let { out += it } }
+            rest.append(query, i, query.length)
+            return Names.fold(rest.toString()).split(' ').filter { it.isNotEmpty() } + out
+        }
+        private val QUOTED = Regex("[\"“”„]([^\"“”„]*)[\"“”„]?")
 
         /** The test a saved search stands for; made once and asked of every work. */
         fun test(q: Find, a: Arrangement): (Placed) -> Boolean {

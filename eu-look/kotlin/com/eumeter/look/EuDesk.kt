@@ -79,7 +79,8 @@ object EuDesk {
 fun EuDeskProportions(content: @Composable () -> Unit) {
     if (!EuDesk.active) { content(); return }
     // a pointer needs no 48 dp finger target around a 40 dp button or a 20 dp box
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified, content = content)
+    // (and what has the keyboard is seen while the keyboard moves through the window: EuFocus.kt)
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) { EuFocusMark(content) }
 }
 
 /**

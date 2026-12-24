@@ -35,6 +35,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +52,7 @@ import com.eumeter.eureferences.Fields
 import com.eumeter.eureferences.Formatter
 import com.eumeter.eureferences.Json
 import com.eumeter.eureferences.Note
+import com.eumeter.eureferences.Placed
 import com.eumeter.eureferences.Style
 import com.eumeter.look.EuConfirm
 import com.eumeter.look.EuIconAction
@@ -74,19 +77,23 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
     var note by remember(r.id) { mutableStateOf<Note?>(null) }; var relating by remember(r.id) { mutableStateOf(false) }
     // 1: this work is the preprint and its published version is picked; 2: the other way round
     var versioning by remember(r.id) { mutableStateOf(0) }
-    Column(modifier) {
-        EuTopBar(Formatter.authorsInText(w, Style.APA7, narrative = true) + (w.year?.let { " $it" } ?: ""), onBack) {
-            EuIconAction(EuIcons.Edit, "Edit", { open(Page.Edit(r.id)) }, tooltip = tip(store))
-            EuIconAction(EuIcons.Delete, "Delete", { ask(Ask.Delete(one)) }, tint = c.error, tooltip = tip(store))
+    // (beside the list in a window on half a screen the pane is narrow: Edit and Delete then stand in the menu, so the short title is read and not the icons)
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) { val tight = maxWidth < 340.dp
+    Column(Modifier.fillMaxSize()) {
+        EuTopBar(Formatter.authorsInText(w, Style.APA7, narrative = true) + (w.year?.let { " $it" } ?: ""), onBack, titleLines = 2) {
+            if (!tight) EuIconAction(EuIcons.Edit, "Edit", { open(Page.Edit(r.id)) }, tooltip = tip(store))
+            if (!tight) EuIconAction(EuIcons.Delete, "Delete", { ask(Ask.Delete(one)) }, tint = c.error, tooltip = tip(store))
             Box { var more by remember { mutableStateOf(false) }
                 EuIconAction(EuIcons.More, "More", { more = true }, tooltip = tip(store))
                 EuMenu(more, { more = false }) {
+                    if (tight) EuMenuItem(text = { EuLabel("Edit") }, onClick = { more = false; open(Page.Edit(r.id)) })
                     if (store.side.records.isNotEmpty()) EuMenuItem(text = { EuLabel("Check online…") }, onClick = { more = false; open(Page.Online(listOf(r.id))) })
                     EuMenuItem(text = { EuLabel("Export…") }, onClick = { more = false; ask(Ask.Export(one, null)) })
                     if (store.publishedOf(r.id) == null && store.preprintsOf(r.id).isEmpty()) EuMenuItem(text = { EuLabel("This is the preprint of…") }, onClick = { more = false; versioning = 1 })
                     if (store.publishedOf(r.id) == null) EuMenuItem(text = { EuLabel("Its preprint is…") }, onClick = { more = false; versioning = 2 })
                     EuMenuItem(text = { EuLabel("Folders…") }, onClick = { more = false; ask(Ask.Folders(one)) })
                     EuMenuItem(text = { EuLabel("Tags…") }, onClick = { more = false; ask(Ask.Tags(one)) })
+                    if (tight) { HorizontalDivider(); EuMenuItem(text = { EuLabel("Delete…", color = c.error) }, onClick = { more = false; ask(Ask.Delete(one)) }) }
                 } }
             if (onBack == null) EuIconAction(EuIcons.Close, "Close", close, tooltip = tip(store))
         }
@@ -97,6 +104,8 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                 SelectionContainer { Text(w.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.titleMedium) }
                 val people = remember(r) { Fields.show("author", r.item.csl["author"]).lines().filter { it.isNotBlank() } }
                 var everyone by remember(r.id) { mutableStateOf(false) }
+                // (a list of thousands opened whole: the way to fold it again is at its top too, not only below the last name)
+                if (everyone && people.size > 30) TextButton({ everyone = false }, Modifier.height(30.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { EuLabel("Fewer") }
                 if (people.isNotEmpty()) SelectionContainer { Text(if (everyone || people.size <= 6) people.joinToString("; ") else people.take(5).joinToString("; ") + "; and ${people.size - 5} more", style = MaterialTheme.typography.bodyMedium) }
                 if (people.size > 6) TextButton({ everyone = !everyone }, Modifier.height(30.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { EuLabel(if (everyone) "Fewer" else "All ${people.size} authors") }
                 val when2 = listOf(w.year?.toString().orEmpty(), w.container.ifEmpty { w.publisher }, listOf(Fields.show("volume", r.item.csl["volume"]), Fields.show("issue", r.item.csl["issue"]).let { if (it.isBlank()) "" else "($it)" }).joinToString("").trim(), Fields.show("page", r.item.csl["page"])).filter { it.isNotBlank() }
@@ -112,7 +121,10 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                 val phone = store.side.phone; val main = store.mainFile(r); val why = main?.takeIf { !phone }?.let { store.whyAway(it) }; val at = main?.takeIf { phone }?.let { store.pdfAt(it) }
                 val web = address.startsWith("http://") || address.startsWith("https://")
                 if (main != null || web) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (main != null && !phone) FilledTonalButton({ store.openOwn(main) }, enabled = why == null) { EuLabel(if (main.pdf) "Open the PDF" else "Open the file") }
+                    // a PDF opens in the reader here, as the file's row under it does; the person's own program for it is the button beside it
+                    val inHere = main != null && !phone && why == null && store.reads(main) && store.pdfAt(main) == PdfAt.Plain
+                    if (main != null && !phone) FilledTonalButton({ if (inHere) { store.read(r.id, main); open(Page.Read(r.id, main.path)) } else store.openOwn(main) }, enabled = why == null) { EuLabel(if (main.pdf) "Open the PDF" else "Open the file") }
+                    if (inHere && main != null) TextButton({ store.openOwn(main) }) { EuLabel("Open outside") }
                     if (main != null && phone) when (at) {
                         is PdfAt.Away -> FilledTonalButton({ store.getPdf(main) }) { EuLabel("Get the PDF (${com.eumeter.eureferences.PdfCarry.size(at.size)})") }
                         is PdfAt.Coming -> FilledTonalButton({}, enabled = false) { EuLabel("Coming: ${at.have} of ${at.of} parts") }
@@ -134,7 +146,7 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                 Part("Folders") { TextButton({ ask(Ask.Folders(one)) }) { EuLabel(if (r.about.folders.isEmpty()) "Put in a folder" else "Change") } }
                 if (r.about.folders.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (f in r.about.folders) a.folder(f)?.let { x ->
-                        LayoutRow(Modifier.background(c.surfaceVariant, CircleShape).clickable { store.place = Place.In(f); store.tags = emptySet() }.heightIn(min = if (store.side.phone) 36.dp else 26.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LayoutRow(Modifier.background(c.surfaceVariant, CircleShape).clickable { store.showFolder(f); store.tags = emptySet() }.heightIn(min = if (store.side.phone) 36.dp else 26.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.Folder, null, Modifier.size(15.dp), tint = c.onSurfaceVariant); Spacer(Modifier.width(6.dp)); EuLabel(a.path(f).joinToString(" / "), style = MaterialTheme.typography.labelLarge)
                         }
                     }
@@ -216,6 +228,7 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
             SideBar(scroll)
         }
     }
+    }
     note?.let { n -> NoteAsk(n, close = { note = null }) { store.note(r.id, n.id.ifEmpty { null }, it); note = null } }
     if (versioning != 0) WorkPick(store, if (versioning == 1) "Its published version" else "Its preprint", setOf(r.id) + store.folded.keys, { versioning = 0 }) { o -> if (versioning == 1) store.linkVersions(r.id, o, "hand") else store.linkVersions(o, r.id, "hand"); versioning = 0 }
     if (relating) WorkPick(store, "Related to", setOf(r.id) + r.about.related, { relating = false }) { store.relate(r.id, setOf(it)); relating = false }
@@ -223,10 +236,14 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
 
 @Composable
 internal fun NoteAsk(n: Note, close: () -> Unit, keep: (String) -> Unit) {
-    var t by remember(n) { mutableStateOf(n.text) }; var leave by remember { mutableStateOf(false) }
-    Small(if (n.id.isEmpty()) "A note" else "Change the note", "Keep", { keep(t) }, { if (t != n.text) leave = true else close() }, enabled = t != n.text) {
-        EuOutlinedTextField(t, { t = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp), minLines = 7, maxLines = 18)
-        if (n.id.isNotEmpty() && t.isBlank()) Quiet("Kept empty, the note is deleted.")
+    var t by remember(n) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(n.text, androidx.compose.ui.text.TextRange(n.text.length))) }; var leave by remember { mutableStateOf(false) }
+    // the caret is in it the moment it opens (a phone's keyboard comes up), and the field is seen before anything is typed
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    Small(if (n.id.isEmpty()) "A note" else "Change the note", "Keep", { keep(t.text) }, { if (t.text != n.text) leave = true else close() }, enabled = t.text != n.text) {
+        EuOutlinedTextField(t, { t = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp).focusRequester(focus).testTag("note"), label = { Text("Note") }, placeholder = { Text("What you want to keep about this work") }, minLines = 7, maxLines = 18)
+        // (asked here, inside the dialog, once the field is there to take it)
+        androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+        if (n.id.isNotEmpty() && t.text.isBlank()) Quiet("Kept empty, the note is deleted.")
     }
     if (leave) EuConfirm("Leave without keeping what you typed?", "Leave", { leave = false; close() }, { leave = false }, destructive = true, dismiss = "Stay")
 }
@@ -235,7 +252,10 @@ internal fun NoteAsk(n: Note, close: () -> Unit, keep: (String) -> Unit) {
 @Composable
 internal fun WorkPick(store: Store, title: String, not: Set<String>, close: () -> Unit, pick: (String) -> Unit) = Small(title, null, {}, close, dismiss = "Cancel", scrolls = false) {
     var q by remember { mutableStateOf("") }
-    val l = remember(q, store.rows) { store.found(q).filter { it.id !in not }.take(60) }
+    // every word typed must be in it; a title that starts with what was typed first, then titles that have the words, then names, then the rest
+    val l = remember(q, store.rows) { val w = Placed.split(q); val hits = store.found(q).filter { it.id !in not }
+        if (w.isEmpty()) hits.take(60) else { val whole = w.joinToString(" ")
+            hits.sortedBy { r -> when { r.titled.startsWith(whole) -> 0; w.all { " ${r.titled}".contains(" $it") } -> 1; w.all { r.titled.contains(it) } -> 2; w.all { " ${r.who}".contains(" $it") } -> 3; else -> 4 } }.take(60) } }
     Line(q, { q = it }, "Any word of it", { l.firstOrNull()?.let { if (q.isNotBlank()) pick(it.id) } })
     LazyColumn(Modifier.heightIn(max = 360.dp)) { items(l, key = { it.id }) { o -> Column(Modifier.fillMaxWidth().clickable { pick(o.id) }.padding(vertical = 6.dp)) { Text(o.work.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis); Quiet(listOf(names(o.work), o.work.year?.toString() ?: "").filter { it.isNotEmpty() }.joinToString(" · ")) } } }
 }

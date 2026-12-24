@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -695,7 +694,7 @@ private fun RuleGroupEditor(
             Box {
                 var showPicker by remember { mutableStateOf(false) }
                 TextButton(onClick = { showPicker = true }) { EuLabel("+ Metric") }
-                DropdownMenu(
+                com.eumeter.look.EuMenu(
                     expanded         = showPicker,
                     onDismissRequest = { showPicker = false },
                 ) {

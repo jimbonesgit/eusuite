@@ -21,7 +21,6 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -123,7 +122,7 @@ fun SurveyBuilderScreen(
                 FilledTonalButton(onClick = { addMenu = true }, modifier = Modifier.handCursor()) {
                     EuLabel("Add question")
                 }
-                DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                com.eumeter.look.EuMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
                     SurveyQuestion.Type.entries.forEach { type ->
                         com.eumeter.look.EuMenuItem(
                             text = { EuLabel(type.displayName) },

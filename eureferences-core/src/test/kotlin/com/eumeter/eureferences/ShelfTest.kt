@@ -18,6 +18,27 @@ class ShelfTest {
     private fun zotero(key: String, title: String, year: Int = 2019, more: Map<String, Any?> = emptyMap()) = mapOf<String, Any?>("id" to "http://zotero.org/users/5/items/$key", "type" to "article-journal", "title" to title,
         "author" to listOf(mapOf("family" to "Berg", "given" to "Ada", "non-dropping-particle" to "van den")), "issued" to mapOf("date-parts" to listOf(listOf(year.toDouble(), 3.0, 4.0))), "abstract" to "Kept.") + more
 
+    @Test fun aSearchFindsInsideWordsAndAPhraseInQuotes() {
+        val p = Placed(zotero("AAAA1111", "Tidal memory in estuarine sediments"), CslJson.sourced(listOf(zotero("AAAA1111", "Tidal memory in estuarine sediments"))).first().first, About())
+        assertTrue(p.says(Placed.split("tidal")) && p.says(Placed.split("stuarin")) && p.says(Placed.split("memory tidal")))
+        assertTrue("a single letter must begin a word", p.says(Placed.split("t")) && !p.says(Placed.split("x")))
+        assertEquals(listOf("sediments", "tidal memory"), Placed.split("\"Tidal memory\" sediments")); assertEquals(listOf("tidal memory"), Placed.split("“Tidal memory”"))
+        assertTrue(p.says(Placed.split("\"tidal memory\""))); assertFalse("a phrase is those words in that order", p.says(Placed.split("\"memory tidal\"")))
+        assertTrue(p.starts(Placed.split("tid mem"))); assertFalse(p.starts(Placed.split("stuarin")))
+    }
+
+    @Test fun aFileThatBroughtNothingSaysWhyAndAWorkTwiceInOneFileIsSaidAsThat() {
+        assertEquals("“a.bib” is empty.", Shelf.whyNothing("a.bib", "  \n"))
+        assertEquals("“cut.bib” does not read as BibTeX: the entry that begins at line 3 is never closed (the file stops at line 5).", Shelf.whyNothing("cut.bib", "% made up\n\n@article{k,\n  title = {Mud},\n  author = {Berg"))
+        assertTrue(Shelf.whyNothing("x.bib", "no entry here")!!.contains("no entry was found")); assertTrue(Shelf.whyNothing("x.json", "{\"a\": 1}")!!.contains("reads as JSON but not as a library"))
+        assertTrue(Shelf.whyNothing("", "just some words")!!.startsWith("No reference was recognised in it"))
+        val one = "@article{k1,\n  title = {Mud and silt in the made-up estuary},\n  author = {Berg, Ada},\n  year = {2019}\n}\n"
+        val s = shelf(); val b = s.bringIn(Shelf.gathered("t.bib", one + one.replace("k1", "k2") + one), now)
+        assertEquals(1, b.added); assertEquals(2, b.twice); assertEquals(0, b.alreadyHere); assertEquals("1 work added, 2 appeared more than once in the file.", b.words())
+        // brought in again later, it is a work the person has
+        assertEquals("1 already here, unchanged.", s.bringIn(Shelf.gathered("t.bib", one), now).words())
+    }
+
     @Test fun whatComesInIsKeptWholeAndReadBack() {
         val b = shelf().bringIn(listOf(zotero("AAAA1111", "Salt"), zotero("BBBB2222", "Tides"), mapOf("id" to "n", "type" to "document")), now)
         assertEquals(2, b.added); assertEquals(1, b.notWorks)

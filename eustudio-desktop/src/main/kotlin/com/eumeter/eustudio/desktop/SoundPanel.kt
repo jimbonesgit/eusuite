@@ -3,7 +3,6 @@ package com.eumeter.eustudio.desktop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material3.DropdownMenu
 import com.eumeter.look.EuMenuItem
 import com.eumeter.eustudio.studio.HearIt
 import com.eumeter.eustudio.studio.Pick
@@ -75,7 +74,7 @@ fun SoundPanel(s: Studio, modifier: Modifier = Modifier) {
             var more by remember { mutableStateOf(false) }
             Box {
                 IconAct(Icons.Outlined.MoreVert, "More for ${t.name}") { more = true }
-                DropdownMenu(more, { more = false }) {
+                com.eumeter.look.EuMenu(more, { more = false }) {
                     EuMenuItem({ Text("Remove track…", color = MaterialTheme.colorScheme.error) }, { more = false; asking = true })
                     if (s.instrument != null) EuMenuItem({ Text("Delete sound…", color = MaterialTheme.colorScheme.error) }, { more = false; deleting = true })
                 }

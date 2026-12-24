@@ -78,6 +78,7 @@ import kotlinx.coroutines.flow.first
 import com.eumeter.look.EuSelection
 import com.eumeter.look.EuSort
 import com.eumeter.look.EuSortHead
+import com.eumeter.look.euFocusRing
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -94,6 +95,9 @@ import kotlin.math.roundToInt
 private val WIDTHS = mapOf(Col.AUTHOR to 170f, Col.YEAR to 58f, Col.WHERE to 190f, Col.TYPE to 108f, Col.ADDED to 88f, Col.MODIFIED to 88f, Col.PUBLISHER to 150f, Col.DOI to 150f, Col.TAGS to 140f, Col.NOTES to 64f, Col.FILE to 26f)
 /** The columns that are narrow already: they keep their width when the others give way to the title, so their heading and its arrow are never cut. */
 private val STIFF = setOf(Col.YEAR, Col.FILE, Col.NOTES, Col.ADDED, Col.MODIFIED)
+/** The least the title is ever given, in dp, and how far the other columns narrow before one of them leaves instead. */
+private const val TITLE_FLOOR = 160f
+private const val SQUEEZE = 0.7f
 
 /** What a cell says, as one line. */
 internal fun cellText(r: Row, x: Col): String = when (x) {
@@ -187,24 +191,36 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
 
     val chosen = columns; val chosenNow by rememberUpdatedState(columns)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    // where there is not the room (a work open beside the list in a small window), the columns that say least go, last first, rather than
-    // every one being cut to a few letters; they are back the moment there is room. What was chosen is not changed by it.
+    // The title is what a work is known by, so it never gives way: it keeps TITLE_FLOOR at the least. Where there is not the room (a work
+    // open beside the list, a window on half a screen, a column dragged wide) the others first narrow a little, never below their own heading,
+    // and then leave: what was added last goes first, then the file's mark, then the year; the creator and the title are never taken away.
+    // They are back the moment there is room, and what was chosen is not changed by it.
+    val headStyle = MaterialTheme.typography.labelMedium; val headMeasurer = androidx.compose.ui.text.rememberTextMeasurer(); val dens = LocalDensity.current.density
+    val headMin = remember(dens, headStyle) { Col.entries.associateWith { if (it == Col.FILE) 22f else headMeasurer.measure(it.label, headStyle, maxLines = 1).size.width / dens + 28f } }
+    fun keeps(x: Col) = x in STIFF || (x != Col.TAGS && x.sort == sort.key)
+    fun wide(x: Col) = maxOf(widths[x] ?: 60f, headMin[x] ?: 0f)
+    val room = maxWidth.value - 24f
+    // (the creator, dragged wide, gives more than the others where room is short: down to three tenths of the table, so the title is not
+    // left at its floor beside a creator's column that is half empty)
+    fun at(x: Col, g: Float): Float = when {
+        keeps(x) -> wide(x)
+        x == Col.AUTHOR -> { val low = maxOf(headMin[x] ?: 0f, minOf(wide(x) * SQUEEZE, room * 0.30f)); maxOf(headMin[x] ?: 0f, wide(x) + (low - wide(x)) * ((1f - g) / (1f - SQUEEZE)).coerceIn(0f, 1f)) }
+        else -> maxOf(headMin[x] ?: 0f, wide(x) * g)
+    }
+    fun left(l: List<Col>, g: Float) = room - l.filter { it != Col.TITLE }.sumOf { (at(it, g) + 7f).toDouble() }.toFloat()
     val columns = run {
-        fun keeps0(x: Col) = x in STIFF || (x != Col.TAGS && x.sort == sort.key)
-        val room = maxWidth.value - 24f; var l = chosen
-        fun give(l: List<Col>): Float { val stiff = l.filter { it != Col.TITLE && keeps0(it) }.sumOf { ((widths[it] ?: 60f) + 7f).toDouble() }.toFloat(); val fixed = l.filter { it != Col.TITLE && !keeps0(it) }.sumOf { ((widths[it] ?: 60f) + 7f).toDouble() }.toFloat()
-            return if (Col.TITLE !in l || fixed <= 0f) 1f else (room - stiff - maxOf(200f, room * 0.42f)) / fixed }
-        while (give(l) < 0.45f) { val go = l.lastOrNull { it != Col.TITLE && it != Col.AUTHOR && it != Col.YEAR && it != Col.FILE && it.sort != sort.key } ?: break; l = l - go }
+        var l = chosen
+        if (Col.TITLE in l) while (left(l, SQUEEZE) < TITLE_FLOOR) {
+            val go = l.lastOrNull { it != Col.TITLE && it != Col.AUTHOR && it != Col.YEAR && it != Col.FILE && it.sort != sort.key } ?: l.firstOrNull { it == Col.FILE }
+                ?: l.lastOrNull { it != Col.TITLE && it != Col.AUTHOR && it != Col.YEAR } ?: l.firstOrNull { it == Col.YEAR } ?: break
+            l = l - go }
         l
     }
-    // the title is what a work is known by: in a narrow table (the work open beside it) the other columns give way to it, each by the same part
-    // (the year and the file's mark are narrow already and keep their width, so "Year" is never cut short)
-    fun keeps(x: Col) = x in STIFF || (x != Col.TAGS && x.sort == sort.key)
-    val stiff = columns.filter { it != Col.TITLE && keeps(it) }.sumOf { ((widths[it] ?: 60f) + 7f).toDouble() }.toFloat()
-    val fixed = columns.filter { it != Col.TITLE && !keeps(it) }.sumOf { ((widths[it] ?: 60f) + 7f).toDouble() }.toFloat(); val room = maxWidth.value - 24f
-    val give = if (Col.TITLE !in columns || fixed <= 0f) 1f else ((room - stiff - maxOf(200f, room * 0.42f)) / fixed).coerceIn(0.3f, 1f)
+    val give = run { var g = 1f; if (Col.TITLE in columns) { val want = maxOf(200f, room * 0.42f); while (g > SQUEEZE + 0.001f && left(columns, g) < want) g -= 0.05f }; g.coerceAtLeast(SQUEEZE) }
+    // (with the creator and the title alone and still no room, the creator gives the title its floor)
+    val drawn = columns.associateWith { x -> if (x == Col.AUTHOR && Col.TITLE in columns && left(columns, give) < TITLE_FLOOR) (at(x, give) - (TITLE_FLOOR - left(columns, give))).coerceAtLeast(headMin[x] ?: 0f) else at(x, give) }
     // (read as a state by the rows, so a row drawn before the table narrowed never keeps the old widths)
-    val giveNow = rememberUpdatedState(give); val sortNow = rememberUpdatedState(sort.key)
+    val drawnNow = rememberUpdatedState(drawn); val sortNow = rememberUpdatedState(sort.key)
     // where each heading stands across the table: a heading dragged onto another takes its place, and a cell knows how wide it is
     val heads = remember { HashMap<Col, Pair<Float, Float>>() }
     var moving by remember { mutableStateOf<Col?>(null) }; var movingAt by remember { mutableStateOf(0f) }
@@ -221,7 +237,7 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
         LayoutRow(Modifier.fillMaxWidth().height(28.dp).padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             val titleAt = columns.indexOf(Col.TITLE)
             for ((n, x) in columns.withIndex()) {
-                val m = (if (x == Col.TITLE) Modifier.weight(1f) else Modifier.width(((widths[x] ?: 60f) * (if (keeps(x)) 1f else give)).dp))
+                val m = (if (x == Col.TITLE) Modifier.weight(1f) else Modifier.width((drawn[x] ?: 60f).dp))
                     .onGloballyPositioned { val p = it.positionInRoot().x; heads[x] = p to p + it.size.width }
                     .background(if (moving != null && moving != x && under(movingAt) == x) c.primary.copy(alpha = 0.28f) else Color.Transparent)
                     // held and dragged sideways, a heading goes where it is let go: before the column it is dropped on the left half of, after it on the right half
@@ -234,7 +250,7 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
                 when (x) {
                     Col.TAGS -> EuLabel("Tags", m.padding(horizontal = 4.dp), color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                     Col.FILE -> Box(m.fillMaxHeight().clickable(onClickLabel = "Sort by whether there is a file") { sortTo(if (sort.key == SortBy.FILE) EuSort(SortBy.FILE, !sort.ascending) else EuSort(SortBy.FILE, true)) }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.AttachFile, "File", Modifier.size(14.dp), tint = if (sort.key == SortBy.FILE) c.primary else c.onSurfaceVariant) }
+                        Icon(Icons.Outlined.AttachFile, "File", Modifier.size(14.dp), tint = if (sort.key == SortBy.FILE) c.onSurface else c.onSurfaceVariant) }
                     else -> EuSortHead(SORTS.first { it.key == x.sort }, sort, sortTo, m.padding(horizontal = 4.dp))
                 }
                 if (x != Col.TITLE && (n < titleAt || titleAt < 0)) Edge(store, x, widths, 1f)
@@ -242,7 +258,7 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
         }
         HorizontalDivider()
         Box(Modifier.fillMaxSize().testTag("works").onGloballyPositioned { corner = it.positionInRoot() }
-            .focusRequester(focus).focusable()
+            .euFocusRing().focusRequester(focus).focusable()
             .onKeyEvent { e -> onKey(e) }
             // which cell the pointer is over, for the whole of a cut one; anything but a rest of the pointer takes it away
             .pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial); val p = e.changes.firstOrNull()?.position
@@ -297,7 +313,7 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
                         // what is picked is plain to see: the open work and every selected one stand on the same clear ground
                         .background(if (landing?.onto == i) c.primary.copy(alpha = 0.28f) else if (on || (r.id == openId && !selection.active)) picked else Color.Transparent)
                         .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        for (x in columns) Box((if (x == Col.TITLE) Modifier.weight(1f) else Modifier.width(((widths[x] ?: 60f) * (if (x in STIFF || (x != Col.TAGS && x.sort == sortNow.value)) 1f else giveNow.value)).dp + 7.dp)).padding(horizontal = 4.dp), contentAlignment = if (x == Col.FILE) Alignment.Center else Alignment.CenterStart) { when (x) {
+                        for (x in columns) Box((if (x == Col.TITLE) Modifier.weight(1f) else Modifier.width((drawnNow.value[x] ?: 60f).dp + 7.dp)).padding(horizontal = 4.dp), contentAlignment = if (x == Col.FILE) Alignment.Center else Alignment.CenterStart) { when (x) {
                             Col.TITLE -> LayoutRow(verticalAlignment = Alignment.CenterVertically) { TagDots(store, r); TableCell(cellText(r, x)) }
                             Col.FILE -> FileMark(store, r)
                             else -> TableCell(cellText(r, x), quiet = x != Col.AUTHOR && x != Col.YEAR)

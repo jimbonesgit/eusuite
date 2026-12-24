@@ -156,8 +156,19 @@ private fun ColumnScope.FolderChoice(store: Store, first: Set<String>, firstWord
 /** A folder's name, and after it, quieter, where it is. */
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.FolderName(f: Folder, where: String) {
-    EuLabel(f.name, Modifier.weight(1f, fill = where.isEmpty()), style = MaterialTheme.typography.bodyMedium)
-    if (where.isNotEmpty()) { Spacer(Modifier.width(8.dp)); EuLabel("in $where", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    if (where.isEmpty()) EuLabel(f.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    else Column(Modifier.weight(1f).padding(vertical = 3.dp)) { EuLabel(f.name, style = MaterialTheme.typography.bodyMedium); FolderWhere(where) }
+}
+
+/**
+ * Where a folder is, as "in A / B / C" on one quiet line. Where that is too long for the line it is cut from the LEFT: the folders nearest
+ * to it are what tell two of the same name apart, so they are kept and the far ones give way to "…".
+ */
+@Composable
+internal fun FolderWhere(where: String, modifier: Modifier = Modifier) {
+    val parts = remember(where) { where.split(" / ") }; var skip by remember(where) { mutableStateOf(0) }
+    Text("in " + (if (skip > 0) "… / " else "") + parts.drop(skip).joinToString(" / "), modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, onTextLayout = { if (it.hasVisualOverflow && skip < parts.size - 1) skip++ })
 }
 
 /** The folders to press one of; saved searches hold nothing by hand and are not among them. */

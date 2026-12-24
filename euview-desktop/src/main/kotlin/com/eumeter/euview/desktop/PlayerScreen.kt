@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -310,7 +309,7 @@ private fun Choose(label: String, hint: String, options: List<Pair<String, () ->
     var open by remember { mutableStateOf(false) }
     Box {
         Tool(label, hint) { open = true }
-        DropdownMenu(open, { open = false }) {
+        com.eumeter.look.EuMenu(open, { open = false }) {
             options.forEach { (name, pick) -> EuMenuItem(text = { EuLabel(name, color = if (name == chosen) MaterialTheme.colorScheme.primary else Color.Unspecified) }, onClick = { open = false; pick() }) }
         }
     }

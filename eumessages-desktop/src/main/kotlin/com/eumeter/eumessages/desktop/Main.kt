@@ -62,7 +62,6 @@ import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -975,7 +974,7 @@ private fun MailRow(store: Store, mail: DeskEumail?, t: MailView.Thread, showSou
             // the row's menu has a door that can be seen (a right click is the shortcut, not the only way)
             EuIconAction(Icons.Outlined.MoreVert, "More", { menu = true }, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant, tooltip = EuMouseTooltip)
         }
-        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+        com.eumeter.look.EuMenu(menu, onDismissRequest = { menu = false }) {
             // READ IS ONE RULE (docs/EUMESSAGES_CLIENTS.md §Read): eumail is told, as on the phone
             val canMark by androidx.compose.runtime.produceState<Boolean?>(null, menu) {
                 if (menu) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { mail?.canMarkRead() == true }
@@ -1143,7 +1142,7 @@ internal fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: (
     val app = Sources.label(c.pkg)
     val tile = remember(shown, c.id) { if (shown) store.tiles().firstOrNull { it.kind == "conv" && it.ref == c.id.toString() } else null }
     fun act(block: () -> Unit) { close(); block() }
-    DropdownMenu(shown, onDismissRequest = close) {
+    com.eumeter.look.EuMenu(shown, onDismissRequest = close) {
         com.eumeter.look.EuMenuItem({ EuLabel(if (c.pinned) "Unpin" else "Pin to top") }, { act { store.setPinned(c.id, !c.pinned) } })
         // WHERE IT GOES, said under it (ReadReach): "Also in the phone" / "Here only · Signal stays unread there"
         val line = if (c.unread > 0) DeskHeldRead.reach(link, c).let { (told, stays) -> com.eumeter.eumessages.ReadReach.readLine(told, stays) }

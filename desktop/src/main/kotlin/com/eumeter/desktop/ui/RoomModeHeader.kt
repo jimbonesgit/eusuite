@@ -275,7 +275,7 @@ fun RoomModeHeader(
                     IconButton(onClick = { more = true }, modifier = Modifier.size(36.dp).handCursor()) {
                         Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurface)
                     }
-                    androidx.compose.material3.DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                    com.eumeter.look.EuMenu(expanded = more, onDismissRequest = { more = false }) {
                         androidx.compose.material3.DropdownMenuItem(
                             text = { EuLabel(com.eumeter.ui.room.SessionsAcross.TIME_SWITCH) },
                             trailingIcon = { com.eumeter.look.EuSwitch(checked = showTime, onCheckedChange = { flipTime() }) },

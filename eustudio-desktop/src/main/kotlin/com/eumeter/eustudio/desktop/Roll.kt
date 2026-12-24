@@ -484,8 +484,8 @@ private fun Grid(s: Studio, pat: Pattern, modifier: Modifier) {
                     }
                 }
             }
-            HorizontalScrollbar(rememberScrollbarAdapter(hs), Modifier.fillMaxWidth().padding(start = KEYS).height(8.dp))
+            HorizontalScrollbar(rememberScrollbarAdapter(hs), Modifier.fillMaxWidth().padding(start = KEYS).height(8.dp), style = com.eumeter.look.desk.euScrollbarStyle())
         }
-        VerticalScrollbar(rememberScrollbarAdapter(vs), Modifier.fillMaxHeight().width(8.dp))
+        VerticalScrollbar(rememberScrollbarAdapter(vs), Modifier.fillMaxHeight().width(8.dp), style = com.eumeter.look.desk.euScrollbarStyle())
     }
 }

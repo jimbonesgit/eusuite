@@ -55,7 +55,7 @@ class ReaderTest {
     }
     private fun library(dir: File, s: Side = side): Pair<Store, File> {
         val f = paper(File(tmp.root, "okafor-2019.pdf")); val st = Store(dir, s, now, now, never)
-        st.fromText(bib); st.brought = null; st.link(st.rows[0].id, f.path, f.name)
+        st.fromText(bib); st.brought = null; st.link(st.rows[0].id, f.path, f.name); st.chips.notes.toList().forEach { st.chips.dismiss(it.id) }
         return st to f
     }
 

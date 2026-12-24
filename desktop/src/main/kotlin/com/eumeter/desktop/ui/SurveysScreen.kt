@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -294,7 +293,7 @@ private fun SurveyHub(
                         IconButton(onClick = { menu = true }, modifier = Modifier.handCursor()) {
                             Icon(Icons.Outlined.MoreVert, contentDescription = "More")
                         }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        com.eumeter.look.EuMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             com.eumeter.look.EuMenuItem(
                                 text = { EuLabel(if (taken == 0) "No responses yet" else "Responses ($taken)") },
                                 enabled = taken > 0,
@@ -419,7 +418,7 @@ private fun SurveyHub(
                               ) {
                                   Icon(Icons.Outlined.MoreVert, contentDescription = "More")
                               }
-                              DropdownMenu(
+                              com.eumeter.look.EuMenu(
                                   expanded = rmenu,
                                   onDismissRequest = { rmenu = false },
                               ) {

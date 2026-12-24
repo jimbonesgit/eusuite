@@ -247,6 +247,17 @@
   {
    "date": "2026-12-24",
    "items": [
+    "The title is always there: in a small window or beside an open work the other columns leave before the title is cut, and no column is narrower than its heading.",
+    "A folder found by typing shows its whole name, with where it is under it. Going to a folder from a work opens the tree at it.",
+    "If Zotero suddenly has nothing in it, eureferences asks whether it is the right Zotero before it changes anything.",
+    "Everything you do can be undone: renaming a folder, a note, a linked file, related works, a tag's colour, an edited field.",
+    "Search finds inside words, and what you put in quotes is found as a phrase.",
+    "Keyboard: after Tab you see what has the keyboard; Down from the search field goes to the list.",
+    "“Open the PDF” opens it here; “Open outside” opens it in your own program.",
+    "A file that brings nothing says why, for example where a BibTeX entry is never closed.",
+    "Phone: Back from a folder inside another goes to that other, and “Search everything” searches everything.",
+    "Scrollbars can be seen on the dark ground.",
+    "A PDF that is still being drawn says so at the top of its page.",
     "Your place is kept: where a list was scrolled, which work was open and how the folders stood are as you left them after any page, and after Back on the phone.",
     "After Zotero is read, only the top folders are open, as in Zotero. Arrows open and close them, one button collapses or expands all, and “Find a folder” narrows a long tree as you type.",
     "Reading Zotero again says what changed, by name: a folder renamed, moved, added or gone, a work added, changed, gone from Zotero or back. “Unchanged” is said only of what is.",

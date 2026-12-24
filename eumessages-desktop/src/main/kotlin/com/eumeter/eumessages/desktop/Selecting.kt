@@ -11,7 +11,6 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -105,7 +104,7 @@ internal fun InboxSelectionBar(
         // what only a conversation eumessages keeps has (eumail's threads are eumail's: read / unread and open)
         if (picked.isNotEmpty()) Box {
             EuIconAction(Icons.Outlined.Notifications, "Notifications", { notifying = true }, tooltip = tip)
-            DropdownMenu(expanded = notifying, onDismissRequest = { notifying = false }) {
+            com.eumeter.look.EuMenu(expanded = notifying, onDismissRequest = { notifying = false }) {
                 for ((state, label) in com.eumeter.eumessages.LaterWords.NOTIFY.map { it.first to it.second }) {
                     val all = picked.isNotEmpty() && picked.all { it.notify == state }
                     com.eumeter.look.EuMenuItem({ Text(label, color = if (all) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
@@ -120,7 +119,7 @@ internal fun InboxSelectionBar(
         }
         Box {
             EuIconAction(Icons.Outlined.MoreVert, "More", { more = true }, tooltip = tip)
-            DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+            com.eumeter.look.EuMenu(expanded = more, onDismissRequest = { more = false }) {
                 if (anyUnread && anyRead) com.eumeter.look.EuMenuItem({ Text("Mark unread") }, { more = false; markUnread() })
                 if (picked.isNotEmpty()) com.eumeter.look.EuMenuItem({ Text(if (allPinned) "Unpin" else "Pin") }, { more = false; val on = !allPinned; each(end = false) { store.setPinned(it.id, on) } })
                 if (pickedMail.size == 1 && picked.isEmpty()) com.eumeter.look.EuMenuItem({ Text("Open in eumail") }, { more = false; selection.clear(); mail?.open(pickedMail[0]) })

@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -226,12 +228,19 @@ fun EuSettingsPages(
         else Column(Modifier.fillMaxSize()) {
             EuTopBar(group.title, { if (!state.back()) onBack?.invoke() })
             CompositionLocalProvider(LocalEuSettingsLanding provides EuSettingsLanding(state.focus, state.landing)) {
-                if (group.scrolls) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp)) { group.content() }
+                if (group.scrolls) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp).euSettingsWidth()) { group.content() }
                 else Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) { group.content() }
             }
         }
     }
 }
+
+/**
+ * A settings page in a wide window: its sentences are read, so they are no wider than a sentence is read at (720 dp), and a row's switch
+ * stands at the end of its sentence and not a window's width away. The page still scrolls from anywhere. A phone is never that wide.
+ */
+// (wrapContentWidth first: the page's column is handed the window's exact width, which a bare widthIn could not narrow)
+private fun Modifier.euSettingsWidth(): Modifier = if (EuDesk.active) this.wrapContentWidth(Alignment.Start).widthIn(max = 720.dp) else this
 
 @Composable
 private fun FirstPage(
@@ -243,7 +252,7 @@ private fun FirstPage(
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
         EuTopBar(title, onBack)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp).euSettingsWidth()) {
             EuSearchField(state.query, { state.query = it }, Modifier.fillMaxWidth(), placeholder = "Search settings")
             Spacer(Modifier.height(8.dp))
             val words = state.query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -661,7 +660,7 @@ private fun PanelBody(
             Box {
                 IconBtn(Glyph.MORE, "More", onClick = { menuOpen.value = true })
                 // where the menu stands is seen too (the panel's window is cut to what it shows)
-                DropdownMenu(expanded = menuOpen.value, onDismissRequest = { menuOpen.value = false },
+                com.eumeter.look.EuMenu(expanded = menuOpen.value, onDismissRequest = { menuOpen.value = false },
                     // (where it stands whole: while it comes in it is drawn smaller, from a corner)
                     modifier = Modifier.onGloballyPositioned { c ->
                         val b = c.boundsInWindow(); val w = c.size.width; val h = c.size.height

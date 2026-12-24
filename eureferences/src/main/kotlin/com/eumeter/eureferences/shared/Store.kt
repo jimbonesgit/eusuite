@@ -703,9 +703,9 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
 
     /** A folder of ours everything brought in is put into as well; "" for none. */
     var into by mutableStateOf("")
-    private fun take(s: Shelf, from: Gathered, again: Boolean = false, /** Said where the person is, with the way back beside it, instead of on the page "Bring in". */ here: Boolean = false) {
+    private fun take(s: Shelf, from: Gathered, again: Boolean = false, /** Said where the person is, with the way back beside it, instead of on the page "Bring in". */ here: Boolean = false, /** Why there was nothing to read in it, where that is known. */ why: String? = null) {
         lastBrought = from
-        val b = s.bringIn(from, now(), again, into.takeIf { s.arrangement.folder(it) != null }.orEmpty())
+        val b = s.bringIn(from, now(), again, into.takeIf { s.arrangement.folder(it) != null }.orEmpty()); if (why != null) b.why = why
         show { brought = b; if (here) { val w = b.words().removeSuffix("."); if (b.change != null) chips.offer(w, "Take it back") { unbring() } else chips.say(w) } }
     }
     /** Takes the last bringing in back, whole. */
@@ -717,15 +717,20 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         if (files.isEmpty()) return
         brought = null
         run(if (files.size == 1) "Reading ${files[0].name}…" else "Reading ${files.size} files…") { s ->
+            var why: String? = null
             val all = files.map { f ->
                 if (f.length() > 200L * 1024 * 1024) throw java.io.IOException("${f.name} is too large to be a library")
-                Shelf.gathered(f.name, f.readText(), side.beside(f))
+                val text = f.readText()
+                // (rubbish, a file cut off, a JSON that is no library: what it is said to be, and where the reading stopped)
+                val g = try { Shelf.gathered(f.name, text, side.beside(f)) } catch (e: Json.Bad) { if (files.size > 1) throw e; why = "“${f.name}” does not read as JSON (${e.message}). Nothing was changed."; Gathered(emptyList(), emptyList()) }
+                if (g.works.isEmpty() && g.loose.isEmpty() && why == null) why = Shelf.whyNothing(f.name, text)
+                g
             }
-            take(s, all.singleOrNull() ?: Gathered(all.flatMap { it.works }, all.flatMap { it.folders }.distinctBy { it.key }, left = all.flatMap { it.left }, colours = all.fold(emptyMap()) { m, g -> m + g.colours }), here = here)
+            take(s, why = why.takeIf { all.all { it.works.isEmpty() } }, from = all.singleOrNull() ?: Gathered(all.flatMap { it.works }, all.flatMap { it.folders }.distinctBy { it.key }, left = all.flatMap { it.left }, colours = all.fold(emptyMap()) { m, g -> m + g.colours }), here = here)
         }
     }
 
-    fun fromText(text: String) { if (text.isNotBlank()) { brought = null; run("Reading…") { s -> take(s, Shelf.gathered("", text)) } } }
+    fun fromText(text: String) { if (text.isNotBlank()) { brought = null; run("Reading…") { s -> val g = Shelf.gathered("", text); take(s, g, why = if (g.works.isEmpty() && g.loose.isEmpty()) Shelf.whyNothing("", text) else null) } } }
 
     /** Words shared from another app (a reference, BibTeX): brought in, on the page that says what came of it. */
     fun sharedText(text: String) { importAsked++; fromText(text) }
@@ -741,7 +746,9 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** Every field of a work as typed; [done] gets the id it is kept under. A new one goes into the folder that is open. */
     fun keepCsl(id: String?, csl: Map<String, Any?>, done: (String) -> Unit) {
         val here = (place as? Place.In)?.folder?.takeIf { f -> id == null && arrangement.folder(f).let { it != null && it.find == null } }
-        run("Keeping it…") { s -> val i = s.keepCsl(id, csl, now(), About(folders = listOfNotNull(here))); show { done(i.id) } }
+        // (a work that was here and is changed: the change can be taken back, as everything else that is done to the library)
+        run("Keeping it…") { s -> val i = s.keepCsl(id, csl, now(), About(folders = listOfNotNull(here))); val c = s.keptChange
+            show { done(i.id); if (id != null && c != null && !c.nothing) chips.offer("Changes kept") { run("Putting back…") { it.undo(c); show() } } } }
     }
 
     /**
@@ -857,11 +864,11 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         // (a folder made inside one that is closed in the side list: the one it is in opens, so it is seen)
         show { reveal(f.id); then(f.id) }
     }
-    fun rename(folder: String, name: String) = arrange(null) { a -> a.copy(folders = a.folders.map { if (it.id == folder) it.copy(name = name.trim()) else it }) }
-    fun refind(folder: String, name: String, find: Find) = arrange(null) { a -> a.copy(folders = a.folders.map { if (it.id == folder) it.copy(name = name.trim(), find = find) else it }) }
+    fun rename(folder: String, name: String) = arrange("Folder renamed") { a -> a.copy(folders = a.folders.map { if (it.id == folder) it.copy(name = name.trim()) else it }) }
+    fun refind(folder: String, name: String, find: Find) = arrange("Search changed") { a -> a.copy(folders = a.folders.map { if (it.id == folder) it.copy(name = name.trim(), find = find) else it }) }
     fun moveFolder(folder: String, parent: String, before: String? = null) = arrange("“${arrangement.folder(folder)?.name}” moved") { it.move(folder, parent, before) }
     /** One step up or down among the folders beside it. */
-    fun nudge(folder: String, down: Boolean) = arrange(null) { a ->
+    fun nudge(folder: String, down: Boolean) = arrange(if (down) "Folder moved down" else "Folder moved up") { a ->
         val f = a.folder(folder) ?: return@arrange a; val l = a.inside(f.parent); val i = l.indexOfFirst { it.id == folder }
         if (down) { if (i == l.lastIndex) a else a.move(folder, f.parent, l.getOrNull(i + 2)?.id) } else if (i <= 0) a else a.move(folder, f.parent, l[i - 1].id)
     }
@@ -883,14 +890,14 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** Tags that came from Zotero and nobody typed here are among the tags at the side. */
     var autoTags by mutableStateOf(Json.text(kept["auto-tags"]) != "false"); private set
     fun showAutoTags(on: Boolean) { autoTags = on; keepPref("auto-tags", on.toString()) }
-    fun colour(tag: String, colour: String?) = arrange(null) { a -> a.copy(colours = if (colour == null) a.colours - tag else a.colours + (tag to colour)) }
-    fun note(id: String, note: String?, text: String) = act("Keeping it…", if (text.isBlank() && note != null) "Note deleted" else null) { s -> s.arrange { a ->
+    fun colour(tag: String, colour: String?) = arrange(if (colour == null) "Colour taken off “$tag”" else "Colour of “$tag” changed") { a -> a.copy(colours = if (colour == null) a.colours - tag else a.colours + (tag to colour)) }
+    fun note(id: String, note: String?, text: String) = act("Keeping it…", if (text.isBlank() && note != null) "Note deleted" else if (note != null) "Note changed" else "Note kept") { s -> s.arrange { a ->
         val x = a.of(id); val n = Note(note ?: s.newId("n-") { i -> x.notes.any { it.id == i } }, text.trim(), now(), from = x.notes.firstOrNull { it.id == note }?.from.orEmpty())
         a.with(id, x.copy(notes = if (text.isBlank()) x.notes.filter { it.id != note } else if (x.notes.any { it.id == note }) x.notes.map { if (it.id == note) n else it } else x.notes + n)) } }
     /** Notes that stand alone, the newest first, with every word of [q]. */
     fun notes(q: String): List<Loose> { val w = Placed.split(q); return arrangement.loose.reversed().let { l -> if (w.isEmpty()) l else l.filter { it.says(w) } } }
     /** A note of no work: a new one ([note] null), changed, or deleted by keeping it empty. */
-    fun looseNote(note: String?, text: String) = act("Keeping it…", if (text.isBlank() && note != null) "Note deleted" else null) { s -> s.arrange { a ->
+    fun looseNote(note: String?, text: String) = act("Keeping it…", if (text.isBlank() && note != null) "Note deleted" else if (note != null) "Note changed" else "Note kept") { s -> s.arrange { a ->
         val old = note?.let { a.looseNote(it) }
         if (text.isBlank()) (if (note == null) a else a.withLoose(note, null))
         else if (old != null) a.withLoose(old.note.id, old.copy(note = old.note.copy(text = text.trim(), changed = now(), html = "")))
@@ -901,9 +908,11 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** A work's note stands alone from now on. */
     fun freeNote(id: String, note: String) = arrange("Now a note on its own") { a -> val x = a.of(id); val n = x.notes.firstOrNull { it.id == note } ?: return@arrange a
         a.with(id, x.copy(notes = x.notes - n)).let { b -> b.withLoose("", Loose(n.copy(id = generateSequence(n.id) { it + "x" }.first { i -> b.looseNote(i) == null }))) } }
-    fun link(id: String, path: String, name: String) { arrange(null) { a -> val x = a.of(id); if (x.files.any { it.path == path }) a else a.with(id, x.copy(files = x.files + Linked(path, name))) }; if (lending) lendNow() }
+    fun link(id: String, path: String, name: String) { arrange("“$name” linked to the work") { a -> val x = a.of(id); if (x.files.any { it.path == path }) a else a.with(id, x.copy(files = x.files + Linked(path, name))) }; if (lending) lendNow() }
     fun unlink(id: String, path: String) = arrange("No longer linked; the file itself stays where it is") { a -> val x = a.of(id); a.with(id, x.copy(files = x.files.filter { it.path != path })) }
-    fun relate(id: String, others: Set<String>) = arrange(null) { a -> a.each(others - id) { it.copy(related = (it.related + id).distinct()) }.let { b -> b.with(id, b.of(id).let { it.copy(related = (it.related + (others - id)).distinct()) }) } }
+    fun relate(id: String, others: Set<String>) = arrange("Marked as related") { a -> a.each(others - id) { it.copy(related = (it.related + id).distinct()) }.let { b -> b.with(id, b.of(id).let { it.copy(related = (it.related + (others - id)).distinct()) }) } }
+    /** Each of [ids] related to every other of them, as one act with one way back. */
+    fun relateAll(ids: Collection<String>) = arrange("${ids.size} works marked as related") { a -> ids.fold(a) { b, id -> b.with(id, b.of(id).let { it.copy(related = (it.related + (ids - id)).distinct()) }) } }
     fun unrelate(id: String, other: String) = arrange("No longer related") { a -> a.each(listOf(other)) { it.copy(related = it.related - id) }.let { b -> b.with(id, b.of(id).let { it.copy(related = it.related - other) }) } }
 
     /** The works [p] holds, newest first, before any search. */
@@ -938,6 +947,18 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     fun foldAll(open: Boolean) = takeOpened(if (open) arrangement.folders.mapTo(HashSet()) { it.parent }.filter { it.isNotEmpty() }.toSet() else emptySet())
     /** The folders [folder] is inside are opened, so that it is seen in the side list. */
     fun reveal(folder: String) { val up = HashSet<String>(); var f = arrangement.folder(folder)?.parent.orEmpty(); while (f.isNotEmpty() && up.add(f)) f = arrangement.folder(f)?.parent.orEmpty(); if (up.isNotEmpty()) takeOpened(opened + up) }
+    /**
+     * Goes to a folder from somewhere that is not the tree (a work's folder chip): the folders it is in are opened, and the side list is
+     * asked to bring it into view ([showing], taken by the list once), so the person sees where they now are and not only a name.
+     */
+    fun showFolder(folder: String) { if (arrangement.folder(folder) == null) return; folderFind = ""; reveal(folder); showing = folder; place = Place.In(folder) }
+    var showing by mutableStateOf<String?>(null)
+    /** Whether the list's search field has the keyboard: Escape then empties it before anything else is closed. */
+    var inSearch = false
+    /** A place's name as a page's heading: a folder whose name another folder has too says where it is as well. */
+    fun heading(p: Place): String { val f = (p as? Place.In)?.folder?.let { arrangement.folder(it) } ?: return name(p)
+        val path = arrangement.path(f.id).dropLast(1)
+        return if (path.isEmpty() || arrangement.folders.none { it.id != f.id && it.name == f.name }) f.name else f.name + ", in " + path.joinToString(" / ") }
     /** What is typed to find a folder in the side list. */
     var folderFind by mutableStateOf("")
 
@@ -1004,11 +1025,13 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         // a preprint kept inside its published version is found by its own words too (its DOI, its server), and shown as that version
         val some = asOne(if (words.isEmpty() && tags.isEmpty()) held else held.filter { r -> tags.all(r.about::tagged) && (r.placed.says(words) || (deep && words.isNotEmpty() && deepHits.first == query && r.id in deepHits.second)) })
         // by the day each was added (in Zotero, for what came from there); works of one moment keep the order they came in
-        if (sort == SortBy.ADDED) return if (ascending) some.asReversed().sortedBy { it.item.added } else some.sortedByDescending { it.item.added }
+        if (sort == SortBy.ADDED) return startsFirst(if (ascending) some.asReversed().sortedBy { it.item.added } else some.sortedByDescending { it.item.added }, words)
         val up = order(sort); val first = if (ascending) up else up.reversed()
         val next = thenBy?.takeIf { it.first != sort }?.let { (k, way) -> if (way) order(k) else order(k).reversed() }
-        return some.sortedWith(if (next == null) first else first.then(next))
+        return startsFirst(some.sortedWith(if (next == null) first else first.then(next)), words)
     }
+    /** In a searched list, the works where what was typed begins a word stand before those that only have it inside one; each part keeps its order. */
+    private fun startsFirst(l: List<Row>, words: List<String>): List<Row> { if (words.isEmpty() || l.all { it.placed.starts(words) }) return l; val (a, b) = l.partition { it.placed.starts(words) }; return a + b }
 
     fun copy(s: Rich, what: String) { side.copy(CslHand.plain(s), s.html()); chips.say("$what copied") }
     fun copy(s: String, what: String) { side.copy(s, null); chips.say("$what copied") }
@@ -1186,12 +1209,31 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         val r = try { ZoteroData.read(p, File(dir, "zotero-read")) { w -> ui.execute { if (!quiet && busy != null) busy = w } } }
             catch (e: ZoteroData.Unreadable) { failed(e.message.orEmpty()); return }
             catch (e: Throwable) { failed("Zotero's folder could not be read (${e.javaClass.simpleName}${e.message?.let { m -> ": $m" }.orEmpty()}). Nothing was changed, in Zotero or here."); return }
+        zoteroTake(r, p, quiet, sure = false)
+    }
+    /**
+     * A reading that holds next to nothing where the last one held a library (a new profile of Zotero's, the wrong folder, a Zotero emptied):
+     * nothing is changed until the person has said that this is the Zotero they mean. Asked by [zoteroAsk]; a reading nobody pressed for
+     * says so in a line and waits for "Read again".
+     */
+    class EmptyZotero internal constructor(internal val read: ZoteroData.Read, internal val place: ZoteroData.Place, val had: Int, val has: Int, val where: String)
+    var zoteroAsk by mutableStateOf<EmptyZotero?>(null)
+    fun zoteroSure(yes: Boolean) { val a = zoteroAsk ?: return; zoteroAsk = null; if (yes && !zoteroReading) { zoteroReading = true; zoteroAside.execute { ui.execute { busy = "Reading your Zotero library…" }; zoteroTake(a.read, a.place, quiet = false, sure = true) } } }
+    private fun zoteroTake(r: ZoteroData.Read, p: ZoteroData.Place, quiet: Boolean, sure: Boolean) {
+        fun failed(why: String) = ui.execute { zoteroReading = false; zoteroProblem = why; if (!quiet) { busy = null; problem = why } }
         work.execute {
             try {
                 val s = shelf ?: return@execute
+                val had = s.zoteroHad()
+                if (!sure && had >= 5 && r.works * 10 < had) {
+                    ui.execute { zoteroReading = false
+                        if (quiet) zoteroProblem = "Zotero's folder now has ${r.works} ${if (r.works == 1) "work" else "works"} where it had $had. Nothing was changed here. Press Read again to say whether it is the right Zotero."
+                        else { busy = null; zoteroAsk = EmptyZotero(r, p, had, r.works, p.dir.path) } }
+                    return@execute
+                }
                 lastBrought = r.gathered
                 val b = s.bringIn(r.gathered, now(), false, if (quiet) "" else into.takeIf { s.arrangement.folder(it) != null }.orEmpty())
-                val at = now(); val words = if (!b.news && r.works > 0) "Nothing new in Zotero since the last reading." else b.words(); val counted = r.counted()
+                val at = now(); val words = if (!b.news && r.works > 0) (if (b.keptYours > 0) "Nothing new was taken from Zotero. ${b.keptYours} kept as you changed ${if (b.keptYours == 1) "it" else "them"} here, where Zotero now says something else." else "Nothing new in Zotero since the last reading.") else b.words(); val counted = r.counted()
                 show {
                     if (!quiet) brought = b else if (b.news) chips.say("Zotero was read again: " + words.removeSuffix("."))
                     zoteroReadAt = at; zoteroSaid = words; zoteroLeft = b.left; zoteroYours = b.yours; zoteroDetails = b.details; zoteroCounted = counted

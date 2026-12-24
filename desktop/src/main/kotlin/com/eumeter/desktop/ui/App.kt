@@ -18,7 +18,6 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1506,7 +1505,7 @@ IconButton(
                                 )
                             }
 }
-                            DropdownMenu(
+                            com.eumeter.look.EuMenu(
                                 expanded = recentOpen,
                                 onDismissRequest = { recentOpen = false },
                             ) {

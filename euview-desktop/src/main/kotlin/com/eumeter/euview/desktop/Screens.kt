@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -225,7 +224,7 @@ private fun RecentRow(win: Win, r: DeskRecent, gone: Boolean, now: Long) {
         var menu by remember { mutableStateOf(false) }
         Box {
             IconButton(onClick = { menu = true }) { Icon(EuIcons.More, contentDescription = "More for ${r.name}", tint = muted) }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            com.eumeter.look.EuMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (!gone) {
                     com.eumeter.look.EuMenuItem(text = { EuLabel("Open") }, onClick = { menu = false; open() })
                     com.eumeter.look.EuMenuItem(text = { EuLabel("Open with…") }, onClick = { menu = false; win.askOpenWith(PathSource(f)) })

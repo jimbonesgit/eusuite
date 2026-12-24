@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
@@ -279,7 +278,7 @@ private fun TopBar(s: Studio, onHelper: () -> Unit, onSettings: () -> Unit) {
             var more by remember { mutableStateOf(false) }
             Box {
                 IconAct(Icons.Outlined.MoreVert, "More") { more = true }
-                DropdownMenu(more, { more = false }) {
+                com.eumeter.look.EuMenu(more, { more = false }) {
                     EuMenuItem({ Text("Open or start another song…") }, { more = false; s.close() })
                     EuMenuItem({ Text("Rename the song…") }, { more = false; naming = true })
                     if (p.loop != null) EuMenuItem({ Text("Loop the whole song") }, { more = false; s.setLoop(null); s.line = "Looping the whole song" })

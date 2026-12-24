@@ -41,7 +41,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll as hScrollModifier
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
@@ -1510,7 +1509,7 @@ fun LayoutGridScreen(
         // The gear's menu, anchored where the strip's gear is — top right.
         Box(Modifier.fillMaxWidth()) {
             Box(Modifier.align(Alignment.TopEnd)) {
-                DropdownMenu(expanded = layoutMenu, onDismissRequest = { layoutMenu = false }) {
+                com.eumeter.look.EuMenu(expanded = layoutMenu, onDismissRequest = { layoutMenu = false }) {
                     // THE FAMILY'S GEAR (docs/FAMILY_UI.md §6): quick settings
                     // first, the ways in that already lived here after them,
                     // "Open settings" last under its divider.

@@ -186,14 +186,16 @@ You keep using Zotero as before; this is the pilot beside it. Gone over again 20
    added, Date modified, Publisher, DOI, Tags, Notes, File. **Then by** in that menu is the second order, for works
    that stand level. Columns and order are the same in every folder, as in Zotero; "Own columns and order for …"
    in the same menu sets one folder apart. Rest the pointer on a title that is cut short and the whole of it shows.
-   In a small window with a work open beside the list, Publication steps aside for the title and is back when there
-   is room.
+   The title is always there: in a small window, or with a work open beside the list, the other columns leave
+   (the one added last first, then the paperclip, then the year; never the creator) and are back when there is room.
+   Try it with the window on half the screen.
    The two edges of the list (to the folders, to the open work) are dragged wider and narrower and stay where you
    put them. The paperclip column marks a work that has a file; a faint paperclip is a file Zotero has not
    downloaded onto this computer.
 4. One click selects a work and shows it on the right, at once. **Double click, or Enter, opens its PDF** in the
    program your computer opens PDFs with, straight from Zotero's storage; nothing is copied or changed. On the right:
-   **Open the PDF**, **Show in its folder**, and **Open in the browser** as the second way.
+   **Open the PDF** (reads it here, in eureferences), **Open outside** (your own program), **Show in its folder**,
+   and **Open in the browser** as the second way.
 5. Keys: arrows, Page Up/Down, Home/End move; type the first letters of a title to jump there; Shift+arrows or
    Shift+click select several (the right side then says "6 works selected" and what can be done with them); Ctrl+A
    all; Delete asks first; Ctrl+F goes to search; Escape closes a menu or a dialog if one is open, else lets a selection go, else closes the work. The

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -134,7 +133,7 @@ private fun EffectList(
             var adding by remember { mutableStateOf(false) }
             Box {
                 FilledTonalButton({ adding = true }, modifier = Modifier.height(30.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)) { EuLabel("Add an effect") }
-                DropdownMenu(adding, { adding = false }) {
+                com.eumeter.look.EuMenu(adding, { adding = false }) {
                     for (type in Effect.TYPES) {
                         val made = Effect.fresh(type) ?: continue
                         EuMenuItem({ Text("${title(made)}: ${says(type)}") }, { adding = false; onChange(list + made, true) })

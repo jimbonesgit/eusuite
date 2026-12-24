@@ -134,7 +134,7 @@ class HostileWalkTest {
             press("Expand all folders"); pump(); assertTrue("every folder that holds another is open", id("Thesis") in st.opened && id("Methods") in st.opened && st.opened.size > 10); press("Collapse all folders"); pump(); assertTrue(st.opened.isEmpty())
             // typed: found wherever it is, with where that is
             click(at("Find a folder").x, at("Find a folder").y); type("sediment cor"); pump(); snap("tree-3-find")
-            assertTrue(has("Sediment cores")); assertTrue("it says where it is: ${words().map { it.first }.filter { it.startsWith("in ") }}", has("in Thesis / Chapter 10 / Methods"))
+            assertTrue(has("Sediment cores")); assertTrue("it says where it is: ${words().map { it.first }.filter { it.startsWith("in ") }}", words().any { it.first.startsWith("in ") && it.first.endsWith("Methods") })
             press("Sediment cores"); pump(); assertEquals("Sediment cores", st.name(st.place))
             st.folderFind = ""; pump(); assertTrue("pressed in the search, it is seen in the tree afterwards", has("Sediment cores") && has("Methods"))
         }
@@ -157,7 +157,7 @@ class HostileWalkTest {
             pump(); findRow(T); assertTrue(has("Open the PDF"))
             press("Change"); pump(); snap("folders-1-ask")
             assertTrue(has("Find a folder")); assertTrue(has("It is in")); assertTrue(has("All folders"))
-            under("It is in", "Sediment cores"); under("Sediment cores", "All folders"); assertTrue("each says where it is", has("in Thesis / Chapter 10 / Methods"))
+            under("It is in", "Sediment cores"); under("Sediment cores", "All folders"); assertTrue("each says where it is", words().any { it.first.startsWith("in ") && it.first.endsWith("Methods") })
             type("zebra"); pump(); assertTrue(has("Zebra crossings")); assertFalse(has("All folders"))
             val before = st.row(st.rows.first { it.work.title == T }.id)!!.about.folders.size
             press("Zebra crossings", words().count { it.first == "Zebra crossings" } - 1); pump()
@@ -215,7 +215,7 @@ class HostileWalkTest {
             assertTrue(has("Folder renamed: “Chapter 2” is now “Chapter 2 renamed in Zotero”")); assertTrue(has("No longer in Zotero: Lindqvist, 2022, Silt and memory"))
             // the figures, to hold against Zotero's own
             assertTrue(st.zoteroCounted, st.zoteroCounted.startsWith("As Zotero counts them, without its trash: My Library: ")); assertTrue(st.zoteroCounted, st.zoteroCounted.contains("Group library “Estuary reading group”: 1"))
-            assertTrue(words().any { it.first.contains("As Zotero counts them") && it.first.contains("Here, All works (${st.rows.size}) is:") })
+            assertTrue(words().any { it.first.startsWith("As Zotero counts them") } && has("Here, All works is ${st.rows.size}:"))
             backs.back(); pump()
             assertTrue("the foot of the side list says what All works is made of", words().any { it.first.startsWith("My Library: ") } && words().any { it.first.startsWith("Group library “Estuary reading group”: ") })
             // the page of what Zotero no longer has

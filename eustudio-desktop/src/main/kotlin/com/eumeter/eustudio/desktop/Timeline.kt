@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -115,7 +114,7 @@ internal fun Timeline(s: Studio, modifier: Modifier = Modifier, go: (Part) -> Un
                 var deleting by remember { mutableStateOf(false) }
                 Box {
                     IconAct(Icons.Outlined.MoreVert, "More for this block") { more = true }
-                    DropdownMenu(more, { more = false }) {
+                    com.eumeter.look.EuMenu(more, { more = false }) {
                         EuMenuItem({ Text("New block after this track's last") }, { more = false; s.newPattern() })
                         if (blank) EuMenuItem({ Text("Repeat") }, { more = false; s.repeatPlacement(pl) })
                         EuMenuItem({ Text("Loop this block") }, { more = false; s.setLoop(LoopRange(pl.at, pl.at + p.lengthOf(pl))); if (!s.looping) s.toggleLoop(); s.line = "Looping $name" })

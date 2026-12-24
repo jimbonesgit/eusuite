@@ -259,7 +259,8 @@ internal fun ReaderScreen(store: Store, p: Page.Read, back: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         EuTopBar(r?.linked?.name ?: "Reading", back) {
             if (r != null) {
-                TextButton({ goTo = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { EuLabel("${r.page + 1} of ${r.count}") }
+                // (where the reading stands is no news: the text's own tone, as every figure that only says where one is)
+                TextButton({ goTo = true }, contentPadding = PaddingValues(horizontal = 8.dp), colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) { EuLabel("${r.page + 1} of ${r.count}") }
                 EuIconAction(EuIcons.Search, "Find in this file", { finding = !finding; if (!finding) r.search("") }, tooltip = tip(store))
                 EuIconAction(Icons.Outlined.FormatListBulleted, "Contents and marks", { panel = !panel }, tooltip = tip(store))
                 if (!store.side.phone) { EuIconAction(Icons.Outlined.Remove, "Smaller", { r.zoomBy(1 / 1.25f) }, tooltip = tip(store)); EuIconAction(EuIcons.Add, "Larger", { r.zoomBy(1.25f) }, tooltip = tip(store)) }
@@ -359,7 +360,9 @@ private fun PageBox(store: Store, r: Reading, i: Int, w: Int) {
             }
         }
         .pointerInput(i, tool, shape) { val pw = shape?.first ?: return@pointerInput; val k = size.width / pw; if (tool == Reading.Tool.SELECT) detectTapGestures(onDoubleTap = { r.word(i, it.x / k, it.y / k) }) { r.tap(i, it.x / k, it.y / k) } }) {
-        if (pic != null) Image(pic, "Page ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) else CircularProgressIndicator(Modifier.align(Alignment.Center).size(22.dp), strokeWidth = 2.dp)
+        if (pic != null) Image(pic, "Page ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) else LayoutRow(Modifier.align(Alignment.TopCenter).padding(top = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // (at the top of the page, where it is seen however tall the page is: the first file opened on a computer waits some seconds while the fonts on it are listed)
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF6B6B6B)); Text("Drawing the page…", color = Color(0xFF5A5A5A), style = MaterialTheme.typography.bodyMedium) }
         val marks = r.marks; val sel = r.selection; val hits = r.hits; val at = r.hitAt
         Canvas(Modifier.fillMaxSize()) {
             val (pw, ph) = shape ?: return@Canvas; val k = size.width / pw

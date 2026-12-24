@@ -77,6 +77,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -106,6 +107,7 @@ import com.eumeter.eureferences.Folder
 import com.eumeter.eureferences.Json
 import com.eumeter.eureferences.Note
 import com.eumeter.eureferences.Placed
+import com.eumeter.look.euFocusRing
 import com.eumeter.eureferences.Work
 import com.eumeter.look.EuConfirm
 import com.eumeter.look.EuGearMenu
@@ -217,7 +219,8 @@ internal fun LibraryScreen(store: Store, selection: EuSelection<String>, query: 
         LaunchedEffect(narrow) { onNarrow(narrow) }
         // nothing to arrange yet: the empty page alone, with its ways in
         val bare = store.ready && store.rows.isEmpty() && store.arrangement.folders.isEmpty() && store.arrangement.loose.isEmpty() && store.bin.isEmpty()
-        val go: (Place) -> Unit = { p -> store.place = p; onList(true); if (openId != null) close() }
+        // (a phone: what was typed to find a folder has done its work once one is pressed, and is not still filtering the first page on the way back)
+        val go: (Place) -> Unit = { p -> store.place = p; onList(true); if (openId != null) close(); if (narrow) store.folderFind = "" }
         val page: @Composable (Modifier, Boolean) -> Unit = { m, alone -> if (openRow != null) WorkPane(store, openRow, m, if (alone) close else null, open = open, close = close, ask = { ask = it }) }
         LaunchedEffect(openId) { if (openId != null) store.lastOpened = openId }
         // several picked: the pane says so and what can be done with them, never one stale work
@@ -227,20 +230,24 @@ internal fun LibraryScreen(store: Store, selection: EuSelection<String>, query: 
             narrow && openRow != null -> page(Modifier.fillMaxSize(), true)
             narrow && !listOpen && !bare && query.isBlank() -> Column(Modifier.fillMaxSize()) {
                 HomeBar(store, open, { ask = it }); Now(store, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                SearchField(query, { onQuery(it) }, "Search everything", Modifier.padding(horizontal = 16.dp).padding(top = 10.dp))
+                SearchField(query, { if (it.isNotBlank()) store.place = Place.All; onQuery(it) }, "Search everything", Modifier.padding(horizontal = 16.dp).padding(top = 10.dp))
                 Places(store, null, go, { ask = it }, open, drag, Modifier.fillMaxSize())
             }
             narrow -> Middle(store, selection, query, onQuery, openId, open, { ask = it }, drag, true, if (bare) null else { { if (selection.active) selection.clear() else { onQuery(""); onList(false) } } }, Modifier.fillMaxSize(), keys, search, listKeys)
             else -> LayoutRow(Modifier.fillMaxSize()) {
                 // the two edges are dragged, and stay where they were put; the list in the middle never gets narrower than it can be read
+                // (where room is short it is the open work that narrows, before the list: 420 dp holds a creator, a title and a year)
                 val side = (store.sideWidth.takeIf { it > 0f } ?: if (wide) 236f else 200f).coerceIn(140f, maxOf(140f, width * 0.4f))
-                val paneOn = roomy && (openRow != null || several)
-                val pane = (store.paneWidth.takeIf { it > 0f } ?: maxOf(300f, width * 0.34f)).coerceIn(240f, maxOf(240f, width - side - 260f))
+                // one work picked by the keyboard alone (Shift and an arrow) is that work, shown, and never a bar that says "1 selected" beside nothing
+                val oneRow = openRow ?: if (selection.size == 1) store.row(selection.keys.first()) else null
+                val paneOn = roomy && (oneRow != null || several)
+                val pane = (store.paneWidth.takeIf { it > 0f } ?: maxOf(300f, width * 0.34f)).coerceIn(240f, maxOf(240f, width - side - 420f))
                 if (!bare) { Places(store, place, go, { ask = it }, open, drag, Modifier.width(side.dp).fillMaxHeight()); Splitter(store) { by -> store.sideWidth = (side + by).coerceIn(140f, maxOf(140f, width * 0.4f)) } }
                 if (!roomy && openRow != null) page(Modifier.weight(1f).fillMaxHeight(), true)
                 else Middle(store, selection, query, onQuery, openId, open, { ask = it }, drag, false, null, Modifier.weight(1f).fillMaxHeight(), keys, search, listKeys)
-                if (paneOn) { Splitter(store) { by -> store.paneWidth = (pane - by).coerceIn(240f, maxOf(240f, width - side - 260f)) }
-                    if (several) SeveralPane(store, selection, Modifier.width(pane.dp).fillMaxHeight(), open) { ask = it } else page(Modifier.width(pane.dp).fillMaxHeight(), false) }
+                if (paneOn) { Splitter(store) { by -> store.paneWidth = (pane - by).coerceIn(240f, maxOf(240f, width - side - 420f)) }
+                    if (several) SeveralPane(store, selection, Modifier.width(pane.dp).fillMaxHeight(), open) { ask = it } else if (openRow != null) page(Modifier.width(pane.dp).fillMaxHeight(), false)
+                    else if (oneRow != null) WorkPane(store, oneRow, Modifier.width(pane.dp).fillMaxHeight(), null, open = open, close = { selection.clear() }, ask = { ask = it }) }
             }
         }
         if (drag.on) {
@@ -290,7 +297,7 @@ private fun SeveralPane(store: Store, selection: EuSelection<String>, modifier: 
                 TextButton({ ask(Ask.Export(ids, null)) }) { EuLabel("Export…") }
                 if (store.side.records.isNotEmpty() && ids.size <= 40) TextButton({ open(Page.Online(rows.map { it.id })) }) { EuLabel("Check online…") }
                 TextButton({ val best = rows.maxBy { it.item.csl.size }; store.merge(best.id, ids - best.id); selection.clear() }) { EuLabel("Merge into one") }
-                TextButton({ for (i in ids.take(40)) store.relate(i, ids.take(40).toSet()); selection.clear() }) { EuLabel("Mark as related") }
+                TextButton({ store.relateAll(ids.take(40)); selection.clear() }) { EuLabel("Mark as related") }
             }
             TextButton({ ask(Ask.Delete(ids)) }) { EuLabel("Delete…", color = MaterialTheme.colorScheme.error) }
             Quiet("Drag them onto a folder at the side to file them, or out of the window to put their entries into a text.")
@@ -363,6 +370,9 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
     // (only then: coming back to this page from another leaves the side list where it was)
     val finding = remember { booleanArrayOf(words.isNotEmpty()) }
     LaunchedEffect(words.isEmpty()) { if (words.isEmpty() && finding[0]) { androidx.compose.runtime.withFrameNanos { }; stopsNow.indexOf(currentNow).takeIf { it >= 0 }?.let { seeNow(it) } }; finding[0] = words.isNotEmpty() }
+    // gone to from a work's folder chip: the folder is brought into view here, once (its parents were opened by the store)
+    LaunchedEffect(store.showing, tree) { val f = store.showing ?: return@LaunchedEffect; val n = stopsNow.indexOf(Place.In(f)); if (n < 0) return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }; seeNow(n); store.showing = null }
     val pressed: (Place) -> Unit = { p -> runCatching { focus.requestFocus() }; go(p) }
     val onKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = fun(e: androidx.compose.ui.input.key.KeyEvent): Boolean {
         if (e.type != KeyEventType.KeyDown || store.side.phone || e.isCtrlPressed) return false
@@ -376,7 +386,7 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
             else -> false
         }
     }
-    Column(modifier) { Box(Modifier.weight(1f).focusRequester(focus).onKeyEvent(onKey).focusable()) {
+    Column(modifier) { Box(Modifier.weight(1f).euFocusRing().focusRequester(focus).onKeyEvent(onKey).focusable()) {
         LazyColumn(Modifier.fillMaxSize().testTag("side"), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
             items(views, key = { it.first.slot }) { (p, icon, n) -> View(store, p, icon, n?.takeIf { p != Place.Recent }, current, pressed) }
             item("folders") { Head("Folders") {
@@ -437,7 +447,8 @@ private fun ZoteroFoot(store: Store, open: (Page) -> Unit) {
         LayoutRow(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clickable(onClickLabel = "What the last reading of Zotero came to") { open(Page.BringIn) }) {
                 EuLabel(if (store.zoteroReading) "Reading Zotero…" else if (read) "Zotero read" else "Zotero is on this computer", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-                if (read && !store.zoteroReading) EuLabel(store.zoteroWhen(), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+                // (the day and the time whole, on two lines where the side is narrow)
+                if (read && !store.zoteroReading) Text(store.zoteroWhen(), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, maxLines = 2)
             }
             if (read) TextButton({ store.readZotero() }, Modifier.height(32.dp), enabled = !store.zoteroReading && store.busy == null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { EuLabel("Read again") }
             else TextButton({ open(Page.BringIn) }, Modifier.height(32.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { EuLabel("Bring it in…") }
@@ -463,7 +474,7 @@ private fun View(store: Store, p: Place, icon: ImageVector, count: Int?, current
         Icon(icon, null, Modifier.size(18.dp), tint = if (on) c.onSurface else c.onSurfaceVariant); Spacer(Modifier.width(10.dp))
         // (at the side the long name of the preprints' page is its first word; the page itself keeps the whole of it)
         EuLabel(if (p == Place.Versions) "Preprints" else store.name(p), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-        if (count != null && count > 0) Quiet("$count")
+        if (count != null && count > 0) { Spacer(Modifier.width(6.dp)); Quiet("$count") }
     }
 }
 
@@ -491,8 +502,9 @@ private fun FolderRow(store: Store, f: Folder, depth: Int, holds: Boolean, on: B
                 if (holds) Icon(if (f.id in store.opened) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight, if (f.id in store.opened) "Open" else "Closed", Modifier.size(18.dp), tint = c.onSurfaceVariant)
             }
             Icon(if (f.find != null) Icons.Outlined.ManageSearch else if (f.id in store.groups) Icons.Outlined.Groups else Icons.Outlined.Folder, if (f.id in store.groups) "A group library of Zotero's" else null, Modifier.size(18.dp), tint = if (on) c.onSurface else c.onSurfaceVariant); Spacer(Modifier.width(8.dp))
-            EuLabel(f.name, Modifier.weight(1f, fill = where.isNullOrEmpty()), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-            if (!where.isNullOrEmpty()) { Spacer(Modifier.width(8.dp)); EuLabel("in $where", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant) }
+            // found by a search: the name whole on a line of its own, and under it, quieter, where it is (the nearest folder kept when that is long)
+            if (where.isNullOrEmpty()) EuLabel(f.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
+            else Column(Modifier.weight(1f).padding(vertical = 3.dp)) { EuLabel(f.name, style = MaterialTheme.typography.bodyMedium, color = c.onSurface); FolderWhere(where) }
             store.counts[f.id]?.let { if (it > 0) { Spacer(Modifier.width(6.dp)); Quiet("$it") } }
             if (store.side.phone || on) EuIconAction(EuIcons.More, "What can be done with this folder", { menu = true }, Modifier.size(if (store.side.phone) 40.dp else 26.dp)) else Spacer(Modifier.width(8.dp))
         }
@@ -556,12 +568,12 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
                             if (ids.size <= 40) m("Cite with pages or other words…") { open(Page.Cite(shown.filter { it.id in ids }.map { it.id })) }
                             if (from != null && from.find == null) { m("Move to…") { ask(Ask.MoveTo(ids, from.id)) }; m("Take out of “${from.name}”") { store.unfile(ids, from.id); selection.clear() } }
                             if (ids.size > 1) m("Merge into one") { val best = shown.filter { it.id in ids }.maxBy { it.item.csl.size }; store.merge(best.id, ids - best.id); selection.clear() }
-                            if (ids.size > 1) m("Mark as related") { for (i in ids.take(40)) store.relate(i, ids.take(40).toSet()); selection.clear() }
+                            if (ids.size > 1) m("Mark as related") { store.relateAll(ids.take(40)); selection.clear() }
                             if (store.side.records.isNotEmpty() && ids.size <= 40) m("Check online…") { open(Page.Online(shown.filter { it.id in ids }.map { it.id })) }
                             m("Export…") { ask(Ask.Export(ids, null)) }
                         } }
                 }
-            } else HomeBar(store, open, ask, if (narrow || place != Place.All) store.name(place).ifEmpty { "All works" } else "eureferences", onBack)
+            } else HomeBar(store, open, ask, if (narrow || place != Place.All) store.heading(place).ifEmpty { "All works" } else "eureferences", onBack)
             store.damaged?.let { SelectionContainer { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } }
             Now(store, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             if (place == Place.Bin) { BinList(store); return@Column }
@@ -571,7 +583,9 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
             if (place == Place.Versions) { VersionsList(store, open); return@Column }
             if (place == Place.Gone) GoneHead(store, selection, shown, ask)
             if (place != Place.Doubles) {
-                SearchField(query, onQuery, if (place == Place.All) "Any word: names, titles, notes, tags" else "Search in “${store.name(place)}”", Modifier.padding(horizontal = 16.dp).padding(top = 10.dp).focusRequester(search))
+                SearchField(query, onQuery, if (place == Place.All) "Any word: names, titles, notes, tags" else "Search in “${store.name(place)}”", Modifier.padding(horizontal = 16.dp).padding(top = 10.dp).focusRequester(search).onFocusChanged { store.inSearch = it.hasFocus }
+                    // Down from the field goes to the list: the first work, or the one after where it stood
+                    .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown && listKeys?.value?.invoke(e) == true) { runCatching { keys.requestFocus() }; true } else false })
                 if (store.tags.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (t in store.tags) TagChip(store, t, true, onRemove = { store.tags = store.tags - t }) }
                 val all = store.held(place).size
                 if (store.deep && query.isNotBlank() && store.deepSaid.isNotEmpty()) Quiet(store.deepSaid, Modifier.padding(horizontal = 16.dp).padding(top = 6.dp))
@@ -638,7 +652,7 @@ private fun ColumnPick(store: Store, place: Place) = Box {
     EuIconAction(Icons.Outlined.ViewColumn, "Columns and order", { on = true }, Modifier.size(32.dp), tooltip = tip(store))
     EuMenu(on, { on = false; then = false }) {
         for (x in Col.entries) EuMenuItem(text = { EuLabel(x.label) }, enabled = x != Col.TITLE, trailingIcon = if (x in now) { { Icon(EuIcons.Done, "shown") } } else null,
-            onClick = { store.takeColumns(place, if (x in now) now - x else Col.entries.filter { c -> c == x || c in now }.let { all -> now.filter { it in all } + x }) })
+            onClick = { store.takeColumns(place, if (x in now) now - x else (now - Col.FILE) + x + now.filter { it == Col.FILE }) })
         HorizontalDivider()
         // works that stand level in the order: what they go by next
         val t = store.thenBy

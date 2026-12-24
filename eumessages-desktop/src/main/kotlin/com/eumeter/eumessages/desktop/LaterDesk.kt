@@ -21,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -205,7 +204,7 @@ internal fun PendingRows(store: Store, conv: Conv, canSend: Boolean, toBox: (Str
 @Composable
 internal fun SendLaterMenu(shown: Boolean, close: () -> Unit, canSend: Boolean, app: String, goAt: (Long) -> Unit) {
     var asking by remember { mutableStateOf(false) }
-    DropdownMenu(shown && !asking, onDismissRequest = close) {
+    com.eumeter.look.EuMenu(shown && !asking, onDismissRequest = close) {
         Text(LaterWords.SEND_LATER, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for ((label, t) in Moments.later()) EuMenuItem({ EuLabel("$label · ${momentShort(t)}", style = MaterialTheme.typography.bodyLarge) }, { close(); goAt(t) })
         EuMenuItem({ EuLabel(LaterWords.PICK, style = MaterialTheme.typography.bodyLarge) }, { asking = true })

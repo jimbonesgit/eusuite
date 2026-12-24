@@ -652,6 +652,66 @@ walk kept as a test (`HostileWalkTest`, desktop).
   "Take it back"; type-ahead brings the found row to the middle; the first page's sentences are no wider than a
   column of text; a sort press scrolls to the top without a second pass (`requestScrollToItem`).
 
+### The third look: what a second reader who knows Zotero found (2026-12-24)
+
+A second fresh reader went over the committed window (5,000 made-up works, a computer and a phone, the real window
+too). The sixteen things of the walk before held; he found seventeen more. All are mended, and held by
+`SecondWalkTest` (desktop) and `ShelfTest` (core).
+
+- **The title never gives way.** The table (`shared/Table.kt`) gives the title 160 dp at the least. Where room is
+  short the other columns first narrow a little (to seven tenths, never below their own heading), then leave: the one
+  added last first, then the file's mark, then the year. The creator and the title are never taken away, and no
+  column is drawn narrower than its heading. Beside an open work the list keeps 420 dp and the work's pane narrows
+  first. A column that is added stands before the file's mark.
+- **A folder found by typing** is read whole: its name on a line of its own, and under it where it is, cut from the
+  left so the nearest folder stays (`FolderWhere`), in the side list and in every folder dialog.
+- **A folder gone to from a work's chip** is shown: its parents open, it is lit and in view (`Store.showFolder`), and
+  a folder whose name another has too says where it is in the heading ("Methods, in Thesis / Chapter 10").
+- **The phone.** Back from a folder inside another is that other; the first page only from a folder at the top.
+  What is typed in "Search everything" looks in all works. A folder filter left typed is gone on the way back.
+- **A second reading says only what is true.** A folder Zotero no longer has that still holds something is "kept here
+  because it is not empty". A reading that finds no work is still a reading (`brought.json` carries `read`), so what
+  was Zotero's is listed as gone and the figures stay. **Before** that: when a reading holds less than a tenth of what
+  Zotero had here (a new profile, the wrong folder, a Zotero emptied), nothing is changed and the person is asked
+  "This Zotero has nothing in it. Is it the right one?" (`Store.zoteroAsk`); a reading nobody pressed for says so in
+  a line and waits. A field kept as the person changed it against Zotero's change is said in the sentence beside
+  "Read again", not "Nothing new".
+- **The keyboard.** Once Tab is pressed, what has the keyboard is marked plainly, every button, row and chip, until
+  the mouse is pressed again (eu-look `EuFocus.kt`, for every family window on a computer); a table or a list moved
+  through by arrows has a thin ring (`euFocusRing`). Down from the search field goes to the list. One work picked by
+  Shift and an arrow is shown as that work. Escape empties the search field being typed in before it closes the work.
+- **A note** opens with the caret in it (a phone's keyboard comes up), with its name and a placeholder.
+- **Every act leaves an Undo**: renaming a folder, moving it up or down, a note kept, changed or deleted, a file
+  linked, two works related (several at once is one act), a tag's colour, a field edited (`Shelf.keptChange`).
+- **Pickers** ("Related to", "Its preprint") put a title that starts with what was typed first, then titles that
+  have the words, then names.
+- **Search** finds inside words too ("rosion" finds "erosion"); works where what was typed begins a word stand first.
+  What stands in quotes is a phrase. A single letter must begin a word. Measured at 5,000 works: see the speeds below.
+- **"Open the PDF"** opens the reader here, as the file's row does; "Open outside" beside it is the person's own
+  program.
+- **A file that brought nothing says why**: empty, not BibTeX and at which line its entry is never closed, JSON that
+  is no library, no reference recognised (`Shelf.whyNothing`). A work that is in one file several times is "appeared
+  more than once in the file", not "the same as works you have".
+- **Smaller.** The figures on Bring in are a line each; counts at the side keep a gap from the name; a long list of
+  authors has "Fewer" at its top too; the Styles page shows a made-up article, book and chapter so two styles are
+  told apart; the pane's short title takes a second line when one is too short for it, and in a narrow pane Edit
+  and Delete stand in the menu.
+- **The page that looked blank.** The second reader's made-up PDF "drew a blank page". Seen in the real window
+  (2026-12-24): the first PDF opened in a new home waits about four seconds while the family's PDF reading lists the
+  computer's fonts (2,090 files there), and the mark that says so stood at the middle of the page, under the fold
+  of a page as wide as the window. It now stands at the top of the page with the words "Drawing the page…". The
+  page, find (after Enter) and the contents were then seen to work on that file.
+- **For the whole family (eu-look).** One scrollbar style (`desk/EuScrollbar.kt`: the tone half way between the text
+  and its ground, stronger under the pointer, seen on a white page too), used by eureferences, euview and eustudio; the focus mark above; a table's sorted
+  heading in the text's own tone (weight and arrow say it; amber is for news); Settings pages no wider than a
+  sentence is read at (720 dp) on a computer; every drop-down menu of eumeter's, eumessages', eustudio's, euview's
+  and euweather's desktop windows is the family's `EuMenu`, so Escape closes it first.
+- **The real window's walk.** `eureferences-desktop/tests/window_play.py` `walk()` was measured again on the
+  window as it stands (the tree closed at first, the pane's order, "Read again" at the foot) and presses "Open
+  outside" where it pressed "Show in its folder", which now opens the person's file manager. `CarryTest`'s one
+  failure in many runs was the test's own: sync settles two changes made in the same millisecond by the devices'
+  drawn ids, and its two keeps were sometimes that close; they now stand 8 ms apart.
+
 ### The library of our own (`Shelf`, `Arrangement`)
 
 `library.json` in one folder: CSL-JSON, each item whole as it came, our own

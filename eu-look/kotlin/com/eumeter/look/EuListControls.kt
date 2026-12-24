@@ -223,7 +223,7 @@ fun <K> EuSortButton(
 
 /**
  * A TABLE'S COLUMN HEADING: the key's word, and on the column the table is
- * sorted by the accent, semibold, and the arrow. A tap sorts by it
+ * sorted by semibold and the arrow, in the text's own tone. A tap sorts by it
  * ([EuSorts.pick]). The host lays the columns out (their widths are its own).
  *
  * A table with an order of its own passes [onClear] (and [sort] null while
@@ -241,7 +241,8 @@ fun <K> EuSortHead(
     onClear: (() -> Unit)? = null,
 ) {
     val active = sort != null && key.key == sort.key
-    val colour = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    // (the column a table is sorted by is told by its weight and its arrow, in the text's own tone: the accent is for news)
+    val colour = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier
             .clickable(role = Role.Button, onClickLabel = "Sort by ${key.label}") {

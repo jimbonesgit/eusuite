@@ -484,8 +484,8 @@ private fun ColumnScope.PdfReader(win: Win, ctl: PdfCtl, doc: PopplerDoc) {
                 }
             }
         }
-        VerticalScrollbar(rememberScrollbarAdapter(ctl.list), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
-        if (rowW > vw) HorizontalScrollbar(rememberScrollbarAdapter(ctl.sideways), Modifier.align(Alignment.BottomCenter).fillMaxWidth())
+        VerticalScrollbar(rememberScrollbarAdapter(ctl.list), Modifier.align(Alignment.CenterEnd).fillMaxHeight(), style = com.eumeter.look.desk.euScrollbarStyle())
+        if (rowW > vw) HorizontalScrollbar(rememberScrollbarAdapter(ctl.sideways), Modifier.align(Alignment.BottomCenter).fillMaxWidth(), style = com.eumeter.look.desk.euScrollbarStyle())
     }
     // (in full screen the pages are alone, as a picture is: the keys still work, and Esc or F11 brings the bar back)
     if (!win.full) { HorizontalDivider(); if (ctl.annotations.on) AnnotateBar(ctl.annotations); PdfBar(ctl) }

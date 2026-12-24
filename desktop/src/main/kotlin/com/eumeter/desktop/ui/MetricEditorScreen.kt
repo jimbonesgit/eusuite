@@ -33,7 +33,6 @@ import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -593,7 +592,7 @@ private fun MetricTypeFields(
                                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        DropdownMenu(
+                        com.eumeter.look.EuMenu(
                             expanded         = sliderScaleMenuOpen,
                             onDismissRequest = { sliderScaleMenuOpen = false },
                         ) {
@@ -1736,7 +1735,7 @@ private fun PeriodResetFields(
                                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        com.eumeter.look.EuMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             com.eumeter.look.EuMenuItem(
                                 text    = { EuLabel("No (default)") },
                                 onClick = { up { copy(resetValue = "false") }; menuOpen = false },

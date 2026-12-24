@@ -62,7 +62,8 @@ class WindowTest {
         assertTrue(s.rows.first { it.id == r.id }.item.edited)
         s.remove(setOf(r.id)); assertEquals(2, s.rows.size)
         s.fromText(bib); assertEquals(2, s.rows.size); assertEquals(1, s.brought!!.removedBefore)
-        s.chips.take(s.chips.notes.first { it.action != null }.id); assertEquals(3, s.rows.size)
+        // (the chip of the deleting: every act has one now, so it is found by what it says)
+        s.chips.take(s.chips.notes.first { it.action != null && it.text.startsWith("Moved to the bin") }.id); assertEquals(3, s.rows.size)
         s.takeStyle("modern-language-association")
         val again = store(); assertEquals(3, again.rows.size); assertEquals("The slow archive", again.rows.first { it.id == r.id }.work.title); assertEquals("modern-language-association", again.style.id)
     }
@@ -226,7 +227,9 @@ class WindowTest {
         val phone = object : Side by side { override val phone = true }
         Screen(Store(File(tmp.root, "phone"), phone, now, now, never), 400, 820, 2f).use {
             shot("30-phone-empty"); arranged(s); shot("31-phone-folders"); press("Chapter 1: the river"); shot("32-phone-list"); press("Mud: A short history"); shot("33-phone-work")
-            press("Edit"); shot("34-phone-edit"); assertTrue(backs.back()); pump(); assertTrue(backs.back()); pump(); assertTrue(backs.back()); pump(); assertTrue("back on the folders", has("Duplicates")); assertFalse(backs.back())
+            press("Edit"); shot("34-phone-edit"); assertTrue(backs.back()); pump(); assertTrue(backs.back()); pump(); assertTrue(backs.back()); pump()
+            // (a folder inside another: Back is first the folder it is in)
+            if (!has("Duplicates")) { assertTrue(backs.back()); pump() }; assertTrue("back on the folders", has("Duplicates")); assertFalse(backs.back())
             press("Add a work"); shot("35-phone-add"); assertTrue(backs.back()); pump(); press("Bring in a library or a reference"); shot("36-phone-bring")
         }
     }

@@ -476,7 +476,7 @@ fun MetricsScreen(
                                     contentDescription = "More",
                                 )
                             }
-                            androidx.compose.material3.DropdownMenu(
+                            com.eumeter.look.EuMenu(
                                 expanded = menu,
                                 onDismissRequest = { menu = false },
                             ) {

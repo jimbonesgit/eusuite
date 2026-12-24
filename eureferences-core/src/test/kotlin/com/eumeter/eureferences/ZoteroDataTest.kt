@@ -311,7 +311,7 @@ class ZoteroDataTest {
         s.arrange { a -> a.with(uri + "TANAKA18", a.of(uri + "TANAKA18").let { it.copy(folders = it.folders + arch) }) }
         sql("INSERT INTO deletedCollections VALUES (${z.collId.getValue("ARCH0001")}, '2026-12-24 00:00:00')")
         b = again()
-        assertEquals(1, b.foldersKept); assertEquals(0, b.foldersGone); assertTrue(b.words(), b.words().contains("1 folder no longer in Zotero, kept here because you put works in it"))
+        assertEquals(1, b.foldersKept); assertEquals(0, b.foldersGone); assertTrue(b.words(), b.words().contains("1 folder no longer in Zotero, kept here because it is not empty"))
         assertTrue(b.details.toString(), "Folder no longer in Zotero, kept here because it is not empty: “archive”" in b.details)
         assertTrue(arch in s.arrangement.of(uri + "TANAKA18").folders); quiet()
 

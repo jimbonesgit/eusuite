@@ -127,7 +127,10 @@ fun ReferencesApp(store: Store, backs: Backs) {
     }
     backs.Register(stack.isNotEmpty() || selection.active || query.isNotEmpty() || store.tags.isNotEmpty() || narrow && listOpen) {
         // (several picked beside the list: what is seen is the selection, so that goes first, not the work standing behind it)
-        if (selection.active && !narrow && stack.lastOrNull() is Page.Work) selection.clear() else if (stack.isNotEmpty()) back() else if (selection.active) selection.clear() else if (query.isNotEmpty()) query = "" else if (store.tags.isNotEmpty()) store.tags = emptySet() else listOpen = false
+        // (and the field being typed in is emptied before the work beside it is closed)
+        if (selection.active && !narrow && stack.lastOrNull() is Page.Work) selection.clear() else if (store.inSearch && query.isNotEmpty() && !narrow && stack.lastOrNull() is Page.Work) query = "" else if (stack.isNotEmpty()) back() else if (selection.active) selection.clear() else if (query.isNotEmpty()) query = "" else if (store.tags.isNotEmpty()) store.tags = emptySet()
+        // a phone, in a folder that is inside another: Back is the folder it is in; the first page only from a folder at the top
+        else { val up = (store.place as? Place.In)?.folder?.let { store.arrangement.folder(it)?.parent }.orEmpty(); if (narrow && listOpen && up.isNotEmpty() && store.arrangement.folder(up) != null) store.place = Place.In(up) else listOpen = false }
     }
     // a file dropped on the window: its page comes forward, but never over something half typed
     LaunchedEffect(store.docAsked) { if (store.docAsked > 0 && stack.lastOrNull() != Page.Document) { if (stack.lastOrNull().let { it is Page.Edit || it is Page.OwnStyle }) stack.add(stack.lastIndex, Page.Document) else stack.add(Page.Document) } }
@@ -139,6 +142,10 @@ fun ReferencesApp(store: Store, backs: Backs) {
     LaunchedEffect(store.ready) { if (store.ready) { store.lookPdfs(); if (store.lending) store.lendNow() } }
     LaunchedEffect(store.ready, store.carrying) { while (store.ready && store.carrying) { store.carryLook(); kotlinx.coroutines.delay(5000) } }
     LaunchedEffect(store.pdfWaiting) { while (store.pdfWaiting) { kotlinx.coroutines.delay(2000); store.lookPdfs() } }
+    store.zoteroAsk?.let { a ->
+        EuConfirm(if (a.has == 0) "This Zotero has nothing in it. Is it the right one?" else "This Zotero has only ${a.has} ${if (a.has == 1) "work" else "works"}. Is it the right one?", "Yes, read it", { store.zoteroSure(true) }, { store.zoteroSure(false) }, dismiss = "Change nothing",
+            text = "At the last reading Zotero had ${a.had} works that are here. The Zotero folder at ${a.where} now has ${a.has}. A new profile of Zotero's or another folder looks like this, and then nothing here should change: choose the right folder on Bring in. If it is the right one, reading it lists the works that are gone under “No longer in Zotero”. They stay here until you remove them.")
+    }
     store.pdfAsk?.let { f ->
         EuConfirm("Let eusync bring it?", "Let eusync bring it", { store.getPdf(f, agreed = true) }, { store.pdfAsk = null },
             text = "eureferences has no internet. eusync, which carries your record between your devices, brings “${f.name}” from where your computer put it, and only the PDFs you ask for. For that it is let into the folder where eureferences receives them. You are asked this once.")
@@ -299,7 +306,13 @@ private fun ZoteroPart(store: Store, free: Boolean) {
     if (read) SelectionContainer { Quiet("Last read ${store.zoteroWhen()}. ${store.zoteroSaid}") }
     if (read && store.brought == null) Changed(store.zoteroDetails)
     // the figures, to hold against Zotero's own: there, click a library, click into the list of items and press Ctrl+A, and Zotero says how many are selected
-    if (read && store.zoteroCounted.isNotEmpty()) SelectionContainer { Quiet(store.zoteroCounted + " Here, All works (${store.rows.size}) is: " + store.zoteroHere.joinToString(", ") { (what, n) -> "$n of $what" } + ". Items and files on their own are works here; notes on their own are under “Notes on their own” (${store.arrangement.loose.size}).") }
+    // the figures to hold against Zotero's own, a line each: what Zotero counts, then what "All works" here is made of
+    if (read && store.zoteroCounted.isNotEmpty()) SelectionContainer { Column {
+        val (head, each) = store.zoteroCounted.removeSuffix(".").split(": ", limit = 2).let { it[0] to it.getOrElse(1) { "" }.split("; ").filter { x -> x.isNotBlank() } }
+        Quiet("$head:"); for (l in each) Quiet("    $l")
+        Quiet("Here, All works is ${store.rows.size}:"); for ((what, n) in store.zoteroHere) Quiet("    " + (if (what == "Not in Zotero") "Not in Zotero (typed here, or from a file)" else what) + ": $n")
+        Quiet("Items and files on their own are works here. Notes on their own are under “Notes on their own” (${store.arrangement.loose.size}).")
+    } }
     store.zoteroProblem?.takeIf { it != store.problem }?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) } }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton({ store.readZotero() }, enabled = free && p?.there == true && !store.zoteroReading) { EuLabel(if (read) "Read Zotero again" else "Read my Zotero library") }
