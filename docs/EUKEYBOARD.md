@@ -1914,7 +1914,7 @@ goes there and the marker turns amber on it; ABC goes back to the letters.
 language is in the app. None is: HeliBoard's emoji dictionaries (names in English, French and others) are files
 of its dictionaries repository, they are not in the APK, and fetching them is Jim's to say (§12 style: one fetch
 on the computer, checked, then inside the app; the keyboard itself never fetches). Until then there is no
-search. *A back arrow at the top, the bottom row hiding while the list moves, a skin tone remembered per emoji*:
+search. (Jim said yes on 24 December and the search is there: §22.) *A back arrow at the top, the bottom row hiding while the list moves, a skin tone remembered per emoji*:
 not built. The text emoticons (the last category) stood on top of one another eight across, in HeliBoard's
 own page as in ours: mended in §21.4.
 
@@ -1985,7 +1985,8 @@ one-handed and floating one slip of the thumb away; the first-start crash (§15.
 
 Left, most felt first:
 1. *The first show after the keyboard's process starts takes a second or more* (on the emulator, two and over).
-   HeliBoard's start plus our word lists; not measured on a phone.
+   HeliBoard's start plus our word lists; not measured on a phone. Read again in §22.5: nothing of ours
+   is on the main thread there.
 2. *Japanese: letters typed before Mozc has loaded go in as Latin letters* (seen once, debug build, emulator
    short of memory). Mended: §21.3.
 3. *Languages & Layouts is one list of every language by name*, the ones switched on first only after the page
@@ -2230,3 +2231,111 @@ morning: top 1475 → 1457, keys unmoved; "hello there" tapped, "good morning wo
 **Not tried, still:** a real phone, the Galaxy A54, One UI; a tablet; two real devices carrying the mistakes;
 the switch seen to stop a correction the keyboard was making by its own rule (the store's test stands for it;
 on the emulator the pair was already held by the taking back).
+
+## 22. Emoji searched by name, and what Jim decided (2026-12-24)
+
+### 22.1 Decided
+
+Jim, 24 December, as passed on by the session that leads this work: yes to HeliBoard's English and French emoji
+dictionaries, downloaded once; and the four recommendations of §20 and §21 stand: on the Japanese 12 keys the top
+left key stays the language key; the mistakes travel under the one "Carry with eusync" switch; holding a word and
+sliding along the strip does not pick from the further suggestions; a rōmaji sentence gets no capital by itself.
+They are rows K1 to K5 of `docs/FOR_JIM_DECISIONS.md`. Anything else from the network needs his word again.
+
+### 22.2 What was fetched, once
+
+On 2026-12-24, with `curl -A "curl"` and nothing of Jim's in the request, from HeliBoard's own public
+dictionaries source:
+
+| File | Address | Bytes | SHA-256 |
+|---|---|---|---|
+| `emoji_en.dict` | `https://codeberg.org/Helium314/aosp-dictionaries/raw/branch/main/emoji_cldr_signal_dictionaries/emoji_en.dict` | 281,398 | `4102dd0cbed74fd1f81f69ce99ec07e6c474f257501f8273338cfb2725fd85c4` |
+| `emoji_fr.dict` | `https://codeberg.org/Helium314/aosp-dictionaries/raw/branch/main/emoji_cldr_signal_dictionaries/emoji_fr.dict` | 332,844 | `5a815de12d1751968b52e9f6f102944ecd171da6bc2974db40479a2cb3c6bece` |
+
+Each begins with the dictionary magic `9BC13AFE` and names itself `emoji:en` and `emoji:fr`; the source's table
+dates them 2026-09-22 with 9,065 and 10,533 words. Two more requests went to the same source, to read what
+licence the files are under: one for a README in that folder (answered 404) and one for the repository's top
+`README.md` (76,446 bytes, read and not kept). Nothing else was asked of any network.
+
+They live beside the repo in `../eukeyboard-emoji-dict`, as the swipe model and Mozc do, and are not committed.
+`fetch.sh --emoji` is how they came and holds the address and both sums, so a machine without them can fetch the
+same two files again on Jim's word; no build fetches. `android/apply.py` lays them into the app's
+`assets/dicts/` only if both are there and both match the sums (`EMOJI_SHA256`), and `tests/apk_test.py` reads
+the built APK: emoji dictionaries inside must be exactly these two with these sums and their notice, and a
+release without them fails. (`eukeyboard/CLAUDE.md` does not name `--emoji` yet beside `--model` and `--mozc`:
+that file is Jim's to change.)
+
+### 22.3 Their licence
+
+The source states the emoji dictionaries are under "UNICODE LICENSE V3 (CLDR) and AGPL-3.0 (Signal)": the names
+come from Unicode's CLDR and from Signal's search words. GPL-3.0 §13 allows a GPL-3.0 work (HeliBoard, and so
+eukeyboard) to be combined and conveyed with a work under AGPL-3.0; the two files stay under their own licences.
+The notice is `android/emoji/LICENSE-emoji-names.txt` (what the files are, where from, the Unicode License V3 and
+the whole AGPL-3.0), laid into the app as `assets/euemoji/LICENSE-emoji-names.txt` and shown in the settings under
+"Licences of the parts" as "Emoji names for search (Unicode CLDR, Signal)". The Unicode notice's text was copied from a
+copy already on this machine; its copyright line reads 2020 to 2023. **For Jim to know:** this is the first
+AGPL-3.0 part inside a family app. It changes nothing for a keyboard with no network (the AGPL's extra clause is
+about serving users over a network), and the source of everything is public already.
+
+### 22.4 How the search works
+
+HeliBoard already had it, waiting for a dictionary: a search field at the left of the emoji page's row of icons,
+shown only when a dictionary of emoji names is in the app. A press opens HeliBoard's search: a field, results as
+each letter is typed, a press on one writes it and returns; a hold shows its skin tones where it has them. Ours:
+
+- The dictionary HeliBoard takes out of the app's own files is named `emoji.dict`; HeliBoard only recognised
+  one a person had added (`emoji_user.dict`), because it ships none itself. Two named edits
+  (`android/edits_emoji.py`) make both count: the search finds it, and with "Suggest emojis" off it is left
+  out of typing.
+- The names are searched in the language being typed. A language with no names of its own (Japanese
+  here) searches the first enabled language that has them, instead of having no search (a named edit in
+  `EmojiSearchActivity.kt`).
+- The recent ones are untouched: an emoji written from the search joins them as any other.
+
+- HeliBoard kept the letters of the last search for the next one. A search that wrote its emoji now starts
+  empty the next time, as in Gboard; one left without choosing keeps its letters (a named edit).
+
+Beside Gboard: the look is close (the results in two rows, the field under them, the letters under that). What
+differs: it is a screen of its own named "Search emoji" over the lower part of the app, with an arrow and Back to
+leave it, where Gboard's stays inside the keyboard; the keyboard under the field is in the language whose names
+are searched (in German here it turned English for the search and German again after); text emoticons are not
+searched; English and French are the only names inside. The emoji page's bottom row also has HeliBoard's search
+key, which opens the same.
+
+With the names in the app, HeliBoard's own "Suggest emojis" and "Inline emoji search" (Text correction, both on as they always were) now has
+something to offer: a word that names an emoji can bring the emoji into the strip, and a colon before a word offers only emoji.
+
+### 22.5 Three rough spots left by the last walk
+
+- *The notice squeezing the suggestions*: "Kept: …" or "Forgotten: …" with Undo used to stand beside three
+  suggestions cut to stubs. While the notice shows, the strip keeps at most one word, whole (`EuStrip.note`).
+- *The two long emoticons drawn tiny*: an emoticon longer than seven characters takes half the row, two across
+  (`edits_emoji.py`).
+- *The first show after the keyboard's process starts*: read through, everything of ours at start runs off the
+  main thread (the word lists, the swipe model at low priority, the mistakes). Timed on the emulator, release
+  build, from the tap on a field to the keyboard's window being visible (polled, so to the nearest tenth): ours
+  about 1.2 s with its process just ended (1252 and 1169 ms) and 0.1 to 0.2 s once running; Gboard on the same
+  emulator 0.9 s and 0.2 s. The two seconds of §18 were a debug build. What remains is HeliBoard's own start;
+  left.
+
+### 22.6 Seen on the emulator (release build, 1080 x 2340, no network), and what was not
+
+- The emoji page has "Search" at the left of the icons. Pressed: `piz` typed, the pizza stands first of two rows
+  of results as the letters go in; pressed, it is written in the field and the page is back with "Recents" first
+  and the pizza in it.
+- French switched on and chosen: `fromage` finds the cheese (second, after the goat). German switched on and
+  chosen (no names of its own): `cheese` finds it by the English names.
+- Typing `pizza` in a field: the strip offers piazza, pizzas and the pizza emoji.
+- "Licences of the parts" lists "Emoji names for search (Unicode CLDR, Signal)"; Show opens the notice.
+- "Kept: zorbly" with Undo stands alone in the strip, nothing cut short; the suggestions are back with the next
+  letter. The two long emoticons fill the last row two across, whole (these two on the debug build before).
+- On the last build: after the pizza was chosen, the search opened again is empty. (The build before it, walked
+  for the lines above, still showed `piz`.) A stray scripted tap once opened the emulator's shop on its sign-in
+  page; it was closed, nothing was signed into, and the emulator has no network.
+
+`build.sh --release` on the last source: every named edit found, the layer's JVM tests passed, "apk good: no
+network permission …", `check-artifacts.py` exit 0; the APK holds the two dictionaries and their notice.
+
+**Not tried:** a real phone, the Galaxy A54, One UI; Japanese with the search (a release build has no Mozc for
+the emulator's processor; German stood in for "a language with no names"); "Forgotten" with a word beside it
+(the same code as "Kept", which was seen); "Suggest emojis" switched off; a hold for skin tones in the results.

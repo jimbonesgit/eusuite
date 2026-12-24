@@ -211,6 +211,18 @@ object EuStrip {
         press.paint.isUnderlineText = true
         line.addView(text); line.addView(press)
         row.addView(line, 0)
+        // beside the line there is room for one word, not three stubs ("Zo", "z…", "so": seen on the emulator): the
+        // first suggestion stays, which HeliBoard puts in the middle, and takes the room. The others are back at
+        // the next redraw, when HeliBoard lays the row again from nothing.
+        runCatching {
+            val rest = (1 until row.childCount).map { row.getChildAt(it) }
+            val words = rest.filterIsInstance<TextView>().filter { it.visibility == android.view.View.VISIBLE && !it.text.isNullOrEmpty() }
+            if (words.size > 1) {
+                val keep = words[words.size / 2]
+                for (v in rest) if (v !== keep) row.removeView(v)
+                keep.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            }
+        }
         // gone by itself when its time is up, if nothing has redrawn the strip meanwhile
         line.postDelayed({ if (line.parent === row && !live()) { row.removeView(line); runCatching { strip.euRest() } } }, ms + 200)
     }

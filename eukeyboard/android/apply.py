@@ -36,6 +36,14 @@ SWIPE_ENGINE = "plugin/app/src/main/cpp/engine"
 # The engine's model (huggingface.co/youcoded/swipe-typing, MIT, trained on FUTO's MIT swipe data): laid only when
 # fetch.sh --model put it beside the repo and it is this very file.
 MODEL_SHA256 = "941272a7017229a73e07d1c0bd766757e739174db3a42fb622c26256b8c46110"
+# The names emoji are searched by, English and French: HeliBoard's own emoji dictionaries, from its dictionaries
+# source (codeberg.org/Helium314/aosp-dictionaries, emoji_cldr_signal_dictionaries; Unicode License V3 for CLDR's
+# names and AGPL-3.0 for Signal's), fetched once by fetch.sh --emoji (Jim, 2026-12-24). Laid only when both files
+# are beside the repo and are these very files, with their notice (android/emoji/LICENSE-emoji-names.txt).
+EMOJI_SHA256 = {
+    "emoji_en.dict": "4102dd0cbed74fd1f81f69ce99ec07e6c474f257501f8273338cfb2725fd85c4",   # 281,398 bytes
+    "emoji_fr.dict": "5a815de12d1751968b52e9f6f102944ecd171da6bc2974db40479a2cb3c6bece",   # 332,844 bytes
+}
 # Mozc (github.com/google/mozc, BSD-3-Clause), the Japanese converter: built beside the repo by mozc-build.sh from
 # this commit (2026-12-21), never in the HeliBoard tree.
 MOZC_PIN = "09af99ec7bc6626a9b48a04a10cdf97f35b5ac1e"
@@ -999,6 +1007,25 @@ def main(src, swipe, model_dir, mozc_out, release):
         print(f"  · swipe engine laid ({n} files at {SWIPE_PIN[:10]}) WITH its model")
     else:
         print(f"  · swipe engine laid ({n} files at {SWIPE_PIN[:10]}), NO MODEL: this build swipes by shape alone (eukeyboard/fetch.sh --model)")
+
+    # ── the names emoji are searched by, with their notice: both files or neither ──
+    emoji_dir = os.environ.get("EUKEYBOARD_EMOJI_DICT", os.path.join(beside, "eukeyboard-emoji-dict"))
+    have = [f for f in EMOJI_SHA256 if os.path.isfile(os.path.join(emoji_dir, f))]
+    if have and len(have) != len(EMOJI_SHA256):
+        stop(f"{emoji_dir} holds {have} and not the other emoji dictionary. Run eukeyboard/fetch.sh --emoji, or remove it.")
+    if have:
+        for f, want in EMOJI_SHA256.items():
+            if hashlib.sha256(open(os.path.join(emoji_dir, f), "rb").read()).hexdigest() != want:
+                stop(f"{os.path.join(emoji_dir, f)} is not the pinned file (its SHA-256 differs). Remove it, or run eukeyboard/fetch.sh --emoji.")
+            if os.path.exists(os.path.join(src, "app", "src", "main", "assets", "dicts", f)):
+                stop(f"HeliBoard now carries its own {f}. Read docs/EUKEYBOARD.md §22 before laying ours over it.")
+            shutil.copyfile(os.path.join(emoji_dir, f), os.path.join(src, "app", "src", "main", "assets", "dicts", f))
+        ea = os.path.join(src, "app", "src", "main", "assets", "euemoji")
+        os.makedirs(ea, exist_ok=True)
+        shutil.copyfile(os.path.join(here, "emoji", "LICENSE-emoji-names.txt"), os.path.join(ea, "LICENSE-emoji-names.txt"))
+        print("  · emoji names laid (English, French) with their notice: emoji can be searched")
+    else:
+        print("  · NO emoji names: this build has no emoji search (eukeyboard/fetch.sh --emoji)")
 
     # ── Mozc's library, its dictionary and their licences, when mozc-build.sh made them from the pinned commit ──
     # Laid whole or not at all: a build with the library and no dictionary, or either without its licence, stops.

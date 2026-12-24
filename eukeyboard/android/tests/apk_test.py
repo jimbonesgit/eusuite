@@ -116,6 +116,22 @@ def main(apk):
         if not pin or got_model != pin.group(1): bad.append("the swipe model in the APK is not the pinned file (apply.py MODEL_SHA256)")
     elif os.environ.get("EUKEYBOARD_NEEDS_MODEL"):
         bad.append("no swipe model in a release build: run eukeyboard/fetch.sh --model first")
+    # the names emoji are searched by: the two pinned files with their notice, or none. A release must have them.
+    emoji = sorted(n for n in names if n.startswith("assets/dicts/emoji_"))
+    if emoji:
+        text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "apply.py"), encoding="utf-8").read()
+        pins = dict(re.findall(r'^    "(emoji_[a-z]+\.dict)": "([0-9a-f]{64})",', text, re.M))
+        if emoji != sorted("assets/dicts/" + f for f in pins): bad.append(f"the emoji dictionaries in the APK are {emoji}, not the pinned two")
+        with zipfile.ZipFile(apk) as z:
+            for n in emoji:
+                if hashlib.sha256(z.read(n)).hexdigest() != pins.get(os.path.basename(n)): bad.append(f"{n} is not the pinned file (apply.py EMOJI_SHA256)")
+            if "assets/euemoji/LICENSE-emoji-names.txt" not in names: bad.append("the emoji dictionaries are in the APK without their notice")
+            else:
+                notice = z.read("assets/euemoji/LICENSE-emoji-names.txt").decode("utf-8", "replace")
+                for word in ("UNICODE LICENSE V3", "GNU AFFERO GENERAL PUBLIC LICENSE"):
+                    if word not in notice: bad.append(f"the emoji names' notice lacks {word}")
+    elif os.environ.get("EUKEYBOARD_NEEDS_MODEL"):
+        bad.append("no emoji names in a release build: run eukeyboard/fetch.sh --emoji first")
     # Japanese: the two keyboards are always there; Mozc is there whole or not at all. Whole is its library for both
     # kinds of processor phones have, its dictionary, the class it ties itself to, and every licence it comes under.
     for need in ("assets/layouts/main/japanese_12.json", "assets/layouts/functional/functional_keys_japanese_12.json"):

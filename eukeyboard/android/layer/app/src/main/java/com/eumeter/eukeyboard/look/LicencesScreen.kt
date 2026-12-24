@@ -34,8 +34,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * THE LICENCES OF THE PARTS, shown from the very files the APK carries (assets/euswipe, assets/mozc): the swipe
- * engine and the data its model was trained on, Mozc, its dictionary, and what Mozc itself is built on. HeliBoard's
+ * THE LICENCES OF THE PARTS, shown from the very files the APK carries (assets/euswipe, assets/euemoji, assets/mozc): the swipe
+ * engine and the data its model was trained on, the names emoji are searched by, Mozc, its dictionary, and what Mozc itself is built on. HeliBoard's
  * own licence (the GPL, version 3) is the entry above this one in About. A part that is not in this build (no
  * model, no Mozc) is not listed. Every text can be selected and copied; the long ones open on a press.
  */
@@ -45,6 +45,7 @@ fun LicencesScreen(onClickBack: () -> Unit) {
     val parts = listOf(
         R.string.eu_licences_swipe to "euswipe/LICENSE-swipe-engine.txt",
         R.string.eu_licences_swipe_data to "euswipe/FUTO-SWIPE-DATA-LICENSE.txt",
+        R.string.eu_licences_emoji to "euemoji/LICENSE-emoji-names.txt",
         R.string.eu_licences_mozc to "mozc/LICENSE-mozc.txt",
         R.string.eu_licences_mozc_dictionary to "mozc/LICENSE-mozc-dictionary.txt",
         R.string.eu_licences_mozc_credits to "mozc/CREDITS-mozc.txt",

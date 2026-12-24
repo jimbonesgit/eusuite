@@ -92,13 +92,15 @@ def edits(edit, must, read, J, R):
     # ── the text emoticons (":-)", the last category) stood on top of one another: eight across, each drawn at the
     # size of an emoji, in a grid that gives every key one cell whatever its width (the grid is laid from the
     # recents template, so a wider key in the parser changed nothing). A key two cells wide now takes two cells,
-    # in the list, on HeliBoard's page and among the recent ones alike: emoticons stand four across, and a label
+    # in the list, on HeliBoard's page and among the recent ones alike: emoticons stand four across, the three long
+    # ones (over seven signs) two across so that they are not drawn tiny, and a label
     # still too wide for its key is drawn smaller (HeliBoard's own flag). The file itself had three emoticons cut
     # into nine pieces and two written with the escapes of an older format, shown as typed: put right.
     P = J + "keyboard/internal/keyboard_parser/EmojiParser.kt"
     edit(P, "a text emoticon's key is two emoji wide",
          "            keyParams.mAbsoluteWidth = keyWidth\n",
-         "            keyParams.mAbsoluteWidth = if (params.mId.element == KeyboardElement.EMOJI_EMOTICONS) keyWidth * 2 else keyWidth // eukeyboard\n")
+         "            keyParams.mAbsoluteWidth = if (params.mId.element != KeyboardElement.EMOJI_EMOTICONS) keyWidth // eukeyboard\n"
+         "                else if (emoji.codePointCount(0, emoji.length) > 7) keyWidth * 4 else keyWidth * 2 // a long one takes half the row\n")
     edit(P, "a text emoticon's label is made smaller to fit its key",
          "            Key.LABEL_FLAGS_FONT_NORMAL,\n            params\n",
          "            if (params.mId.element == KeyboardElement.EMOJI_EMOTICONS) Key.LABEL_FLAGS_FONT_NORMAL or Key.LABEL_FLAGS_AUTO_SCALE // eukeyboard\n"
@@ -145,3 +147,32 @@ def edits(edit, must, read, J, R):
     edit("app/src/main/assets/emoji/EMOTICONS.txt", "the text emoticons are whole, and written as they are typed",
          ":\\'(\n:-\\\\\nO:-)\n:-[\n(╯°\n□°）\n╯︵\n┻━┻\n¯\\\\_\n(ツ)\n_/¯\n┬─┬\n︵ /(\n.□.\\\\",
          ":'(\n:-\\\nO:-)\n:-[\n(╯°□°）╯︵ ┻━┻\n¯\\_(ツ)_/¯\n┬─┬ ︵ /(.□.\\)")
+
+    # ── emoji search in a language without names of its own (Japanese here) uses the first language that has them,
+    # in the person's order, instead of opening and closing at once ──
+    A = J + "keyboard/emoji/EmojiSearchActivity.kt"
+    edit(A, "emoji search falls back to the first language that has emoji names",
+         "            val locale = RichInputMethodManager.getInstance().currentSubtype.locale\n"
+         "            if (dictionaryFacilitator?.isForLocale(locale) != true) {\n",
+         "            val euNow = RichInputMethodManager.getInstance().currentSubtype.locale\n"
+         "            val locale = if (DictionaryInfoUtils.getCachedDictForLocaleAndType(euNow, Dictionary.TYPE_EMOJI, context) != null) euNow // eukeyboard\n"
+         "                else DictionaryInfoUtils.getLocalesWithEmojiDicts(context).firstOrNull() ?: euNow\n"
+         "            if (dictionaryFacilitator?.isForLocale(locale) != true) {\n")
+
+    # ── a dictionary HeliBoard takes out of the app's own files is named "emoji.dict", one a person added
+    # "emoji_user.dict"; HeliBoard looked for the type before the "_" and so never saw the first kind (it ships no
+    # emoji dictionary of its own). Both are an emoji dictionary: the search finds it, and "Suggest emojis" off
+    # leaves it out of typing. Seen on the emulator: the file was there and the search field was not. ──
+    edit(J + "latin/utils/DictionaryInfoUtils.kt", "an emoji dictionary from the app's own files is found too",
+         '        getCachedDictsForLocale(locale, context).firstOrNull { it.name.substringBefore("_") == type }\n',
+         '        getCachedDictsForLocale(locale, context).firstOrNull { it.name.substringBefore("_").substringBefore(".") == type } // eukeyboard\n')
+    edit(J + "latin/dictionary/DictionaryFactory.kt", "with emoji suggestions off, the app's own emoji dictionary is left out of typing too",
+         '        if (!useEmojiDict) cachedDicts = cachedDicts.filter { it.name.substringBefore("_") != Dictionary.TYPE_EMOJI }.toTypedArray()\n',
+         '        if (!useEmojiDict) cachedDicts = cachedDicts.filter { it.name.substringBefore("_").substringBefore(".") != Dictionary.TYPE_EMOJI }.toTypedArray() // eukeyboard\n')
+
+    # ── HeliBoard keeps the letters of the last search for the next one. Once a search has written its emoji it is
+    # done: the next starts empty, as in Gboard. A search left without choosing keeps its letters. ──
+    edit(J + "keyboard/emoji/EmojiSearchActivity.kt", "a search that wrote its emoji starts empty the next time",
+         '            RecentEmojis.add(emoji)\n        }\n        sendBroadcast(intent)\n',
+         '            RecentEmojis.add(emoji)\n            searchText = "" // eukeyboard\n        }\n        sendBroadcast(intent)\n')
+

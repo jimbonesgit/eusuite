@@ -382,6 +382,16 @@ you did so i can correct small things") the ordinary ones are built on my best r
 | M9 | eumail on the computer: "Spam of every account together" (the folder list's ⋯ menu) holds the folders a server or Thunderbird marks as spam. A folder that is spam only by its name is not in it (it is under its account, quiet). Mark such a folder as the account's spam folder, so it is in there too? | **Answered by default, 2026/12/23:** no; marking it also makes Thunderbird move mail it judges junk into it. Say so if you want it. |
 | M10 | eumail: a colour you chose for an account can be too dark to see on the dark ground (#123456 on the phone's drawer was all but invisible), or too light on a light one. Draw it adjusted so it can be seen, and leave what you chose as you chose it? | **Answered by default, 2026/12/23:** yes, on the phone and the computer alike. It is drawn nearer the light (or the dark) only as far as it takes to stand out 3 to 1; the account keeps the colour exactly as chosen and its settings show that one. A colour that can already be seen is drawn untouched. Say so if a chosen colour should always be drawn exactly. |
 
+### eukeyboard (`docs/EUKEYBOARD.md` §19 to §22)
+
+| # | Question | If you say nothing |
+|---|---|---|
+| K1 | On the Japanese 12 keys, the top left key: language (ours) or undo (Gboard's)? | **Decided 24 Dec:** it stays the language key. |
+| K2 | Do the mistakes you often correct travel under the same "Carry with eusync" switch as your words? | **Decided 24 Dec:** yes, one switch. |
+| K3 | Holding a word and sliding along the strip no longer picks from the further suggestions; only sliding up into them does. | **Decided 24 Dec:** kept. |
+| K4 | A rōmaji sentence never starts with a capital by itself; shift still gives one. | **Decided 24 Dec:** kept. |
+| K5 | Emoji search needs HeliBoard's English and French emoji dictionaries, which are not in the app. Download them? | **Decided 24 Dec:** yes, once (fetched and pinned the same day; Unicode License V3 and AGPL-3.0, their notice is in the app; `docs/EUKEYBOARD.md` §22). Anything else from the network needs your word again. |
+
 ### The family as a whole
 
 | # | Question | If you say nothing |
