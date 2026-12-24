@@ -163,7 +163,7 @@ private fun StyleRow(store: Store, s: StyleAbout, /** Its kind stands above it a
         }
         Box {
             EuIconAction(EuIcons.More, "More for ${s.title}", { open = true }, tooltip = tip(store))
-            androidx.compose.material3.DropdownMenu(open, { open = false }) {
+            com.eumeter.look.EuMenu(open, { open = false }) {
                 @Composable fun m(t: String, act: () -> Unit) = EuMenuItem(text = { EuLabel(t) }, onClick = { open = false; act() })
                 if (s.where == "mine") m("Change it") { change(true) }
                 m("Make one of my own from it") { change(false) }

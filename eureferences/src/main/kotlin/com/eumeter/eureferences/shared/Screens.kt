@@ -35,7 +35,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -127,7 +126,8 @@ fun ReferencesApp(store: Store, backs: Backs) {
         if ((top is Page.Edit || top is Page.OwnStyle) && dirty[0]) leave = go else go()
     }
     backs.Register(stack.isNotEmpty() || selection.active || query.isNotEmpty() || store.tags.isNotEmpty() || narrow && listOpen) {
-        if (stack.isNotEmpty()) back() else if (selection.active) selection.clear() else if (query.isNotEmpty()) query = "" else if (store.tags.isNotEmpty()) store.tags = emptySet() else listOpen = false
+        // (several picked beside the list: what is seen is the selection, so that goes first, not the work standing behind it)
+        if (selection.active && !narrow && stack.lastOrNull() is Page.Work) selection.clear() else if (stack.isNotEmpty()) back() else if (selection.active) selection.clear() else if (query.isNotEmpty()) query = "" else if (store.tags.isNotEmpty()) store.tags = emptySet() else listOpen = false
     }
     // a file dropped on the window: its page comes forward, but never over something half typed
     LaunchedEffect(store.docAsked) { if (store.docAsked > 0 && stack.lastOrNull() != Page.Document) { if (stack.lastOrNull().let { it is Page.Edit || it is Page.OwnStyle }) stack.add(stack.lastIndex, Page.Document) else stack.add(Page.Document) } }
@@ -215,6 +215,8 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
             Now(store)
             store.brought?.let { b ->
                 SelectionContainer { Text(b.words(), style = MaterialTheme.typography.bodyLarge) }
+                // what changed, thing by thing: which folder, which work
+                Changed(b.details)
                 for (l in b.left) SelectionContainer { Quiet(l) }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(back) { EuLabel("See the library") }
@@ -225,7 +227,7 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
             }
             val free = store.busy == null && store.damaged == null
             val folders = store.arrangement.tree().filter { it.first.find == null }
-            if (folders.isNotEmpty()) Pick("Put what comes in into", listOf("" to "no folder of mine") + folders.map { (f, d) -> f.id to "   ".repeat(d) + f.name }, store.into.takeIf { i -> folders.any { it.first.id == i } } ?: "", about = "Folders it brings with it come too.") { store.into = it }
+            if (folders.isNotEmpty()) Pick("Also put everything that comes in into one folder", listOf("" to "No") + folders.map { (f, d) -> f.id to "   ".repeat(d) + f.name }, store.into.takeIf { i -> folders.any { it.first.id == i } } ?: "", about = "Folders it brings with it come too.") { store.into = it }
             if (!store.side.phone) {
             ZoteroPart(store, free)
             HorizontalDivider()
@@ -271,6 +273,13 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
     }
 }
 
+/** What a reading changed, each thing by its name; the first forty, and how many more. */
+@Composable
+internal fun Changed(details: List<String>) {
+    if (details.isEmpty()) return
+    SelectionContainer { Column { for (l in details.take(40)) Quiet(l); if (details.size > 40) Quiet("And ${details.size - 40} more.") } }
+}
+
 /**
  * FROM ZOTERO, on a computer: Zotero's own folder, found by rule and shown before anything is read, or chosen by hand.
  * A copy of its database is read; the folder is never written to, and Zotero may be open. The older way, asking the
@@ -288,6 +297,9 @@ private fun ZoteroPart(store: Store, free: Boolean) {
             if (!p.there) Quiet("There is no zotero.sqlite in it, so there is nothing to read there.") }
     }
     if (read) SelectionContainer { Quiet("Last read ${store.zoteroWhen()}. ${store.zoteroSaid}") }
+    if (read && store.brought == null) Changed(store.zoteroDetails)
+    // the figures, to hold against Zotero's own: there, click a library, click into the list of items and press Ctrl+A, and Zotero says how many are selected
+    if (read && store.zoteroCounted.isNotEmpty()) SelectionContainer { Quiet(store.zoteroCounted + " Here, All works (${store.rows.size}) is: " + store.zoteroHere.joinToString(", ") { (what, n) -> "$n of $what" } + ". Items and files on their own are works here; notes on their own are under “Notes on their own” (${store.arrangement.loose.size}).") }
     store.zoteroProblem?.takeIf { it != store.problem }?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) } }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton({ store.readZotero() }, enabled = free && p?.there == true && !store.zoteroReading) { EuLabel(if (read) "Read Zotero again" else "Read my Zotero library") }

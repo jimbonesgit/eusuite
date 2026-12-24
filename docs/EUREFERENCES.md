@@ -586,6 +586,72 @@ written; the sentence; reading again and again; an old library put right; works 
 (desktop). **Not checked:** any real Zotero, of any version; Flatpak's or Snap's Zotero; a library on a network
 drive; Zotero's file sync half-way through a download; a group library with files; the real phone.
 
+### The second walk: keeping the place, the tree, and what a second reading says (2026-12-24)
+
+A second hostile reader (a Zotero expert, 5,010 made-up works in 311 folders, computer and phone size, the real
+window too) said: speed and drag and drop hold; not yet something to pilot. Sixteen findings, each mended, and the
+walk kept as a test (`HostileWalkTest`, desktop).
+
+- **The place is kept.** The list of every place (All works, each folder, the side list, notes, bin, duplicates)
+  keeps where it was scrolled, in the `Store` and not in the page (`Store.listState(slot)`), so a page opened and
+  closed, Settings, a work on the phone and Back all return to the same line. Back from a work, that work is selected
+  and, if it had gone out of view, brought into view.
+- **The tree.** After a reading only the top level is open, as in Zotero (`Store.opened`, remembered; it replaced
+  the list of closed folders, so 311 collections no longer stand open). The sign is a chevron, right when closed and
+  down when open. One button collapses or expands all. Above twelve folders, "Find a folder" filters by name as it is
+  typed and shows each hit with its path; pressing one opens the way to it. With the tree in focus: Up and Down move,
+  Right opens or steps in, Left closes or steps to the parent. Group libraries stand apart under "Group libraries",
+  with their own sign.
+- **The folder dialogs** ("Also in", "Move to", a folder's parent): a search field above eight folders; the folders
+  the work is in first, ticked; then those used lately (`Store.recentFolders`); then all, each with its full path
+  where names repeat; the title at the size of the family's other dialogs.
+- **Escape closes what is on top.** One shared menu, `EuMenu` (eu-look), tells the family's Back that it is open
+  (`EuOpenMenus`), and `DeskBack.back()` asks it first; a dialog does the same with `EuClosesOnBack`. So Escape closes
+  the menu, then the dialog, then the page, in that order. Every menu of eureferences is one, and so are eu-look's own
+  (the gear menu, the sort button, a tab's menu, `EuConfirm`), which every desktop app that uses `DeskBack` gains at
+  once; a menu an app draws itself with `DropdownMenu` gains it when it is changed to `EuMenu`.
+- **A second reading says what changed, by name** (`Shelf.Brought`): folders renamed, moved, added, no longer in
+  Zotero (gone here too when empty of anything the person put there; kept, and said, when not), works added, changed,
+  no longer in Zotero, back in Zotero, and folders, tags, notes or files brought up to date. Each part is counted in
+  the sentence and listed under "What changed" on Bring in ("Folder renamed: “Chapter 2” is now “Chapter 2:
+  archives”"). "Unchanged" is said only of what is. Taking it back still restores everything
+  (`ZoteroDataTest`, "every kind of change in Zotero is said by name": rename, move, add and delete a collection, a
+  folder kept because the person filed into it, trash, restore, delete for good, a field, a work added, put into and
+  taken out of a collection, a tag, a note and a file added and removed, a note standing alone, several at once, and
+  the undo).
+- **"No longer in Zotero"** says its rule on the page: nothing is removed by itself; "Remove these here too…"
+  (which asks, and goes to the bin) or "Keep as mine" (`Shelf.keepAsMine`, after which the work is an ordinary work of
+  this library and is not listed again). The same two on such a work's own page.
+- **Counts that can be checked.** Bring in and the foot of the folders say "As Zotero counts them, without its
+  trash: My Library: N; Group library “X”: M" (`ZoteroData.Read.counted`: top-level items, with files and notes that
+  stand alone counted as Zotero counts them and named), and what is here from each (`Shelf.zoteroHere`).
+- **One order and one set of columns everywhere**, unless a folder is set apart ("Own columns and order for …" in
+  the columns menu; "Recently added" is always newest first). The order is always shown: by the arrow on a column, or,
+  when no shown column says it, by a sort button in the bar. "Then by" gives a second order. Columns: Creator, Year,
+  Title, Publication, Item type, Date added, Date modified, Publisher, DOI, Tags, Notes, File. The sorted column and
+  the narrow ones keep their width, so "Year ↓" is never cut. A heading is dragged to reorder; its edge to resize.
+  A cut cell shows its whole text after 700 ms of hover. Where there is not the room (a work open beside the list in
+  a small window) the columns that say least leave, last first, instead of every one being cut to a few letters, and
+  are back when there is room; what was chosen is not changed.
+- **Panes.** The side list and the work's pane are dragged wider or narrower at their edge, and remembered.
+- **Selected and hover.** A selected or open row has a plain, clearly lighter ground (neutral; amber stays for
+  news), hover a fainter one; the tree the same.
+- **Several selected**: the pane says "6 works selected" and what can be done with them; Escape lets the selection
+  go before it closes the work standing behind it.
+- **A work's page**, in order: title; authors (the first few, "All 60 authors" to unfold); year, journal, volume,
+  pages; abstract (folded when long); the PDF's buttons (on the phone "Get the PDF (1.1 MB)" or "Open the PDF"
+  there, said once and not again in the file's row); then
+  folders, tags, notes, files, related; the citation to copy; the fields. Unlinking a file has its own sign and
+  words ("Unlink: the file stays where it is") and can be taken back.
+- **The phone**: a folder's page shows the folders inside it at its top; the bar while searching keeps to one line;
+  "Also inside the PDFs" only where PDFs are.
+- **Smaller**: "Preprints" in the side list, hidden when there are none; "Yes, one work" readable; the bar no longer
+  grows when a search is typed; menus at the table's size and weight; the row menu has "Open in the browser", "Add a
+  note…" and "Select this, to pick more"; Zotero's words where a Zotero user looks for them (Creator, Item type,
+  Abstract, saved search); a library file dropped on the window stays where the person is and says what came, with
+  "Take it back"; type-ahead brings the found row to the middle; the first page's sentences are no wider than a
+  column of text; a sort press scrolls to the top without a second pass (`requestScrollToItem`).
+
 ### The library of our own (`Shelf`, `Arrangement`)
 
 `library.json` in one folder: CSL-JSON, each item whole as it came, our own
@@ -1216,9 +1282,9 @@ built and what is not are in **docs/EUREFERENCES_CONNECTOR.md** (§5.1 is the st
   saved searches that fill themselves; tags, coloured ones first. Works are
   dragged onto folders and folders into each other on the computer; "Also in"
   and "Move to" in a menu do the same on both. Several works are ticked at once.
-- **The list**: columns on the computer (who, year, title, published in, kind,
-  added), chosen and sorted by a press on the head and remembered for each
-  folder; two-line rows with a sort choice on the phone. The search reads every
+- **The list**: columns on the computer (creator, year, title, publication,
+  item type, added and more), chosen and sorted by a press on the head, one
+  arrangement everywhere unless a folder is set apart; two-line rows with a sort choice on the phone. The search reads every
   field, notes and tags.
 - **A work**: its citation and entry to copy, folders, tags, notes, files
   (opened with the program the computer or phone opens them with), related

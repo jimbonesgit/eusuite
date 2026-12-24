@@ -264,4 +264,114 @@ class ZoteroDataTest {
         println("ZOTERO-SPEED read ${readMs} ms, first bringing in ${inMs} ms, read and bring in again with nothing new ${againMs} ms (database ${z.database.length() / 1024} KB)")
         assertTrue("reading took $readMs ms", readMs < 20_000); assertTrue("bringing in took $inMs ms", inMs < 20_000)
     }
+
+    /**
+     * THE LINE THE TRUST RESTS ON (a walk of 2026-12-24: after a collection was renamed and a work trashed in Zotero,
+     * "Read again" said "5009 already here, unchanged." though both were applied). Every kind of change Zotero can make,
+     * one at a time: the words name it, the list names the thing, and nothing is ever called unchanged that changed.
+     */
+    @Test fun `every kind of change in Zotero is said by name when it is read again`() {
+        val z = MadeUpZotero(home).build(); val s = shelf()
+        val first = s.bringIn(read(z).gathered, "2026-12-23T10:00:00Z")
+        assertTrue("a first reading names nothing thing by thing: ${first.details}", first.details.isEmpty()); assertEquals(10, first.added)
+        var day = 10
+        fun sql(vararg q: String) = z.open().use { c -> c.createStatement().use { st -> for (x in q) st.executeUpdate(x) } }
+        fun again(): Shelf.Brought = s.bringIn(read(z).gathered, "2026-12-${++day}T10:00:00Z")
+        fun quiet() { val b = again(); assertTrue("after it, nothing: ${b.words()} ${b.details}", Regex("""\d+ already here, unchanged\.""").matches(b.words())); assertNull(b.change); assertFalse(b.news); assertTrue(b.details.isEmpty()) }
+        quiet()
+
+        // a collection renamed
+        sql("UPDATE collections SET collectionName = 'Chapter 2, rewritten' WHERE key = 'CHAP0002'")
+        var b = again()
+        assertEquals(1, b.foldersRenamed); assertTrue(b.words(), b.words().startsWith("1 folder renamed, ")); assertTrue(b.words(), b.words().endsWith("10 already here, unchanged."))
+        assertEquals(listOf("Folder renamed: “Chapter 2” is now “Chapter 2, rewritten”"), b.details); assertNotNull(b.change)
+        assertTrue(s.arrangement.folders.any { it.name == "Chapter 2, rewritten" }); quiet()
+
+        // a collection moved under another, and one moved to the top
+        sql("UPDATE collections SET parentCollectionID = ${z.collId.getValue("ZEBR0001")} WHERE key = 'CHAP0002'", "UPDATE collections SET parentCollectionID = NULL WHERE key = 'METH0001'")
+        b = again()
+        assertEquals(2, b.foldersMoved); assertTrue(b.words(), b.words().startsWith("2 folders moved, "))
+        assertEquals(setOf("Folder moved: “Chapter 2, rewritten” is now in “Zebra crossings”", "Folder moved: “Methods” is now at the top"), b.details.toSet())
+        assertEquals("Zebra crossings / Chapter 2, rewritten", s.path(s.arrangement.folders.first { it.name == "Chapter 2, rewritten" }.id)); quiet()
+
+        // a collection made
+        z.open().use { c -> z.coll(c, "NEWC0001", "Fieldwork 2027", "THESIS01") }
+        b = again()
+        assertEquals(1, b.folders); assertTrue(b.words(), b.words().startsWith("1 folder added, ")); assertEquals(listOf("Folder added: “Thesis / Fieldwork 2027”"), b.details); quiet()
+
+        // a collection deleted there (its trash, and for good): an empty one goes here too
+        sql("INSERT INTO deletedCollections VALUES (${z.collId.getValue("EMPT0001")}, '2026-12-24 00:00:00')", "DELETE FROM collections WHERE key = 'NEWC0001'")
+        b = again()
+        assertEquals(2, b.foldersGone); assertTrue(b.words(), b.words().startsWith("2 folders no longer in Zotero, gone here too, "))
+        assertEquals(setOf("Folder no longer in Zotero, gone here too: “Empty shelf”", "Folder no longer in Zotero, gone here too: “Fieldwork 2027”"), b.details.toSet())
+        assertTrue(s.arrangement.folders.none { it.name == "Empty shelf" || it.name == "Fieldwork 2027" }); quiet()
+
+        // one deleted there that holds a work the person put in it here: kept, and said why; the works Zotero had in it are out of it
+        val arch = s.arrangement.folders.first { it.name == "archive" }.id
+        s.arrange { a -> a.with(uri + "TANAKA18", a.of(uri + "TANAKA18").let { it.copy(folders = it.folders + arch) }) }
+        sql("INSERT INTO deletedCollections VALUES (${z.collId.getValue("ARCH0001")}, '2026-12-24 00:00:00')")
+        b = again()
+        assertEquals(1, b.foldersKept); assertEquals(0, b.foldersGone); assertTrue(b.words(), b.words().contains("1 folder no longer in Zotero, kept here because you put works in it"))
+        assertTrue(b.details.toString(), "Folder no longer in Zotero, kept here because it is not empty: “archive”" in b.details)
+        assertTrue(arch in s.arrangement.of(uri + "TANAKA18").folders); quiet()
+
+        // a work put in Zotero's trash: it stays here, is listed as gone, and is not "unchanged"
+        sql("INSERT INTO deletedItems VALUES (${z.itemId.getValue("THESIS22")}, '2026-12-24 00:00:00')")
+        b = again()
+        assertEquals(1, b.worksGone); assertEquals("1 work no longer in Zotero, 9 already here, unchanged.", b.words()); assertEquals(listOf("No longer in Zotero: Lindqvist, 2022, Silt and memory"), b.details)
+        assertTrue(b.news); assertEquals(listOf(uri + "THESIS22"), s.goneFromZotero().map { it.id }); assertNotNull(s.item(uri + "THESIS22")); quiet()
+
+        // out of the trash again
+        sql("DELETE FROM deletedItems WHERE itemID = ${z.itemId.getValue("THESIS22")}")
+        b = again()
+        assertEquals(1, b.worksBack); assertTrue(b.words(), b.words().startsWith("1 work back in Zotero, ")); assertEquals(listOf("Back in Zotero: Lindqvist, 2022, Silt and memory"), b.details.filter { it.startsWith("Back") })
+        assertTrue(s.goneFromZotero().isEmpty()); quiet()
+
+        // a work deleted there for good; kept here as the person's own, it is no longer listed, and counts no longer among Zotero's
+        sql("DELETE FROM items WHERE key = 'REPORT23'", "DELETE FROM collectionItems WHERE itemID = ${z.itemId.getValue("REPORT23")}")
+        b = again()
+        assertEquals(1, b.worksGone); assertEquals(listOf("No longer in Zotero: Marchetti, 2023, The state of the made-up estuary"), b.details)
+        s.keepAsMine(setOf(uri + "REPORT23")); assertTrue(s.goneFromZotero().isEmpty()); assertNotNull(s.item(uri + "REPORT23")); assertEquals(setOf(uri + "REPORT23"), shelf().keptAsMine()); quiet()
+
+        // a field changed
+        z.open().use { c -> z.field(c, z.itemId.getValue("BRANDT21"), "title", "Ledgers of the shore, revised") }
+        b = again()
+        assertEquals(1, b.updated); assertTrue(b.words(), b.words().startsWith("1 updated, ")); assertEquals(listOf("Changed in Zotero: Brandt, 2021, Ledgers of the shore, revised"), b.details); quiet()
+
+        // a work added
+        z.open().use { c -> z.item(c, "NEWWORK1", "journalArticle", mapOf("title" to "A made-up paper that is new", "date" to "2026-00-00 2026"), listOf(Triple("author", "Haddad", "Ada")), added = "2026-12-24 09:00:00") }
+        b = again()
+        assertEquals(1, b.added); assertTrue(b.words(), b.words().startsWith("1 work added, ")); assertEquals(listOf("Added: Haddad, 2026, A made-up paper that is new"), b.details); quiet()
+
+        // a work put into a collection, and one taken out of one: each is said, and neither is counted as unchanged
+        val before = again().same
+        z.open().use { c -> z.put(c, "NEWWORK1", "THESIS01") }; sql("DELETE FROM collectionItems WHERE itemID = ${z.itemId.getValue("BRANDT21")}")
+        b = again()
+        assertEquals(2, b.rearranged); assertEquals(before - 2, b.same); assertTrue(b.words(), b.words().startsWith("2 works' folders, tags, notes or files brought up to date") || b.words().contains(", 2 works' folders, tags, notes or files brought up to date"))
+        assertEquals(setOf("Folders, tags, notes or files brought up to date: Haddad, 2026, A made-up paper that is new", "Folders, tags, notes or files brought up to date: Brandt, 2021, Ledgers of the shore, revised"), b.details.toSet()); quiet()
+
+        // a tag, a note and a file, each on another work
+        z.open().use { c -> z.tag(c, "TANAKA18", "new in Zotero", 0); z.note(c, "NOTENEW1", "MARCH20A", "<p>A note made later in Zotero.</p>")
+            z.attach(c, "ATTNEW01", "WEBPAGE1", 0, "application/pdf", "storage:Tides.pdf", "Full Text PDF"); z.stored("ATTNEW01", "Tides.pdf", MadeUpZotero.pdf("Tide tables")) }
+        b = again()
+        assertEquals(b.details.toString(), 3, b.rearranged); assertEquals(3, b.details.size); quiet()
+        // and each taken away again
+        sql("DELETE FROM itemTags WHERE itemID = ${z.itemId.getValue("TANAKA18")} AND tagID = (SELECT tagID FROM tags WHERE name = 'new in Zotero')", "DELETE FROM itemNotes WHERE itemID = ${z.itemId.getValue("NOTENEW1")}", "DELETE FROM items WHERE key = 'NOTENEW1'",
+            "DELETE FROM itemAttachments WHERE itemID = ${z.itemId.getValue("ATTNEW01")}", "DELETE FROM items WHERE key = 'ATTNEW01'")
+        b = again()
+        assertEquals(b.details.toString(), 3, b.rearranged); assertNotNull(b.change); quiet()
+
+        // a note that stands alone
+        z.open().use { c -> z.note(c, "NOTESOL2", null, "<p>A second list of things to read.</p>") }
+        b = again()
+        assertEquals(1, b.notes); assertTrue(b.words(), b.words().contains("1 note of its own brought in")); quiet()
+
+        // several at once, as the walk did it: every one of them is in the one sentence
+        sql("INSERT INTO deletedItems VALUES (${z.itemId.getValue("WEBPAGE1")}, '2026-12-25 00:00:00')", "UPDATE collections SET collectionName = 'Thesis (final)' WHERE key = 'THESIS01'")
+        b = again()
+        assertTrue(b.words(), b.words().startsWith("1 folder renamed, 1 work no longer in Zotero, ")); assertFalse(b.words(), b.words().contains("Nothing"))
+        // taken back, the folder has its old name again, and the reading was never heard: the next one says the same again
+        s.undo(b.change!!); assertTrue(s.arrangement.folders.any { it.name == "Thesis" })
+        val once = again(); assertEquals(b.words(), once.words())
+    }
 }

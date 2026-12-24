@@ -145,6 +145,8 @@ class Row(val item: Shelf.Item, val about: About) {
     val work: Work get() = item.work
     val id: String get() = item.id
     val placed = Placed(item.csl, item.work, about)
+    /** The day it was last changed: in Zotero for what came from there, else the day it was added. */
+    val modified: String by lazy { Json.text(Json.obj(Json.obj(item.csl["custom"])?.get("eureferences"))?.get("modified")).ifEmpty { item.added } }
     internal val who: String by lazy { work.authors.joinToString(" ") { Names.familyCore(it.family) }.ifEmpty { "\uFFFF" + Names.fold(work.title) } }
     internal val titled: String by lazy { Names.fold(work.title) }
     internal val where: String by lazy { Names.fold(work.container.ifEmpty { work.publisher }) }
@@ -170,9 +172,10 @@ sealed interface Place {
 }
 
 /** A column of the list on a computer. */
-enum class Col(val label: String, val sort: SortBy) { AUTHOR("Who", SortBy.AUTHOR), YEAR("Year", SortBy.YEAR), TITLE("Title", SortBy.TITLE), WHERE("Published in", SortBy.WHERE), TYPE("Kind", SortBy.TYPE), ADDED("Added", SortBy.ADDED), TAGS("Tags", SortBy.TITLE), /** The mark of a work that has a file, as Zotero's paperclip. */ FILE("File", SortBy.FILE) }
+enum class Col(val label: String, val sort: SortBy) { AUTHOR("Creator", SortBy.AUTHOR), YEAR("Year", SortBy.YEAR), TITLE("Title", SortBy.TITLE), WHERE("Publication", SortBy.WHERE), TYPE("Item type", SortBy.TYPE), ADDED("Date added", SortBy.ADDED), MODIFIED("Date modified", SortBy.MODIFIED),
+    PUBLISHER("Publisher", SortBy.PUBLISHER), DOI("DOI", SortBy.DOI), TAGS("Tags", SortBy.TITLE), NOTES("Notes", SortBy.NOTES), /** The mark of a work that has a file, as Zotero's paperclip. */ FILE("File", SortBy.FILE) }
 
-enum class SortBy { ADDED, YEAR, AUTHOR, TITLE, WHERE, TYPE, FILE }
+enum class SortBy { ADDED, YEAR, AUTHOR, TITLE, WHERE, TYPE, FILE, MODIFIED, PUBLISHER, DOI, NOTES }
 
 /** What a press on one of the document's buttons came to. */
 class DocResult(val done: List<String>, val left: List<String>, val file: File?, /** Where it went, in words. */ val where: String? = null) {
@@ -207,6 +210,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     var folded by mutableStateOf<Map<String, String>>(emptyMap()); private set
     /** What looks like a preprint and its published version, to be asked about; worked out after every change. */
     var versionPairs by mutableStateOf<List<VersionPair>>(emptyList()); private set
+    /** Whether any work here is a preprint: the page of preprints is offered then, and not in a library that has none. */
+    var preprintsHere by mutableStateOf(false); private set
     /** How many works each folder shows, and how many have each tag. */
     var counts by mutableStateOf<Map<String, Int>>(emptyMap()); private set
     var uses by mutableStateOf<Map<String, Int>>(emptyMap()); private set
@@ -377,13 +382,13 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         // a link made or split changes no row, and what is asked about changes with it
         val fresh = now.size != last.size || now.any { last[it.id] !== it } || a.versions != lastVersions || a.apart != lastApart; last = now.associateBy { it.id }; lastVersions = a.versions; lastApart = a.apart
         val b = s.bin(); val by = HashMap<String, Int>(); val used = HashMap<String, Int>()
-        val goneNow = s.goneFromZotero().mapTo(HashSet()) { it.id }
+        val goneNow = s.goneFromZotero().mapTo(HashSet()) { it.id }; val groupsNow = s.groupFolders(); val hereNow = s.zoteroHere()
         val inside = s.versions().associate { it.preprint.id to it.published.id }
         for (r in now) { for (t in r.about.tags) used[t.name] = (used[t.name] ?: 0) + 1; for (f in r.about.folders) by[f] = (by[f] ?: 0) + 1 }
         for (f in a.folders) if (f.find != null) { val t = Placed.test(f, a, false); by[f.id] = now.count { t(it.placed) } }
         ui.execute {
             rows = now; arrangement = a; bin = b; counts = by; uses = used; if (folded != inside) folded = inside; ready = true
-            if (gone != goneNow) gone = goneNow; byId = now.associateBy { it.id }
+            if (gone != goneNow) gone = goneNow; if (groups != groupsNow) groups = groupsNow; if (zoteroHere != hereNow) zoteroHere = hereNow; byId = now.associateBy { it.id }
             (place as? Place.In)?.let { p -> if (a.folder(p.folder) == null) place = Place.All }
             if (tags.any { it !in used }) tags = tags.filter { it in used }.toSet()
             then()
@@ -393,7 +398,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
             // after the list is up: what search reads is folded once, and the doubles are looked for
             work.execute {
                 if (now.any { last[it.id] !== it } || now.size != last.size) return@execute
-                now.forEach { it.placed.words }
+                // (and what the columns are ordered by, so the first press of a heading is as quick as the second)
+                now.forEach { it.placed.words; it.who; it.titled; it.where }
                 val row = now.associateBy { it.placed }; val d = Doubles.of(now.map { it.placed }).map { g -> g.map { row.getValue(it) }.sortedByDescending { it.item.csl.size } }
                 ui.execute { if (rows === now) doubles = d }
                 // a preprint and the article it became: what the works themselves state is made one at once, said, and taken back by the chip;
@@ -402,8 +408,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 if (made.isNotEmpty()) { show { chips.offer(if (made.size == 1) "1 preprint is now kept inside its published version: the works themselves say so" else "${made.size} preprints are now kept inside their published versions: the works themselves say so") {
                     run("Putting back…") { x -> x.undo(c); for (m in made) x.notVersions(m.preprint.id, m.published.id); show() } } }; return@execute }
                 // not "rows === now": a link made or split changes no row, and a list equal to the one shown is not taken as a new one
-                val seen = last; val pairs = s.versionPairs()
-                ui.execute { if (last === seen) versionPairs = pairs }
+                val seen = last; val pairs = s.versionPairs(); val pre = now.any { com.eumeter.eureferences.Preprints.sign(it.item.csl) != null }
+                ui.execute { if (last === seen) { versionPairs = pairs; preprintsHere = pre } }
             }
         }
     }
@@ -697,17 +703,17 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
 
     /** A folder of ours everything brought in is put into as well; "" for none. */
     var into by mutableStateOf("")
-    private fun take(s: Shelf, from: Gathered, again: Boolean = false) {
+    private fun take(s: Shelf, from: Gathered, again: Boolean = false, /** Said where the person is, with the way back beside it, instead of on the page "Bring in". */ here: Boolean = false) {
         lastBrought = from
         val b = s.bringIn(from, now(), again, into.takeIf { s.arrangement.folder(it) != null }.orEmpty())
-        show { brought = b }
+        show { brought = b; if (here) { val w = b.words().removeSuffix("."); if (b.change != null) chips.offer(w, "Take it back") { unbring() } else chips.say(w) } }
     }
     /** Takes the last bringing in back, whole. */
     fun unbring() { val c = brought?.change ?: return; brought = null; run("Taking it back…") { s -> s.undo(c); show { chips.say("Taken back. The library is as it was.") } } }
 
     fun fromZotero() { brought = null; run("Reading your Zotero library…") { s -> take(s, ZoteroLibrary.gather(zotero) { n -> ui.execute { if (busy != null) busy = "Reading your Zotero library… $n" } }) } }
 
-    fun fromFiles(files: List<File>) {
+    fun fromFiles(files: List<File>, here: Boolean = false) {
         if (files.isEmpty()) return
         brought = null
         run(if (files.size == 1) "Reading ${files[0].name}…" else "Reading ${files.size} files…") { s ->
@@ -715,7 +721,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 if (f.length() > 200L * 1024 * 1024) throw java.io.IOException("${f.name} is too large to be a library")
                 Shelf.gathered(f.name, f.readText(), side.beside(f))
             }
-            take(s, all.singleOrNull() ?: Gathered(all.flatMap { it.works }, all.flatMap { it.folders }.distinctBy { it.key }, left = all.flatMap { it.left }, colours = all.fold(emptyMap()) { m, g -> m + g.colours }))
+            take(s, all.singleOrNull() ?: Gathered(all.flatMap { it.works }, all.flatMap { it.folders }.distinctBy { it.key }, left = all.flatMap { it.left }, colours = all.fold(emptyMap()) { m, g -> m + g.colours }), here = here)
         }
     }
 
@@ -848,7 +854,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     private fun arrange(said: String?, change: (Arrangement) -> Arrangement) = act("Keeping it…", said) { it.arrange(change) }
     fun newFolder(name: String, parent: String, find: Find? = null, works: Set<String> = emptySet(), then: (String) -> Unit = {}) = run("Keeping it…") { s ->
         val (f, _) = s.newFolder(name, parent, find); if (works.isNotEmpty()) s.arrange { a -> a.each(works) { it.copy(folders = it.folders + f.id) } }
-        show { then(f.id) }
+        // (a folder made inside one that is closed in the side list: the one it is in opens, so it is seen)
+        show { reveal(f.id); then(f.id) }
     }
     fun rename(folder: String, name: String) = arrange(null) { a -> a.copy(folders = a.folders.map { if (it.id == folder) it.copy(name = name.trim()) else it }) }
     fun refind(folder: String, name: String, find: Find) = arrange(null) { a -> a.copy(folders = a.folders.map { if (it.id == folder) it.copy(name = name.trim(), find = find) else it }) }
@@ -860,7 +867,10 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     }
     fun deleteFolder(folder: String) = arrange("“${arrangement.folder(folder)?.name}” deleted; its works stay") { it.without(folder) }
     /** [ids] into [to] as well; with [out], out of that folder at the same time. */
-    fun file(ids: Set<String>, to: String, out: String? = null) = arrange("${n(ids)} ${if (out == null) "also in" else "moved to"} “${arrangement.folder(to)?.name}”") { a -> a.each(ids) { x -> x.copy(folders = (x.folders - listOfNotNull(out).toSet() + to).distinct()) } }
+    fun file(ids: Set<String>, to: String, out: String? = null) = usedFolder(to).let { arrange("${n(ids)} ${if (out == null) "also in" else "moved to"} “${arrangement.folder(to)?.name}”") { a -> a.each(ids) { x -> x.copy(folders = (x.folders - listOfNotNull(out).toSet() + to).distinct()) } } }
+    /** The folders works were last put into, newest first: offered first where a folder is chosen. */
+    var recentFolders by mutableStateOf(Json.text(kept["recent-folders"]).split(' ').filter { it.isNotEmpty() }); private set
+    private fun usedFolder(id: String) { recentFolders = (listOf(id) + recentFolders).distinct().take(6); keepPref("recent-folders", recentFolders.joinToString(" ")) }
     fun unfile(ids: Set<String>, from: String) = arrange("${n(ids)} out of “${arrangement.folder(from)?.name}”") { a -> a.each(ids) { it.copy(folders = it.folders - from) } }
     fun tag(ids: Set<String>, name: String) { val t = name.trim(); if (t.isNotEmpty()) arrange(if (ids.size > 1) "${n(ids)} tagged “$t”" else null) { a -> a.each(ids) { if (it.tagged(t)) it else it.copy(tags = it.tags + Tag(t)) } } }
     fun untag(ids: Set<String>, name: String) = arrange("“$name” taken off ${n(ids)}") { a -> a.each(ids) { x -> x.copy(tags = x.tags.filter { it.name != name }) } }
@@ -917,15 +927,44 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
 
     // ── what is remembered of the screens ────────────────────────────────
 
-    /** Folders that are closed in the side list. */
-    var shut by mutableStateOf(Json.text(kept["shut"]).split(' ').filter { it.isNotEmpty() }.toSet()); private set
-    fun fold(id: String) { shut = if (id in shut) shut - id else shut + id; keepPref("shut", shut.joinToString(" ")) }
-    /** The columns of the list on a computer, by place; the last chosen anywhere is the start for a place not set yet. */
-    fun columns(p: Place): List<Col> = (Json.text(kept["columns." + p.slot]).ifEmpty { Json.text(kept["columns"]) }).split(' ').mapNotNull { c -> Col.entries.firstOrNull { it.name == c } }.ifEmpty { listOf(Col.AUTHOR, Col.YEAR, Col.TITLE, Col.WHERE) }
+    /**
+     * Folders that are OPEN in the side list. A library starts with only its top folders shown, as Zotero's does (a walk
+     * of 2026-12-24: 311 collections all stood open, a hundred pushes of the wheel long); what the person opens stays open.
+     */
+    var opened by mutableStateOf(Json.text(kept["opened"]).split(' ').filter { it.isNotEmpty() }.toSet()); private set
+    private fun takeOpened(o: Set<String>) { if (o != opened) { opened = o; keepPref("opened", o.joinToString(" ")) } }
+    fun fold(id: String) = takeOpened(if (id in opened) opened - id else opened + id)
+    /** Every folder open, or every folder closed. */
+    fun foldAll(open: Boolean) = takeOpened(if (open) arrangement.folders.mapTo(HashSet()) { it.parent }.filter { it.isNotEmpty() }.toSet() else emptySet())
+    /** The folders [folder] is inside are opened, so that it is seen in the side list. */
+    fun reveal(folder: String) { val up = HashSet<String>(); var f = arrangement.folder(folder)?.parent.orEmpty(); while (f.isNotEmpty() && up.add(f)) f = arrangement.folder(f)?.parent.orEmpty(); if (up.isNotEmpty()) takeOpened(opened + up) }
+    /** What is typed to find a folder in the side list. */
+    var folderFind by mutableStateOf("")
+
+    // where each list stands, kept for as long as the program runs: a page visited and left again finds the list where it was
+    private val lists = HashMap<String, androidx.compose.foundation.lazy.LazyListState>()
+    fun listState(slot: String): androidx.compose.foundation.lazy.LazyListState = lists.getOrPut(slot) { androidx.compose.foundation.lazy.LazyListState() }
+    /** The work that was open last: where there is room for one page only, its row is marked when the list comes back. */
+    var lastOpened by mutableStateOf<String?>(null)
+
+    /** A place that has columns and an order of its own; every other place shares one set, as in Zotero. */
+    fun apart(p: Place): Boolean = p == Place.Recent || Json.text(kept["apart." + p.slot]) == "1"
+    fun setApart(p: Place, on: Boolean) { if (on) { keepPref("columns." + p.slot, columns(p).joinToString(" ") { it.name }); keepPref("apart." + p.slot, "1") } else keepPref("apart." + p.slot, ""); columnsTurn++ }
+    /** The name the order of [p] is remembered under. */
+    fun sortSlot(p: Place): String = if (apart(p)) "works." + p.slot else "works"
+    /** The columns of the list on a computer: one set for every place, but for a place the person set apart. */
+    fun columns(p: Place): List<Col> = ((if (apart(p)) Json.text(kept["columns." + p.slot]) else "").ifEmpty { Json.text(kept["columns"]) }).split(' ').mapNotNull { c -> Col.entries.firstOrNull { it.name == c } }.ifEmpty { listOf(Col.AUTHOR, Col.YEAR, Col.TITLE, Col.WHERE, Col.ADDED) }
         // the mark of a file came later than the columns people had chosen: it joins them once, and can be taken off like any other
         .let { l -> if (Col.FILE in l || Json.text(kept["columns-file"]).isNotEmpty()) l else l + Col.FILE }
     var columnsTurn by mutableStateOf(0); private set
-    fun takeColumns(p: Place, c: List<Col>) { val v = c.joinToString(" ") { it.name }; keepPref("columns." + p.slot, v); keepPref("columns", v); keepPref("columns-file", "1"); columnsTurn++ }
+    fun takeColumns(p: Place, c: List<Col>) { val v = c.joinToString(" ") { it.name }; keepPref(if (apart(p)) "columns." + p.slot else "columns", v); keepPref("columns-file", "1"); columnsTurn++ }
+    /** What works that stand level in the order are ordered by next ("then by"): a key and its way, or null for none. */
+    var thenBy by mutableStateOf(Json.text(kept["then-by"]).split(' ').let { l -> SortBy.entries.firstOrNull { it.name == l.getOrNull(0) }?.let { it to (l.getOrNull(1) != "down") } }); private set
+    fun takeThenBy(k: SortBy?, up: Boolean = true) { thenBy = k?.let { it to up }; keepPref("then-by", if (k == null) "" else k.name + if (up) " up" else " down"); columnsTurn++ }
+    /** How wide the side list and the open work's pane are, in dp, as the person dragged them; 0 for not dragged yet. */
+    var sideWidth by mutableStateOf(Json.text(kept["side-width"]).toFloatOrNull() ?: 0f)
+    var paneWidth by mutableStateOf(Json.text(kept["pane-width"]).toFloatOrNull() ?: 0f)
+    fun keepWidths() { keepPref("side-width", sideWidth.toString()); keepPref("pane-width", paneWidth.toString()) }
     /** How wide each column is, as the person dragged it: a share for those that stretch, dp for the rest. Remembered for all places. */
     fun width(c: Col): Float = Json.text(kept["width." + c.name]).toFloatOrNull() ?: 0f
     fun takeWidth(c: Col, w: Float) { keepPref("width." + c.name, w.toString()); columnsTurn++ }
@@ -947,21 +986,28 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         }
     }
 
+    private fun order(k: SortBy): Comparator<Row> = when (k) {
+        SortBy.ADDED -> compareBy<Row> { it.item.added }
+        SortBy.FILE -> compareBy<Row> { if (it.about.files.isEmpty()) 1 else 0 }
+        SortBy.YEAR -> compareBy<Row> { it.work.year ?: Int.MIN_VALUE }
+        SortBy.AUTHOR -> compareBy<Row> { it.who }
+        SortBy.TITLE -> compareBy<Row> { it.titled }
+        SortBy.WHERE -> compareBy<Row> { it.where }
+        SortBy.TYPE -> compareBy<Row> { it.type }
+        SortBy.MODIFIED -> compareBy<Row> { it.modified }
+        SortBy.PUBLISHER -> compareBy<Row> { Names.fold(it.work.publisher) }
+        SortBy.DOI -> compareBy<Row> { it.work.doi.lowercase() }
+        SortBy.NOTES -> compareBy<Row> { it.about.notes.size }
+    }
     fun shown(query: String, sort: SortBy, ascending: Boolean, from: Place = Place.All): List<Row> {
         val words = Placed.split(query); val held = heldAll(from)
         // a preprint kept inside its published version is found by its own words too (its DOI, its server), and shown as that version
         val some = asOne(if (words.isEmpty() && tags.isEmpty()) held else held.filter { r -> tags.all(r.about::tagged) && (r.placed.says(words) || (deep && words.isNotEmpty() && deepHits.first == query && r.id in deepHits.second)) })
-        val up = when (sort) {
-            // by the day each was added (in Zotero, for what came from there); works of one moment keep the order they came in
-            SortBy.ADDED -> return if (ascending) some.asReversed().sortedBy { it.item.added } else some.sortedByDescending { it.item.added }
-            SortBy.FILE -> compareBy { if (it.about.files.isEmpty()) 1 else 0 }
-            SortBy.YEAR -> compareBy<Row> { it.work.year ?: Int.MIN_VALUE }
-            SortBy.AUTHOR -> compareBy { it.who }
-            SortBy.TITLE -> compareBy { it.titled }
-            SortBy.WHERE -> compareBy { it.where }
-            SortBy.TYPE -> compareBy { it.type }
-        }
-        return some.sortedWith(if (ascending) up else up.reversed())
+        // by the day each was added (in Zotero, for what came from there); works of one moment keep the order they came in
+        if (sort == SortBy.ADDED) return if (ascending) some.asReversed().sortedBy { it.item.added } else some.sortedByDescending { it.item.added }
+        val up = order(sort); val first = if (ascending) up else up.reversed()
+        val next = thenBy?.takeIf { it.first != sort }?.let { (k, way) -> if (way) order(k) else order(k).reversed() }
+        return some.sortedWith(if (next == null) first else first.then(next))
     }
 
     fun copy(s: Rich, what: String) { side.copy(CslHand.plain(s), s.html()); chips.say("$what copied") }
@@ -1021,12 +1067,12 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     fun mend() = writeDoc("mended", "Mending…") { _, w -> w.mended().let { (f, n) -> WordChange(f, if (n == 0) emptyList() else listOf("$n citation${if (n == 1) "" else "s"} mended"), emptyList()) } }
 
     /** Files dropped on the window, or named when it was started: a Word document to its page, a citation style to the styles, anything else into the library. */
-    fun handed(files: List<File>) {
+    fun handed(files: List<File>, /** Dropped on the list: the person stays where they are, and what came is said there. */ here: Boolean = false) {
         val (styles, rest) = files.filter { it.isFile }.partition { it.extension.lowercase() == "csl" }
         val (word, other) = rest.partition { it.extension.lowercase() == "docx" }
         if (styles.isNotEmpty()) { stylesAsked++; addStyles(styles) }
         word.firstOrNull()?.let(::openDoc)
-        if (other.isNotEmpty()) { importAsked++; fromFiles(other) }
+        if (other.isNotEmpty()) { if (!here) importAsked++; fromFiles(other, here) }
     }
 
     // ── files dropped on the list ────────────────────────────────────────
@@ -1047,7 +1093,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
      */
     fun dropNew(files: List<File>, folder: String?) {
         val (lib, plain) = files.filter { it.isFile }.partition(::libraryFile)
-        if (lib.isNotEmpty()) handed(lib)
+        if (lib.isNotEmpty()) handed(lib, here = true)
         if (plain.isEmpty()) return
         val into = folder?.takeIf { f -> arrangement.folder(f).let { it != null && it.find == null } }
         run(if (plain.size == 1) "Reading ${plain[0].name}…" else "Reading ${plain.size} files…") { s ->
@@ -1082,6 +1128,15 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     var zoteroProblem by mutableStateOf<String?>(null); private set
     /** Works that were Zotero's and are no longer there. */
     var gone by mutableStateOf<Set<String>>(emptySet()); private set
+    /** Folders that stand for a whole group library of Zotero's. */
+    var groups by mutableStateOf<Set<String>>(emptySet()); private set
+    /** Each of Zotero's libraries as Zotero itself counts it, as one sentence, from the last reading; and how many works here are of each. */
+    var zoteroCounted by mutableStateOf(Json.text(kept["zotero-counted"])); private set
+    var zoteroHere by mutableStateOf<List<Pair<String, Int>>>(emptyList()); private set
+    /** What the last reading changed, thing by thing: which folder, which work. */
+    var zoteroDetails by mutableStateOf<List<String>>(emptyList()); private set
+    /** [ids], no longer in Zotero, stay as the person's own works and are no longer listed as gone. */
+    fun keepMine(ids: Set<String>) = run("Keeping it…") { s -> s.keepAsMine(ids); show { chips.say(if (ids.size == 1) "Kept as your own work" else "${ids.size} kept as your own works") } }
     /** Linked files that are not on this device, by path: looked at off the window's thread ([lookFiles]). */
     var away by mutableStateOf<Set<String>>(emptySet()); private set
     private val zoteroAside by lazy { side.worker("zotero") }
@@ -1136,11 +1191,11 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 val s = shelf ?: return@execute
                 lastBrought = r.gathered
                 val b = s.bringIn(r.gathered, now(), false, if (quiet) "" else into.takeIf { s.arrangement.folder(it) != null }.orEmpty())
-                val at = now(); val words = if (b.change == null && b.added == 0 && r.works > 0) "Nothing new in Zotero since the last reading." else b.words()
+                val at = now(); val words = if (!b.news && r.works > 0) "Nothing new in Zotero since the last reading." else b.words(); val counted = r.counted()
                 show {
-                    if (!quiet) brought = b else if (b.change != null) chips.say("Zotero was read again: " + words.removeSuffix("."))
-                    zoteroReadAt = at; zoteroSaid = words; zoteroLeft = b.left; zoteroYours = b.yours
-                    keepPref("zotero-read-at", at); keepPref("zotero-said", words); keepPref("zotero-stamp", r.stamp); lookFiles()
+                    if (!quiet) brought = b else if (b.news) chips.say("Zotero was read again: " + words.removeSuffix("."))
+                    zoteroReadAt = at; zoteroSaid = words; zoteroLeft = b.left; zoteroYours = b.yours; zoteroDetails = b.details; zoteroCounted = counted
+                    keepPref("zotero-read-at", at); keepPref("zotero-said", words); keepPref("zotero-stamp", r.stamp); keepPref("zotero-counted", counted); lookFiles()
                 }
             } catch (e: Throwable) { failed("What Zotero's folder holds could not be put into the library (${e.javaClass.simpleName}${e.message?.let { m -> ": $m" }.orEmpty()}). Nothing was changed.") }
             finally { ui.execute { zoteroReading = false; if (!quiet) busy = null } }

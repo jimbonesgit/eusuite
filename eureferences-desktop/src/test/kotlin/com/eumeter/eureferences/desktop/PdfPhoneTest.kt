@@ -186,11 +186,11 @@ class PdfPhoneTest {
         Screen(p, 400, 800).use {
             pump(); press("All works"); press("Archives of salt"); pump()
             assertTrue(has("On your computer, 1.1 MB. Not on this phone.")); assertFalse(has("Open with my default program")); shot("70-phone-pdf-away")
-            press("Get the PDF"); pump(); assertTrue(has("Let eusync bring it?")); shot("71-phone-pdf-ask")
+            assertEquals("the button is there once, at the top", 1, words().count { it.first.startsWith("Get the PDF") }); press("Get the PDF (1.1 MB)"); pump(); assertTrue(has("Let eusync bring it?")); shot("71-phone-pdf-ask")
             press("Let eusync bring it"); pump(); assertTrue(has("Asked for. eusync brings it: 0 of 3 parts so far.")); assertTrue(has("Stop"))
             b.carrier.pass(); File(tmp.root, "phone/carry/files/${g.hash}.00002").delete(); p.lookPdfs(); pump(); assertTrue(has("Coming: 2 of 3 parts, 1.1 MB.")); shot("72-phone-pdf-coming")
             b.carrier.pass(); p.lookPdfs(); pump(); assertTrue(has("On this phone, 1.1 MB.")); assertTrue(has("Remove from this phone")); shot("73-phone-pdf-here")
-            press("Remove from this phone"); pump(); assertTrue(has("Get the PDF")); assertNotNull(p.pdfAt(g) as? PdfAt.Away)
+            press("Remove from this phone"); pump(); assertTrue(has("Get the PDF (1.1 MB)")); assertNotNull(p.pdfAt(g) as? PdfAt.Away)
         }
     }
 

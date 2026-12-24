@@ -25,7 +25,7 @@ object Fields {
         f("reviewed-title", "Work reviewed"); f("reviewed-genre", "Kind of the work reviewed"); f("original-title", "Original title"); f("original-date", "Original date", Is.DATE); f("original-publisher", "Original publisher"); f("original-publisher-place", "Original place"); f("submitted", "Submitted", Is.DATE); f("available-date", "Available from", Is.DATE)
         f("DOI", "DOI"); f("URL", "Web address"); f("accessed", "Looked at", Is.DATE); f("ISBN", "ISBN"); f("ISSN", "ISSN"); f("PMID", "PubMed number"); f("PMCID", "PubMed Central number")
         f("archive", "Archive"); f("archive_collection", "Archive collection"); f("archive_location", "Place in the archive"); f("archive-place", "Archive's town"); f("call-number", "Shelf mark"); f("source", "Catalogue"); f("language", "Language"); f("license", "Rights"); f("citation-key", "Citation key")
-        f("abstract", "Summary", Is.LONG); f("note", "Extra", Is.LONG); f("annote", "Annotation", Is.LONG); f("keyword", "Keywords")
+        f("abstract", "Abstract", Is.LONG); f("note", "Extra", Is.LONG); f("annote", "Annotation", Is.LONG); f("keyword", "Keywords")
     }
     private const val WEB = "DOI URL accessed"
     private const val SERIES = "collection-title collection-number collection-editor"

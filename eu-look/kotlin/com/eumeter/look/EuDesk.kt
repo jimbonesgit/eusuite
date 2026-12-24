@@ -112,7 +112,8 @@ fun EuMenuItem(
             .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+        // (regular weight: a menu's rows are read like the list they drop over, not like buttons)
+        ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal)) {
             if (leadingIcon != null) {
                 CompositionLocalProvider(LocalContentColor provides if (enabled) colors.leadingIconColor else colors.disabledLeadingIconColor) {
                     Box(Modifier.size(EuDesk.MenuIcon), contentAlignment = Alignment.Center) { leadingIcon() }

@@ -28,7 +28,7 @@ import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material3.DropdownMenu
+import com.eumeter.look.EuMenu
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.outlined.LinkOff
+import androidx.compose.foundation.layout.height
 import com.eumeter.eureferences.Fields
 import com.eumeter.eureferences.Formatter
 import com.eumeter.eureferences.Json
@@ -78,7 +80,7 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
             EuIconAction(EuIcons.Delete, "Delete", { ask(Ask.Delete(one)) }, tint = c.error, tooltip = tip(store))
             Box { var more by remember { mutableStateOf(false) }
                 EuIconAction(EuIcons.More, "More", { more = true }, tooltip = tip(store))
-                DropdownMenu(more, { more = false }) {
+                EuMenu(more, { more = false }) {
                     if (store.side.records.isNotEmpty()) EuMenuItem(text = { EuLabel("Check online…") }, onClick = { more = false; open(Page.Online(listOf(r.id))) })
                     EuMenuItem(text = { EuLabel("Export…") }, onClick = { more = false; ask(Ask.Export(one, null)) })
                     if (store.publishedOf(r.id) == null && store.preprintsOf(r.id).isEmpty()) EuMenuItem(text = { EuLabel("This is the preprint of…") }, onClick = { more = false; versioning = 1 })
@@ -91,20 +93,42 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
         val scroll = remember(r.id) { ScrollState(0) }
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // what a work is known by, in the order it is read: its title, who wrote it, when and where, what it says; then its file
                 SelectionContainer { Text(w.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.titleMedium) }
-                Cited(store, r)
-                VersionsPart(store, r, open)
+                val people = remember(r) { Fields.show("author", r.item.csl["author"]).lines().filter { it.isNotBlank() } }
+                var everyone by remember(r.id) { mutableStateOf(false) }
+                if (people.isNotEmpty()) SelectionContainer { Text(if (everyone || people.size <= 6) people.joinToString("; ") else people.take(5).joinToString("; ") + "; and ${people.size - 5} more", style = MaterialTheme.typography.bodyMedium) }
+                if (people.size > 6) TextButton({ everyone = !everyone }, Modifier.height(30.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { EuLabel(if (everyone) "Fewer" else "All ${people.size} authors") }
+                val when2 = listOf(w.year?.toString().orEmpty(), w.container.ifEmpty { w.publisher }, listOf(Fields.show("volume", r.item.csl["volume"]), Fields.show("issue", r.item.csl["issue"]).let { if (it.isBlank()) "" else "($it)" }).joinToString("").trim(), Fields.show("page", r.item.csl["page"])).filter { it.isNotBlank() }
+                if (when2.isNotEmpty()) SelectionContainer { Text(when2.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+                val says = remember(r) { Fields.show("abstract", r.item.csl["abstract"]).trim() }
+                var whole by remember(r.id) { mutableStateOf(false) }
+                if (says.isNotEmpty()) { SelectionContainer { Text(says, style = MaterialTheme.typography.bodyMedium, maxLines = if (whole) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis) }
+                    if (says.length > 320) TextButton({ whole = !whole }, Modifier.height(30.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { EuLabel(if (whole) "Less of the abstract" else "The whole abstract") } }
                 val address = if (w.doi.isNotEmpty()) "https://doi.org/${w.doi}" else w.url
                 // the work's own file first (Jim, 2026-12-23: "its not showing that i have pdfs its just offering open in browser"):
                 // in the person's own program for it, straight from where it is; its page on the web is the second way
-                val main = if (store.side.phone) null else store.mainFile(r); val why = main?.let { store.whyAway(it) }
+                // (a phone too: there the file is on the computer until it is asked for, and the button at the top says which it is)
+                val phone = store.side.phone; val main = store.mainFile(r); val why = main?.takeIf { !phone }?.let { store.whyAway(it) }; val at = main?.takeIf { phone }?.let { store.pdfAt(it) }
                 val web = address.startsWith("http://") || address.startsWith("https://")
                 if (main != null || web) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (main != null) FilledTonalButton({ store.openOwn(main) }, enabled = why == null) { EuLabel(if (main.pdf) "Open the PDF" else "Open the file") }
-                    if (main != null && why == null) TextButton({ store.side.showInFolder(main.path) }) { EuLabel("Show in its folder") }
+                    if (main != null && !phone) FilledTonalButton({ store.openOwn(main) }, enabled = why == null) { EuLabel(if (main.pdf) "Open the PDF" else "Open the file") }
+                    if (main != null && phone) when (at) {
+                        is PdfAt.Away -> FilledTonalButton({ store.getPdf(main) }) { EuLabel("Get the PDF (${com.eumeter.eureferences.PdfCarry.size(at.size)})") }
+                        is PdfAt.Coming -> FilledTonalButton({}, enabled = false) { EuLabel("Coming: ${at.have} of ${at.of} parts") }
+                        is PdfAt.Here, PdfAt.Plain -> FilledTonalButton({ if (store.reads(main)) { store.read(r.id, main); open(Page.Read(r.id, main.path)) } else if (!store.side.openFile(main.path)) store.chips.say("It is not there any more: ${main.path}") }) { EuLabel(if (main.pdf) "Open the PDF" else "Open the file") }
+                        else -> {}
+                    }
+                    if (main != null && !phone && why == null) TextButton({ store.side.showInFolder(main.path) }) { EuLabel("Show in its folder") }
                     if (web) { if (main != null) TextButton({ store.side.open(address) }) { EuLabel("Open in the browser") } else FilledTonalButton({ store.side.open(address) }) { EuLabel("Open in the browser") } }
                 }
                 if (why != null) SelectionContainer { Quiet(why) }
+                VersionsPart(store, r, open)
+                // no longer in Zotero: said on the work itself, with the two things that can be done
+                if (r.id in store.gone) Column(Modifier.fillMaxWidth().background(c.surfaceVariant, EuShapes.Card).padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 2.dp)) {
+                    Text("No longer in Zotero: deleted there, or in its trash. Here it stays as it was until you say what happens to it.", style = MaterialTheme.typography.bodyMedium)
+                    FlowRow { TextButton({ ask(Ask.RemoveGone(one)) }) { EuLabel("Remove here too…") }; TextButton({ store.keepMine(one) }) { EuLabel("Keep as mine") } }
+                }
                 HorizontalDivider()
 
                 Part("Folders") { TextButton({ ask(Ask.Folders(one)) }) { EuLabel(if (r.about.folders.isEmpty()) "Put in a folder" else "Change") } }
@@ -117,9 +141,8 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                 }
 
                 Part("Tags") { TextButton({ ask(Ask.Tags(one)) }) { EuLabel("Add") } }
-                val (theirs, own) = r.about.tags.partition { it.zotero }
-                if (own.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (t in own) TagChip(store, t.name, false, onRemove = { store.untag(one, t.name) }) }
-                if (theirs.isNotEmpty()) { Quiet("From Zotero"); FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (t in theirs) TagChip(store, t.name, false, onRemove = { store.untag(one, t.name) }) } }
+                // (one group: a tag given in Zotero is the person's own tag as much as one given here)
+                if (r.about.tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (t in r.about.tags) TagChip(store, t.name, false, onRemove = { store.untag(one, t.name) }) }
 
                 Part("Notes") { TextButton({ note = Note("", "") }) { EuLabel("Add") } }
                 for (n in r.about.notes) Column(Modifier.fillMaxWidth().background(c.surfaceVariant, EuShapes.Card).padding(start = 12.dp, top = 8.dp, bottom = 4.dp, end = 4.dp)) {
@@ -128,7 +151,7 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                         Quiet(listOf(if (n.from.isNotEmpty()) "From Zotero" else "", n.changed.take(10).replace('-', '/')).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f))
                         Box { var more by remember { mutableStateOf(false) }
                             EuIconAction(EuIcons.More, "More about this note", { more = true }, Modifier.size(32.dp), tooltip = tip(store))
-                            DropdownMenu(more, { more = false }) { EuMenuItem(text = { EuLabel("Let it stand on its own") }, onClick = { more = false; store.freeNote(r.id, n.id) }) } }
+                            EuMenu(more, { more = false }) { EuMenuItem(text = { EuLabel("Let it stand on its own") }, onClick = { more = false; store.freeNote(r.id, n.id) }) } }
                         TextButton({ store.copy(n.text, "Note") }) { EuLabel("Copy") }; TextButton({ note = n }) { EuLabel("Change") }
                     }
                 }
@@ -159,7 +182,8 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                         }
                         // under the words, where a narrow screen has room for them
                         when (at) {
-                            is PdfAt.Away -> FilledTonalButton({ store.getPdf(f) }) { EuLabel("Get the PDF") }
+                            // (the work's first file has this button at the top of the page; it is not said twice)
+                            is PdfAt.Away -> if (f.path != store.mainFile(r)?.path) FilledTonalButton({ store.getPdf(f) }) { EuLabel("Get the PDF") }
                             is PdfAt.Coming -> TextButton({ store.stopPdf(f) }) { EuLabel("Stop") }
                             is PdfAt.Here -> TextButton({ store.letGoPdf(listOf(f.hash)) }) { EuLabel("Remove from this phone") }
                             else -> {}
@@ -167,7 +191,8 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                     // read here, and beside it always the person's own program for it
                     if (at == PdfAt.Plain && store.reads(f) && !link && away == null) EuIconAction(EuIcons.OpenWith, "Open with my default program", { if (!store.side.openFile(f.path)) store.chips.say("It is not there any more: ${f.path}") }, tooltip = tip(store))
                     if (!store.side.phone && !link && away == null) EuIconAction(Icons.Outlined.FolderOpen, "Show in its folder", { store.side.showInFolder(f.path) }, tooltip = tip(store))
-                    EuIconAction(EuIcons.Close, "No longer link it", { store.unlink(r.id, f.path) }, tooltip = tip(store))
+                    // (it looks like what it does, and the word that says it is done carries Undo; the file itself is never touched)
+                    EuIconAction(Icons.Outlined.LinkOff, "Unlink: the file stays where it is", { store.unlink(r.id, f.path) }, tooltip = tip(store))
                   }
                 }
 
@@ -178,8 +203,14 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                 } }
 
                 HorizontalDivider()
+                Cited(store, r)
+                HorizontalDivider()
                 Part(Fields.kind(r.type).label) { TextButton({ open(Page.Edit(r.id)) }) { EuLabel("Edit") } }
-                for (k in Fields.of(r.item.csl)) if (k != "title") { val v = Fields.show(k, r.item.csl[k]); if (v.isNotBlank()) Column { Quiet(Fields.label(r.type, k)); SelectionContainer { Text(v, style = MaterialTheme.typography.bodyMedium) } } }
+                // (the abstract stands above; a field of many lines, sixty authors, is folded to its first few)
+                for (k in Fields.of(r.item.csl)) if (k != "title" && k != "abstract") { val v = Fields.show(k, r.item.csl[k]); if (v.isNotBlank()) Column { Quiet(Fields.label(r.type, k))
+                    val lines = v.lines(); var all by remember(r.id, k) { mutableStateOf(false) }
+                    SelectionContainer { Text(if (all || lines.size <= 8) v else lines.take(6).joinToString("\n"), style = MaterialTheme.typography.bodyMedium) }
+                    if (lines.size > 8) TextButton({ all = !all }, Modifier.height(30.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { EuLabel(if (all) "Fewer" else "All ${lines.size}") } } }
                 if (r.item.added.length >= 10) Quiet("Added ${r.item.added.take(10).replace('-', '/')}" + if (r.item.edited) ", changed here since" else "")
             }
             SideBar(scroll)
@@ -268,13 +299,13 @@ internal fun TagsScreen(store: Store, back: () -> Unit, show: () -> Unit) {
                     LayoutRow(Modifier.fillMaxWidth().clickable { store.tags = setOf(t); store.place = Place.All; show() }.heightIn(min = if (store.side.phone) 52.dp else 38.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(28.dp).clickable(onClickLabel = "Colour") { colours = true }, contentAlignment = Alignment.Center) {
                             Box(Modifier.size(12.dp).background(colour(store.arrangement.colours[t]) ?: c.outlineVariant, CircleShape))
-                            DropdownMenu(colours, { colours = false }) { FlowRow(Modifier.width(176.dp).padding(8.dp), maxItemsInEachRow = 4) { for (x in TAG_COLOURS) Box(Modifier.size(40.dp).clickable { colours = false; store.colour(t, x) }, contentAlignment = Alignment.Center) { Box(Modifier.size(20.dp).background(colour(x)!!, CircleShape)) } }
+                            EuMenu(colours, { colours = false }) { FlowRow(Modifier.width(176.dp).padding(8.dp), maxItemsInEachRow = 4) { for (x in TAG_COLOURS) Box(Modifier.size(40.dp).clickable { colours = false; store.colour(t, x) }, contentAlignment = Alignment.Center) { Box(Modifier.size(20.dp).background(colour(x)!!, CircleShape)) } }
                                 if (t in store.arrangement.colours) EuMenuItem(text = { EuLabel("No colour") }, onClick = { colours = false; store.colour(t, null) }) }
                         }
                         Spacer(Modifier.width(8.dp)); EuLabel(t, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         Quiet((if (t in zotero) "from Zotero · " else "") + "${store.uses[t]}")
                         Box { EuIconAction(EuIcons.More, "What can be done with this tag", { menu = true })
-                            DropdownMenu(menu, { menu = false }) { EuMenuItem(text = { EuLabel("Colour") }, onClick = { menu = false; colours = true }); EuMenuItem(text = { EuLabel("Rename") }, onClick = { menu = false; ask = Ask.RenameTag(t) }); EuMenuItem(text = { EuLabel("Merge into another…") }, onClick = { menu = false; ask = Ask.MergeTag(t) }); EuMenuItem(text = { EuLabel("Delete…", color = c.error) }, onClick = { menu = false; ask = Ask.DeleteTag(t) }) } }
+                            EuMenu(menu, { menu = false }) { EuMenuItem(text = { EuLabel("Colour") }, onClick = { menu = false; colours = true }); EuMenuItem(text = { EuLabel("Rename") }, onClick = { menu = false; ask = Ask.RenameTag(t) }); EuMenuItem(text = { EuLabel("Merge into another…") }, onClick = { menu = false; ask = Ask.MergeTag(t) }); EuMenuItem(text = { EuLabel("Delete…", color = c.error) }, onClick = { menu = false; ask = Ask.DeleteTag(t) }) } }
                     }
                 }
             }

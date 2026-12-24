@@ -301,6 +301,7 @@ fun EuConfirm(
     other: String? = null,
     onOther: () -> Unit = {},
 ) {
+    EuClosesOnBack(onDismiss)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -343,7 +344,7 @@ fun EuGearMenu(
             if (tint == Color.Unspecified) Icon(EuIcons.Settings, contentDescription = "Quick settings")
             else Icon(EuIcons.Settings, contentDescription = "Quick settings", tint = tint)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        EuMenu(expanded = open, onDismissRequest = { open = false }) {
             EuGearMenuItems(close = { open = false }, onOpenSettings = onOpenSettings, items = items)
         }
     }
@@ -361,7 +362,7 @@ fun EuGearMenu(
 fun EuGearMenuItems(
     close: () -> Unit,
     onOpenSettings: () -> Unit,
-    style: TextStyle = MaterialTheme.typography.bodyLarge,
+    style: TextStyle = if (EuDesk.active) MaterialTheme.typography.labelLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal) else MaterialTheme.typography.bodyLarge,
     items: @Composable EuGearMenuScope.() -> Unit,
 ) {
     val closeNow by rememberUpdatedState(close)

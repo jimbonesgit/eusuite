@@ -93,7 +93,21 @@ object ZoteroData {
         val gathered: Gathered, /** [stamp] of the state that was read. */ val stamp: String,
         val works: Int, val folders: Int, val files: Int, /** Files Zotero names that are not on this computer. */ val filesAway: Int,
         val trashed: Int, val searches: List<String>, /** Group libraries, by name. */ val groups: List<String>, /** Zotero's own number for the shape of its database. */ val schema: Int?,
+        /** Each library as Zotero counts it, the person's own first: so the figures here can be held against Zotero's own. */ val counts: List<Count> = emptyList(),
     ) {
+        /**
+         * One library of Zotero's in Zotero's own terms. Zotero's middle pane counts every top row of a library: items,
+         * files that stand alone, and notes that stand alone, without the trash. Here the first two are works and the
+         * third are notes on their own.
+         */
+        class Count(/** "" for My Library, else the group's name. */ val library: String, val items: Int, val filesAlone: Int, val notesAlone: Int, val trashed: Int) {
+            val rows: Int get() = items + filesAlone + notesAlone
+            fun words(): String = (if (library.isEmpty()) "My Library" else "Group library “$library”") + ": $rows" +
+                (if (filesAlone + notesAlone > 0) " (" + listOfNotNull("$items ${if (items == 1) "item" else "items"}", filesAlone.takeIf { it > 0 }?.let { "$it ${if (it == 1) "file" else "files"} on ${if (it == 1) "its" else "their"} own" }, notesAlone.takeIf { it > 0 }?.let { "$it ${if (it == 1) "note" else "notes"} on ${if (it == 1) "its" else "their"} own" }).joinToString(", ") + ")" else "") +
+                (if (trashed > 0) ", and $trashed in its trash" else "")
+        }
+        /** "As Zotero counts them: My Library 5003 (…); Group library “X”: 8". */
+        fun counted(): String = if (counts.isEmpty()) "" else "As Zotero counts them, without its trash: " + counts.joinToString("; ") { it.words() } + "."
         /** One line for the person about what was left where it is. */
         fun left(): List<String> = gathered.left
     }
@@ -265,7 +279,10 @@ object ZoteroData {
             // ── put together ──
             fun gone(i: It, parent: Int?): Boolean = i.id in trashed || (parent != null && (parent in trashed || parent !in items))
             val noteOf = HashMap<Int, ArrayList<Note>>(); val loose = ArrayList<Loose>(); var emptyNotes = 0
+            // per library, as Zotero's own middle pane counts: items, files alone, notes alone, and what is in the trash
+            val tally = HashMap<Int, IntArray>(); fun tally(lib: Int, what: Int) { tally.getOrPut(lib) { IntArray(4) }[what]++ }
             for (n in notes) {
+                if (n.parent == null) { if (n.item.id in trashed) { tally(n.item.lib.id, 3); continue } else tally(n.item.lib.id, 2) }
                 if (gone(n.item, n.parent)) continue
                 val text = NoteText.plain(n.html); if (text.isEmpty()) { emptyNotes++; continue }
                 val note = Note("", text, n.item.modified, n.html, "zotero/" + n.item.key)
@@ -295,7 +312,8 @@ object ZoteroData {
             fun custom(i: It) = mapOf("custom" to mapOf(Carried.OURS to linkedMapOf("added" to i.added, "modified" to i.modified)))
             for (i in items.values) {
                 if (i.id in children || i.type == "annotation") continue
-                if (i.id in trashed) { inTrash++; continue }
+                if (i.id in trashed) { inTrash++; tally(i.lib.id, 3); continue }
+                tally(i.lib.id, 0)
                 val folders = inFolders[i.id].orEmpty() + listOfNotNull(groupRoot[i.lib.id])
                 val files = sorted(filesOf[i.id].orEmpty())
                 val marks = files.mapNotNull { f -> marked[f.item.id]?.let { ("zotero/" + f.item.key) to it.toList() } }.toMap()
@@ -303,6 +321,7 @@ object ZoteroData {
             }
             // a file dropped into Zotero by itself is an item there, and a work here: named by its title, with itself as its file
             for (f in alone) {
+                tally(f.item.lib.id, 1)
                 val i = f.item; val title = i.fields["title"].orEmpty().ifEmpty { File(f.path.substringAfter(':')).name }.ifEmpty { "(a file)" }
                 val csl = linkedMapOf<String, Any?>("id" to i.uri, "type" to if (f.mode == 3 || f.type == "text/html") "webpage" else "document", "title" to title)
                 i.fields["url"]?.takeIf { it.isNotEmpty() }?.let { csl["URL"] = it }
@@ -316,7 +335,8 @@ object ZoteroData {
             if (emptyNotes > 0) left += "${n(emptyNotes, "empty note was", "empty notes were")} left out."
             val uris = libs.values.map { it.prefix }.toSet()
             return Read(Gathered(works, holders, whole = true, left = left, colours = colours, loose = loose, looseWhole = true, covers = uris), stamp,
-                works.size, holders.size, fileCount, away, inTrash, searches, libs.values.filter { it.type == "group" }.map { it.name }, schema)
+                works.size, holders.size, fileCount, away, inTrash, searches, libs.values.filter { it.type == "group" }.map { it.name }, schema,
+                libs.values.sortedWith(compareBy<Lib> { if (it.type == "user") 0 else 1 }.thenComparator { a, b -> order.compare(a.name, b.name) }).map { l -> val t = tally[l.id] ?: IntArray(4); Read.Count(l.name, t[0], t[1], t[2], t[3]) })
         }
 
         /** "2026-12-23 10:20:30" (Zotero's, in UTC) as 2026-12-23T10:20:30Z. */

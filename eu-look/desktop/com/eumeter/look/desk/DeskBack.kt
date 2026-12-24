@@ -31,6 +31,8 @@ open class DeskBack {
 
     /** True when something went back. */
     fun back(): Boolean {
+        // a menu that is open is what Back means first: it closes, and the page behind it stays (EuMenu)
+        if (com.eumeter.look.EuOpenMenus.closeNewest()) return true
         val h = synchronized(holders) { holders.lastOrNull { it.enabled } } ?: return false
         h.onBack(); return true
     }

@@ -102,7 +102,7 @@ class VersionsTest {
         assertEquals("only proposed: nothing is made one on a guess", emptyMap<String, String>(), st.folded); assertEquals(1, st.versionPairs.size); assertEquals(5, st.held(Place.All).size)
         val before = File(tmp.root, "data/library.json").readText(); val arranged = File(tmp.root, "data/arrangement.json").takeIf { it.exists() }?.readText()
         Screen(st, 1280, 900).use {
-            pump(); press("Preprints and their published versions"); pump()
+            pump(); press("Preprints"); pump()
             assertTrue(has("One work in two versions?")); assertTrue(has("The preprint")); assertTrue(has("The published version"))
             assertTrue(words().map { it.first }.toString(), says("It looks so because: same title, the same 3 authors, 1 year apart.")); assertTrue(says("bioRxiv preprint, 2023")); assertTrue(says("Journal of Coastal Studies, 2024"))
             assertTrue("what the rule cannot find is said", says("A paper whose title was changed for the journal is not found this way"))
@@ -128,7 +128,7 @@ class VersionsTest {
     @Test fun `on a phone's width the same list asks the same thing, and no door to a record is drawn`() {
         val st = store(phone = true)
         Screen(st, 400, 820).use {
-            pump(); press("Preprints and their published versions"); pump()
+            pump(); press("Preprints"); pump()
             assertTrue(words().map { it.first }.toString(), has("Yes, one work")); assertTrue(has("Not the same")); assertFalse(has("Look online…")); shot("73-versions-phone")
             press("Not the same"); pump(); assertEquals("${st.problem} ${st.arrangement.apart}", emptyList<String>(), st.versionPairs.map { it.preprint.id + ">" + it.published.id }); assertEquals(emptyMap<String, String>(), st.folded)
             assertTrue(says("No preprint in your library has its published version beside it"))
@@ -140,7 +140,7 @@ class VersionsTest {
         val pre = st.id("Salt pulses shape estuarine memory", "bioRxiv"); val pub = st.id("Salt pulses shape estuarine memory", "Journal of Coastal Studies")
         val dubois = st.id("Sediment clocks under ice", "PsyArXiv"); val tanaka = st.id("Brackish archives", "Research Square")
         Screen(st, 1280, 900).use {
-            pump(); press("Preprints and their published versions"); pump(); press("Look online…"); pump()
+            pump(); press("Preprints"); pump(); press("Look online…"); pump()
             assertTrue(has("Nothing has been sent yet.")); assertTrue(says("Crossref, at 127.0.0.1:${server.address.port}")); assertTrue(says("The preprint's DOI, in the address")); assertTrue(says("No name, no account, no cookie"))
             val shown = words().map { it.first }.filter { it.startsWith(base) }
             assertEquals("the published article and the book are not asked about", setOf("$base/10.1101/2023.04.01.555001", "$base/10.31234/osf.io/abcd9", "$base/10.21203/rs.3.rs-555002/v1"), shown.toSet())
@@ -192,7 +192,7 @@ class VersionsTest {
         val st = store("arxiv", listOf(CrossrefPublished(base), ArxivPublished(arxiv)), text = papers)
         fun id(title: String) = st.rows.first { it.work.title == title }.id
         Screen(st, 1280, 900).use {
-            pump(); press("Preprints and their published versions"); pump(); press("Look online…"); pump()
+            pump(); press("Preprints"); pump(); press("Look online…"); pump()
             assertTrue(has("Nothing has been sent yet."))
             assertTrue("both are named before the press", says("Crossref, at 127.0.0.1:${server.address.port}")); assertTrue(says("arXiv, at 127.0.0.1:${server.address.port}"))
             assertTrue(says("The preprint's DOI, in the address")); assertTrue(says("The paper's arXiv number, in the address"))

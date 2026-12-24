@@ -56,7 +56,8 @@ internal class Screen(val s: Store, val w: Int, val h: Int, val k: Float = 1f, d
         scene.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(k, androidx.compose.ui.input.key.KeyEventType.KeyUp, codePoint = ch.code)) } }
     fun wheel(x: Float, y: Float, by: Float) = scene.sendPointerEvent(PointerEventType.Scroll, Offset(x * k, y * k), scrollDelta = Offset(0f, by), type = PointerType.Mouse)
     fun shot(name: String) { pump(); draw(); val i = surface.makeImageSnapshot(); shots?.let { File(it, "$name.png").writeBytes(i.encodeToData(EncodedImageFormat.PNG)!!.bytes) } }
-    fun send(e: PointerEventType, x: Float, y: Float, down: Boolean? = null) = scene.sendPointerEvent(e, Offset(x * k, y * k), type = PointerType.Mouse, buttons = down?.let { androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = it) })
+    fun send(e: PointerEventType, x: Float, y: Float, down: Boolean? = null, ctrl: Boolean = false) = scene.sendPointerEvent(e, Offset(x * k, y * k), type = PointerType.Mouse, buttons = down?.let { androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = it) },
+        keyboardModifiers = if (ctrl) androidx.compose.ui.input.pointer.PointerKeyboardModifiers(isCtrlPressed = true) else null)
     /** The right button pressed and let go. */
     fun right(x: Float, y: Float) { send(PointerEventType.Move, x, y)
         scene.sendPointerEvent(PointerEventType.Press, Offset(x * k, y * k), type = PointerType.Mouse, buttons = androidx.compose.ui.input.pointer.PointerButtons(isSecondaryPressed = true), button = androidx.compose.ui.input.pointer.PointerButton.Secondary)

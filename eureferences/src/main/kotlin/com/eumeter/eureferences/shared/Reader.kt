@@ -39,7 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import com.eumeter.look.EuMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -265,7 +265,7 @@ internal fun ReaderScreen(store: Store, p: Page.Read, back: () -> Unit) {
                 if (!store.side.phone) { EuIconAction(Icons.Outlined.Remove, "Smaller", { r.zoomBy(1 / 1.25f) }, tooltip = tip(store)); EuIconAction(EuIcons.Add, "Larger", { r.zoomBy(1.25f) }, tooltip = tip(store)) }
                 Box {
                     EuIconAction(EuIcons.More, "More", { more = true }, tooltip = tip(store))
-                    DropdownMenu(more, { more = false }) {
+                    EuMenu(more, { more = false }) {
                         @Composable fun m(words: String, act: () -> Unit) = EuMenuItem(text = { EuLabel(words) }, onClick = { more = false; act() })
                         m("Mark an area of a page") { r.selection = null; r.tool = Reading.Tool.AREA }
                         m("Put a note on a page") { r.selection = null; r.tool = Reading.Tool.NOTE }

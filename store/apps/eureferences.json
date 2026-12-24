@@ -16,7 +16,7 @@
    "items": [
     {
      "title": "Folders",
-     "text": "Folders in folders, in your own order. A work can be in several, and deleting a folder never deletes its works."
+     "text": "Folders in folders, in your own order, opened and closed as you leave them, found by typing when there are many. A work can be in several, and deleting a folder never deletes its works."
     },
     {
      "title": "Saved searches",
@@ -60,7 +60,7 @@
     },
     {
      "title": "Beside Zotero",
-     "text": "Zotero is read again when eureferences opens, and when you press “Read again”. What changed there comes; what you changed here stays, field by field, and where both changed the same field yours stands and you are told. Nothing comes twice, and a work deleted in Zotero is listed, not removed."
+     "text": "Zotero is read again when eureferences opens, and when you press “Read again”. What changed there comes and is said by name: folders renamed, moved or gone, works added, changed or gone. What you changed here stays, field by field; where both changed a field, yours stands and you are told. Nothing comes twice. A work deleted in Zotero is listed, never removed by itself."
     },
     {
      "title": "Your PDFs, where they are",
@@ -135,7 +135,7 @@
  "custom": [
   {
    "title": "The list",
-   "text": "Which columns, in which order and how wide, remembered for each folder; sorted by any heading. On the phone, how it is sorted."
+   "text": "Which columns, in which order and how wide, sorted by any heading and then by a second: one arrangement everywhere, or a folder with its own. The side list and the work beside the list as wide as you drag them. On the phone, how it is sorted."
   },
   {
    "title": "Style",
@@ -244,6 +244,25 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-24",
+   "items": [
+    "Your place is kept: where a list was scrolled, which work was open and how the folders stood are as you left them after any page, and after Back on the phone.",
+    "After Zotero is read, only the top folders are open, as in Zotero. Arrows open and close them, one button collapses or expands all, and “Find a folder” narrows a long tree as you type.",
+    "Reading Zotero again says what changed, by name: a folder renamed, moved, added or gone, a work added, changed, gone from Zotero or back. “Unchanged” is said only of what is.",
+    "“No longer in Zotero” says its rule: nothing is removed by itself. Remove those works here too, which asks first, or keep them as yours.",
+    "Counts you can hold against Zotero: Bring in and the foot of the folders say how many works My Library and each group library have, as Zotero counts them.",
+    "Escape closes the menu or the question on top, not the page behind it, in every eu app on the computer.",
+    "One order and one set of columns for every folder, unless you give a folder its own. More columns: date modified, publisher, DOI, notes. A second order, “Then by”. Headings drag to reorder.",
+    "The side list and the work beside the list are dragged wider or narrower, and stay so. A cell that is cut shows its whole text when the pointer rests on it.",
+    "Choosing folders for a work with hundreds of folders: a search field, the folders it is in first, then the ones you used lately, each with its path.",
+    "A work's page starts with what you look for: title, authors (sixty are one line until you unfold them), year and journal, abstract, the PDF. On the phone “Get the PDF” is at the top.",
+    "With several works selected, the side says how many and what can be done with them.",
+    "On the phone a folder shows the folders inside it.",
+    "A library file dropped on the window is brought in where you are, with what came and “Take it back”.",
+    "The words a Zotero user looks for: Creator, Item type, Abstract, saved search."
+   ]
+  },
   {
    "date": "2026-12-22",
    "items": [

@@ -86,7 +86,9 @@ class ZoteroWindowTest {
             assertEquals(10, st.rows.size); assertTrue(has("10 works added, 11 folders added, 1 note of its own brought in.") || words().any { it.first.startsWith("10 works added, 11 folders added") })
             assertTrue("what was left where it is, is said", words().any { it.first.contains("in Zotero's trash") })
             press("See the library"); pump(); shot("z3-library")
-            // the collections as they nest, and Zotero's line at the foot of them
+            // the collections: the top ones as Zotero shows them at first, and every one once they are opened
+            for (f in listOf("Thesis", "archive", "Empty shelf", "Zebra crossings")) assertTrue(f, has(f)); assertFalse("the tree starts closed below its top", has("Chapter 10") || has("Sediment cores"))
+            st.foldAll(true); pump()
             for (f in listOf("Thesis", "Chapter 2", "Chapter 10", "Methods", "Sediment cores", "archive", "Empty shelf", "Zebra crossings", "Estuary reading group", "Shared readings", "Week 1")) assertTrue(f, has(f))
             assertTrue(has("Zotero read")); assertTrue(has("Read again"))
             press("Read again"); pump(); assertEquals(10, st.rows.size); assertEquals(11, st.arrangement.folders.size)

@@ -83,7 +83,7 @@ class SpeedTest {
             val folder = say("a press on a folder: its works listed", foldered)
             press("All works"); pump(5)
             // sorting by a heading
-            val sorted = listOf("Year", "Title", "Who", "Year", "Title").map { h -> val p = at(h); val a = System.nanoTime(); send(PointerEventType.Move, p.x, p.y); send(PointerEventType.Press, p.x, p.y, true); send(PointerEventType.Release, p.x, p.y, false); frame(); frame(); (System.nanoTime() - a) / 1e6 }
+            val sorted = listOf("Year", "Title", "Creator", "Year", "Title").map { h -> val p = at(h); val a = System.nanoTime(); send(PointerEventType.Move, p.x, p.y); send(PointerEventType.Press, p.x, p.y, true); send(PointerEventType.Release, p.x, p.y, false); frame(); frame(); (System.nanoTime() - a) / 1e6 }
             val sort = say("sorting by a heading", sorted)
             // typing in the search field
             val search = words().first { it.first.startsWith("Any word") }.second.center; click(search.x, search.y)

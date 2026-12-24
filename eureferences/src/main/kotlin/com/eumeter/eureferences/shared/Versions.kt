@@ -85,7 +85,7 @@ internal fun VersionsList(store: Store, open: (Page) -> Unit) {
                     SelectionContainer { Column { VersionRow(pre, "The preprint", open); VersionRow(pub, "The published version", open) } }
                     SelectionContainer { Quiet("It looks so because: ${p.words()}.") }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FilledTonalButton({ store.linkVersions(pre.id, pub.id, "rule") }, enabled = store.busy == null) { EuLabel("Yes, one work") }
+                        FilledTonalButton({ store.linkVersions(pre.id, pub.id, "rule") }, enabled = store.busy == null, colors = onCard()) { EuLabel("Yes, one work") }
                         TextButton({ store.notVersions(pre.id, pub.id) }, enabled = store.busy == null) { EuLabel("Not the same") }
                     }
                 }
@@ -131,7 +131,7 @@ private fun Found(store: Store, pre: Row, answer: com.eumeter.eureferences.Publi
             if (pub != null) VersionRow(pub, "In your library", open)
         } }
         if (pub != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            FilledTonalButton({ store.linkVersions(pre.id, pub.id, "record") }, enabled = store.busy == null) { EuLabel("Yes, one work") }
+            FilledTonalButton({ store.linkVersions(pre.id, pub.id, "record") }, enabled = store.busy == null, colors = onCard()) { EuLabel("Yes, one work") }
             TextButton({ store.notVersions(pre.id, pub.id) }, enabled = store.busy == null) { EuLabel("Not the same") }
         } else {
             val plan = store.fetchPlan(answer.doi)
@@ -233,3 +233,7 @@ internal fun PublishedScreen(store: Store, open: (Page) -> Unit, back: () -> Uni
         }
     }
 }
+
+/** A tonal button that stands on a card of the same tone: a ground that can be told from the card's. */
+@Composable
+private fun onCard() = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), contentColor = MaterialTheme.colorScheme.onSurface)
