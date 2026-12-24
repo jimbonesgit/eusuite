@@ -6634,3 +6634,19 @@ set (`Obscured.guardWindows`).
 pressed; an export scanned by the person while an editor is open (the wait, and the line that says so); the
 errand's grace with a real camera; the hand-over figures' keyboard; a question's window with another autofill
 service set; the passkey sheet's and the save sheet's new words (rules under test); a real phone, Android 11 to 16.
+
+**By mutation** (a second copy with each fix taken out, the same tests run): with the door reading anything that
+begins with "otpauth" again, the export's names as they come and every "not taken" line shown, the sender never
+kept and a waiting key left through a lock, a Wi-Fi code taken from a link, the four functions for another's words
+giving them raw (and the host reader without its two new rules, a long host offered for the address box, the
+page around a frame raw in the screen), the profile installer's listener left in, the fill's lock conditional
+again, the errand's grace taken by any later absence and served to a fill, the figures on a number keyboard and
+the windows' autofill mark gone: seven of the phone's 97 tests fail, all in `FourthReaderTest`, and nothing else;
+the two new tests of `PhoneFlowTest` (a key from outside, the errand's grace) fail and nothing else of its 23.
+With the gate's "not listed" rule taken out, `test-apk-permissions.sh` fails three of its 27. The core's own 455
+tests do NOT notice the two core changes taken out (the export's names, the host reader's rules): those are held
+by the phone's tests, which call the core's functions, and by none in eusafe-core itself. Not taken out:
+`CodeDoor.from` (who sent a link), the passkey sheet's own line for the site.
+*Proved in a clean copy of the commit (8a0eda1b):* `:eusafe:testDebugUnitTest` 97 tests, `:eusafe-core:test` 455
+tests, `:eusafe-desktop:test` for `PhoneFlowTest` (23) and `BridgeTest`, all without a failure; and
+`test-apk-permissions.sh` 27 of 27.
