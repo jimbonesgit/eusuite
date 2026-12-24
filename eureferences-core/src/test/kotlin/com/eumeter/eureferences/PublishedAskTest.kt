@@ -50,7 +50,11 @@ class PublishedAskTest {
         server.createContext("/api/query") { x ->
             synchronized(got) { got += x.requestURI.toString() to x.requestHeaders.getFirst("User-Agent") }
             val q = x.requestURI.rawQuery.orEmpty()
-            val (code, body) = when { q.contains("id_list=2301.00001&") -> 200 to feed; q.contains("id_list=2301.00002&") -> 200 to """<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>x</id></entry></feed>"""; q.contains("id_list=2301.00003&") -> 200 to "busy, try later"; else -> 503 to "busy" }
+            val (code, body) = when { q.contains("id_list=2301.00001&") -> 200 to feed; q.contains("id_list=2301.00002&") -> 200 to """<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2301.00002v1</id><title>Salt pulses</title></entry></feed>"""; q.contains("id_list=2301.00003&") -> 200 to "busy, try later"
+                q.contains("id_list=2301.00005&") -> 200 to ""; q.contains("id_list=2301.00006&") -> 200 to feed.substringBefore("</arxiv:doi>")
+                q.contains("id_list=2301.00007&") -> 200 to """<feed xmlns="http://www.w3.org/2005/Atom"><title>ArXiv Query</title></feed>"""
+                q.contains("id_list=2301.00008&") -> 200 to """<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/api/errors#incorrect_id_format_for_2301.00008</id><title>Error</title><arxiv:doi xmlns:arxiv="http://arxiv.org/schemas/atom">10.5555/jcs.2024.0101</arxiv:doi></entry></feed>"""
+                q.contains("id_list=2301.00009&") -> 200 to """{"doi": "10.5555/jcs.2024.0101"}"""; else -> 503 to "busy" }
             val bytes = body.toByteArray(); x.sendResponseHeaders(code, bytes.size.toLong()); x.responseBody.use { it.write(bytes) }
         }
         server.start()
@@ -62,6 +66,9 @@ class PublishedAskTest {
             val none = ask("2301.00002"); assertNull(none.failed); assertEquals("", none.doi)
             assertEquals("arXiv's answer could not be read. Nothing was concluded from it.", ask("2301.00003").failed)
             assertEquals("arXiv could not be asked: arXiv answered 503.", ask("2301.00004").failed)
+            // the shape read is from memory: whatever is not it is said plainly, and no DOI is taken from it
+            for (n in listOf("2301.00005" to "empty", "2301.00006" to "cut short", "2301.00008" to "an error dressed as an entry", "2301.00009" to "another format")) { val a = ask(n.first); assertEquals(n.second, "arXiv's answer could not be read. Nothing was concluded from it.", a.failed); assertEquals(n.second, "", a.doi) }
+            assertEquals("a whole feed with nothing in it", "arXiv does not know this preprint.", ask("2301.00007").failed)
             server.stop(0); assertEquals("arXiv could not be reached. Is this computer online?", ask("2301.00001").failed)
         } finally { server.stop(0) }
     }

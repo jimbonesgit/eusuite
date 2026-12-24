@@ -181,7 +181,7 @@ internal fun DocPreprints(store: Store, swaps: List<PublishedCites.Swap>) {
 
 /**
  * LOOK FOR PUBLISHED VERSIONS (a computer only; docs/EUREFERENCES.md "Look for published versions"): each preprint of
- * the library that is still on its own, asked about at the record that keeps its DOI. Nothing is sent until "Ask" is
+ * the library that is still on its own, asked about at the record that keeps its DOI or its arXiv number. Nothing is sent until "Ask" is
  * pressed on this page, which first says to whom and exactly what; what comes back is shown, and nothing is changed.
  */
 @Composable
@@ -199,8 +199,8 @@ internal fun PublishedScreen(store: Store, open: (Page) -> Unit, back: () -> Uni
                     EuSection("To whom", "${s.name}, at ${s.host}. ${s.about}")
                     EuSection("What is sent", "${s.sends} Like any web address that is opened, ${s.name} sees the internet address this computer has at the moment.")
                 }
-                EuSection(if (due.size == 1) "The address that is asked" else "The addresses that are asked, one preprint after another", "One request for each preprint, no faster than one a second. A preprint that was asked about is not asked about again for ${com.eumeter.eureferences.PublishedAsk.AGAIN_DAYS} days, and never once its published version is known.")
-                if (plan.isEmpty()) Quiet("Your library has no preprint on its own that one of these records could be asked about. A preprint is asked about by its DOI.")
+                EuSection(if (due.size == 1) "The address that is asked" else "The addresses that are asked, one preprint after another", "One request for each preprint, to the one record that keeps it, no faster than one a second. A preprint that was asked about is not asked about again for ${com.eumeter.eureferences.PublishedAsk.AGAIN_DAYS} days, and never once its published version is known.")
+                if (plan.isEmpty()) Quiet("Your library has no preprint on its own that one of these records could be asked about. A preprint is asked about by its DOI, or by its arXiv number.")
                 else if (due.isEmpty()) Quiet(if (plan.size == 1) "The one preprint was asked about already." else "All ${plan.size} preprints were asked about already.")
                 for (l in due) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(l.row.work.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.bodyMedium)

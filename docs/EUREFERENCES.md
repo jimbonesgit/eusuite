@@ -70,7 +70,7 @@ changes only when the code and its test are in.
 | My Publications | no | |
 | Duplicates, and merging them | yes | By DOI, ISBN, or title + first name + year; keep one, it takes what only the others knew; "Merge all". No field-by-field choice of which version wins. |
 | A preprint and its published version as one work | yes (Zotero: no) | "Preprints and their published versions" below (2026-12-23). Zotero keeps two items, and its duplicate merge refuses two of different types. Here: made one when the works say so, proposed with reasons when title, authors and dates fit, by hand otherwise; the published one is cited, the preprint kept inside; split exactly. A changed title is not found by rule. |
-| Noticing online that a preprint was published | partly (computer) | "Look online…": Crossref, per preprint, on a press. Not arXiv's papers yet, nothing unattended. Tried only against a stand-in. |
+| Noticing online that a preprint was published | partly (computer) | "Look online…": Crossref, and arXiv for its own papers (2026-12-24), per preprint, on a press. Nothing unattended. Tried only against a stand-in. |
 | Notes on an item | yes | Plain text. Zotero's formatted notes come over and are shown as plain text; the formatting is kept only until the note is changed here. |
 | Notes standing alone | yes | A place of their own at the side, "Notes on their own" (2026-12-22): add, change, find by a word, copy, put with a work, and a work's note let stand on its own. Zotero's come over with their folders and tags, shown as words under the note. A note is not listed inside a folder's works and its folders and tags cannot be changed here yet; plain text only. |
 | Attachments: linked files | yes | By path; opened in the person's own program. On the phone a linked PDF is fetched one at a time when asked for ("A PDF on the phone, when asked for" below; eusync's half is not built yet). |
@@ -1148,9 +1148,12 @@ and exactly what. This stands on the same door (`PublishedSource`, `PublishedAsk
 
 - Reached from "Preprints and their published versions": "Look online…". The page lists each preprint that is still
   on its own with the one address that would be asked, and sends nothing until "Ask about N preprints".
-- **To whom, and what:** Crossref (`api.crossref.org`, the host "Check online" asks already), one request per
-  preprint, `GET /works/<the preprint's DOI>`, with `User-Agent: eureferences`. Nothing else: no title, no name, no
-  account, no cookie, no other work. Crossref sees the computer's internet address, as with any request.
+- **To whom, and what:** two records, and each preprint is asked about at the one that keeps it, so one request per
+  preprint and never one at each. Crossref (`api.crossref.org`, the host "Check online" asks already):
+  `GET /works/<the preprint's DOI>`. arXiv, for a paper that is arXiv's (Jim, 2026-12-24: "all recs good"; it was
+  built and waiting): `GET export.arxiv.org/api/query?id_list=<the arXiv number>&max_results=1`. Both with
+  `User-Agent: eureferences` and nothing else: no title, no name, no account, no cookie, no other work. Each sees the
+  computer's internet address, as with any request. The page names both, with what each is sent, before the press.
 - **What is read:** `message.relation."is-preprint-of"[].id` where `id-type` is `doi` (this shape is sure: it is
   Crossref's documented relation, and bioRxiv, medRxiv, Research Square and the OSF servers fill it in). An answer
   without `message` is "could not be read", never a guess. No relation means "names no published version", which the
@@ -1163,17 +1166,23 @@ and exactly what. This stands on the same door (`PublishedSource`, `PublishedAsk
   "Yes, one work" / "Not the same". One that is not in the library has "Add it and keep the preprint inside", which
   first shows the one further address (Crossref, the article's DOI) and asks it only on that press. A newly found
   publication is shown in the accent on the page where it was found; the standing list is not.
-- **Not asked:** arXiv's DOIs (`10.48550/…`) and Zenodo's are DataCite's, not Crossref's, so arXiv preprints are not
-  looked up yet. `ArxivPublished` is built and tested against a stand-in (arXiv's API, `export.arxiv.org/api/query?
-  id_list=<number>`, read for `<arxiv:doi>` and `<arxiv:journal_ref>`; **shape from memory**) and is **not switched
-  on**: it would be one more host, which is Jim's word to give. bioRxiv's own API, Europe PMC and OpenAlex are not
-  built. Nothing is asked at an interval or unattended; that would be the program's first request without a press
-  and is asked of Jim, not built.
+- **arXiv's answer** (`ArxivPublished`) is an Atom feed, read for `<arxiv:doi>` and `<arxiv:journal_ref>`, which a
+  paper's authors fill in and many never do. **This shape is from memory and has never met arXiv's real answer**, so
+  it is read strictly and fails soft: an answer that is empty, cut short, in another format, or whose entry is not a
+  paper's own (arXiv answers an error as an entry) is "arXiv's answer could not be read. Nothing was concluded from
+  it."; a whole feed with no entry is "arXiv does not know this preprint." Neither is kept, so it is asked again
+  next time, and no DOI is ever taken out of such an answer. If the real service answers otherwise than remembered,
+  that sentence is what a person sees, for every arXiv paper, and Crossref's side is untouched.
+- **Not asked** (Jim, 2026-12-24): Zenodo's DOIs (DataCite's, not Crossref's); bioRxiv's own API, Europe PMC and
+  OpenAlex, not built, to wait until a real library shows what these two miss. Nothing is asked at an interval or
+  unattended: by the person's press only.
 
 Checked: `PreprintsTest` (17: every server's pattern, the forms a file gives, pairs stated and by rule, the near
 misses, one work and the exact undo, travel in files and between devices, each document path, the styles),
-`PublishedAskTest` (4), `VersionsTest` on the screens at a computer's and a phone's width with a stand-in on 127.0.0.1
-(4), and the add-ons' own checks (the rules compiled to JavaScript answer as the JVM's do, the new `publish` among
+`PublishedAskTest` (4; arXiv's answer empty, cut short, an error's entry, another format and an empty feed among
+them), `VersionsTest` on the screens at a computer's and a phone's width with a stand-in on 127.0.0.1 (5; the fifth
+has both records named before the press, each preprint asked once at its own, and a cut and an empty arXiv answer
+said plainly), and the add-ons' own checks (the rules compiled to JavaScript answer as the JVM's do, the new `publish` among
 them). The add-ons' build had not compiled since 2026-12-21, when the rules began to name the PDF marks, which are
 the JVM's; `addins/kotlin/Marks.kt` now stands in for what they name, as `Platform.kt` does. The pane's "Cite the
 published versions" button was not pressed in a test. **Never tried:** a real library, a real Zotero, a real Word

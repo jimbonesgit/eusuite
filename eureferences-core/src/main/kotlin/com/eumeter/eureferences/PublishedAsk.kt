@@ -27,8 +27,8 @@ interface PublishedSource {
     /** The one place a request leaves the program: the body, or null for "not known there". */
     fun get(address: String): String?
 
-    /** [doi]: where it was published, "" when the record names none. [unread]: the answer was not in a shape this knows. */
-    class Said(val doi: String = "", val journal: String = "", val unread: Boolean = false)
+    /** [doi]: where it was published, "" when the record names none. [unread]: the answer was not in a shape this knows. [absent]: the record answered, and holds no such preprint. */
+    class Said(val doi: String = "", val journal: String = "", val unread: Boolean = false, val absent: Boolean = false)
 }
 
 /**
@@ -59,7 +59,10 @@ class CrossrefPublished(val base: String = CrossrefLookup.BASE) : PublishedSourc
 /**
  * arXiv's own record of a paper (its public API, an Atom feed): `<arxiv:doi>` is the DOI of the published version and
  * `<arxiv:journal_ref>` where it appeared, both filled in by the authors, so often missing for a paper that was
- * published. BUILT AND NOT SWITCHED ON: no window lists it until Jim says (it would be one more host the program asks).
+ * published. Switched on by Jim's word of 2026-12-24, as the second host the look asks. THE SHAPE READ HERE IS FROM
+ * MEMORY and has never met arXiv's real answer, so it is read strictly: an answer that is empty, cut short, not a feed,
+ * or whose entry is not a paper's own (arXiv answers an error as an entry too) is "could not be read"; a whole feed
+ * with no entry is "does not know this preprint". Neither is kept, and nothing is concluded from either.
  */
 class ArxivPublished(val base: String = "https://export.arxiv.org/api/query") : PublishedSource {
     override val name = "arXiv"
@@ -68,8 +71,11 @@ class ArxivPublished(val base: String = "https://export.arxiv.org/api/query") : 
     override val sends = "The paper's arXiv number, in the address, and that the program asking is called “eureferences”. No name, no account, no cookie, nothing else of your library."
     override fun address(sign: PreprintSign, doi: String): String? = if (sign.server?.name == "arXiv" && sign.id.isNotEmpty() && !sign.id.startsWith("10.")) base + "?id_list=" + java.net.URLEncoder.encode(sign.id, Charsets.UTF_8) + "&max_results=1" else null
     override fun read(body: String): PublishedSource.Said {
-        if (!body.contains("<feed") || !body.contains("</feed>")) return PublishedSource.Said(unread = true)
-        val entry = Regex("""<entry>(.*?)</entry>""", RegexOption.DOT_MATCHES_ALL).find(body)?.groupValues?.get(1) ?: return PublishedSource.Said()
+        if (!body.contains("<feed") || !body.trimEnd().endsWith("</feed>")) return PublishedSource.Said(unread = true)
+        if (!body.contains("<entry")) return PublishedSource.Said(absent = true)
+        val entry = Regex("""<entry\b[^>]*>(.*?)</entry>""", RegexOption.DOT_MATCHES_ALL).find(body)?.groupValues?.get(1) ?: return PublishedSource.Said(unread = true)
+        // a paper's own entry says where the paper is; an error's entry points at arxiv.org/api/errors
+        if (!Regex("""<id>\s*https?://arxiv\.org/abs/[^<\s]+\s*</id>""").containsMatchIn(entry)) return PublishedSource.Said(unread = true)
         fun tag(n: String) = Regex("""<arxiv:$n\b[^>]*>([^<]*)</arxiv:$n>""").find(entry)?.groupValues?.get(1)?.let { it.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&").replace(Regex("\\s+"), " ").trim() }.orEmpty()
         val doi = bareDoi(tag("doi")).takeIf { OnlineCheck.isDoi(it) && !normalDoi(it).startsWith("10.48550/") }.orEmpty()
         return PublishedSource.Said(doi, tag("journal_ref"))
@@ -103,7 +109,8 @@ object PublishedAsk {
         return try {
             val body = (fetch ?: { s, a -> s.get(a) })(source, address) ?: return Answer(source.name, address, failed = "${source.name} does not know this preprint.", at = now)
             val said = source.read(body)
-            if (said.unread) Answer(source.name, address, failed = "${source.name}'s answer could not be read. Nothing was concluded from it.", at = now) else Answer(source.name, address, said.doi, said.journal, at = now)
+            if (said.unread) Answer(source.name, address, failed = "${source.name}'s answer could not be read. Nothing was concluded from it.", at = now)
+            else if (said.absent) Answer(source.name, address, failed = "${source.name} does not know this preprint.", at = now) else Answer(source.name, address, said.doi, said.journal, at = now)
         } catch (e: Exception) {
             Answer(source.name, address, failed = when (e) {
                 is java.net.ConnectException, is java.net.UnknownHostException, is java.net.http.HttpTimeoutException, is java.nio.channels.UnresolvedAddressException -> "${source.name} could not be reached. Is this computer online?"

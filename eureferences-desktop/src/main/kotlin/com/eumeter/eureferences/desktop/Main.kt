@@ -65,8 +65,8 @@ private object DeskSide : Side {
     override fun copy(plain: String, html: String?) { runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(if (html == null) StringSelection(plain) else Rich(plain, html), null) } }
     // the family's PDF reading, eubooks' own (eubooks-desktop PdfDesk.kt, compiled here too)
     override val pdf get() = com.eumeter.eubooks.desktop.DeskPdf
-    // what a preprint became is asked of Crossref only, the host "Check online" asks already; arXiv's own record is built and waits for Jim's word
-    override val published = listOf<com.eumeter.eureferences.PublishedSource>(com.eumeter.eureferences.CrossrefPublished())
+    // what a preprint became is asked of Crossref (the host "Check online" asks already) and, for arXiv's papers, of arXiv's own record (Jim, 2026-12-24); each preprint at the one that keeps it
+    override val published = listOf<com.eumeter.eureferences.PublishedSource>(com.eumeter.eureferences.CrossrefPublished(), com.eumeter.eureferences.ArxivPublished())
     override val records = listOf<com.eumeter.eureferences.RecordSource>(com.eumeter.eureferences.CrossrefSource(), com.eumeter.eureferences.PubMedSource(), com.eumeter.eureferences.OpenLibrarySource())
     override fun picture(bytes: ByteArray) = runCatching { org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
     override fun open(address: String) = aside { runCatching { ProcessBuilder("xdg-open", address).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start() } }

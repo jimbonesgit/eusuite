@@ -1,5 +1,6 @@
 package com.eumeter.eureferences.desktop
 
+import com.eumeter.eureferences.ArxivPublished
 import com.eumeter.eureferences.CrossrefPublished
 import com.eumeter.eureferences.CrossrefSource
 import com.eumeter.eureferences.PublishedSource
@@ -53,6 +54,18 @@ class VersionsTest {
                 else -> 404 to "Resource not found."
             }
             val bytes = body.toByteArray(); x.sendResponseHeaders(code, bytes.size.toLong()); x.responseBody.use { it.write(bytes) }
+        }
+        // arXiv's own record, as an Atom feed (the shape is from memory); what is not that shape must be said, not guessed at
+        server.createContext("/api/query") { x ->
+            synchronized(got) { got += x.requestURI.toString() to x.requestHeaders.toMap() }
+            val q = x.requestURI.rawQuery.orEmpty()
+            val body = when {
+                q.contains("id_list=2301.00001&") -> """<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2301.00001v2</id><title>Harbour seiches</title>
+                    <arxiv:doi xmlns:arxiv="http://arxiv.org/schemas/atom">10.5555/jcs.2024.0202</arxiv:doi><arxiv:journal_ref xmlns:arxiv="http://arxiv.org/schemas/atom">J. Coast. Stud. 18 (2024) 21-40</arxiv:journal_ref></entry></feed>"""
+                q.contains("id_list=2301.00002&") -> """<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2301.00002v1</id><arxiv:doi xmlns:arxiv="http://arxiv.org/schemas/atom">10.5555/jcs.2024.0303</arx"""
+                else -> ""
+            }
+            val bytes = body.toByteArray(); x.sendResponseHeaders(200, if (bytes.isEmpty()) -1 else bytes.size.toLong()); x.responseBody.use { it.write(bytes) }
         }
         server.start(); base = "http://127.0.0.1:${server.address.port}/works"
     }
@@ -166,5 +179,34 @@ class VersionsTest {
         assertEquals(emptyMap<String, String>(), st.folded); assertEquals(1, st.rows.size)
         // a phone has no record to ask, and so no plan and no request
         val phone = store("phone", phone = true); assertTrue(phone.planPublished().isEmpty()); phone.lookPublished(); assertTrue(phone.foundPublished().isEmpty())
+    }
+
+    @Test fun `arXiv is the second record asked, named beside Crossref before anything is sent, and an answer it cannot read is said plainly`() {
+        val arxiv = "http://127.0.0.1:${server.address.port}/api/query"
+        val papers = """
+            @article{seiche2023pre, author = {Lindqvist, Bo}, title = {Harbour seiches}, journal = {arXiv}, year = {2023}, doi = {10.48550/arXiv.2301.00001}}
+            @article{cut2023pre, author = {Lindqvist, Bo}, title = {An answer cut short}, journal = {arXiv}, year = {2023}, doi = {10.48550/arXiv.2301.00002}}
+            @article{empty2023pre, author = {Lindqvist, Bo}, title = {An empty answer}, journal = {arXiv}, year = {2023}, doi = {10.48550/arXiv.2301.00003}}
+            @article{okafor2023pre, author = {$people}, title = {Salt pulses shape estuarine memory}, journal = {bioRxiv}, year = {2023}, doi = {10.1101/2023.04.01.555001}}
+        """.trimIndent()
+        val st = store("arxiv", listOf(CrossrefPublished(base), ArxivPublished(arxiv)), text = papers)
+        fun id(title: String) = st.rows.first { it.work.title == title }.id
+        Screen(st, 1280, 900).use {
+            pump(); press("Preprints and their published versions"); pump(); press("Look online…"); pump()
+            assertTrue(has("Nothing has been sent yet."))
+            assertTrue("both are named before the press", says("Crossref, at 127.0.0.1:${server.address.port}")); assertTrue(says("arXiv, at 127.0.0.1:${server.address.port}"))
+            assertTrue(says("The preprint's DOI, in the address")); assertTrue(says("The paper's arXiv number, in the address"))
+            val shown = words().map { it.first }.filter { it.startsWith("http://127.0.0.1:") }
+            assertEquals("each preprint at the one record that keeps it", setOf("$arxiv?id_list=2301.00001&max_results=1", "$arxiv?id_list=2301.00002&max_results=1", "$arxiv?id_list=2301.00003&max_results=1", "$base/10.1101/2023.04.01.555001"), shown.toSet())
+            assertEquals("opening the page asked no one", 0, got.size)
+            press("Ask about 4 preprints"); pump()
+            assertEquals("one request for each preprint, not one at each record", shown.map { it.removePrefix("http://127.0.0.1:${server.address.port}") }.sorted(), got.map { it.first }.sorted())
+            for (g in got) { val h = g.second.mapKeys { it.key.lowercase() }; assertEquals(listOf("eureferences"), h["user-agent"]); for (k in listOf("cookie", "authorization", "referer", "from")) assertNull(k, h[k]) }
+            assertTrue(words().map { it.first }.toString(), says("https://doi.org/10.5555/jcs.2024.0202")); assertTrue(says("arXiv's answer could not be read. Nothing was concluded from it."))
+            assertFalse("no DOI is taken out of an answer that was cut short", says("10.5555/jcs.2024.0303")); shot("77-published-arxiv")
+        }
+        assertEquals("10.5555/jcs.2024.0202", st.looked.getValue(id("Harbour seiches")).doi); assertEquals("arXiv", st.looked.getValue(id("Harbour seiches")).source)
+        for (t in listOf("An answer cut short", "An empty answer")) { assertEquals(t, "arXiv's answer could not be read. Nothing was concluded from it.", st.lookFailed[id(t)]); assertFalse(t, id(t) in st.looked); assertTrue("asked again next time", st.planPublished().first { it.row.id == id(t) }.due) }
+        assertEquals("asking changed nothing", emptyMap<String, String>(), st.folded); assertEquals(4, st.rows.size)
     }
 }

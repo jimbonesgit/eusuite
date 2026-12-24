@@ -177,7 +177,7 @@
   }
  ],
  "needs": {
-  "internet": "Phone: none; a PDF you ask for is brought by eusync. Computer: none by itself. Zotero is read from your own computer, and Crossref, PubMed or Open Library is asked only when you press “Check online” or ask for a work by its number; Crossref is asked what a preprint became only when you press “Look online” and then “Ask”, with the preprint's DOI and nothing else.",
+  "internet": "Phone: none; a PDF you ask for is brought by eusync. Computer: none by itself. Zotero is read from your own computer, and Crossref, PubMed or Open Library is asked only when you press “Check online” or ask for a work by its number; what a preprint became is asked only when you press “Look online” and then “Ask”: Crossref with its DOI or arXiv with its arXiv number, nothing else.",
   "permissions": [],
   "account": "None.",
   "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
@@ -189,7 +189,8 @@
   "It does not fetch styles: add a journal's style from its file, or on the computer from your Zotero.",
   "It looks a work up online only on the computer and only when you ask; on the phone not at all.",
   "A preprint and its article are found by themselves only when they have the same title or nearly, the same first author and dates no more than four years apart, or when one names the other. A paper whose title changed for the journal you link by hand, from either work's menu.",
-  "Looking online for a published version asks Crossref only, so it does not yet know arXiv's papers; and it has only been tried against a stand-in on our own computer, never the real service.",
+  "Looking online for a published version has only been tried against a stand-in on our own computer, never the real Crossref or arXiv. If arXiv answers in a form it does not expect, it says “arXiv's answer could not be read” and concludes nothing.",
+  "arXiv knows a paper was published only if its authors told it, and many never do.",
   "Citing the published version in a Word document that Zotero keeps live: if that article is not in your Zotero, Zotero in Word will ask about it until you add it there. eureferences never writes to Zotero. Not yet tried with a real Zotero.",
   "Getting a PDF onto the phone and keeping the library the same on your devices are new: tested between programs on one computer, not yet between a real phone and a real computer.",
   "Kept the same on your devices: each device has its own bin, a note with a large picture in it stays on its own device, and what is carried is never made smaller.",
@@ -260,7 +261,7 @@
     "Made one, the published version is what your lists show. The preprint is kept inside it, whole, and “Split them again” puts everything back exactly as it was.",
     "A document that cites the preprint is told of the published version, citation by citation, with the reason; pages and words around stay. If both are in the reference list it says so.",
     "In a Word document with live citations, “Cite the published versions” points them at the article, in a new copy. One work can be set to keep citing the preprint, and Settings has a switch for all.",
-    "On the computer, “Look online…” asks Crossref what each preprint became: only when you press Ask, after showing each address, with the preprint's DOI and nothing else. What it finds is shown and nothing is changed until you say so.",
+    "On the computer, “Look online…” asks what each preprint became, Crossref by its DOI and arXiv by its arXiv number: only when you press Ask, after showing each address, with nothing else in it. What it finds is shown and nothing is changed until you say so.",
     "A preprint's server keeps its own spelling in every style: bioRxiv, not BioRxiv.",
     "On the computer, the button in eubrowser saves books too: a page that names a book by its ISBN is held against Open Library's record of that edition before you save it.",
     "The same library on your devices, without carrying a file: one switch in Settings on each device and eusync carries what you change, both ways. Two devices changing different things of one work both keep; where they changed the same thing, nothing is dropped and you are shown.",

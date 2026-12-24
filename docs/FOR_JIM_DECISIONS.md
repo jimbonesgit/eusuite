@@ -334,6 +334,10 @@ you did so i can correct small things") the ordinary ones are built on my best r
 | R5 | ~~Where it shows first?~~ | A small window of its own, built 16 December; inside euoffice on the computer, built 19 December. |
 | R6 | Build the Word and Google Docs add-ons? | Decided 19 Dec: "word and googl doc add ons go to developer tasks". Your part is [developer steps, 14](DEVELOPER_STEPS.md#14-eureferences-in-word-and-google-docs-30-minutes-to-try-both-on-your-own-documents-the-stores-later); the add-ons themselves were built on 19 Dec ("build the add-ons now so i can sideload them"). |
 | R7 | In euoffice, Style rewrites every live citation, also one you changed by hand (the editor does not say which were), as Collabora's own Zotero refresh does. | Rewrites them; a citation set to "don't update" in Zotero is kept. |
+| R8 | ~~Should arXiv be asked as well as Crossref by "Look for published versions"?~~ | **Yes** (24 December: "all four recommendations agreed"). Switched on the same day: the arXiv number to `export.arxiv.org`, the DOI to Crossref, one request per preprint at the one that keeps it, both named before the press. Its answer's shape is from memory, so one it does not expect is said plainly and nothing is concluded. |
+| R9 | ~~Should the look for published versions ever run by itself, for example monthly?~~ | **No** (24 December): by your press only. |
+| R10 | ~~More records to ask (bioRxiv's own, Europe PMC, OpenAlex)?~~ | **Not now** (24 December): wait until a real library shows what Crossref and arXiv miss. |
+| R11 | ~~A pair the data states is made one at once with Undo; a pair found by rule is always asked. Keep that?~~ | **Yes** (24 December). |
 
 ### euhome and routines (`docs/ROUTINES.md` §11.1a)
 
