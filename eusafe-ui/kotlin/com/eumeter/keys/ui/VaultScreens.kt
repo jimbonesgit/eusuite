@@ -1026,7 +1026,7 @@ fun PlaceCodeScreen(model: LockModel, key: OtpScan.Result.Key, into: (uid: Strin
     var query by remember { mutableStateOf("") }
     val named = key.shown
     Page("Authenticator code", onBack = cancel) {
-        Text(if (named.isEmpty()) "An authenticator code's key was scanned." else "Scanned: $named", style = MaterialTheme.typography.titleMedium)
+        Text(if (named.isEmpty()) "A key for an authenticator code." else "Key for: $named", style = MaterialTheme.typography.titleMedium)
         if (model.readOnly) { Warning("This vault was written by a newer eusafe; update eusafe to add to it."); return@Page }
         Hint("Which login does it belong to? Nothing is saved until you press Save there.")
         FilledTonalButton(onClick = { into(null) }, modifier = Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.Add, "New login") }

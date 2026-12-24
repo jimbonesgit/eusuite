@@ -373,7 +373,8 @@
     "eubrowser's passkey sign-ins and the passwords eusafe made are now counted like logins: past twelve different ones in five minutes, eusafe's own window asks. A password saved over an old one is said in eusafe, and the old one stays in the entry's history.",
     "For SSH, \"don't ask again until eusafe locks\" is no longer offered for programs that run scripts (python, a shell, node, java): each signature is asked. For other programs the tick says what it covers.",
     "Taking eusafe off the computer with euinstaller now also removes its keyboard shortcuts and its start at login.",
-    "A second device joined while eusync is still bringing the vault now waits for it instead of asking you to try again."
+    "A second device joined while eusync is still bringing the vault now waits for it instead of asking you to try again.",
+    "On the computer, a password eusafe made for one address of a site is no longer offered at another address of that site without asking in eusafe's own window, and is never written into a login saved for another address."
    ]
   },
   {

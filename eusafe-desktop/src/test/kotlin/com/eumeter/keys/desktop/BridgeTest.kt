@@ -293,6 +293,45 @@ class BridgeTest {
 
     private val shop = "https://shop.example.com/signup"
 
+    /**
+     * A made password and the hosts of its site (2026-12-24, eusafe-core's one rule, Made.mayUpdate / Matching.exact):
+     * what was made for shop.example.com is not said in the dropdown of another host of the site, goes there only
+     * by the person's yes in eusafe's own window, and is never written into a login saved for another host.
+     */
+    @Test fun aMadePasswordStaysWithItsOwnHost() {
+        val token = setUp()
+        fun req(op: String, url: String = shop) = JSONObject().put("op", op).put("token", token).put("url", url)
+        val other = "https://sub.shop.example.com/login"
+        model.save(null, EntryDraft(title = "Parent", user = "me", password = "parent-pw", urls = listOf("https://example.com"))) {}
+        waitFor("saved") { model.vault.live.size == 3 }
+        val parent = model.vault.live.first { it.current.title == "Parent" }.uid
+        val c = ask(req("suggest").put("make", true)).getJSONObject("candidate")
+        val id = ask(req("hold").put("id", c.getString("id"))).getJSONObject("held").getString("id")
+        val pw = c.getString("password")
+
+        // its own host: said and given as before
+        assertEquals(id, ask(req("suggest")).getJSONObject("held").getString("id"))
+        assertEquals(pw, ask(req("held").put("id", id)).getString("password"))
+        // another host of the site: not said
+        ask(req("suggest", other)).let { assertTrue(it.toString(), it.getBoolean("ok")); assertFalse(it.toString(), it.has("held")) }
+        // asked for by its id there: eusafe's own window asks; nobody answers, nothing goes
+        ask(req("held", other).put("id", id)).let { assertEquals(it.toString(), "declined", it.optString("error")); assertFalse(it.toString().contains(pw)) }
+        // the question names both hosts, and a yes gives it; the next time it asks again
+        val seen = arrayOfNulls<LockModel.FillAsk>(1)
+        Thread { waitFor("eusafe's own question") { model.fillAsk != null }; model.fillAsk!!.let { seen[0] = it; it.answer.complete(true) } }.start()
+        assertEquals(pw, ask(req("held", other).put("id", id)).getString("password"))
+        seen[0]!!.let { assertTrue(it.elsewhere); assertFalse(it.many); assertEquals("https://sub.shop.example.com", it.site); assertEquals(listOf("shop.example.com"), it.savedFor)
+            assertEquals("password", it.what); assertFalse(it.mayRemember) }
+        ask(req("held", other).put("id", id)).let { assertEquals(it.toString(), "declined", it.optString("error")) }
+
+        // "Update" into a login saved for another host of the site: refused, and that login keeps its password
+        ask(req("keep").put("id", id).put("user", "me").put("into", parent)).let { assertEquals(it.toString(), "no-such-password", it.optString("error")) }
+        assertEquals("parent-pw", model.vault.entry(parent)!!.current.password)
+        assertEquals("made", model.vault.entry(id)!!.current.kind)
+        // as a login of its own host it is kept
+        assertEquals("added", ask(req("keep").put("id", id).put("user", "me")).getString("saved"))
+    }
+
     @Test fun aSuggestionFollowsTheBoxAndIsHeldTheMomentItIsFilled() {
         val token = setUp()
         fun req(op: String, url: String = shop) = JSONObject().put("op", op).put("token", token).put("url", url)

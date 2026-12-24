@@ -570,7 +570,10 @@ class Bridge(
         if (host == null) return err("no-site")
         val state = model.openState() ?: return locked("eubrowser asks to suggest a password for $host. Unlock to continue.")
         val out = ok().put("host", host)
-        val held = Made.held(state, url, null).firstOrNull()
+        // ONLY WHAT WAS MADE FOR EXACTLY THIS HOST IS SAID HERE (2026-12-24, eusafe-core Matching.exact, as the phone
+        // does, docs/EUSAFE.md §14.45): the dropdown of a page at evil.example.com is not where the password made
+        // for example.com is offered. It was taken by site, so any host of the site was told of it.
+        val held = Made.held(state, url, null).firstOrNull { Matching.exact(it.current, url) }
         // (that a password is held for a site, and its id, is counted among what goes to a browser: asked of site
         // after site it would list them all. Past the bound nothing is said, "slow-down"; 2026-12-24)
         if (held != null) {
@@ -636,12 +639,17 @@ class Bridge(
         if (!Matching.matches(h.current, url, null)) return err("not-for-this-site")
         // A MADE PASSWORD IS A PASSWORD: it counts among the different entries given to a browser, and past the bound
         // eusafe's own window asks about each further one, as for a login (2026-12-24; it was given uncounted).
+        // MADE FOR ANOTHER HOST OF THE SITE: never given by the browser's word alone. eusafe's own window says which
+        // host it was made for and which one asks, every time (2026-12-24; the phone's "Fill it here?").
         var e = h.current
-        if (!released.has(h.uid) && released.full()) {
+        val other = !Matching.exact(h.current, url)
+        val many = !released.has(h.uid) && released.full()
+        if (other || many) {
             val host = Import.hostOf(url) ?: return err("no-site")
             val site = (Matching.schemeOf(url) ?: "https") + "://" + host
-            val yes = fillAsk { answer -> LockModel.FillAsk(clientName(req), "the password made for $host", "", site, listOf(host), elsewhere = false, plain = false,
-                many = true, mayRemember = false, shared = null, answer = answer, what = "password") } ?: return err("busy")
+            val madeFor = Made.madeFor(h).ifBlank { host }
+            val yes = fillAsk { answer -> LockModel.FillAsk(clientName(req), "the password made for $madeFor", "", site, madeFor.split(", "), elsewhere = other, plain = false,
+                many = many, mayRemember = false, shared = null, answer = answer, what = "password") } ?: return err("busy")
             if (!yes) return err("declined")
             e = model.openState()?.entry(h.uid)?.takeIf { !it.deleted && !it.current.archived && it.current.kind == EntryVersion.KIND_MADE }?.current ?: return err("declined")
         }
@@ -649,14 +657,17 @@ class Bridge(
         return ok().put("password", e.password).put("at", e.at)
     }
 
-    /** The person's yes to "Save as a login?" (or "Update …"): never without it. */
+    /**
+     * The person's yes to "Save as a login?" (or "Update …"): never without it. A login already there gets the made
+     * password only when it is saved for exactly this host (eusafe-core Made.mayUpdate, the one rule; 2026-12-24).
+     */
     private fun keep(req: JSONObject, url: String): JSONObject {
         if (model.openState() == null) return locked("eubrowser asks to save the password made for this site as a login. Unlock to continue.")
         val into = req.optString("into").takeIf { it.isNotEmpty() }
         betweenLookAndWrite?.invoke()
         // (locked between the look above and the write is "locked", as before it; it used to answer "no-such-password")
         val r = (try {
-            runBlocking { model.changeNow { s -> listOf(Made.keep(s, req.optString("id"), url, null, req.optString("user"), into)) } }
+            runBlocking { model.changeNow { s -> listOf(Made.keep(s, req.optString("id"), url, null, req.optString("user"), into, exact = true)) } }
         } catch (e: IllegalStateException) { return err("read-only") }
             ?: return locked("eubrowser asks to save the password made for this site as a login. Unlock to continue."))[0] ?: return err("no-such-password")
         return ok().put("saved", if (r == Made.Saved.UPDATED) "updated" else "added")

@@ -5061,6 +5061,21 @@ shows a stale frame of an open vault for an instant when it is opened again afte
 tested. Compose draws a window only after it has run what changed, in the same frame, and the pages are built
 anew when the window is put away, so the first frame is the locked page's; nothing here saw it on a real screen.
 
+**A made password stays with its own host on the computer too, 2026-12-24** (handed over from the phone's third
+read, §14.45; it sits with finding 2). The bridge took a made password by site, as the phone did: a page at
+another host of the site was told that one is held, was given it at its asking, and "Update" could write it into
+a login saved for the parent or a subdomain. Now the core's one rule is the bridge's: `suggest` says what is held
+only where it was made for exactly this host (`Matching.exact`); `held` at another host of the site asks in
+eusafe's own window every time, naming the host it was made for and the host that asks (`FillAsk.elsewhere`,
+whose words now say "password" for a password); `keep` passes `exact = true`, so `Made.mayUpdate` decides and a
+login of another host is refused ("no-such-password") and keeps its password. Tested:
+`BridgeTest.aMadePasswordStaysWithItsOwnHost`; with each of the three taken out in turn that test fails and
+nothing else in `BridgeTest`. Not changed, and the core's: `Made.hold` at another host of the site still adds a
+version to the entry held for the first host instead of starting one of its own; the password made is then
+reachable at the second host only through the question. *The page that places a one-time-code key* said
+"Scanned:" also for a key that came by an `otpauth://` link; it says "Key for: <name>" (or "A key for an
+authenticator code.") for both ways in.
+
 ### 14.36 A hand-over asks eusync at every step, and its page says when eusync does not carry, 2026-12-23
 
 **What happened.** Jim, on his phone (the new device) and his computer (the one with the vault), release
@@ -6437,8 +6452,8 @@ it; and an app with a list that is a debuggable build fails too. `scripts/releas
 - *The one-time-code link (`otpauth://`).* Arriving saves nothing: a key waits in memory until the vault is
   open, and goes into a login only through that login's editor and its Save; an authenticator export is added
   only by its button. The names it carries are whoever wrote the link's, and a link can come from any page:
-  they are shown through `Shown.name` now (`OtpScan.Result.Key.shown`); what is saved is the name as it came, the person's to edit. **Open, and the shared screens' to change:** the page that places such a
-  key says "Scanned:" also when the key came in a link another app opened, which eusafe did not scan.
+  they are shown through `Shown.name` now (`OtpScan.Result.Key.shown`); what is saved is the name as it came, the person's to edit. The page that places such a
+  key said "Scanned:" also when the key came in a link another app opened, which eusafe did not scan; it says "Key for:" now (§14.35).
 - *RECEIVE_BOOT_COMPLETED* stays (decided 2026-12-24) and is named on the store page ("Start with the phone");
   the manifest and `eusafe/permissions.allow` say so instead of "undecided".
 

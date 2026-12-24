@@ -996,7 +996,7 @@ internal fun FillAskDialog(model: LockModel, ask: LockModel.FillAsk) {
                     Text(when {
                         ask.plain -> "${ask.from} asks for your login \"${ask.title}\"$who to fill it on ${ask.site}. It is saved for the https address of this site. " +
                             "This page's address starts with http: what is filled there travels unprotected, and anyone on the way can read it."
-                        ask.elsewhere -> "${ask.from} asks for your login \"${ask.title}\"$who to fill it on ${ask.site}. It is saved for " +
+                        ask.elsewhere -> "${ask.from} asks for your ${ask.what} \"${ask.title}\"$who to fill it on ${ask.site}. It is saved for " +
                             "${ask.savedFor.joinToString().ifBlank { "no site" }}, not for that site. If you did not pick it yourself just now, or did not expect to sign in to ${ask.site}, " +
                             "stop: a look-alike page is how passwords get stolen."
                         else -> "${ask.from} asks for your ${ask.what} \"${ask.title}\"$who on ${ask.site}."
