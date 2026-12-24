@@ -17,6 +17,13 @@ class Gathered(
     val looseWhole: Boolean = false,
     /** Preprints that are one work with their published version there, and pairs said to be two works; by that place's keys. */
     val versions: Map<String, Version> = emptyMap(), val apart: Set<String> = emptySet(),
+    /**
+     * Zotero's own folder, read whole ([ZoteroData]): how the ids of the works of each library that was read begin
+     * ("http://zotero.org/users/123/items/"). With it, [Shelf.bringIn] takes a work field by field (what Zotero changed
+     * comes, what the person changed here stays), knows a work it already has for Zotero's, and can say which works
+     * Zotero no longer has.
+     */
+    val covers: Set<String> = emptySet(),
 ) {
     class Holder(val key: String, val name: String, val parent: String = "", val find: Find? = null)
     class One(val csl: Map<String, Any?>, val key: String = Json.text(csl["id"]), val folders: List<String> = emptyList(), val tags: List<Tag> = emptyList(), val notes: List<Note> = emptyList(), val files: List<Linked> = emptyList(), /** Keys of other works. */ val related: List<String> = emptyList(), /** What that place marked in each file ([MarkFile.key]): shown here, never changed. */ val marks: Map<String, List<Mark>> = emptyMap())

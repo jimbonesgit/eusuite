@@ -39,6 +39,8 @@ data class Linked(val path: String, val title: String = "", val from: String = "
     /** The same file: by what is in it when both say, else by where it came from or stands. */
     fun same(o: Linked): Boolean = (hash.isNotEmpty() && hash == o.hash) || from.ifEmpty { path } == o.from.ifEmpty { o.path }
     val name: String get() = title.ifEmpty { path.trimEnd('/').substringAfterLast('/').substringAfterLast('\\') }
+    /** A PDF, by the file itself: Zotero names most of them "Full Text PDF", so the name alone does not say. */
+    val pdf: Boolean get() = path.endsWith(".pdf", ignoreCase = true) || title.endsWith(".pdf", ignoreCase = true)
 }
 
 /** What is arranged about one work. */

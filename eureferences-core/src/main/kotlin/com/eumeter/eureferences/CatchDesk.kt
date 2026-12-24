@@ -332,7 +332,7 @@ object CatchSave {
     fun where(s: Shelf, i: Shelf.Item): Map<String, Any?> {
         val a = s.arrangement; val x = a.of(i.id)
         return linkedMapOf("id" to i.id, "label" to i.work.label(), "folders" to x.folders.filter { a.folder(it) != null }.map { a.path(it).joinToString(" › ") }, "folderIds" to x.folders,
-            "tags" to x.tags.map { it.name }, "files" to x.files.size, "pdf" to x.files.any { it.name.endsWith(".pdf", ignoreCase = true) })
+            "tags" to x.tags.map { it.name }, "files" to x.files.size, "pdf" to x.files.any { it.pdf })
     }
 
     /** The work as rows for a person: each field's word, its text, where it came from and what others say. */

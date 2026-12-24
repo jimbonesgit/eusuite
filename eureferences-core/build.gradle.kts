@@ -14,6 +14,9 @@ kotlin {
 
 dependencies {
     testImplementation(libs.junit)
+    // only the tests: they make a made-up Zotero folder (zotero.sqlite) and read it back. The program itself brings the
+    // reader with the desktop app (eureferences-desktop), and this module still depends on nothing.
+    testImplementation("org.xerial:sqlite-jdbc:3.41.2.2")
 }
 
 // WordFileTest reads two of Collabora's own test documents where the sources euoffice is built from are fetched:

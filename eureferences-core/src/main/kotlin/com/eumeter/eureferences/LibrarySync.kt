@@ -368,20 +368,40 @@ class LibrarySync(
         write(out); return n
     }
 
-    /** Works two devices each brought in under a name of their own (the same DOI; a book's same ISBN) become one, the same one everywhere. */
+    /**
+     * Works two devices each brought in under a name of their own become one, the same one everywhere: by the same DOI,
+     * a book's same ISBN, or (Jim, 2026-12-23: a phone that had made a copy of its own from a file must join "one
+     * library", with nothing twice) the same title, year, first name and kind where no DOI or ISBN says they are two.
+     * The one that stays is Zotero's when one of them is (so a later reading of Zotero still knows it), else the smaller
+     * id. What only the other knew is given to it; where this device had changed the other by hand and a field differs,
+     * the difference is listed with the fields that differ ([conflicts]), to be taken or left.
+     */
     private fun twins(touched: Set<String>): Int {
-        val v = shelf.syncView(); val groups = HashMap<String, ArrayList<String>>()
+        val v = shelf.syncView(); val groups = LinkedHashMap<String, ArrayList<String>>()
         for ((id, i) in v.items) {
             if (i.work.doi.isNotEmpty()) groups.getOrPut("doi " + normalDoi(i.work.doi)) { ArrayList() } += id
             val n = Json.text(i.csl["ISBN"]).filter { it.isDigit() || it == 'X' }
             if (i.work.kind() == "book" && n.length >= 10) groups.getOrPut("isbn " + n.take(13) + "|" + i.work.volume) { ArrayList() } += id
+            val t = Names.fold(i.work.title); val who = i.work.authors.firstOrNull()?.family?.let { Names.familyCore(it) }.orEmpty()
+            if (t.length >= 12 && i.work.year != null && who.isNotEmpty()) groups.getOrPut("title $t|${i.work.year}|$who|${i.work.kind()}") { ArrayList() } += id
         }
         var n = 0
-        for (g in groups.values) {
+        for ((key, g) in groups) {
             // one that was made one with another before and stands again was put back by the person: it is left alone
-            val here = g.filter { it in shelf.syncView().items && !fold.has("s/$it") }.distinct()
+            val items = shelf.syncView().items
+            val here = g.filter { it in items && !fold.has("s/$it") }.distinct()
             if (here.size < 2 || here.none { "w/$it" in touched } || here.map { fold.maker("w/$it") }.distinct().size < 2) continue
-            val into = here.min(); shelf.merge(into, here - into, stamp()); n += here.size - 1
+            // by title alone they are one only where nothing says otherwise: two DOIs, or two ISBNs, are two works
+            if (key.startsWith("title ") && (here.mapNotNull { items.getValue(it).work.doi.takeIf { d -> d.isNotEmpty() }?.let(::normalDoi) }.distinct().size > 1 ||
+                    here.mapNotNull { Json.text(items.getValue(it).csl["ISBN"]).filter { c -> c.isDigit() || c == 'X' }.takeIf { x -> x.length >= 10 } }.distinct().size > 1)) continue
+            val into = here.filter { it.startsWith("http://zotero.org/") }.minOrNull() ?: here.min()
+            val keep = items.getValue(into)
+            for (o in here - into) { val other = items.getValue(o); if (!other.edited) continue
+                var listed = 0
+                for ((k, x) in other.csl) { if (k == "id" || k == "custom" || k == "type" || listed >= 12) continue; val mine = keep.csl[k] ?: continue
+                    if (Json.line(SyncJson.norm(mine)) != Json.line(SyncJson.norm(x))) { Differ("w/$into", "c/$k", SyncJson.norm(mine), SyncJson.norm(x), name(fold.maker("w/$into")), name(fold.maker("w/$o")), true).let { had[it.name] = it }; listed++ } }
+            }
+            shelf.merge(into, here - into, stamp()); n += here.size - 1
         }
         return n
     }
@@ -492,13 +512,16 @@ class LibrarySync(
         val alone = fold.size == 0 && to.isEmpty()
         write(out); persist()
         if (!alone) apply(base.keys + mine.keys, mine, base, true)
+        // a library this device had made for itself (a file opened here before): the works both have are one, not two
+        val one = if (alone) 0 else twins(base.keys + mine.keys)
         applied.putAll(upTo); pending = null
         noted(); acks(fresh)
         val back = returned(off)
-        if (fresh.isEmpty() && came == 0 && had.isEmpty() && back == null) { persist(); return null }
+        if (fresh.isEmpty() && came == 0 && had.isEmpty() && back == null && one == 0) { persist(); return null }
         val lines = ArrayList<String>()
         if (back != null) lines += back
-        lines += "This device now holds the library your other devices carry" + (if (came > 0) ": ${if (came == 1) "1 work came" else "$came works came"}" else "") + (if (added > 0) ", ${if (added == 1) "1 work of this device was added to it" else "$added works of this device were added to it"}" else "") + "."
+        lines += "This device now holds the library your other devices carry" + (if (came > 0) ": ${if (came == 1) "1 work came" else "$came works came"}" else "") + (if (added - one > 0) ", ${if (added - one == 1) "1 work of this device was added to it" else "${added - one} works of this device were added to it"}" else "") + "."
+        if (one > 0) lines += if (one == 1) "A work that two devices each had is one now." else "$one works that two devices each had are one now."
         if (had.isNotEmpty()) lines += (if (had.size == 1) "1 field was different here: the carried one is kept, and yours is shown." else "${had.size} fields were different here: the carried ones are kept, and yours are shown.")
         news = News(stamp(), lines); persist(); return news
     }
