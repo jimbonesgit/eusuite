@@ -4704,7 +4704,7 @@ there and shows the command to give one in that desktop's own settings.
 **What it costs**: the one connection to the session bus that §14.34 made only while a switch was on is now made
 whenever eusafe runs.
 
-**Tests.** `SafeTrayTest` (15): the state for every page with and without the key; the menu's lines and what each
+**Tests.** `SafeTrayTest` (18 since the fresh reader below): the state for every page with and without the key; the menu's lines and what each
 does; the picture (bitone; locked is the mark's own tray picture; the swing keeps the body pixel for pixel and
 every pixel of the arc, its right foot in place; the open padlock whole inside the square; locked and unlocked told apart
 at every size, black for a light panel); against a real vault of made-up data, a private bus and a stand-in tray:
@@ -4751,7 +4751,9 @@ B18, 5; answered 24 December and built: on by default where nothing reaches eusa
    window goes (`SafeStay.leavesWords`, `windowGone`): the words wiped, the vault locked, a set-up left half-way
    started again. "Still locks by itself" in Settings is true of every page.
 2. *Lock now on that page left the 24 words' bytes in memory*: the lock dropped the page without wiping its
-   phrase. Wiped before the page changes (`lock`).
+   phrase. Wiped before the page changes (`lock`). A passphrase or PIN being set on that page while the lock
+   lands makes nothing: its key derivation ends on wiped words and stops (`enrolQuick`, `enrolPin`), so no way in
+   is ever made from zeroes.
 3. *A question's yes could be pressed by a click meant for something else*: "eusafe asks" comes over the
    person's work, with the keyboard, at a fixed place, and Allow, Sign, Give it, Fill, Make the passkey and Sign
    in were live from the first frame. Every answer that gives something is dead for 600 ms after the question
@@ -4822,7 +4824,8 @@ taken back once nothing waits. **Never the reverse**: a lock, a fill that needs 
 need the passphrase.
 
 Seen in the play (`eushell/tests/closes.py`, 8; the packaged program on a headless GNOME, 67 points right, none
-wrong): eusafe's window closed and its icon locked in the bar; another program's window in front with the
+wrong; 68 since 2026-12-24, with the terminal command's question seen in front and the window's closing seen to
+lock where nothing is switched on): eusafe's window closed and its icon locked in the bar; another program's window in front with the
 keyboard; the key's word arrives; "Unlock eusafe" is the focused window; the passphrase typed with nothing
 brought forward by hand unlocks, and the icon is the open padlock; a made-up browser then asks to be connected:
 "eusafe asks" is the focused window, over the other program, and eusafe's own window is not up; its ✕ answers
