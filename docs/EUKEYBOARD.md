@@ -2224,7 +2224,8 @@ that landed (the script's first tap came before the keyboard was up and was lost
 
 The release was then built again from that last source: every named edit found, the layer's JVM tests, "apk
 good", `check-artifacts.py` exit 0. It differs from the release walked in §21.6 by that one function, which does
-nothing where Mozc is absent (as on the emulator's release).
+nothing where Mozc is absent (as on the emulator's release). Installed over the committed build of the
+morning: top 1475 → 1457, keys unmoved; "hello there" tapped, "good morning world" swiped.
 
 **Not tried, still:** a real phone, the Galaxy A54, One UI; a tablet; two real devices carrying the mistakes;
 the switch seen to stop a correction the keyboard was making by its own rule (the store's test stands for it;
