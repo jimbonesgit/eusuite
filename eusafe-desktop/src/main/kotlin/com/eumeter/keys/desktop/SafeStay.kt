@@ -36,6 +36,22 @@ internal object SafeStay {
     fun leavesWords(screen: com.eumeter.keys.ui.LockModel.Screen): Boolean =
         screen is com.eumeter.keys.ui.LockModel.Screen.Quick || screen is com.eumeter.keys.ui.LockModel.Screen.Start
 
+    /**
+     * THE WINDOW IS PUT AWAY and eusafe goes on in the tray (closed by the person, or gone again after an unlock another
+     * program asked for). One place for what that means, whatever page is up and whether the vault is open or locked
+     * (2026-12-24): a page that holds the 24 words of a set-up is ended as on the phone ([leavesWords]); every page is
+     * left, so that words on show, a proof just given and anything typed and not sent do not wait for whoever opens the
+     * window next ([com.eumeter.keys.ui.LockModel.leavePages]); and the vault locks where the person's switch says so.
+     */
+    fun putAway(model: com.eumeter.keys.ui.LockModel, lockOnClose: Boolean, why: String = "Locked when you closed its window.", proofStays: Boolean = false) {
+        if (leavesWords(model.screen)) model.windowGone()
+        model.leavePages(proofStays)
+        if (lockOnClose) model.lock(why)
+    }
+
+    /** The tray icon went and the window comes back unasked: locked FIRST, so that no open vault is put on the screen by anything but the person. */
+    fun cameBack(model: com.eumeter.keys.ui.LockModel) { model.leavePages(); model.lock("Locked: eusafe's tray icon went away, so its window came back.") }
+
     /** Settings › This computer: what closing the window does here, in one state with the icon. Null: nothing to say yet. */
     fun words(tray: FamilyTray.State?): String? = when (tray) {
         FamilyTray.State.UP -> "With its window closed, eusafe stays in the tray and still locks by itself. The switch above says whether closing locks it at once. Its icon shows whether it is locked; Unlock, Lock now, Open and Quit are in the icon's menu."

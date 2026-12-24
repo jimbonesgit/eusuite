@@ -291,21 +291,7 @@ class Bridge(
      * the socket at its other end, and that socket the process that holds it. `/proc/<pid>/exe` is the file that
      * process runs. None of this is said by the program itself. Run only when a browser asks to be allowed.
      */
-    internal fun peers(): String? = runCatching {
-        val ss = listOf("/usr/bin/ss", "/usr/sbin/ss", "/bin/ss", "/sbin/ss").firstOrNull { File(it).canExecute() } ?: return null
-        val p = ProcessBuilder(ss, "-Hxp").redirectErrorStream(true).start()
-        val kill = watch.schedule({ p.destroyForcibly() }, 3, java.util.concurrent.TimeUnit.SECONDS)
-        val lines = try { p.inputStream.bufferedReader().readLines() } finally { kill.cancel(false) }
-        val rows = lines.map { it.trim().split(Regex("\\s+")) }.filter { it.size >= 8 }
-        val mine = socketPath.toString()
-        // (columns: kind, state, two queues, local name, local number, peer name, peer number, who holds it)
-        val others = rows.filter { it[4] == mine && it[1] == "ESTAB" }.map { it[7] }.toSet()
-        val pids = rows.filter { it[5] in others }.flatMap { r -> Regex("pid=(\\d+)").findAll(r.drop(8).joinToString(" ")).map { it.groupValues[1] }.toList() }.distinct()
-        pids.take(4).map { pid ->
-            val exe = runCatching { Files.readSymbolicLink(Path.of("/proc/$pid/exe")).toString() }.getOrNull()
-            (exe ?: "a program whose file could not be read") + " (process $pid)"
-        }.takeIf { it.isNotEmpty() }?.joinToString(", ")
-    }.getOrNull()
+    internal fun peers(): String? = Peers.of(socketPath.toString())
 
     fun handle(req: JSONObject, peer: () -> String? = { null }): JSONObject {
         val op = req.optString("op")
@@ -347,9 +333,13 @@ class Bridge(
                 // the shared rules (eusafe-core Made): a sign-in with a held password becomes or updates the login
                 // (exact: a login is "known" or offered for update only when it is saved for exactly this host; one saved for
                 // another host of the same site stays as it is and this sign-in is offered as its own. docs/EUSAFE.md §14.41, 7d)
+                // A CHECK CONFIRMS A PASSWORD, so it is paced like everything that gives one (2026-12-24): "known"
+                // against "update" tells a right guess from a wrong one. A person sends a sign-in form a few times a
+                // minute at most; and a password that differs from the saved one a handful of times in five minutes.
+                if (!checks.allow()) return err("slow-down")
                 when (val x = Made.onSubmit(state, url, null, req.optString("user"), req.optString("password"), exact = true)) {
                     Made.Submit.Known -> ok().put("known", true)
-                    is Made.Submit.Update -> ok().put("update", x.login.current.title)
+                    is Made.Submit.Update -> if (!differing.allow()) err("slow-down") else ok().put("update", x.login.current.title)
                     // only an entry SHARED with other people has this site and name: said as that, with whom, and with
                     // its id, which "save" must name back for the typed password to go into it (never by default)
                     is Made.Submit.Shared -> ok().put("shared", x.login.current.title.ifBlank { "(untitled)" }).put("with", state.sharedWithWords(x.login)).put("id", x.login.uid)
@@ -477,6 +467,13 @@ class Bridge(
     }
     private val searches = Paced(MAX_SEARCHES, 60_000)
     private val formChecks = Paced(MAX_SEARCHES, 60_000)
+    private val checks = Paced(MAX_CHECKS, 60_000)
+    /** Sign-ins sent with a password other than the saved one: each tells "not that one". */
+    private val differing = Paced(MAX_DIFFERING, RELEASED_MS)
+    /** Passkey signatures given with no question of eusafe's own. */
+    private val signs = Paced(MAX_RELEASED, RELEASED_MS)
+    /** Saved passwords written over on the browser's word. */
+    private val overwrites = Paced(MAX_DIFFERING, RELEASED_MS)
 
     /** The different logins, cards and identities that went to a browser lately: past [MAX_RELEASED] of them within [RELEASED_MS], eusafe asks. */
     private class Released {
@@ -499,11 +496,25 @@ class Bridge(
         // "shared": the id "check" gave for an entry shared with other people, said back only when the person chose
         // "Update the shared one". Without it nothing typed on a page ever goes into a shared entry (eusafe-core Made).
         val intoShared = (req.opt("shared") as? String)?.takeIf { it.isNotEmpty() }
-        fun doSave(): String = when (runBlocking { model.changeNow { s -> Made.save(s, url, null, user, password, title, intoShared, exact = true) } }) {
-            null -> "locked"
-            Made.Saved.KNOWN -> "known"
-            Made.Saved.UPDATED -> "updated"
-            Made.Saved.ADDED -> "added"
+        // A SAVED PASSWORD IS WRITTEN OVER ON THE BROWSER'S WORD ALONE (the person's yes was given in the browser, which
+        // eusafe cannot see), so (2026-12-24): the one it replaces stays in the entry's history, where it can be read and
+        // put back; eusafe's own window says that it happened, naming the entry; and only [MAX_DIFFERING] are written
+        // over within [RELEASED_MS], the next is refused ("slow-down") and nothing is changed.
+        fun doSave(): String {
+            var over: String? = null
+            val r = runBlocking { model.changeNow<List<Made.Saved?>> { s ->
+                val x = Made.onSubmit(s.state, url, null, user, password, exact = true)
+                val writesOver = when (x) { is Made.Submit.Update -> x.login; is Made.Submit.Shared -> x.login.takeIf { intoShared == it.uid }; else -> null }
+                if (writesOver != null && !overwrites.allow()) return@changeNow listOf(null)
+                over = writesOver?.current?.title?.ifBlank { host }
+                listOf(Made.save(s, url, null, user, password, title, intoShared, exact = true))
+            } } ?: return "locked"
+            return when (r[0]) {
+                null -> "slow-down"
+                Made.Saved.KNOWN -> "known"
+                Made.Saved.UPDATED -> { over?.let { model.notice = "${clientName(req)} saved a new password for \"$it\". The one before is kept in its history." }; "updated" }
+                Made.Saved.ADDED -> "added"
+            }
         }
         // WHAT WAITS SEES TO ITSELF (2026-12-23). Its answer used to be thrown away: locked again before its turn
         // (a lock asked while the unlock was still working), or refused, the login was dropped and nobody was told,
@@ -513,7 +524,11 @@ class Bridge(
                 val r = try { doSave() } catch (e: Exception) {
                     model.fail("Your login for $host, which waited for eusafe to be unlocked, was not saved: ${e.message ?: e.javaClass.simpleName}. Save it again from the page."); return
                 }
-                if (r == "locked") model.onNextOpen(this) else model.notice = "Your login for $host, which waited for eusafe to be unlocked, is saved."
+                when (r) {
+                    "locked" -> model.onNextOpen(this)
+                    "slow-down" -> model.fail("Your login for $host, which waited for eusafe to be unlocked, was not saved: too many saved passwords were changed from the browser in a short time. Save it again from the page.")
+                    else -> model.notice = "Your login for $host, which waited for eusafe to be unlocked, is saved."
+                }
             }
         }
         fun queue(): JSONObject {
@@ -525,7 +540,7 @@ class Bridge(
         betweenLookAndWrite?.invoke()
         val saved = try { doSave() } catch (e: IllegalStateException) { return err("read-only") }
         // (locked between the look above and the write: the same as locked before it, never "eusafe did not take it")
-        return if (saved == "locked") queue() else ok().put("saved", saved)
+        return when (saved) { "locked" -> queue(); "slow-down" -> err("slow-down"); else -> ok().put("saved", saved) }
     }
 
     // ---- suggested passwords (docs/EUSAFE.md, "Suggested passwords") -------------
@@ -556,8 +571,14 @@ class Bridge(
         val state = model.openState() ?: return locked("eubrowser asks to suggest a password for $host. Unlock to continue.")
         val out = ok().put("host", host)
         val held = Made.held(state, url, null).firstOrNull()
-        if (held != null) out.put("held", JSONObject().put("id", held.uid).put("at", held.current.at).put("length", held.current.password.length)
-            .put("earlier", Made.earlier(held).size))
+        // (that a password is held for a site, and its id, is counted among what goes to a browser: asked of site
+        // after site it would list them all. Past the bound nothing is said, "slow-down"; 2026-12-24)
+        if (held != null) {
+            if (!released.has(held.uid) && released.full()) return err("slow-down")
+            released.note(held.uid)
+            out.put("held", JSONObject().put("id", held.uid).put("at", held.current.at).put("length", held.current.password.length)
+                .put("earlier", Made.earlier(held).size))
+        }
         if (!req.optBoolean("make")) return out
         val rules = SiteRules(
             req.optInt("max", -1).takeIf { it > 0 }, req.optInt("min", -1).takeIf { it > 0 },
@@ -613,7 +634,19 @@ class Bridge(
         val state = model.openState() ?: return locked("eubrowser asks for the password made for this site. Unlock to continue.")
         val h = state.entry(req.optString("id"))?.takeIf { !it.deleted && !it.current.archived && it.current.kind == EntryVersion.KIND_MADE } ?: return err("no-such-password")
         if (!Matching.matches(h.current, url, null)) return err("not-for-this-site")
-        return ok().put("password", h.current.password).put("at", h.current.at)
+        // A MADE PASSWORD IS A PASSWORD: it counts among the different entries given to a browser, and past the bound
+        // eusafe's own window asks about each further one, as for a login (2026-12-24; it was given uncounted).
+        var e = h.current
+        if (!released.has(h.uid) && released.full()) {
+            val host = Import.hostOf(url) ?: return err("no-site")
+            val site = (Matching.schemeOf(url) ?: "https") + "://" + host
+            val yes = fillAsk { answer -> LockModel.FillAsk(clientName(req), "the password made for $host", "", site, listOf(host), elsewhere = false, plain = false,
+                many = true, mayRemember = false, shared = null, answer = answer, what = "password") } ?: return err("busy")
+            if (!yes) return err("declined")
+            e = model.openState()?.entry(h.uid)?.takeIf { !it.deleted && !it.current.archived && it.current.kind == EntryVersion.KIND_MADE }?.current ?: return err("declined")
+        }
+        released.note(h.uid); model.filled()
+        return ok().put("password", e.password).put("at", e.at)
     }
 
     /** The person's yes to "Save as a login?" (or "Update …"): never without it. */
@@ -954,7 +987,9 @@ class Bridge(
         // PREFERS the check, and a passkey that was made unchecked (so the site took it that way): the person may then
         // choose, in that window, to sign in without, told that the site will ask for the password too.
         val want = uvWanted(req)
+        var asked = false
         if (want != "discouraged" && !model.provedWithin(Passkeys.UV_FRESH_MS)) {
+            asked = true
             if (askedEnough(site.rpId)) return err("resting")
             val mayWeak = want == "preferred" && !held.passkey.madeVerified
             var shown: LockModel.PasskeyAsk? = null
@@ -962,8 +997,22 @@ class Bridge(
             if (!yes) { if (!ranOut) saidNo(site.rpId); return err("declined") }
             if (!model.provedWithin(Passkeys.UV_FRESH_MS) && !(mayWeak && shown?.weak == true)) return err("declined")
         }
+        // A SIGNATURE GIVEN WITH NO QUESTION OF EUSAFE'S OWN IS A SIGN-IN, and is counted as a password given is
+        // (2026-12-24; it was neither counted nor bounded). The person chose the passkey in the browser's list, which
+        // eusafe cannot see, so the browser's word is taken up to a bound and no further: the passkey's entry counts
+        // among the [MAX_RELEASED] different entries within [RELEASED_MS], and no more than [MAX_RELEASED] such
+        // signatures are given in that time. Past either, eusafe's own window asks about this one.
+        if (!asked) {
+            val over = !signs.allow()
+            if (over || (!released.has(held.entry.uid) && released.full())) {
+                if (askedEnough(site.rpId)) return err("resting")
+                val yes = ask { LockModel.PasskeyAsk(clientName(req), site.rpId, held.passkey.rpName, held.passkey.account, null, prove = false, sign = true, answer = it, many = true) } ?: return err("busy")
+                if (!yes) { if (!ranOut) saidNo(site.rpId); return err("declined") }
+            }
+        }
         // (the vault may have locked while the window asked)
         if (model.openState() == null) return err("declined")
+        released.note(held.entry.uid)
         val uv = model.provedWithin(Passkeys.UV_FRESH_MS)
         val client = Passkeys.clientData(Passkeys.TYPE_GET, ch, site.origin.text)
         val signed = Passkeys.sign(held.passkey, Passkeys.sha256(client), uv, model.keptInAFolder) ?: return err("no-such-passkey")
@@ -1067,6 +1116,10 @@ class Bridge(
         const val MAX_SEARCHES = 60
         /** The most different logins whose passwords go to a browser within [RELEASED_MS] before eusafe's window asks about each further one. */
         const val MAX_RELEASED = 12
+        /** The most sign-ins a browser may have checked against the vault in a minute. */
+        const val MAX_CHECKS = 10
+        /** The most sign-ins with a password other than the saved one that are answered, and the most saved passwords written over, within [RELEASED_MS]. */
+        const val MAX_DIFFERING = 6
         const val RELEASED_MS = 5 * 60_000L
         /** How long a yes to a card's security code on one site holds. */
         const val CODE_YES_MS = 10 * 60_000L

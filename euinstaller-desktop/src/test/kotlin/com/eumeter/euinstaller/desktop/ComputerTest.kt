@@ -31,6 +31,8 @@ class ComputerTest {
     private val built = 1_797_681_600_000   // 2026-12-19 12:00 UTC
     private var packages = "eufiles installed 1\neuview installed 0.9\neusafe installed 1\n"
 
+    /** What euinstaller was asked to undo of an app's own writing into the desktop's settings, and what the stand-in says could not be. */
+    private val undone = ArrayList<String>(); private var stays = emptyList<String>()
     private fun computer(helper: String = "exit 0", sock: File? = null) = run {
         val f = File(t, "helper").apply { writeText("#!/bin/sh\necho \"\$@\" >> '$t/asked'\n$helper\n"); setExecutable(true) }
         Computer(Places(state = File(t, "state"), config = File(t, "config"), cache = File(t, "cache"), key = pem, asRoot = listOf(f.path), home = File(t, "home"),
@@ -38,7 +40,7 @@ class ComputerTest {
             get = { url, _ -> if (url.endsWith(".sig")) Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(list); sign() } else list },
             // a made-up app on a socket of the test's own; with none, nothing is running
             running = { if (sock == null) null else FamilyQuit.running(it, sock) }, quit = { if (sock == null) FamilyQuit.Asked.NOT_RUNNING else FamilyQuit.ask(it, sock, 5_000) },
-            followMs = 50))
+            followMs = 50, leaves = { undone += it; stays }))
     }
     private fun put(path: String, b: ByteArray) = File(t, "state/$path").apply { parentFile.mkdirs(); writeBytes(b) }
 
@@ -96,6 +98,23 @@ class ComputerTest {
     @Test fun onlyAnInstalledPackageIsTakenOff() {
         val c = computer(); c.check(); c.remove("eustudio"); c.remove("eubrowser"); assertFalse(File(t, "asked").exists())
         c.remove("euview"); assertEquals("remove euview", File(t, "asked").readText().trim())
+    }
+
+    /**
+     * 2026-12-24 (eu-desk Leaves): what an app wrote into the desktop's own settings (a keyboard shortcut, a start at
+     * login) is taken out when the app is taken off here, and only once the package IS off: a person who does not
+     * give the password keeps the app whole.
+     */
+    @Test fun whatAnAppWroteIntoTheDesktopsSettingsGoesOnlyOnceThePackageIsOff() {
+        var c = computer("exit 126"); c.check(); c.remove("euview")
+        assertTrue(c.ui.value.trouble!!.contains("password was not given")); assertEquals("nothing was undone", emptyList<String>(), undone)
+        c = computer("exit 1"); c.check(); c.remove("euview"); assertEquals("the helper failed: nothing was undone", emptyList<String>(), undone)
+        c = computer(); c.check(); c.remove("euview")
+        assertEquals(listOf("euview"), undone); assertNull(c.ui.value.trouble)
+        // what could not be taken out is said, with where it is
+        stays = listOf("a keyboard shortcut of euview's is still in this computer's Settings, Keyboard, Custom Shortcuts: remove it there")
+        c = computer(); c.check(); c.remove("euview")
+        c.ui.value.trouble!!.let { assertTrue(it, "is off this computer" in it && "Custom Shortcuts: remove it there" in it) }
     }
 
     // ---- an update that waits for its app to be closed (Jim, 2026-12-23: nothing on screen to close) ----

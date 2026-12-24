@@ -140,7 +140,8 @@ fun Reconfirm(model: LockModel, why: String, action: String = "Confirm", then: (
         IconLabel(Icons.Outlined.Fingerprint, "$action with fingerprint")
     }
     if (model.hasTyped) {
-        val typed = { if (secret.isNotEmpty()) { val s = secret.toCharArray(); secret = ""; go(s) } }
+        // (asked inside a question that came to the front by itself: an Enter landing with it is not a try, LockModel.enterArmed)
+        val typed = { if (secret.isNotEmpty() && model.enterArmed()) { val s = secret.toCharArray(); secret = ""; go(s) } }
         SecretField(secret, { secret = it }, model.typedLabel, digits = model.typedIsDigits, onGo = typed)
         FilledTonalButton(onClick = typed, enabled = secret.isNotEmpty() && !checking, modifier = Modifier.fillMaxWidth()) { Label(action) }
     }

@@ -247,7 +247,7 @@ internal object SafeTray {
     fun boxAsked(up: Boolean, shown: Int, raised: Int): Pair<Int, Int> = if (up) shown to raised + 1 else shown + 1 to raised
 
     fun enterCounts(sinceFrontMs: Long): Boolean = sinceFrontMs >= ENTER_MS
-    const val ENTER_MS = 500L
+    const val ENTER_MS = LockModel.ASK_ARM_MS
 
     /** Where the passphrase is asked: eusafe's small box, or its window's own locked page (the words, a damaged PIN: only that page has them). */
     fun asksInBox(s: SafeState, windowUp: Boolean, hasPassphrase: Boolean): Boolean = s == SafeState.LOCKED && !windowUp && hasPassphrase
@@ -267,7 +267,7 @@ fun UnlockBox(model: LockModel, shown: Int, cancel: () -> Unit, inWindow: () -> 
     // what is said in the error colour is this box's own try and nothing else of eusafe's
     var tried by remember(shown) { mutableStateOf(false) }
     val c = MaterialTheme.colorScheme
-    val go = { if (secret.isNotEmpty() && !model.busy && SafeTray.enterCounts((System.nanoTime() - frontAt) / 1_000_000)) { val s = secret.toCharArray(); secret = ""; model.notice = null; tried = true; model.unlockTyped(s) } }
+    val go = { if (secret.isNotEmpty() && !model.busy && SafeTray.enterCounts((System.nanoTime() - frontAt) / 1_000_000) && model.enterArmed()) { val s = secret.toCharArray(); secret = ""; model.notice = null; tried = true; model.unlockTyped(s) } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             EusafeMark(36.dp)

@@ -41,7 +41,9 @@ What a person who has the old one gets:
   installed app names it, none waits that does, and no running program has it open (`sweep_runtimes`).
 - An eusafe built with its own Java inside (not slimmed) carries `jdk.net` in that Java from the same date.
 
-A module an app's own code uses and no list names cannot reach a package any more for eusafe (`checkPackedJava`), and
+A module an app's own code uses and no list names cannot reach a package any more, for any desktop app (`checkPackedJava`,
+from the root build file since 2026-12-24, which also adds `jdk.net` to every app's list: the family socket asks the kernel
+who is at its other end, eu-desk `FamilyPeer`), and
 the shared runtime checks itself against every app's `modules(...)` when it is made.
 
 **Measured**, all 13 apps as packaged, just started, four at a time (`scripts/desktop-runtime/test.sh`):

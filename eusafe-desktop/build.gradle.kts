@@ -113,36 +113,7 @@ compose.desktop {
     }
 }
 
-// THE PACKED JAVA HOLDS EVERY PART OF JAVA THAT EUSAFE'S OWN CODE ASKS FOR, OR THERE IS NO PACKAGE (2026-12-24).
-// The tests run on a whole Java; the package carries a cut-down one, made of the modules named above. Code that asks
-// for a part that was not named compiles and passes every test, and fails only once installed: until this date every
-// installed eusafe was without jdk.net, so it could not ask who connects to its sockets, and two of its three doors
-// went on without the check (docs/EUSAFE.md §14.35). Read from the packed Java itself (its `release` file) against
-// what Java's own `jdeps` finds in eusafe's compiled classes, each time a package is made.
-val checkPackedJava by tasks.registering {
-    group = "verification"
-    description = "The Java packed with eusafe has every module eusafe's own classes use"
-    dependsOn("createRuntimeImage", "classes")
-    val runtime = layout.buildDirectory.dir("compose/tmp/main/runtime")
-    val classes = project.extensions.getByType<SourceSetContainer>()["main"].output.classesDirs
-    val jdk = packagingJdk.map { it.metadata.installationPath.asFile.absolutePath }
-    inputs.files(classes); inputs.file(runtime.map { it.file("release") }); inputs.property("jdk", jdk)
-    val seen = layout.buildDirectory.file("checkPackedJava.txt"); outputs.file(seen)
-    doLast {
-        val has = Regex("MODULES=\"([^\"]*)\"").find(File(runtime.get().asFile, "release").readText())!!.groupValues[1].split(" ").toSet()
-        val p = ProcessBuilder(listOf("${jdk.get()}/bin/jdeps", "--multi-release", "17", "--ignore-missing-deps", "--print-module-deps") + classes.files.filter { it.exists() }.map { it.path })
-            .redirectErrorStream(true).start()
-        val said = p.inputStream.bufferedReader().readText().trim()
-        check(p.waitFor() == 0 && said.lines().last().matches(Regex("[a-z.,]+"))) { "jdeps could not read eusafe's classes: $said" }
-        val needs = said.lines().last().split(",").toSet()
-        // (asked for by name too: who connects to eusafe's sockets is asked through this one, Peer.kt)
-        val missing = (needs + "jdk.net") - has
-        check(missing.isEmpty()) { "The Java packed with eusafe is without ${missing.sorted().joinToString(", ")}, which eusafe's own code uses: " +
-            "name it in modules(...) here and in eu-runtime/build.gradle.kts. No package is made without it." }
-        seen.get().asFile.writeText("uses: ${needs.sorted().joinToString(" ")}\npacked: ${has.sorted().joinToString(" ")}\n")
-    }
-}
-tasks.matching { it.name == "createDistributable" || it.name == "packageDeb" }.configureEach { dependsOn(checkPackedJava) }
+// (checkPackedJava, which reads the packed Java against what eusafe's code uses before every package: the root build file)
 
 // ModelFlowTest renders the main screens to PNGs when -Peusafe.shots=<dir> is given.
 tasks.test {

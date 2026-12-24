@@ -279,6 +279,8 @@ fun DeviceBody(model: LockModel, fingerOn: Boolean = false, words: () -> Unit = 
     val held = androidx.compose.runtime.rememberUpdatedState(proof)
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { held.value?.fill(0) } }
     fun stop() { proof?.fill(0); proof = null; doing = null }
+    // (a proof is not held for ever: let go by itself after a while, and asked for again; LockModel.shownMs)
+    LaunchedEffect(proof) { if (proof != null) { kotlinx.coroutines.delay(model.shownMs); stop() } }
     val typedOn = model.hasTyped
     val name = if (p.quickNeedsSecret) "Passphrase" else "PIN or passphrase"
 
@@ -388,6 +390,8 @@ fun RecoveryBody(model: LockModel, go: (Route) -> Unit = {}) {
         // LOST THE PAPER? (2026-11-22) The phone never showed the words again; whoever lost the paper had no way to
         // make another. They are shown again behind a fresh PIN, passphrase or fingerprint — the same words.
         val shown = revealed
+        // (the words do not stay on show for ever: hidden by themselves after a while, shown again behind a fresh unlock; LockModel.shownMs)
+        LaunchedEffect(shown) { if (shown != null) { kotlinx.coroutines.delay(model.shownMs); revealed = null } }
         when {
             shown != null -> {
                 WordGrid(shown)
@@ -930,6 +934,8 @@ fun EulockApp(model: LockModel) {
                 }
                 .onPreviewKeyEvent { model.touched(); false },
         ) {
+            // (every page is built anew each time the pages are left: nothing a page held waits behind a closed window, LockModel.leavePages)
+            androidx.compose.runtime.key(model.pagesLeft) {
             when (val s = model.screen) {
                 LockModel.Screen.Loading -> {}
                 LockModel.Screen.Welcome -> WelcomeScreen(model)
@@ -939,6 +945,7 @@ fun EulockApp(model: LockModel) {
                 LockModel.Screen.Locked -> LockedScreen(model)
                 LockModel.Screen.Open -> OpenVault(model)
                 LockModel.Screen.Damaged -> DamagedScreen(model)
+            }
             }
             Asks(model)
             // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14): bottom centre, a tap or a swipe puts it away.
@@ -1116,7 +1123,11 @@ fun SshAskDialog(model: LockModel, ask: LockModel.SshAsk) {
                         " The key: ${ask.kind}, ${ask.fingerprint}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text("Sign only if you started ssh or git just now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (ask.mayRemember) SwitchRow("Don't ask again for this program and this key until eusafe locks", keep) { keep = it }
+                // what the tick covers, said as it is: the program FILE, whoever starts it (docs/EUSAFE.md §14.35)
+                if (ask.mayRemember) SwitchRow("Don't ask again for this program and this key until eusafe locks", keep,
+                    detail = "Covers every time ${ask.program?.substringBefore(" (process ") ?: "this program"} asks for this key, whatever started it.") { keep = it }
+                else if (ask.program != null) Text("eusafe asks every time here: this is a program that runs scripts or commands given to it, or more than one program is connected, so it cannot tell which one is asking.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { ask.untilLock = keep; model.sshAsk = null; ask.answer.complete(true) } }) { Label("Sign") } },

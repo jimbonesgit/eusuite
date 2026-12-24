@@ -4826,7 +4826,8 @@ B18, 5; answered 24 December and built: on by default where nothing reaches eusa
    form proposed: an app that writes into the desktop's own settings (eusafe's two keys, its start at login)
    notes each thing in a small file of the family's (`~/.local/share/eusuite/leaves/<app>`: the setting's place,
    one a line), and euinstaller undoes what the file lists AFTER the package is off and only then. Taking eusafe
-   off with `apt` directly is still not covered; Settings goes on saying so.
+   off with `apt` directly is still not covered; Settings goes on saying so. *Built 2026-12-24* (eu-desk `Leaves`;
+   the third read, below).
 10. *Any https page could tell whether eusafe was running*: `isUserVerifyingPlatformAuthenticatorAvailable()`
     asked eusafe. It answers from the browser's own settings again (allowed by eusafe, passkeys on) and eusafe is
     not asked.
@@ -4936,11 +4937,129 @@ on the socket folder's 0700 and the socket's 0600 alone, by design, and carry no
 socket takes "show", "find" and the lock key's word, which open nothing). euoffice's `euoffice-family.py` asks
 the kernel through Python's own socket, not through the shared Java, and answers "bad request" where it cannot.
 `jdeps` over every desktop module's compiled classes (2026-12-24) finds no other use of a part of Java that the
-shared runtime lacks: eusafe's `jdk.net` was the only one. Proposed, not built: the same `checkPackedJava` for
-every desktop app from the root build file, and a peer check in `FamilySocket` as a second guard.
+shared runtime lacks: eusafe's `jdk.net` was the only one. Proposed then, built since (the third read, below): the
+same `checkPackedJava` for every desktop app from the root build file, and the peer check in `FamilySocket`.
 
 *Someone with the old runtime* (docs/SHARED_RUNTIME.md, "When the list of modules changes"): the eusafe they
 have goes on as it was until eusafe itself is updated; the update brings the new runtime with it.
+
+**The third read, 2026-12-24: seven more, each fixed as its class.** A third hostile reader, on the committed
+state, found the eleven fixes above to hold and seven further holes, two of them the same class as ones fixed
+too narrowly before.
+
+1. *Words and a proof waited behind a closed window on the OPEN vault.* With filling on, closing does not lock.
+   "Show my recovery words" kept the words on the page with no limit; "Change passphrase" kept the proof after
+   the fresh unlock, and `setTyped` asked nothing about how old it was; the idle lock counts the whole computer's
+   use, so it never came. Whoever pressed "Open eusafe" read the 24 words, or set a passphrase of their own.
+   The earlier fix covered two pages (`leavesWords`). **The rule now, for every page** (`LockModel.leavePages`,
+   called by `SafeStay.putAway` each time the window is closed or put away, and when it comes back by itself):
+   every page is built anew (the root draws its pages under `key(pagesLeft)`, so whatever a page remembered is
+   dropped and whatever it wipes when it goes is wiped), the words last shown are wiped, and a proof given before
+   no longer stands (but for the one window that goes away by itself a moment after an unlock another program
+   asked for: that unlock is what the program waits for). An unsaved editor is put away sealed first and is there
+   again in the new pages, as after a lock. **And by time**: words on show, a proof held for the next step, and the words of "write them down" are
+   let go by their page after `shownMs` (five minutes: long enough to write 24 words once); `setTyped` and
+   `fingerOn` refuse a proof older than that, or given before the pages were left ("That was too long ago, or
+   eusafe's window was closed in between. Nothing was changed: show it is you again.").
+3. *Words or a passphrase typed and not sent stayed in the field* behind a closed window, on the locked page and
+   the recover page, where closing called nothing. The same rule: those pages are built anew too.
+6. *The Enter guard was only on the small box.* The window's own locked page is raised with the caret in its
+   field, and the proof inside a passkey question had no guard either: the end of a line typed elsewhere was a
+   counted wrong try. **One arming rule** (`LockModel.enterArmed`): an Enter within `ASK_ARM_MS` of a window of
+   eusafe's coming in front (the window's focus, `front`; a question, `askFront`) is not a try. The locked page,
+   the small box (its own wait is the same figure now) and `Reconfirm` all ask it.
+2. *A paired browser got passkey signatures and made passwords with no bound.* What was bounded was logins
+   (twelve different ones in five minutes, then eusafe's window asks). Now **everything that gives or confirms a
+   secret is counted the same way**:
+   - *A passkey signature given with no question of eusafe's own* (the site asks no check, or a proof still
+     stands). What it should need was thought through: the person chose the passkey in the browser's own list,
+     which eusafe cannot see, so asking in eusafe's window every time would put a second question on every
+     sign-in and teach people to press yes; asking never left a taken-over browser free to sign in everywhere
+     for as long as eusafe was open. Chosen: the browser's word is taken **up to a bound**. The passkey's entry
+     counts among the twelve different entries in five minutes, with the logins, and no more than twelve such
+     signatures are given in that time; past either, eusafe's own window asks about that sign-in ("has asked
+     for many sign-ins and passwords in a short time"), and three noes rest the site as before. A signature
+     after a proof asked in eusafe's window is not asked about twice.
+   - *A password eusafe made and holds* (`held`) counts among the twelve, and past them the window asks; that
+     one is held for a site (`suggest`) counts too, and past the bound is not said ("slow-down").
+   - *`check`* told a right guess of a saved password ("known") from a wrong one ("update"), as often as asked.
+     Ten checks a minute; and only six answers of "update" in five minutes, then "slow-down" with neither word.
+   - *`save` over a saved password* is the browser's word alone (the person's yes is given in the browser). The
+     password it replaces stays in the entry's history, as it always did, and that is now tested; eusafe's own
+     window says "eubrowser saved a new password for “Bank”. The one before is kept in its history."; and only
+     six are written over in five minutes, the next is refused and nothing is changed.
+   *What a paired browser can still do*, said plainly: read the names and user names of logins for any address
+   it names (`logins` is not bounded; no secret), and take twelve different passwords or sign-ins in five
+   minutes before the window asks. A browser that is taken over is, for those twelve, the person.
+4. *"Allow this browser?" could name only the real eubrowser while another program asked.* The bridge kept a
+   copy of the look at who is connected, without the rule the SSH agent's got in the second read. One function
+   now (`Peers.named`) for the three doors: a connection whose other end names no process means nobody is
+   named, and the question says that eusafe could not find out who asks.
+5. *"Until eusafe locks" for an interpreter covered every script.* The tick was bound to the program's file;
+   for `/usr/bin/python3` that is every Python script. For a program that runs what it is given (the
+   interpreters and shells by name with any version taken off, `java`, `env`, `busybox`, and a file deleted since
+   it started: `SshAgent.runsScripts`) the tick is not offered and every signature is asked, and the question
+   says why. For the others the tick says what it covers: "every time /usr/bin/ssh asks for this key, whatever
+   started it". *Not done*: binding the tick to a script's path or a parent, which a program can choose.
+7. *The family socket had no kernel check, and its folder check was skipped silently.* eu-desk `FamilyPeer`:
+   whoever listens AND whoever asks now asks the kernel who is at the other end (`SO_PEERCRED`), and "cannot
+   ask" is no; the socket's folder must be this account's own and closed to every other, looked at and not hoped
+   for, or nothing listens there and the program says so on its error output ("eu family: eusafe's door stays
+   shut: …"). The fallback without `XDG_RUNTIME_DIR` is no longer `/tmp/eu-<user>` (which another account could
+   make first, and then answer the lock key with "locked" or be handed an app's carry key): it is
+   `/run/user/<uid>` where the system made it and it is closed, else `~/.cache/eu-runtime`. The carry key goes
+   through `FamilySocket.ask`, so only to an answerer the kernel says is this account. Every desktop app's
+   packed Java must therefore hold `jdk.net`: the root build file adds it to each and runs `checkPackedJava`
+   before any package of any desktop app is made (eusafe's own copy of that task is gone). *Not covered*: the
+   family doors written in Python (eumail, euoffice) and the GNOME extension do not ask the kernel themselves;
+   they stand in `/run/user/<uid>`. Our side asks about them when it asks them.
+
+*The three things proposed before, built.* `checkPackedJava` for every desktop app, and the peer check, are 7.
+*`establish` waits*: a second device joined in the moment before eusync had brought the vault was refused at
+once; it now waits for a vault eusync says is on its way, through the same `eusyncRefusal` a change of folder
+uses, and says so if it never comes (`VaultOnItsWayTest`). *The uninstall note* (eu-desk `Leaves`): eusafe notes
+its two keys and its start at login in `~/.local/share/eusuite/leaves/eusafe` as it writes them (and when it next
+looks at ones written before), takes the line out when the person removes the thing, and euinstaller's "take off"
+undoes what is noted once the helper has said the package is off, never before; the note names places of two
+narrow shapes, never commands, and a line of another shape is left alone and said. What could not be undone is
+said with where it is.
+
+*Tests.* `ClosedWindowTest` (the real root page with real keys and presses): what was typed and not sent is
+gone after the window is put away; an Enter that lands as the window comes in front is not a try and a moment
+later is; a question's Fill, pressed by a mouse as it arrives or as it is brought forward again, gives nothing;
+a proof and the words on show do not outlive the window; a proof grows old; the unsaved editor comes back; a
+window that comes back by itself is locked first. `BridgeTest`: guesses, writing over, made passwords.
+`BridgePasskeyTest`: silent signatures counted, and a passkey among the entries. `PeerTest`: an unseen asker.
+`SshAgentTest`: interpreters. `DeskUseTest`: the computer's idle time, screen lock (both doors) and sleep as
+`ComputerUse` reads them, and a copied secret leaving the clipboard at the lock, at Quit and by its timer (the
+desktop stood in for: the tests have no session bus and no display). eu-desk `FamilyPeerTest`, `LeavesTest`;
+euinstaller `ComputerTest`.
+
+*Each fix of this read seen to matter (by taking it out in a throwaway copy and running its test; twenty-nine, in
+five runs, every one caught).* The pages not built anew: "nothing was in the field any more: That passphrase didn't
+open it." `putAway` not leaving the pages: the same test, and four more. `setTyped` without the proof's age:
+"Your passphrase is set." The proof left standing by `leavePages`: "the proof no longer stands". The words not
+wiped: "the words that were on show are wiped". The editor not put away: "put away, not lost". The unlock for
+another program dropped all the same: "the unlock just given still stands". Enter on the locked page unguarded:
+"the Enter that came with the window is not a wrong try". A question's Fill live at once: "pressed as it arrived:
+not a yes". The window back without the lock: "timed out waiting for locked first". `held`, `suggest`, `check`
+(each of its two paces), `save`, and the passkey's two counts, each taken out: the answer that should say
+"slow-down" or "declined" does not. The unseen asker named: "expected null, but was /opt/eubrowser/eubrowser
+(process 77)". The tick for an interpreter: "nothing to tick for an interpreter". The family socket's listener,
+its asker, its folder and its fallback, each unchecked: the four of `FamilyPeerTest`. The clipboard not cleared at
+the lock, and at Quit. `establish` refusing at once: "never: open on the phone, with no second try". The note's
+shapes not held to: "expected 4 but was 0". euinstaller undoing before the package is off: "nothing was undone
+expected [] but was [euview]". `jdk.net` not added from the root build file: "The Java packed with
+euview-desktop is without jdk.net … No package is made without it."
+
+*Not tested, and why.* That `Reconfirm` inside a question asks `enterArmed` is read in the code (the rule it
+asks is tested, and the locked page's use of it with real keys). The pages' own timers (words hidden after five
+minutes, a proof let go) are read in the code; the model's refusal of an old proof is tested. Main.kt's three
+calls of `SafeStay.putAway` and `cameBack` are one line each around tested functions. `ComputerUse` and the
+clipboard are tested against stand-ins, never a real session bus or a real clipboard. Whether a hidden window
+shows a stale frame of an open vault for an instant when it is opened again after a lock: looked at, not
+tested. Compose draws a window only after it has run what changed, in the same frame, and the pages are built
+anew when the window is put away, so the first frame is the locked page's; nothing here saw it on a real screen.
 
 ### 14.36 A hand-over asks eusync at every step, and its page says when eusync does not carry, 2026-12-23
 

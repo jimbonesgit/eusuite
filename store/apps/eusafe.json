@@ -366,7 +366,14 @@
     "Going back now moves back; it used to come in as if you were going forward. On the computer the mouse's back button goes back, and a double click on a row opens it without pressing anything on the page it opens. Back from Recovery words, opened on home, goes home and not into the settings.",
     "Bringing in from 1Password: an item eusafe cannot read is now named, with why, before you say yes and after. Before, it could be passed over without a word. Items that had a passkey are named too, and so are the ones that arrive archived or in Deleted.",
     "After bringing in, and for every earlier import, What it brought lists each entry by name and where it is now. Bringing the same file in again adds nothing twice.",
-    "Still never tried with a real 1Password export, only with made-up ones built to 1Password's published layout."
+    "Still never tried with a real 1Password export, only with made-up ones built to 1Password's published layout.",
+    "On the computer, closing eusafe's window now leaves every page: the 24 words on show, a proof just given for a new passphrase, and anything typed and not sent are gone when the window is opened again. Words on show hide themselves after five minutes.",
+    "A new passphrase or fingerprint is only set within five minutes of showing it is you, and never after the window was closed in between.",
+    "An Enter that lands just as eusafe's window or a question comes to the front is not taken as a wrong passphrase.",
+    "eubrowser's passkey sign-ins and the passwords eusafe made are now counted like logins: past twelve different ones in five minutes, eusafe's own window asks. A password saved over an old one is said in eusafe, and the old one stays in the entry's history.",
+    "For SSH, \"don't ask again until eusafe locks\" is no longer offered for programs that run scripts (python, a shell, node, java): each signature is asked. For other programs the tick says what it covers.",
+    "Taking eusafe off the computer with euinstaller now also removes its keyboard shortcuts and its start at login.",
+    "A second device joined while eusync is still bringing the vault now waits for it instead of asking you to try again."
    ]
   },
   {

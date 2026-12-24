@@ -55,6 +55,42 @@ class PeerTest {
     private val list = SshWire.Writer().u32(1).raw(byteArrayOf(11)).done()      // SSH_AGENTC_REQUEST_IDENTITIES
     private val get = "{\"get\":\"nothing\"}\n".toByteArray()
 
+    /**
+     * 2026-12-24: the browser's "Allow this browser?" named only the programs it could see, so a connection held by a
+     * program this account cannot see passed as the real eubrowser beside it. One rule for the three doors now.
+     */
+    @Test fun anAskerTheComputerCannotSeeIsNeverNamedAsAnother() {
+        val sock = "/run/user/1000/eusafe/agent.sock"
+        val exe = { pid: String -> if (pid == "77") "/opt/eubrowser/eubrowser" else if (pid == "88") "/tmp/other" else null }
+        fun server(n: Int, peer: Int) = "u_str ESTAB 0      0      $sock $n            * $peer   users:((\"java\",pid=9,fd=41))"
+        fun client(n: Int, peer: Int, users: String) = "u_str ESTAB 0      0      * $n            * $peer   $users".trimEnd()
+        val browser = client(5001, 4001, "users:((\"eubrowser\",pid=77,fd=12))")
+        // one connection, its other end seen: named
+        assertEquals("/opt/eubrowser/eubrowser (process 77)", Peers.named(listOf(server(4001, 5001), browser), sock, exe))
+        // two, both seen: both named
+        assertEquals("/opt/eubrowser/eubrowser (process 77), /tmp/other (process 88)",
+            Peers.named(listOf(server(4001, 5001), browser, server(4002, 5002), client(5002, 4002, "users:((\"other\",pid=88,fd=3))")), sock, exe))
+        // two, and the other end of one names no process: nobody is named (it was: only eubrowser)
+        assertNull(Peers.named(listOf(server(4001, 5001), browser, server(4002, 5002), client(5002, 4002, "")), sock, exe))
+        // two, and the other end of one is not in the table at all: nobody is named
+        assertNull(Peers.named(listOf(server(4001, 5001), browser, server(4002, 5002)), sock, exe))
+        // alone and unseen: nobody
+        assertNull(Peers.named(listOf(server(4002, 5002), client(5002, 4002, "")), sock, exe))
+        // a process whose file cannot be read is said as that, never left out
+        assertEquals("a program whose file could not be read (process 99)", Peers.named(listOf(server(4003, 5003), client(5003, 4003, "users:((\"x\",pid=99,fd=3))")), sock, exe))
+        // nobody connected, another socket's connections: nothing
+        assertNull(Peers.named(listOf(server(4001, 5001).replace(sock, "/run/user/1000/eusafe/ssh.sock"), browser), sock, exe))
+        // and the bridge asks through the same rule (it had a copy of its own without it)
+        val (b, _, _) = doors()
+        b.update { it.copy(enabled = true) }; b.start()
+        SocketChannel.open(StandardProtocolFamily.UNIX).use { c ->
+            c.connect(UnixDomainSocketAddress.of(b.socketPath))
+            val me = b.peers()
+            // (where this machine's ss can be run: this very process, by its own number; where it cannot: nobody)
+            if (me != null) assertTrue(me, "(process ${ProcessHandle.current().pid()})" in me)
+        }
+    }
+
     @Test fun thisJavaCanAskAndTheDoorsAnswerThisAccount() {
         assertNull("the Java the tests run on can ask who connects", Peer.cannot())
         val (b, a, d) = doors()

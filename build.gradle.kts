@@ -119,3 +119,55 @@ subprojects {
         }
     }
 }
+
+// THE PACKED JAVA OF EVERY DESKTOP APP HOLDS EVERY PART OF JAVA THAT THE FAMILY'S OWN CODE IN IT USES, OR THERE IS NO
+// PACKAGE (2026-12-24; docs/SHARED_RUNTIME.md, docs/EUSAFE.md §14.35). The tests run on a whole Java; a package carries
+// a cut-down one, made of the modules its build file names. Code that uses a part nobody named compiles and passes
+// every test and fails only once installed: every installed eusafe was without jdk.net until that date, could not ask
+// the kernel who connects to its sockets, and went on without the check.
+//   - jdk.net is named here for all of them: eu-desk, which every desktop app carries, asks who is at the other end of
+//     the family socket (FamilyPeer), and a door that cannot ask stays shut.
+//   - checkPackedJava runs before every package is made: the modules of the Java that was packed (its `release` file)
+//     against what Java's own `jdeps` finds in the app's compiled classes and in the family's own libraries it
+//     carries (eu-desk, eu-common, the cores). One missing: no package, and the words say which.
+subprojects {
+    val app = this
+    if (app.name != "desktop" && !app.name.endsWith("-desktop")) return@subprojects
+    plugins.withId("org.jetbrains.compose") {
+        app.afterEvaluate {
+            val compose = app.extensions.getByType(org.jetbrains.compose.ComposeExtension::class.java)
+            val desktop = (compose as ExtensionAware).extensions.getByType(org.jetbrains.compose.desktop.DesktopExtension::class.java)
+            if ("jdk.net" !in desktop.application.nativeDistributions.modules) desktop.application.nativeDistributions.modules("jdk.net")
+        }
+        val jdk = app.extensions.getByType(JavaToolchainService::class.java)
+            .launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }.map { it.metadata.installationPath.asFile.absolutePath }
+        val check = app.tasks.register("checkPackedJava") {
+            group = "verification"
+            description = "The Java packed with this app has every module the family's own code in it uses"
+            dependsOn("createRuntimeImage", "classes")
+            val runtime = app.layout.buildDirectory.dir("compose/tmp/main/runtime")
+            val classes = app.extensions.getByType(SourceSetContainer::class.java)["main"].output.classesDirs
+            // the family's own libraries this app carries (project dependencies), as the jars that go into the package
+            val family = app.configurations.named("runtimeClasspath").map { c ->
+                c.incoming.artifactView { componentFilter { it is org.gradle.api.artifacts.component.ProjectComponentIdentifier } }.files
+            }
+            inputs.files(classes); inputs.files(family); inputs.file(runtime.map { it.file("release") }); inputs.property("jdk", jdk)
+            val seen = app.layout.buildDirectory.file("checkPackedJava.txt"); outputs.file(seen)
+            val name = app.name
+            doLast {
+                val has = Regex("MODULES=\"([^\"]*)\"").find(File(runtime.get().asFile, "release").readText())!!.groupValues[1].split(" ").toSet()
+                val read = (classes.files + family.get().files).filter { it.exists() }.map { it.path }
+                val p = ProcessBuilder(listOf("${jdk.get()}/bin/jdeps", "--multi-release", "17", "--ignore-missing-deps", "--print-module-deps") + read)
+                    .redirectErrorStream(true).start()
+                val said = p.inputStream.bufferedReader().readText().trim()
+                check(p.waitFor() == 0 && said.lines().last().matches(Regex("[a-z.,]+"))) { "jdeps could not read $name's classes: $said" }
+                val needs = said.lines().last().split(",").toSet()
+                val missing = needs - has
+                check(missing.isEmpty()) { "The Java packed with $name is without ${missing.sorted().joinToString(", ")}, which the family's own code in it uses: " +
+                    "name it in modules(...) in $name/build.gradle.kts and in eu-runtime/build.gradle.kts. No package is made without it." }
+                seen.get().asFile.writeText("uses: ${needs.sorted().joinToString(" ")}\npacked: ${has.sorted().joinToString(" ")}\n")
+            }
+        }
+        app.tasks.matching { it.name == "createDistributable" || it.name == "packageDeb" }.configureEach { dependsOn(check) }
+    }
+}

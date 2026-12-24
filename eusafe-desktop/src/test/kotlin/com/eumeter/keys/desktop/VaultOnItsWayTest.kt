@@ -59,6 +59,9 @@ class VaultOnItsWayTest {
         private val kept = FileTree(tmp.newFolder("$name-kept"))
         private val agreed = HashMap<String, FileState>()
         var at = 0L; var why: String? = null; var asked = 0
+        /** eusync on this device is slow to bring what the record holds: it says at once that a vault is stored there, and the files come so much later (ms; 0: at once). */
+        @Volatile var late = 0L
+        @Volatile private var coming = false
         /** A Quick sync's part that is the vault. */
         fun quick() {
             val o = VaultPass.run(File(data, "carry").takeIf { it.isDirectory }?.let(::CarryFolderTree), kept, cloud, agreed)
@@ -69,7 +72,14 @@ class VaultOnItsWayTest {
         private val base: LockPlatform = if (phone) PhoneFlowTest.FakePhone(config, data).also { it.hasFinger = false; it.eusync = true } else DesktopPlatform(config, data)
         val platform = object : LockPlatform by base {
             override val eusyncHere get() = true
-            override suspend fun eusyncVault(carry: Boolean): VaultCarry.State? { if (carry) { asked++; quick() }; return VaultCarry.parse(said().toJson()) }
+            override suspend fun eusyncVault(carry: Boolean): VaultCarry.State? {
+                if (late > 0 && at == 0L) {
+                    if (carry && !coming) { coming = true; asked++; Thread { Thread.sleep(late); quick() }.apply { isDaemon = true }.start() }
+                    // (as eusync says it while a first pass has listed the record and not fetched yet)
+                    return VaultCarry.parse(VaultCarry.State(true, true, null, 0, null, stored = true).toJson())
+                }
+                if (carry) { asked++; quick() }; return VaultCarry.parse(said().toJson())
+            }
         }
         val m = LockModel(platform, CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
     }
@@ -121,6 +131,35 @@ class VaultOnItsWayTest {
         val moved = cloud.moved; val lists = cloud.lists; c.quick(); p.quick()
         assertEquals("no file moves", moved, cloud.moved); assertTrue("listings: ${cloud.lists - lists}", cloud.lists - lists <= 12)
         runBlocking { c.m.askEusync(carry = false) }; assertTrue(c.m.eusync!!.sent)
+    }
+
+    /**
+     * 2026-12-24: a second device joined in the moment before eusync had brought the vault was refused at once
+     * ("eusync hasn't said yet…") and sent to try again. A vault eusync says is on its way is waited for, as a change
+     * of folder already waited; one that never comes is said as that, and nothing is written.
+     */
+    @Test fun aSecondDeviceJoinedBeforeEusyncBroughtTheVaultWaitsForIt() {
+        val cloud = Cloud(); val (c, words) = computer(cloud)
+        c.m.keepWithEusync(); until("sent") { c.m.eusync?.sent == true }
+        val ph = { m: LockModel -> m.phraseFor(words, setOf(c.m.record!!.keyId))!!.first }
+        // the files arrive a moment after the press
+        val p = Device("phone", cloud, phone = true).also { it.late = 700 }; until("welcome") { p.m.screen == LockModel.Screen.Welcome }
+        p.m.beginRecover()
+        p.m.establish(ph(p.m), LockModel.EUSYNC_REF, LockModel.EUSYNC_LABEL)
+        until("open on the phone, with no second try") { p.m.screen is LockModel.Screen.Quick || p.m.screen == LockModel.Screen.Open }
+        (p.m.screen as? LockModel.Screen.Quick)?.let { p.m.skipQuick(it.phrase) }; settled(p.m)
+        runBlocking { p.m.lookForNews() }; until("what the vault holds") { pw(p.m, "Mail") == "one" }
+        // they never arrive in the time eusafe waits: said, and nothing written there or here
+        val old = LockModel.EUSYNC_WAIT_MS
+        LockModel.EUSYNC_WAIT_MS = 600
+        try {
+            val q = Device("tablet", cloud, phone = true).also { it.late = 60_000 }; until("welcome") { q.m.screen == LockModel.Screen.Welcome }
+            q.m.beginRecover()
+            q.m.establish(ph(q.m), LockModel.EUSYNC_REF, LockModel.EUSYNC_LABEL)
+            until("said") { !q.m.busy && q.m.notice != null }
+            assertTrue(q.m.notice, "hasn't reached this phone yet" in q.m.notice!! && "Nothing was changed" in q.m.notice!!)
+            assertNull("no record was made", q.m.record); assertFalse(File(q.data, "carry").walkTopDown().any { it.isFile })
+        } finally { LockModel.EUSYNC_WAIT_MS = old }
     }
 
     @Test fun offlineItIsNotCalledSentAndTheNextTryTakesIt() {

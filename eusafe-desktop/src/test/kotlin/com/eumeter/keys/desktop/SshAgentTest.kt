@@ -182,6 +182,26 @@ class SshAgentTest {
      * The hostile read of 2026-12-24: a program that only LISTS the keys (a `git fetch` in the background) brought the
      * unlock box, with the keyboard, every time. Once, then; left unanswered, a listing asks nobody again for a while.
      */
+    /** 2026-12-24: python3, a shell, node or java is the file behind every script of its kind; a tick for it would cover them all. */
+    @Test fun aProgramThatRunsScriptsIsAskedAboutEveryTimeWithNothingToTick() {
+        for (exe in listOf("/usr/bin/python3", "/usr/bin/python3.12", "/usr/local/bin/python", "/usr/bin/perl5.38.2", "/usr/bin/ruby3.2", "/usr/bin/node", "/usr/bin/bash", "/bin/sh",
+            "/usr/bin/dash", "/usr/bin/zsh", "/usr/lib/jvm/java-21/bin/java", "/usr/bin/env", "/usr/bin/php8.3", "/usr/bin/lua5.4", "/usr/bin/pypy3", "/usr/bin/busybox", "/usr/bin/ssh (deleted)"))
+            assertTrue(exe, SshAgent.runsScripts(exe))
+        for (exe in listOf("/usr/bin/ssh", "/usr/bin/git", "/usr/lib/git-core/git-remote-https", "/usr/bin/scp", "/usr/bin/rsync", "/opt/eubrowser/eubrowser", "/usr/bin/ssh-add", "/usr/bin/shred", "/usr/bin/javac-wrapper"))
+            assertFalse(exe, SshAgent.runsScripts(exe))
+        setUp()
+        val (blob, _) = identities().single()
+        val data = signIn("git", blob)
+        program = "/usr/bin/python3.12 (process 500)"
+        // the tick is not offered; and a yes that says "until eusafe locks" all the same is this once only
+        var said = person(yes = true, untilLock = true)
+        verify(blob, data, ask(signRequest(blob, data))!!); assertFalse("nothing to tick for an interpreter", said()!!.mayRemember)
+        program = "/usr/bin/python3.12 (process 501)"
+        said = person(yes = false)
+        assertArrayEquals("another script of the same interpreter is asked about, and a no is a no", byteArrayOf(5), ask(signRequest(blob, data)))
+        assertEquals("/usr/bin/python3.12 (process 501)", said()!!.program)
+    }
+
     @Test fun aListingBringsTheUnlockBoxOnceAndASignatureStillAsks() {
         setUp()
         val blob = identities().single().first

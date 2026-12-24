@@ -513,6 +513,8 @@ fun WordsFlow(model: LockModel, first: Phrase? = null, done: () -> Unit) {
     val gone = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { gone.set(true); phrase?.wipe() } }
     val p = phrase
+    // (on show, or waiting to be typed back: not for ever. After a while they are wiped and the page asks again; LockModel.shownMs)
+    if (p != null && (stage == 1 || stage == 2)) LaunchedEffect(p) { kotlinx.coroutines.delay(model.shownMs); phrase?.wipe(); phrase = null; stage = 0 }
     when {
         p == null || stage == 0 -> {
             val drop = { phrase?.wipe(); phrase = null }

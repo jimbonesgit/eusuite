@@ -112,6 +112,50 @@ class BridgePasskeyTest {
         return JSONArray(out).let { a -> List(a.length()) { a.getJSONObject(it) } }
     }
 
+    /**
+     * 2026-12-24: a signature the site asks no check for was given on the browser's word alone, uncounted. It is a
+     * sign-in: counted, and past the bound eusafe's own window asks about each further one.
+     */
+    @Test fun signaturesGivenWithNoQuestionAreCountedAndPastTheBoundEusafeAsks() {
+        setUp()
+        val page = "https://shop.example.com/login"
+        val id = create(page, "shop.example.com").getString("id")
+        val before = asked.size
+        // long after the unlock: no proof stands, and the site asks for none
+        time.addAndGet(10 * 60_000)
+        repeat(Bridge.MAX_RELEASED) { i ->
+            val got = get(page, "shop.example.com", id, n = 10 + i, uv = "discouraged")
+            assertTrue("signature ${i + 1}: $got", got.getBoolean("ok")); assertFalse(got.getBoolean("uv"))
+        }
+        assertEquals("so many were given with no question", before, asked.size)
+        // the next one: asked in eusafe's window, said as what it is, no proof asked; a no is a no
+        person = { it.answer.complete(false) }
+        assertEquals("declined", get(page, "shop.example.com", id, n = 40, uv = "discouraged").getString("error"))
+        asked.last().let { assertTrue(it.many); assertTrue(it.sign); assertFalse(it.prove); assertEquals("shop.example.com", it.site) }
+        assertEquals(before + 1, asked.size)
+        // and a yes signs
+        person = { it.answer.complete(true) }
+        assertTrue(get(page, "shop.example.com", id, n = 41, uv = "discouraged").getBoolean("ok"))
+        assertEquals(before + 2, asked.size); assertTrue(asked.last().many)
+    }
+
+    /** A passkey's entry counts among the different entries given to a browser in a short time, with the logins. */
+    @Test fun aPasskeyCountsAmongTheEntriesGivenToABrowser() {
+        setUp()
+        val page = "https://shop.example.com/login"
+        val id = create(page, "shop.example.com").getString("id")
+        for (i in 1..Bridge.MAX_RELEASED) { model.save(null, EntryDraft(title = "Other $i", user = "u$i", password = "other-pw-$i", urls = listOf("https://other$i.example.com"))) {}; waitFor("saved $i") { model.vault.live.size == 1 + i } }
+        for (i in 1..Bridge.MAX_RELEASED) {
+            val uid = model.vault.live.first { it.current.title == "Other $i" }.uid
+            assertEquals("other-pw-$i", ask(req("secret", "https://other$i.example.com").put("id", uid)).getString("password"))
+        }
+        time.addAndGet(10 * 60_000)
+        val before = asked.size
+        person = { it.answer.complete(false) }
+        assertEquals("the first signature, but the thirteenth entry: asked", "declined", get(page, "shop.example.com", id, uv = "discouraged").getString("error"))
+        assertEquals(before + 1, asked.size); assertTrue(asked.last().many)
+    }
+
     @Test fun aPasskeyIsMadeAndSignsInAndASiteWrittenApartAcceptsBoth() {
         setUp()
         val page = "https://www.shop.example.com/account/security?x=1#y"

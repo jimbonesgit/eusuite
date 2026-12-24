@@ -175,7 +175,8 @@
    "items": [
     "On the computer, an update that waits for its app to be closed now says what is still running: open, in the tray, or running with no window.",
     "Quit and update asks that app to quit, as its own Quit does, and the update goes on. Nothing is started again by itself: you start the app from the menu when you want it.",
-    "If the app does not answer, or is a version from before that cannot be asked, euinstaller says so and says how to end it."
+    "If the app does not answer, or is a version from before that cannot be asked, euinstaller says so and says how to end it.",
+    "Taking an app off the computer now also takes out what it wrote into the desktop's own settings (eusafe's keyboard shortcuts and its start at login), once the app is off. What could not be taken out is said, with where it is."
    ]
   },
   {

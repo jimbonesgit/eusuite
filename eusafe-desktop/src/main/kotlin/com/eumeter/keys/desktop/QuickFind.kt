@@ -197,7 +197,9 @@ open class GnomeKey(private val path: String, private val name: String, private 
     /** The keys this shortcut has now, as the desktop writes them ("<Control><Shift>space"); null: there is none. */
     fun bound(): String? {
         if (list()?.contains(path) != true) return null
+        // (a key given by an eusafe from before the note existed is noted when it is next looked at)
         return run(listOf("gsettings", "get", "$ITEM:$path", "binding"))?.trim()?.trim('\'')?.takeIf { it.isNotEmpty() }
+            ?.also { com.eumeter.desk.Leaves.note("eusafe", com.eumeter.desk.Leaves.GNOME_KEY, path) }
     }
 
     /** Give [command] the keys [binding]; the other custom shortcuts stay as they are. False: the desktop refused. */
@@ -207,17 +209,14 @@ open class GnomeKey(private val path: String, private val name: String, private 
             run(listOf("gsettings", "set", "$ITEM:$path", "command", command)) != null &&
             run(listOf("gsettings", "set", "$ITEM:$path", "binding", binding)) != null
         if (!ok) return false
-        return path in have || run(listOf("gsettings", "set", SCHEMA, "custom-keybindings", (have + path).joinToString(", ", "[", "]") { "'$it'" })) != null
+        val given = path in have || run(listOf("gsettings", "set", SCHEMA, "custom-keybindings", (have + path).joinToString(", ", "[", "]") { "'$it'" })) != null
+        // noted, so that euinstaller takes it out again once eusafe is off this computer (eu-desk Leaves)
+        if (given) com.eumeter.desk.Leaves.note("eusafe", com.eumeter.desk.Leaves.GNOME_KEY, path)
+        return given
     }
 
-    fun remove(): Boolean {
-        val have = list() ?: return false
-        if (path !in have) return true
-        val rest = have - path
-        val ok = run(listOf("gsettings", "set", SCHEMA, "custom-keybindings", if (rest.isEmpty()) "@as []" else rest.joinToString(", ", "[", "]") { "'$it'" })) != null
-        for (k in listOf("name", "command", "binding")) run(listOf("gsettings", "reset", "$ITEM:$path", k))
-        return ok
-    }
+    /** Out of the desktop's list, and out of what euinstaller would undo when eusafe is taken off (eu-desk Leaves). */
+    fun remove(): Boolean = com.eumeter.desk.Leaves.removeGnomeKey(path, run).also { if (it) com.eumeter.desk.Leaves.forget("eusafe", com.eumeter.desk.Leaves.GNOME_KEY, path) }
 
     /**
      * What already has the keys [binding] on this desktop, in the desktop's own word for it ("screensaver", or the
@@ -242,7 +241,7 @@ open class GnomeKey(private val path: String, private val name: String, private 
     companion object {
         const val SCHEMA = "org.gnome.settings-daemon.plugins.media-keys"
         /** Said beside a key that is set: taking eusafe off the computer does not take the key out of the desktop's settings (a package cannot reach a person's own settings). */
-        const val STAYS = "The key is kept in this computer's own keyboard settings, and stays there until you remove it here: do that before you take eusafe off this computer."
+        const val STAYS = "The key is kept in this computer's own keyboard settings, and stays there until you remove it here. Taking eusafe off with euinstaller removes it too; taking it off any other way does not, so remove it here first."
         const val ITEM = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding"
         /** Where the desktop keeps its own shortcuts: looked through before a key is given, never written. */
         val TAKEN = listOf("org.gnome.desktop.wm.keybindings", "org.gnome.shell.keybindings", "org.gnome.mutter.keybindings", "org.gnome.mutter.wayland.keybindings", SCHEMA)

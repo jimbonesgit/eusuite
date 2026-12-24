@@ -60,6 +60,8 @@ val sharedRuntime by tasks.registering {
         // eusafe ran without the check that asks who connects to it; docs/EUSAFE.md §14.35).
         val has = Regex("MODULES=\"([^\"]*)\"").find(File(to, "runtime/release").readText())!!.groupValues[1].split(" ").toSet()
         check(has.containsAll(wanted.split(","))) { "the shared runtime is without ${(wanted.split(",") - has).joinToString(", ")}" }
+        // (jdk.net is every desktop app's: the root build file names it for all of them, for eu-desk's FamilyPeer)
+        check("jdk.net" in has) { "the shared runtime is without jdk.net, which every desktop app's family socket asks through" }
         appsAsk.forEach { (app, asks) -> check(has.containsAll(asks)) { "$app names ${(asks - has).joinToString(", ")} in its modules(...), and the shared runtime does not hold it: add it to the list in eu-runtime/build.gradle.kts" } }
         // Skia, as the apps' own packages carry it: beside their jars, and its jar (with nothing else in it) left out
         val skiko = File(to, "jars").listFiles()!!.single { it.name.startsWith("skiko-awt-runtime-linux-x64") }

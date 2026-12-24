@@ -44,6 +44,8 @@ class Places(
     val quit: (pkg: String) -> FamilyQuit.Asked = { FamilyQuit.ask(it) },
     /** How long [Computer.close] follows the helper putting the update on once the app has gone. */
     val followMs: Long = 20_000,
+    /** What the app [pkg] wrote into the desktop's own settings is taken out again (eu-desk Leaves); what could not be, in words. */
+    val leaves: (pkg: String) -> List<String> = { com.eumeter.desk.Leaves.undo(it) },
 )
 
 private fun run(vararg cmd: String): String = runCatching {
@@ -193,7 +195,12 @@ class Computer(private val at: Places = Places()) {
         val i = ui.value.item(app)?.takeIf { it.canRemove } ?: return
         if (ui.value.now != null) return
         ui.update { it.copy(now = app, doing = "Waiting for your password", progress = null, trouble = null, quiet = false) }
-        ask(listOf("remove", i.pkg!!)) { ui.update { it.copy(doing = "Taking it off") } }
+        val off = ask(listOf("remove", i.pkg!!)) { ui.update { it.copy(doing = "Taking it off") } }
+        // WHAT IT WROTE INTO THE DESKTOP'S OWN SETTINGS GOES WITH IT (a keyboard shortcut, a start at login; eu-desk Leaves),
+        // only now that the package IS off: before the password question it would have been gone from an app that stays.
+        if (off) runCatching { at.leaves(i.pkg!!) }.getOrDefault(emptyList()).takeIf { it.isNotEmpty() }?.let { left ->
+            ui.update { it.copy(trouble = "${i.name} is off this computer. One thing of it stays until you remove it: " + left.joinToString("; ") + ".") }
+        }
     }
 
     /**

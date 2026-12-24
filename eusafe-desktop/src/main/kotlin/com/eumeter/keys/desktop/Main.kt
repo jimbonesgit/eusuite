@@ -283,9 +283,11 @@ class DesktopPlatform(
     }
 
     private val clearTimer = Timer("eusafe-clipboard", true)
+    /** The clipboard: the desktop's own. (A test stands one of its own here: the tests run with no display.) */
+    internal var clipboard: () -> java.awt.datatransfer.Clipboard = { Toolkit.getDefaultToolkit().systemClipboard }
 
     override fun copy(text: String, sensitive: Boolean, clearSeconds: Int) {
-        val clip = Toolkit.getDefaultToolkit().systemClipboard
+        val clip = clipboard()
         clip.setContents(if (sensitive) SecretSelection(text) else StringSelection(text), null)
         copied = if (sensitive) text else null
         // Only a secret is cleared again: a copied username used to vanish from the clipboard too.
@@ -299,7 +301,7 @@ class DesktopPlatform(
     private fun clearIfHeld(text: String) {
         if (copied == text) copied = null
         runCatching {
-            val clip = Toolkit.getDefaultToolkit().systemClipboard
+            val clip = clipboard()
             if (clip.getData(DataFlavor.stringFlavor) as? String == text) clip.setContents(StringSelection(""), null)
         }
     }
@@ -706,7 +708,7 @@ fun main(args: Array<String>) {
                 onOpen = { javax.swing.SwingUtilities.invokeLater { awayAfter = false; visible = true; raised++ } },
                 // the icon went (the desktop's shell or its tray extension restarted) and the window comes back unasked: locked
                 // first, so that no open vault is put on the screen by anything but the person
-                onBack = { javax.swing.SwingUtilities.invokeLater { model.lock("Locked: eusafe's tray icon went away, so its window came back."); awayAfter = false; visible = true; raised++ } },
+                onBack = { javax.swing.SwingUtilities.invokeLater { SafeStay.cameBack(model); awayAfter = false; visible = true; raised++ } },
                 onQuit = { javax.swing.SwingUtilities.invokeLater { platform.quit() } },
                 hidden = { !visible && !finding && !findWanted && !unlocking && !unlockWanted && !model.asking && !(forFind && !staysRef.value) },
                 note = { System.err.println("eusafe $it") },
@@ -753,7 +755,7 @@ fun main(args: Array<String>) {
         // password manager's own quick unlock does. The vault stays open by the same rules (its idle time, Lock now).
         LaunchedEffect(model.screen) {
             if (awayAfter && model.screen !is LockModel.Screen.Loading) {
-                if (model.screen is LockModel.Screen.Open && staysNow && model.wanted == null && !model.asking) visible = false
+                if (model.screen is LockModel.Screen.Open && staysNow && model.wanted == null && !model.asking) { SafeStay.putAway(model, lockOnClose = false, proofStays = true); visible = false }
                 if (model.screen !is LockModel.Screen.Locked) awayAfter = false
             }
         }
@@ -764,7 +766,7 @@ fun main(args: Array<String>) {
                 if (model.screen is LockModel.Screen.Open) {
                     findWanted = false; finding = true; findShown++
                     // (back out of sight only into the tray, or for the key's own short run; else the window stays)
-                    if (hideAfterFind) { hideAfterFind = false; if (staysNow || forFind) visible = false }
+                    if (hideAfterFind) { hideAfterFind = false; if (staysNow || forFind) { SafeStay.putAway(model, lockOnClose = false, proofStays = true); visible = false } }
                 } else { if (!visible) hideAfterFind = true; visible = true; raised++ }
             }
             if (finding && model.screen !is LockModel.Screen.Open) finding = false
@@ -852,8 +854,9 @@ fun main(args: Array<String>) {
                     // stands with the vault unlocked behind it, and whoever opened the window again could set a passphrase of
                     // their own there. As on the phone when its window goes: the words wiped, the vault locked, a set-up
                     // left half-way started again.
-                    if (SafeStay.leavesWords(model.screen)) model.windowGone()
-                    if (bridge.settings.lockOnClose) model.lock("Locked when you closed its window."); visible = false
+                    // And EVERY page is left (SafeStay.putAway): the words on show in Settings, a proof just given, a passphrase
+                    // typed and not sent are not there for whoever opens the window next.
+                    SafeStay.putAway(model, bridge.settings.lockOnClose); visible = false
                 }
                 else platform.quit()
             },

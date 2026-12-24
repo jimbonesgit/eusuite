@@ -633,11 +633,16 @@ class SafeTrayTest {
         assertEquals("/opt/eusafe/bin/eusafe --toggle-lock", d.item["${GnomeKey.ITEM}:${LockShortcut.PATH} command"])
         assertEquals("eusafe lock or unlock", d.item["${GnomeKey.ITEM}:${LockShortcut.PATH} name"])
         assertEquals("<Super><Shift>l", s.bound()); assertEquals("Super+Shift+L", GnomeKey.words(s.bound()!!))
+        // and it is noted for euinstaller, which takes it out once eusafe is off this computer (eu-desk Leaves)
+        val noted = com.eumeter.desk.Leaves.GNOME_KEY + " " + LockShortcut.PATH
+        assertTrue(noted in com.eumeter.desk.Leaves.read("eusafe"))
         // changed to the other choice: its own keys are not "taken" by itself; not listed twice
         assertNull(s.set("<Control><Alt><Shift>l", "/opt/eusafe/bin/eusafe --toggle-lock")); assertEquals("['$find', '${LockShortcut.PATH}']", d.list)
         assertEquals("Ctrl+Alt+Shift+L", GnomeKey.words(s.bound()!!))
         // removed: whole, and quick find's stays as it was
         assertTrue(s.remove()); assertEquals("['$find']", d.list); assertNull(s.bound())
+        assertFalse("removed by the person: nothing left to undo", noted in com.eumeter.desk.Leaves.read("eusafe"))
+        assertTrue(GnomeKey.STAYS, "Taking eusafe off with euinstaller removes it too" in GnomeKey.STAYS)
         assertTrue(d.item.keys.none { LockShortcut.PATH in it }); assertEquals(FindShortcut.BINDING, d.item["${GnomeKey.ITEM}:$find binding"])
         // no secret and nothing of the vault in anything that was run
         assertTrue(d.ran.flatten().none { PASS in it })

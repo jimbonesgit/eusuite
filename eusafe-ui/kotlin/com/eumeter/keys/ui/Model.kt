@@ -682,6 +682,8 @@ class LockModel(
         wordsAreKept()
     }
 
+    private val PROOF_OLD get() = "That was too long ago, or eusafe's window was closed in between. Nothing was changed: show it is you again."
+
     private fun wordsAreKept() = work {
         val r = record ?: return@work
         if (!r.wordsKept) r.copy(wordsKept = true).let { platform.saveDevice(it); record = it }
@@ -692,6 +694,7 @@ class LockModel(
         try {
             val r = record ?: return@work
             if (VaultKeys.keyIdOf(e) != r.keyId) return@work
+            if (!proofStands()) { secret.fill(' '); fail(PROOF_OLD); return@work }
             val w = try { wrapTyped(e, r.deviceId, secret) } finally { secret.fill(' ') }
             if (w == null) { fail("That couldn't be set on this ${platform.deviceWord}. Nothing was changed."); return@work }
             val old = typedOf(r)
@@ -721,6 +724,7 @@ class LockModel(
         try {
             val r = record ?: return@work
             if (VaultKeys.keyIdOf(e) != r.keyId) return@work
+            if (!proofStands()) { fail(PROOF_OLD); return@work }
             val q = platform.enrolQuick(e, r.deviceId, null)
             if (q == null) { fail("${platform.quickSwitchLabel} wasn't turned on."); return@work }
             val updated = (record ?: r).copy(quick = q, quickOffered = true, wordsByChoice = false)
@@ -769,7 +773,9 @@ class LockModel(
                 else "That folder already holds a vault made with a different recovery phrase. Nothing was changed. Choose another folder, or recover that vault with its own phrase."); return@work }
             Holds.NEWER -> { refuse("That vault was written by a newer eusafe. Update eusafe on this ${platform.deviceWord} first. Nothing was changed."); return@work }
             // nothing of a vault in eusync's place yet: a vault is written there only on eusync's plain, fresh "none"
-            Holds.NOTHING -> if (folderRef == EUSYNC_REF && !eusyncSaysNone()) { refuse(eusyncUnsure); return@work }
+            // AND A VAULT EUSYNC SAYS IS ON ITS WAY IS WAITED FOR, as changing the folder waits (2026-12-24: a second device
+            // joined in the moment before eusync had brought the vault was refused at once and sent to try again)
+            Holds.NOTHING -> if (folderRef == EUSYNC_REF) eusyncRefusal(keys.keyId)?.let { refuse(it); return@work }
             else -> {}
         }
         // this device's own copy too, as refresh reads it (third pass: a newer eusafe's copy here was found only after the record was written)
@@ -950,12 +956,10 @@ class LockModel(
         return when { ids.isEmpty() -> Holds.NOTHING; keyId in ids -> Holds.THIS; else -> Holds.OTHER }
     }
 
-    /**
-     * eusync's place holds nothing of a vault: may this vault be written there? Only on eusync's plain, FRESH "the
-     * record holds none" (2026-12-21 recheck: a silent, older or stale eusync let a second vault's header be written
-     * and sent over the first). Asks eusync to carry now, then waits up to [EUSYNC_WAIT_MS] for that pass to end.
-     */
-    private suspend fun eusyncSaysNone(): Boolean = freshEusync()?.let(::plainNo) == true
+    // (eusync's place holds nothing of a vault: may this vault be written there? Only on eusync's plain, FRESH "the
+    // record holds none" (2026-12-21 recheck: a silent, older or stale eusync let a second vault's header be written and
+    // sent over the first), and a vault it says is on its way is waited for: [eusyncRefusal], for a new vault and a
+    // changed folder alike.)
 
     /** Why eusync can't say now, in words a person can act on; null when nothing stands in its way. */
     private fun eusyncCannot(s: com.eumeter.common.VaultCarry.State): String? = when {
@@ -2372,7 +2376,17 @@ class LockModel(
     var locksSoon by mutableStateOf(false); private set
     /** Counts up each time eusafe's window comes to the front: the locked page puts the caret in its field again. */
     var cameFront by mutableStateOf(0); private set
-    fun front() { cameFront++; rereadRecord() }
+    fun front(now: Long = System.nanoTime() / 1_000_000) { frontAt = now; cameFront++; rereadRecord() }
+
+    /**
+     * ONE ARMING RULE FOR EVERY FIELD A RAISE CAN PUT UNDER THE PERSON'S HANDS (2026-12-24): eusafe's windows come to
+     * the front by themselves (a browser asks, ssh asks, the key), with the caret in a passphrase field, and take the
+     * keyboard from whatever the person was typing. An Enter that lands within [ASK_ARM_MS] of a window of eusafe's
+     * coming in front ([front], [askFront]) is the end of that other line: it is not a try, and is not counted as a
+     * wrong one. The locked page, the small unlock box and the proof asked inside a question all ask here.
+     */
+    @Volatile private var frontAt = 0L
+    fun enterArmed(now: Long = System.nanoTime() / 1_000_000): Boolean = now - maxOf(frontAt, askFrontAt) >= ASK_ARM_MS
 
     /**
      * Locked, the record is read again: autofill's sheet (its own model, the same files) may have set a PIN with the
@@ -2563,7 +2577,9 @@ class LockModel(
     class PasskeyAsk(val from: String, val site: String, val siteName: String, val account: String, val into: String?, val prove: Boolean, val sign: Boolean,
         val answer: kotlinx.coroutines.CompletableDeferred<Boolean>,
         /** A sign-in the site only PREFERS checked, with a passkey that was made unchecked: the person may sign in without the proof, and is told what that means. */
-        val mayWeak: Boolean = false) {
+        val mayWeak: Boolean = false,
+        /** Asked only because the browser has had many sign-ins and passwords in a short time (the computer's bound, docs/EUSAFE.md §14.35). */
+        val many: Boolean = false) {
         /** The person chose to sign in without the proof ([mayWeak]); the signature then says "not verified", which is the truth. */
         @Volatile var weak: Boolean = false
     }
@@ -2766,9 +2782,38 @@ class LockModel(
         }
     }
 
+    /**
+     * THE PAGES ARE LEFT (the computer: its window was closed or put away while eusafe goes on in the tray; 2026-12-24).
+     * A page can hold what must not wait behind a closed window for whoever opens it next: the 24 words on show, a
+     * proof just given (which sets a new passphrase), words or a passphrase typed and not sent. One rule for all of
+     * them, whatever the page and whether the vault is open or locked: every page is built anew ([pagesLeft]; what a
+     * page remembered is dropped, and what it wipes when it goes is wiped), the words last shown are wiped, and a
+     * proof given before no longer stands. An unsaved editor is put away sealed first and comes back with the new
+     * pages, as after a lock. The vault itself stays as it is: whether closing locks is the person's switch.
+     * [proofStays]: the window went away by itself a moment after the unlock another program asked for (a passkey
+     * sign-in, a login box): that unlock is the proof the program waits for, and nobody has been at the pages since.
+     */
+    fun leavePages(proofStays: Boolean = false) {
+        dropShown()
+        if (!proofStays) { confirmedAt = null; freshAt = null }
+        if (editor != null) { park(); editor = null }
+        pagesLeft++
+    }
+    /** How many times the pages were left ([leavePages]): what draws them is keyed on it. */
+    var pagesLeft by mutableStateOf(0); private set
+
+    /**
+     * How long the 24 words stay on show, and how long a proof is held for what follows it (a new passphrase, the
+     * fingerprint), before the page lets them go by itself (ms). Short: long enough to write 24 words down once.
+     */
+    @Volatile var shownMs: Long = 5 * 60_000L
+    /** A proof given for a change of how eusafe opens still stands: given within [shownMs], and the pages not left since. */
+    private fun proofStands(): Boolean = provedWithin(shownMs)
+
     /** The app is closing: wipe the keys now, without waiting for running work. */
     fun closeNow() {
         closeAsks(); dropFirstWords(); dropShown()
+        runCatching { platform.clearCopied() }   // (a secret eusafe copied does not outlive it on the clipboard)
         park(); protect?.locked(); session?.lock(); session = null; vault = VaultState.EMPTY; filesHere = emptyMap(); filesOpened = false
         // at once and on this thread: the process may be gone before another thread runs
         if (openedAny) runCatching { platform.clearOpened(); openedAny = false }

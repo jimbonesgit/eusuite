@@ -112,7 +112,9 @@ internal fun PasskeyAskDialog(model: LockModel, ask: LockModel.PasskeyAsk) {
         title = { Text(if (ask.sign) "Sign in to ${ask.site}?" else "Make a passkey for ${ask.site}?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (ask.sign) Text("${ask.from} asks to sign in to ${ask.site}$who with the passkey eusafe keeps. The site asks that you are checked first.")
+                if (ask.sign) Text("${ask.from} asks to sign in to ${ask.site}$who with the passkey eusafe keeps." + if (ask.many) "" else " The site asks that you are checked first.")
+                if (ask.many) Text("${ask.from} has asked for many sign-ins and passwords in a short time. If that was not you, answer Not now and remove it in Settings \u203a ${model.platform.fillName ?: "Filling in"}.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else passkeyMakeWords(ask).forEachIndexed { i, line ->
                     if (i == 0) Text(line) else Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

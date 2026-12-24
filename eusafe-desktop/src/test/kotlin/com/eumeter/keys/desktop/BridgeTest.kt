@@ -118,6 +118,80 @@ class BridgeTest {
         assertEquals("Bank", ask(req("check", "https://www.bank.example.com/x").put("user", "me").put("password", "changed")).getString("update"))
     }
 
+    /**
+     * 2026-12-24: "known" against "update" tells a right guess of a saved password from a wrong one, and was answered
+     * as often as asked. A handful of differing passwords in five minutes, a few checks a minute, then "slow-down".
+     */
+    @Test fun aBrowserCannotTryPasswordsAgainstTheVault() {
+        val token = setUp()
+        fun check(pw: String) = ask(JSONObject().put("op", "check").put("token", token).put("url", "https://bank.example.com").put("user", "me").put("password", pw))
+        repeat(Bridge.MAX_DIFFERING) { assertEquals("guess ${it + 1}", "Bank", check("guess-$it").getString("update")) }
+        // the next wrong one is not told apart any more
+        check("guess-more").let { assertEquals(it.toString(), "slow-down", it.getString("error")); assertFalse(it.has("update")); assertFalse(it.has("known")) }
+        // the right one still is "known" (a person signing in), up to the checks of a minute
+        repeat(Bridge.MAX_CHECKS - Bridge.MAX_DIFFERING - 1) { assertTrue(check("bank-pw").getBoolean("known")) }
+        check("bank-pw").let { assertEquals("past ${Bridge.MAX_CHECKS} checks a minute", "slow-down", it.getString("error")); assertFalse(it.has("known")) }
+        assertTrue(Bridge.MAX_DIFFERING < Bridge.MAX_CHECKS)
+    }
+
+    /**
+     * 2026-12-24: a saved password is written over on the browser's word alone. The one before stays in the entry's
+     * history, eusafe's own window says that it happened, and only a handful are written over in five minutes.
+     */
+    @Test fun aSavedPasswordWrittenOverFromTheBrowserStaysInItsHistoryIsSaidAndIsBounded() {
+        val token = setUp()
+        fun save(pw: String) = ask(JSONObject().put("op", "save").put("token", token).put("url", "https://bank.example.com").put("user", "me").put("password", pw))
+        val bank = model.vault.logins.single { it.current.title == "Bank" }.uid
+        model.notice = null
+        repeat(Bridge.MAX_DIFFERING) { assertEquals("updated", save("changed-$it").getString("saved")) }
+        assertEquals("every password it had is in its history", listOf("bank-pw") + (0 until Bridge.MAX_DIFFERING).map { "changed-$it" }, model.vault.entry(bank)!!.versions.map { it.password })
+        model.notice!!.let { assertTrue(it, "eubrowser saved a new password for \"Bank\"" in it && "kept in its history" in it) }
+        // one more: refused, and nothing is changed
+        save("changed-too-many").let { assertEquals(it.toString(), "slow-down", it.getString("error")) }
+        assertEquals("changed-${Bridge.MAX_DIFFERING - 1}", model.vault.entry(bank)!!.current.password)
+        // the same password again is "known" and a new login is added as ever: only writing over is bounded
+        assertEquals("known", save("changed-${Bridge.MAX_DIFFERING - 1}").getString("saved"))
+        assertEquals("added", ask(JSONObject().put("op", "save").put("token", token).put("url", "https://new.example.com").put("user", "n").put("password", "p")).getString("saved"))
+    }
+
+    /**
+     * 2026-12-24: a password eusafe made and holds for a site was given for the asking, uncounted, and that one is
+     * held was said for any site named. Both count among the different entries given to a browser in a short time.
+     */
+    @Test fun madePasswordsAreCountedLikeLoginsAndPastTheBoundEusafeAsks() {
+        val token = setUp()
+        bridge.fillMs = 250
+        fun req(op: String, url: String) = JSONObject().put("op", op).put("token", token).put("url", url)
+        val n = Bridge.MAX_RELEASED + 2
+        val made = (1..n).associateWith { i ->
+            val site = "https://site$i.example.com/join"
+            val c = ask(req("suggest", site).put("make", true)).getJSONObject("candidate")
+            ask(req("hold", site).put("id", c.getString("id"))).getJSONObject("held").getString("id") to c.getString("password")
+        }
+        // (making and holding them gave nothing the browser did not have; asked for afterwards, they are counted)
+        for (i in 1..Bridge.MAX_RELEASED) {
+            val site = "https://site$i.example.com/join"
+            assertEquals(made[i]!!.first, ask(req("suggest", site)).getJSONObject("held").getString("id"))
+            assertEquals(made[i]!!.second, ask(req("held", site).put("id", made[i]!!.first)).getString("password"))
+        }
+        for (i in Bridge.MAX_RELEASED + 1..n) {
+            val site = "https://site$i.example.com/join"
+            // that one is held is no longer said
+            ask(req("suggest", site)).let { assertEquals(it.toString(), "slow-down", it.getString("error")); assertFalse(it.has("held")) }
+            // the password itself: asked in eusafe's own window; nobody answers, nothing goes
+            val a = ask(req("held", site).put("id", made[i]!!.first))
+            assertEquals(a.toString(), "declined", a.getString("error")); assertFalse(a.toString().contains(made[i]!!.second))
+        }
+        // the question said what it is, and a yes gives it
+        val last = "https://site$n.example.com/join"
+        val seen = arrayOfNulls<LockModel.FillAsk>(1)
+        Thread { waitFor("eusafe's own question") { model.fillAsk != null }; model.fillAsk!!.let { seen[0] = it; it.answer.complete(true) } }.start()
+        assertEquals(made[n]!!.second, ask(req("held", last).put("id", made[n]!!.first)).getString("password"))
+        seen[0]!!.let { assertTrue(it.many); assertFalse(it.elsewhere); assertEquals("https://site$n.example.com", it.site); assertEquals("password", it.what); assertFalse(it.mayRemember) }
+        // one already given goes again without a question
+        assertEquals(made[1]!!.second, ask(req("held", "https://site1.example.com/join").put("id", made[1]!!.first)).getString("password"))
+    }
+
     @Test fun savesNewAndChangedLoginsAndWaitsForUnlock() {
         val token = setUp()
         fun req(op: String, url: String) = JSONObject().put("op", op).put("token", token).put("url", url)

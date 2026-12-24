@@ -155,7 +155,8 @@ fun LockedScreen(model: LockModel) {
                     IconLabel(Icons.Outlined.Fingerprint, "Unlock with fingerprint")
                 }
                 if (typed) {
-                    val go = { if (secret.isNotEmpty() && !model.busy) { val s = secret.toCharArray(); secret = ""; model.notice = null; model.unlockTyped(s) } }
+                    // (an Enter that lands as the window comes in front is the end of a line typed elsewhere, not a try: LockModel.enterArmed)
+                    val go = { if (secret.isNotEmpty() && !model.busy && model.enterArmed()) { val s = secret.toCharArray(); secret = ""; model.notice = null; model.unlockTyped(s) } }
                     // Where typing is the way in (no fingerprint), the caret is already in the field, and back in it after a wrong try.
                     SecretField(secret, { secret = it; if (model.notice != null) model.notice = null }, model.typedLabel, digits = model.typedIsDigits,
                         focus = !finger, again = model.cameFront to model.busy, onGo = go)

@@ -188,7 +188,10 @@ class SshAgent(
 
     private fun allow(k: Kept, program: String?, what: String): Boolean {
         // (the process number changes with every ssh; the program's file is what the person allowed)
-        val file = program?.substringBefore(" (process ")?.takeIf { it.startsWith("/") && ", " !in program }
+        // A PROGRAM THAT RUNS OTHER PEOPLE'S TEXT IS NOT ONE PROGRAM (2026-12-24): python3, a shell, node or java is
+        // the file behind every script of its kind, so a tick for it would let all of them sign unasked. For those
+        // the tick is not offered and every signature is asked ([runsScripts]).
+        val file = program?.substringBefore(" (process ")?.takeIf { it.startsWith("/") && ", " !in program && !runsScripts(it) }
         val tag = file?.let { k.key.fingerprint + "|" + it }
         synchronized(allowed) {
             if (allowedIn != model.locks) { allowed.clear(); allowedIn = model.locks }
@@ -224,6 +227,22 @@ class SshAgent(
         const val IDLE_MS = 30_000L
 
         fun defaultSocket(): Path = Bridge.defaultSocket().resolveSibling("ssh.sock")
+
+        /**
+         * Whether the program file [exe] is one that runs whatever script or command it is given, so that its file
+         * says nothing about what is asking: the interpreters and shells, by the file's own name with any version
+         * taken off ("python3.12" is python). A file that was deleted or replaced since it started is one too (the
+         * kernel writes " (deleted)" after it): what runs is no longer the file a person could look at.
+         */
+        internal fun runsScripts(exe: String): Boolean {
+            if (exe.endsWith(" (deleted)")) return true
+            val name = exe.substringAfterLast('/').lowercase().replace(Regex("[-_.]?[0-9][0-9.]*([a-z]*)$"), "")
+            return name in SCRIPT_RUNNERS
+        }
+        private val SCRIPT_RUNNERS = setOf("python", "pypy", "perl", "ruby", "node", "nodejs", "deno", "bun", "php", "lua", "luajit", "tclsh", "wish",
+            "guile", "rscript", "r", "julia", "java", "kotlin", "groovy", "scala", "jshell", "dotnet", "mono", "pwsh", "powershell",
+            "sh", "bash", "dash", "zsh", "fish", "ksh", "mksh", "csh", "tcsh", "ash", "busybox", "toybox", "env", "xargs", "nohup", "timeout",
+            "awk", "gawk", "mawk", "sed", "expect", "make", "qemu-x86_64", "ld-linux-x86-64.so", "ld.so", "wine", "electron")
 
         internal fun keysOf(state: VaultState): List<Kept> = state.own.asSequence()
             .filter { !it.deleted && !it.current.archived && !com.eumeter.keys.core.Sharing.inner(it.current.kind) }
@@ -301,13 +320,19 @@ internal object AtLogin {
     fun exec(launcher: String): String? =
         if (launcher.all { it.isLetterOrDigit() || it in "/._-+" }) "$launcher $ARG" else null
 
-    fun isOn(): Boolean = com.eumeter.desk.Autostart.isOn("eusafe")
+    private const val ENTRY = "eusafe.desktop"
+    /** (an entry written by an eusafe from before the note existed is noted when it is next looked at: eu-desk Leaves) */
+    fun isOn(): Boolean = com.eumeter.desk.Autostart.isOn("eusafe").also { if (it) com.eumeter.desk.Leaves.note("eusafe", com.eumeter.desk.Leaves.AUTOSTART, ENTRY) }
 
     /** On or off. False: it could not be put on (this eusafe is not an installed one). */
     fun set(on: Boolean): Boolean {
         val e = launcher()?.let(::exec)
         if (on && e == null) return false
-        return runCatching { com.eumeter.desk.Autostart.set("eusafe", e, on) }.isSuccess
+        return runCatching { com.eumeter.desk.Autostart.set("eusafe", e, on) }.isSuccess.also { ok ->
+            // noted while it is there, so that euinstaller takes it out once eusafe is off this computer
+            if (ok && on) com.eumeter.desk.Leaves.note("eusafe", com.eumeter.desk.Leaves.AUTOSTART, ENTRY)
+            if (ok && !on) com.eumeter.desk.Leaves.forget("eusafe", com.eumeter.desk.Leaves.AUTOSTART, ENTRY)
+        }
     }
 }
 
@@ -323,19 +348,24 @@ internal object Peers {
         val reader = Thread { runCatching { p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS) }; p.destroyForcibly() }.apply { isDaemon = true; start() }
         val lines = p.inputStream.bufferedReader().readLines()
         reader.interrupt()
+        named(lines, socket) { pid -> runCatching { Files.readSymbolicLink(Path.of("/proc/$pid/exe")).toString() }.getOrNull() }
+    }.getOrNull()
+
+    /**
+     * Who is connected to [socket], out of the lines `ss -Hxp` gave. ONE RULE FOR EVERY DOOR (the browser's, ssh's,
+     * the terminal's; 2026-12-24): a connection whose other end names no process (a program this account cannot see)
+     * means nobody is named, and the question says that eusafe could not find out who asks. Naming only the others
+     * would let the unseen one pass as one of them.
+     */
+    internal fun named(lines: List<String>, socket: String, exeOf: (String) -> String?): String? {
         val rows = lines.map { it.trim().split(Regex("\\s+")) }.filter { it.size >= 8 }
         // (columns: kind, state, two queues, local name, local number, peer name, peer number, who holds it)
         val others = rows.filter { it[4] == socket && it[1] == "ESTAB" }.map { it[7] }.toSet()
         val held = rows.filter { it[5] in others }.map { r -> Regex("pid=(\\d+)").findAll(r.drop(8).joinToString(" ")).map { it.groupValues[1] }.toList() }
-        // a connection whose other end names no process (one this account cannot see): then nobody is named, and the
-        // person is asked every time. Naming only the others would let the unseen one pass as one of them.
         if (held.size < others.size || held.any { it.isEmpty() }) return null
-        val pids = held.flatten().distinct()
-        pids.take(4).map { pid ->
-            val exe = runCatching { Files.readSymbolicLink(Path.of("/proc/$pid/exe")).toString() }.getOrNull()
-            (exe ?: "a program whose file could not be read") + " (process $pid)"
-        }.takeIf { it.isNotEmpty() }?.joinToString(", ")
-    }.getOrNull()
+        return held.flatten().distinct().take(4).map { pid -> (exeOf(pid) ?: "a program whose file could not be read") + " (process $pid)" }
+            .takeIf { it.isNotEmpty() }?.joinToString(", ")
+    }
 }
 
 /** Settings: the agent's switch, how ssh is pointed at it, the keys it offers, and a new key. */
