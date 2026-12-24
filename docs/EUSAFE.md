@@ -6486,3 +6486,18 @@ login of a parent site on a subdomain and a named http host (no names resolve in
 rules under test), an identity form in a page with no address (this web view asks no filling there, §14.44),
 the keyboard's behaviour with a password-type box on any keyboard but the emulator's, another autofill service
 looking at eusafe's boxes, a second app trying to join eusafe's task.
+
+**By mutation** (a second copy of the committed tree with the fixes taken out, the same tests run): with
+`Unproven.keepSite` answering the claimed address again, the app's name shown as it comes, a line filling at a
+tap at a number address or on http whoever it was saved for, the "saved for" note gone, an identity form at no
+address said to be nobody's no longer, `SecretBox` an ordinary box to the keyboard, the task affinity taken off
+MainActivity and `Made.mayUpdate` going by the site again, nine of the phone's 89 tests fail and nothing else:
+both of `BuiltRulesTest`, and seven of `ThirdReaderTest` (no site to make a password for, Update only for the
+login of exactly this host, the id on a line of its own, the parent site's note, the number address, the http
+line, the identity form at no address). In the core, `MadeTest`'s "a made password is never written into the
+login of another host or of no place" fails and nothing else. The gate with its old rule fails six of
+`test-apk-permissions.sh`'s seventeen. Not taken out, so held by their tests only as written: the http words on
+the line, the card and the sheet, the debug banner, and the two tests of what was there before and had none
+(the seal's ten minutes of this start of the phone, the typed sign-in kept two minutes and handed over once).
+*Proved in a clean copy of the commit:* `:eusafe:testDebugUnitTest` 89 tests, `:eusafe-core:test` 455 tests,
+`:eusafe-desktop:compileKotlin`, all three without a failure.
