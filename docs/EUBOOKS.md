@@ -866,6 +866,22 @@ while folded, "Show all 40", a group opened shows lines and no buttons, a search
 opens one; every Amazon whole in a window 412 wide. **Not tried**: a real phone or the emulator for these pages; a
 person's real exports.
 
+**A page that stood without its figures (2026-12-24, found by the whole desktop suite).** `KindleIn` writes its
+state (`statuses`, `just`, `unread`, `said`, `busy`, `more`, `arrived`) from a worker thread. Both Kindle pages read
+some of it inside their list's own block (`LazyColumn { … }`), which Compose runs as a derived value while it
+measures, not while it composes. A write from another thread that lands while that value is being worked out leaves
+it old and marked as up to date: the page then stands as it was until something else changes (seen: "Just now: 4
+books…" and the list, never the figures; nothing working, nothing changing), or the list is measured against two
+lengths in one frame and the window ends ("Index 7, size 7", seen once in `KindleSceneTest`). On the test's stage the
+figures themselves were written from a worker thread, which is why the test met it first; in a window the same could
+happen with what just came (the books and the "Just now" line), rarely. The rule now, in `KindleScreen.kt`:
+**everything a list is built from is read while the page is composed, into plain values, and the list's block reads
+only those.** Beside it: the figures are counted one count after another (`snapshotFlow … conflate`), so a count is
+never thrown away because something changed meanwhile, the figures before stay until the next are ready, and a count
+or a first look that fails ends itself and not every effect of the window. Any screen that reads `KindleIn` or
+`Store` state written off the screen's thread keeps to the same rule. `KindlePageTest`'s wait says, when it runs out,
+how often the rows and books changed and what every worker thread was doing.
+
 #### To check by hand (✱ above)
 
 1. Android Kindle app, current version: the exact menu words and that Export notebook reaches the share sheet

@@ -155,7 +155,18 @@ class KindlePageTest {
                 scene.sendKeyEvent(awt(java.awt.event.KeyEvent.KEY_RELEASED, code, ch)); pump(1) }
             pump(30)
         }
-        fun until(what: String, frames: Int = 700, test: () -> Boolean) { var i = 0; while (!test()) { if (i++ > frames) throw AssertionError("never: $what. On the screen: ${words().map { it.first }}"); pump(1) } }
+        fun until(what: String, frames: Int = 700, test: () -> Boolean) {
+            var i = 0; var notes = store.notesVersion; var list = kindle.statuses; var moved = 0
+            while (!test()) {
+                if (store.notesVersion != notes || kindle.statuses !== list) { moved++; notes = store.notesVersion; list = kindle.statuses }
+                if (i++ > frames) throw AssertionError("never: $what. On the screen: ${words().map { it.first }}\n${standing(moved)}")
+                pump(1)
+            }
+        }
+        /** How things stand when a wait ran out: what kept changing under the page, and what every worker thread is doing. */
+        private fun standing(moved: Int): String = "while waiting the rows or the books changed $moved times; busy=${kindle.busy} more=${kindle.more} arrived=${kindle.arrived} notesVersion=${store.notesVersion} books=${kindle.statuses.size}\n" +
+            Thread.getAllStackTraces().filter { (t, st) -> st.isNotEmpty() && (t.name.startsWith("DefaultDispatcher") || t.name.contains("eubooks", true)) && st.any { it.className.startsWith("com.eumeter") } }
+                .entries.joinToString("\n") { (t, st) -> t.name + " " + t.state + ": " + st.take(14).joinToString(" < ") { it.className.substringAfterLast('.') + "." + it.methodName + ":" + it.lineNumber } }
         /** The window closed; the folders stay, for an eubooks opened again on them. */
         fun shut() { runCatching { scene.close() } }
         /** The window closed and this test's own folder taken away. */

@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +50,7 @@ import com.eumeter.look.EuNavRow
 import com.eumeter.look.EuSearchField
 import com.eumeter.look.EuTopBar
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -236,7 +238,10 @@ fun KindleScreen(store: Store, kindle: KindleIn, onClose: () -> Unit, onOpen: (S
     var route by remember { mutableStateOf<KindleRoute?>(null) }
     var result by remember { mutableStateOf(false) }
     host.Back(true) { when { route != null -> route = null; result -> result = false; else -> onClose() } }
-    LaunchedEffect(Unit) { kindle.refresh(); if (store.kindleWays.isEmpty()) store.chooseKindleWays(setOf("seen")) }
+    LaunchedEffect(Unit) {
+        try { kindle.refresh() } catch (c: kotlinx.coroutines.CancellationException) { throw c } catch (_: Throwable) {}
+        if (store.kindleWays.isEmpty()) store.chooseKindleWays(setOf("seen"))
+    }
     // ONLY WHILE THIS PAGE IS OPEN: the places Kindle's files land in are looked at by themselves, at once and then every two seconds
     DisposableEffect(kindle) { kindle.watching = true; onDispose { kindle.watching = false } }
     if (host.doorDir != null) LaunchedEffect(kindle, store.kindleDownloads) { while (true) { runCatching { kindle.look() }; kotlinx.coroutines.delay(2000) } }
@@ -245,6 +250,10 @@ fun KindleScreen(store: Store, kindle: KindleIn, onClose: () -> Unit, onOpen: (S
     var shownFor by remember { mutableStateOf(arrivedAtOpen) }
     LaunchedEffect(kindle.arrived) { if (kindle.arrived != shownFor) { shownFor = kindle.arrived; route = null; result = true } }
     val pad = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+    // read here, while the page is composed, never inside a list's own block (see KindleResult): a worker thread writes them
+    val st = kindle.statuses
+    val unreadFiles = kindle.unread
+    val downloadsToo = store.kindleDownloads
 
     fun receive(files: List<Pair<String, () -> java.io.InputStream>>) { scope.launch { kindle.receive(files) } }
 
@@ -268,11 +277,10 @@ fun KindleScreen(store: Store, kindle: KindleIn, onClose: () -> Unit, onOpen: (S
                     }
                 }
                 // what has come over, to open again at any time
-                val st = kindle.statuses
-                if (st.isNotEmpty() || kindle.unread.isNotEmpty()) item(key = "came") {
+                if (st.isNotEmpty() || unreadFiles.isNotEmpty()) item(key = "came") {
                     Surface(pad, shape = MaterialTheme.shapes.medium, tonalElevation = 2.dp) {
                         EuNavRow("What has come over", { result = true }, Modifier.padding(horizontal = 14.dp),
-                            about = if (st.isEmpty()) "Nothing yet. ${KindleIntake.plural(kindle.unread.size, "file")} could not be read." else summary(st))
+                            about = if (st.isEmpty()) "Nothing yet. ${KindleIntake.plural(unreadFiles.size, "file")} could not be read." else summary(st))
                     }
                 }
                 val ways = KindleRoute.shown(phone)
@@ -295,7 +303,7 @@ fun KindleScreen(store: Store, kindle: KindleIn, onClose: () -> Unit, onOpen: (S
                     item {
                         SelectionContainer {
                             Text("While this page is open, eubooks takes in by itself: a file dropped on this window, a file put in ${door.path}, My Clippings from a connected Kindle e-reader" +
-                                (if (store.kindleDownloads) ", and Kindle's notes saved in Downloads." else ". It does not look in Downloads unless you say so in step 4."),
+                                (if (downloadsToo) ", and Kindle's notes saved in Downloads." else ". It does not look in Downloads unless you say so in step 4."),
                                 pad.padding(top = 6.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -503,14 +511,26 @@ private fun KindleResult(store: Store, kindle: KindleIn, pad: Modifier, onOpen: 
     var unfolded by remember { mutableStateOf<Set<KindleTransfer.State>?>(null) }
     var allUnread by remember { mutableStateOf(false) }
     var allLimited by remember { mutableStateOf(false) }
+    // Everything the list below is built from is read HERE, while the page is composed, never inside the list's own
+    // block: KindleIn writes its state from a worker thread, and a list that reads it in its block can be measured
+    // against two different lengths in one frame (seen: "Index 7, size 7", the window gone).
     val st = kindle.statuses
-    // counted off the screen's thread: a long library has hundreds of books to add up
-    var totals by remember { mutableStateOf<KindleIn.Totals?>(null) }
-    var website by remember { mutableStateOf<KindleIn.Website?>(null) }
-    LaunchedEffect(st, store.notesVersion) {
-        val (t, w) = withContext(Dispatchers.IO) { kindle.totals() to kindle.website() }
-        totals = t; website = w
+    val just = kindle.just
+    val unreadFiles = kindle.unread
+    // COUNTED OFF THE SCREEN'S THREAD (a long library has hundreds of books to add up), ONE COUNT AFTER ANOTHER: a
+    // count is never thrown away because something changed meanwhile (the figures before stay until the next are
+    // ready, and the newest state is always counted last), and a count that fails leaves the last figures standing
+    // instead of ending every effect of the window.
+    var figures by remember { mutableStateOf<Pair<KindleIn.Totals, KindleIn.Website?>?>(null) }
+    LaunchedEffect(kindle, store) {
+        snapshotFlow { kindle.statuses to store.notesVersion }.conflate().collect {
+            val f = try { withContext(Dispatchers.IO) { kindle.totals() to kindle.website() } }
+                catch (c: kotlinx.coroutines.CancellationException) { throw c } catch (_: Throwable) { null }
+            if (f != null) figures = f
+        }
     }
+    val t = figures?.first
+    val w = figures?.second
     // the sentence on what just came is for this visit only
     DisposableEffect(kindle) { onDispose { kindle.seenJust() } }
     fun addCopies() { host.chooseBooks { chosen -> scope.launch { kindle.receive(chosen) } } }
@@ -518,14 +538,12 @@ private fun KindleResult(store: Store, kindle: KindleIn, pad: Modifier, onOpen: 
     fun toggle(g: KindleTransfer.State) { val now = KindleList.groups.filter { isOpen(it) }.toSet(); unfolded = if (g in now) now - g else now + g }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (kindle.just.isNotEmpty()) item(key = "just") {
-            SelectionContainer { Text(kindle.just, pad, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium) }
+        if (just.isNotEmpty()) item(key = "just") {
+            SelectionContainer { Text(just, pad, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium) }
         }
-        val t = totals
-        val w = website
         val notRead = w?.notRead.orEmpty()
         if (st.isEmpty()) item(key = "none") {
-            Text(if (kindle.unread.isEmpty()) "Nothing has come from Kindle yet. Bring your Kindle shows every way to bring it."
+            Text(if (unreadFiles.isEmpty()) "Nothing has come from Kindle yet. Bring your Kindle shows every way to bring it."
                 else "No highlights have come from Kindle yet: what you gave could not be read. Why is said below.", pad, color = colors.onSurfaceVariant)
         }
         else if (t != null) item(key = "totals") {
@@ -563,11 +581,11 @@ private fun KindleResult(store: Store, kindle: KindleIn, pad: Modifier, onOpen: 
             }
         }
         // what could not be read, and why
-        if (notRead.isNotEmpty() || kindle.unread.isNotEmpty()) item(key = "notread") {
+        if (notRead.isNotEmpty() || unreadFiles.isNotEmpty()) item(key = "notread") {
             Surface(pad, shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Could not be read", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
-                    val lines = notRead.map { "${it.title.ifBlank { "A book" }}: ${it.failed}." } + kindle.unread
+                    val lines = notRead.map { "${it.title.ifBlank { "A book" }}: ${it.failed}." } + unreadFiles
                     SelectionContainer {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (l in if (allUnread) lines else lines.take(KindleList.LINES)) Text(l, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
@@ -575,7 +593,7 @@ private fun KindleResult(store: Store, kindle: KindleIn, pad: Modifier, onOpen: 
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (lines.size > KindleList.LINES && !allUnread) TextButton(onClick = { allUnread = true }, contentPadding = PaddingValues(0.dp)) { Text("Show all ${lines.size}") }
-                        if (kindle.unread.isNotEmpty()) TextButton(onClick = { kindle.forgetUnread() }, contentPadding = PaddingValues(0.dp)) { Text(if (notRead.isEmpty()) "Clear this list" else "Clear the files from this list") }
+                        if (unreadFiles.isNotEmpty()) TextButton(onClick = { kindle.forgetUnread() }, contentPadding = PaddingValues(0.dp)) { Text(if (notRead.isEmpty()) "Clear this list" else "Clear the files from this list") }
                     }
                 }
             }
