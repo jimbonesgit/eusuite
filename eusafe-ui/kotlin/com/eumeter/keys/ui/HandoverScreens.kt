@@ -120,7 +120,8 @@ fun HandoverGive(model: LockModel) {
             com.eumeter.look.EuOutlinedTextField(
                 value = figures, onValueChange = { v -> figures = v.filter { it.isDigit() || it == ' ' }.take(7) },
                 label = { Label("Six figures") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { go() }),
+                // (the figures let a device into the vault: the keyboard is told they are a secret, to learn and suggest nothing)
+                keyboardOptions = secretKeys(digits = true, action = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { go() }),
             )
             Button(onClick = go, enabled = Handover.typed(figures) != null, modifier = Modifier.fillMaxWidth()) { Label("Let it in") }
             Hint("One try, within two minutes: wrong figures end it, and nothing is handed over. Only a device in your hands.")

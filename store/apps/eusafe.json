@@ -374,7 +374,15 @@
     "For SSH, \"don't ask again until eusafe locks\" is no longer offered for programs that run scripts (python, a shell, node, java): each signature is asked. For other programs the tick says what it covers.",
     "Taking eusafe off the computer with euinstaller now also removes its keyboard shortcuts and its start at login.",
     "A second device joined while eusync is still bringing the vault now waits for it instead of asking you to try again.",
-    "On the computer, a password eusafe made for one address of a site is no longer offered at another address of that site without asking in eusafe's own window, and is never written into a login saved for another address."
+    "On the computer, a password eusafe made for one address of a site is no longer offered at another address of that site without asking in eusafe's own window, and is never written into a login saved for another address.",
+    "A one-time-code link from another app or a page is now only ever offered. It is said to come by a link, and from which app where Android tells; Don't take it is the button. Before, a login you were editing took the link's key into its box unasked.",
+    "eusafe's door for code links takes a single one-time-code link and nothing else. Before, an app could hand it an authenticator export of any length, whose names then stood in eusafe's own warning.",
+    "Nothing that arrives takes the place of an entry you are editing any more: it waits until you have saved or left it.",
+    "On the passkey sheet the site's own names for itself and your account are cleaned and cut like an app's name, and the site's true id stands on a line of its own.",
+    "The address an app claims and the page around a frame are cleaned and cut before they are shown. An address too long to show whole is not offered for the address box.",
+    "What the built app leaves open to other apps is now a written list of six parts, checked on the built file before every release and install. Two listeners that libraries had added for developers are taken out.",
+    "The two minutes eusafe allows for its own camera or file chooser now belong to that errand only, and no other app is filled from eusafe during them past the usual half minute.",
+    "The six figures that let another device in are typed on the secret keyboard, which learns and suggests nothing."
    ]
   },
   {

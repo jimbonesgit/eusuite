@@ -221,7 +221,8 @@ private fun OtpScan.migration(t: String): OtpScan.Result {
                     // "Issuer:account" in the name, as authenticator apps write it.
                     val account = if (':' in name) name.substringAfter(':').trim() else name.trim()
                     val who = issuer.ifBlank { name.substringBefore(':', "").trim() }
-                    val shown = listOf(who, account).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "(no name)" }
+                    // (the export's own words, made fit to show: an export can come from anyone, [Shown]; 2026-12-24, docs/EUSAFE.md §14.46)
+                    val shown = listOf(who, account).filter { it.isNotBlank() }.joinToString(" · ") { Shown.name(it, 30) }.ifBlank { "(no name)" }
                     val alg = when (algorithm) { 0, 1 -> "SHA1"; 2 -> "SHA256"; 3 -> "SHA512"; else -> null }
                     when {
                         secret.isEmpty() -> skipped += "$shown: no key in it"

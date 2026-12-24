@@ -1,0 +1,15 @@
+# EVERY PART of eusafe's phone app that another app, or Android itself, can reach, and nothing else
+# (docs/EUSAFE.md §14.46). scripts/release/check-apk-permissions.py reads this file against the BUILT app: a part
+# that is open ("exported") and is not here, or is here under another guard, stops the release and the install,
+# and the check says which. Until 2026-12-24 this was judged on the source's manifest, which showed four; the built
+# app had eight, four of them brought by libraries and by the family door.
+# A line: the part's full name, then the permission a caller must hold ("open": none), then why it is there.
+# To add one is a decision, never a library's: a library's part eusafe does not need is taken out in
+# eusafe/src/main/AndroidManifest.xml (tools:node="remove").
+
+com.eumeter.keys.MainActivity                                    open                                              the app's own screen: the launcher, and a one-time-code link (otpauth), which is only ever offered (MainActivity.takeCode)
+com.eumeter.keys.fill.FillService                                android.permission.BIND_AUTOFILL_SERVICE          filling in other apps: only Android itself holds this
+com.eumeter.keys.LockTileService                                 android.permission.BIND_QUICK_SETTINGS_TILE       the quick-settings tile "Lock eusafe": only Android itself holds this
+com.eumeter.keys.passkey.PasskeyProviderService                  android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE   passkeys: only Android itself holds this
+com.eumeter.seam.EuFamilyProvider                                com.eumeter.permission.FAMILY_SEAM                the family door: held only by apps signed as the family, and each caller is checked again by name
+androidx.work.impl.background.systemjob.SystemJobService         android.permission.BIND_JOB_SERVICE               the sealed backups' timetable (WorkManager): only Android itself holds this

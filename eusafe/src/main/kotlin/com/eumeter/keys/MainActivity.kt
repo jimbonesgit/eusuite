@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
         com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         model = Held.attach(this)
         ProtectWorker.schedule(applicationContext)
-        takeCode(intent)
+        takeCode(intent, first = true)
         takeDoor(intent)
         setContent {
             // Back on a page with a "‹ Back" goes back a page; on the list it leaves eusafe.
@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); takeCode(intent); takeDoor(intent) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); takeCode(intent, first = false); takeDoor(intent) }
 
     /**
      * A launcher shortcut (a long press on eusafe's icon: "Search", "Codes").
@@ -96,16 +96,32 @@ class MainActivity : ComponentActivity() {
      * login it belongs to; nothing is saved by arriving. Taken once: the
      * intent is emptied so a later re-creation doesn't bring it back.
      */
-    private fun takeCode(intent: Intent?) {
+    private fun takeCode(intent: Intent?, first: Boolean) {
         val data = intent?.data ?: return
-        if (intent.action != Intent.ACTION_VIEW || !data.scheme.orEmpty().startsWith("otpauth", ignoreCase = true)) return
-        model.offerCode(data.toString())
+        val text = data.toString()
+        if (!CodeDoor.takes(intent.action, data.scheme, text.length)) return
+        // WHO SENT IT, only where Android itself says so (the sender's own word for it, the "referrer", is whatever the
+        // sender likes and is not read): Android 14 and later, and only for an app that shares its identity.
+        val sender = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 35 && !first) currentCaller.`package`
+            else if (android.os.Build.VERSION.SDK_INT >= 34 && first) launchedFromPackage else null
+        }.getOrNull()
+        // It waits for onStart: a vault that was out of sight too long locks there first, and a lock drops what waited.
+        linked = text to CodeDoor.from(sender, packageName)
         intent.data = null
         setIntent(Intent(this, MainActivity::class.java))
     }
 
+    /** A code link that came with this start, until [onStart] hands it to the model. */
+    private var linked: Pair<String, String>? = null
+
     // (eusafe's own screen is up: what a fill in another app had opened is locked; fill/FillOpen)
-    override fun onStart() { super.onStart(); com.eumeter.keys.fill.FillOpen.close(); model.shown() }
+    override fun onStart() {
+        super.onStart(); com.eumeter.keys.fill.FillOpen.close(); model.shown()
+        linked?.let { (text, from) -> linked = null; model.offerCode(text, from) }
+    }
+    // (a link that comes while eusafe is in front: there is no onStart after it)
+    override fun onResume() { super.onResume(); linked?.let { (text, from) -> linked = null; model.offerCode(text, from) } }
     // (a tap that came through another app's window is not taken: [Obscured])
     // (and on the unlock itself, also one that came while another app's window lay anywhere over eusafe: there the words
     // decide, as on the prompts. Another app's see-through screen on top is not among the windows Android hides.)
@@ -147,7 +163,8 @@ object Held {
             it.launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { p.breachLoop(it) } }
         }
         p.errand = { m.expectBack() }
-        p.problem = { m.fail(it) }
+        // (what did not happen ends the errand it was: the next absence is an ordinary one, [LockModel.errandOver])
+        p.problem = { m.errandOver(); m.fail(it) }
         return m
     }
 
@@ -187,5 +204,25 @@ object ScreenOff {
         if (android.os.Build.VERSION.SDK_INT >= 33) context.registerReceiver(heard, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
         else context.registerReceiver(heard, filter)
         watching = true
+    }
+}
+
+/**
+ * THE CODE DOOR'S RULE, on plain values (2026-12-24, docs/EUSAFE.md §14.46). The manifest names one scheme, "otpauth";
+ * but an app that names eusafe's screen outright is held to no filter, and until this date anything whose scheme
+ * BEGAN with "otpauth" was read: an "otpauth-migration:" export of any length, whose names then stood in eusafe's
+ * own warning after the unlock. Now: a VIEW of exactly "otpauth", no longer than a code link is.
+ */
+internal object CodeDoor {
+    /** No one-time-code link is near this long (a key, a name, an issuer). */
+    const val MAX = 2_000
+
+    fun takes(action: String?, scheme: String?, length: Int): Boolean =
+        action == "android.intent.action.VIEW" && scheme.equals("otpauth", ignoreCase = true) && length in 1..MAX
+
+    /** Who handed the link over, as the screens say it after "from": the app's id where Android says it, else only that it came from outside. */
+    fun from(sender: String?, own: String): String = when {
+        sender.isNullOrBlank() || sender == own -> "another app or a page (Android does not say which)"
+        else -> "the app " + com.eumeter.keys.core.Shown.name(sender, 80)
     }
 }

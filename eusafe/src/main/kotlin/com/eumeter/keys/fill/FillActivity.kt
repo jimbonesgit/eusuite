@@ -160,7 +160,7 @@ class FillActivity : ComponentActivity() {
         val domain = save?.webDomain ?: form?.webDomain
         val pkg = save?.packageName ?: form?.packageName.orEmpty()
         // The login boxes are in a frame of another site than the page around it: that page's host (asked about before any fill).
-        val inside = form?.inside
+        val inside = FillPlan.around(form?.inside)
         val unproven = form?.unproven == true
         // Boxes that ask for a NEW password, and what the first says a password may be (FormParser): where a
         // password can be suggested. The username already typed on that screen, for "Save as a login".
@@ -547,7 +547,7 @@ private fun PickScreen(model: LockModel, asked: Asked, where: String, site: Stri
                        onFillMade: (String) -> Unit, onSuggest: (() -> Unit)?, noMaking: Boolean = false, onCancel: () -> Unit) {
     val form = asked.form; val app = asked.app
     val unproven = form.unproven
-    val says = form.claimed?.let { com.eumeter.keys.core.Import.hostOf(it) }?.let { com.eumeter.keys.core.Shown.name(it, 80) }
+    val says = FillPlan.says(form.claimed)
     val idLine = FillPlan.idLine(form.webDomain, form.packageName, unproven)
     val plain = !unproven && FillPlan.plain(form.webDomain)
     val numbers = !unproven && FillPlan.numbers(form.webDomain)
@@ -764,11 +764,11 @@ private fun FormRow(h: EntryHistory, vault: com.eumeter.keys.core.VaultState, on
 private fun FormPickScreen(model: LockModel, domain: String?, pkg: String, label: String?, cards: List<FormBox>, identities: List<FormBox>, place: String?, inside: String?,
                            named: Boolean, nowhere: Boolean, browser: Boolean, onFill: (EntryVersion) -> Unit, onCancel: () -> Unit) {
     // ([named]: a browser eusafe knows only by its name; [nowhere]: the boxes are in a page that has no address, or the app names none; [browser]: a believed browser's own part)
-    val claimed = place?.let { com.eumeter.keys.core.Import.hostOf(it) }?.let { com.eumeter.keys.core.Shown.name(it, 80) }
+    val claimed = FillPlan.says(place)
     val idLine = FillPlan.idLine(domain, pkg, domain == null)
     val plain = domain != null && FillPlan.plain(place ?: domain)
     // a page is named as the place only from a browser eusafe believes; otherwise the app is, and the page is its claim
-    val where = if (domain != null && claimed != null) claimed else Matching.label(null, pkg)
+    val where = if (domain != null && claimed != null) claimed else FillPlan.place(null, pkg)
     var framed by remember { mutableStateOf<EntryVersion?>(null) }
     // (asked in the sheet itself, never in a dialog: [AskPane])
     framed?.let { e ->
@@ -781,7 +781,7 @@ private fun FormPickScreen(model: LockModel, domain: String?, pkg: String, label
         if (idLine != null) IdLine(idLine)
         // WHOSE PAGE IT IS, SAID AS FOR LOGINS (2026-12-24, §14.45): an identity's boxes in a page with no address were
         // named by the app's id alone, as if the app's own screen asked.
-        FormPlaceWords.of(domain != null, claimed, named, nowhere, browser, com.eumeter.keys.core.Shown.name(label))?.let { (warn, text) -> if (warn) Warning(text) else Hint(text) }
+        FormPlaceWords.of(domain != null, claimed, named, nowhere, browser, FillPlan.appName(label).orEmpty())?.let { (warn, text) -> if (warn) Warning(text) else Hint(text) }
         if (plain) Warning("This page is not secure (http): what is filled here can be read on its way.")
         for ((kind, boxes, none) in listOf(Triple(Forms.CARD, cards, "No payment card in eusafe yet."), Triple(Forms.IDENTITY, identities, "No identity in eusafe yet."))) {
             if (boxes.isEmpty()) continue
@@ -806,7 +806,7 @@ private fun FormPickScreen(model: LockModel, domain: String?, pkg: String, label
  */
 @Composable
 private fun FormSaveScreen(model: LockModel, p: SaveStash.Pending, t: SaveStash.Typed, onDone: () -> Unit) {
-    val where = Matching.label(p.webDomain, p.packageName)
+    val where = FillPlan.place(p.webDomain, p.packageName)
     val card = t.kind == Forms.CARD
     val code = t.values["cc-csc"].orEmpty()
     var keepCode by remember { mutableStateOf(false) }
@@ -888,7 +888,7 @@ private fun FormSaveScreen(model: LockModel, p: SaveStash.Pending, t: SaveStash.
  */
 @Composable
 private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.compose.runtime.MutableState<List<String>?>, onDone: () -> Unit) {
-    val says = p.claimed?.let { com.eumeter.keys.core.Import.hostOf(it) }
+    val says = FillPlan.says(p.claimed)
     // (what the app says, to check: the host, with "http://" before it where the page was plain http, so it is saved as it was)
     // THE ADDRESS BOX STARTS EMPTY (2026-12-24, §14.44): it used to start with what the app said, which for a hostile
     // app is whatever it likes, standing in eusafe's own box as if eusafe had read it. What the app says is offered
@@ -898,7 +898,7 @@ private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.c
     val site = if (p.unproven) Unproven.address(address) else p.webDomain
     val place = if (p.unproven) null else p.place
     val host = site?.let { com.eumeter.keys.core.Import.hostOf(it) }
-    val where = if (p.unproven) host ?: "the site" else FillPlan.whereWords(p.webDomain, p.packageName, p.label, false, false, null)
+    val where = if (p.unproven) FillPlan.says(host) ?: "the site" else FillPlan.whereWords(p.webDomain, p.packageName, p.label, false, false, null)
     // (an app whose signer Android does not tell: the bare id, which is never a match, only a reason to ask: AppSites.Why.BARE)
     val here = if (p.unproven || p.webDomain != null) site?.let { Matching.here(it, null) } else Matching.appRef(place ?: p.packageName)
     // What this sign-in is against the vault (eusafe-core Made, the rule the desktop's bridge uses): a password eusafe
@@ -921,7 +921,7 @@ private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.c
     val choice = Unproven.saveInto(p.unproven, may(submit.into ?: same), may((submit as? Made.Submit.Update)?.login ?: (submit as? Made.Submit.Complete)?.login ?: same))
     val existing = if (p.unproven) null else may((submit as? Made.Submit.Update)?.login ?: (submit as? Made.Submit.Complete)?.login ?: same)
     val into = choice.into
-    var title by remember { mutableStateOf(edits.value?.get(0) ?: into?.current?.title?.takeIf { it.isNotBlank() } ?: (if (p.webDomain != null || p.unproven) host else p.label?.takeIf { it.isNotBlank() }) ?: Matching.label(p.webDomain, p.packageName)) }
+    var title by remember { mutableStateOf(edits.value?.get(0) ?: into?.current?.title?.takeIf { it.isNotBlank() } ?: (if (p.webDomain != null || p.unproven) host else FillPlan.appName(p.label)) ?: Matching.label(p.webDomain, p.packageName)) }
     var user by remember { mutableStateOf(edits.value?.get(1) ?: p.user) }
     var password by remember { mutableStateOf(edits.value?.get(2) ?: p.password) }
     var show by remember { mutableStateOf(false) }
@@ -932,7 +932,7 @@ private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.c
         if (!p.unproven && p.webDomain == null) IdLine("App id: ${p.packageName}")
         if (!p.unproven && FillPlan.plain(p.webDomain)) Warning("This page is not secure (http): the login is saved for its http address, and what you typed there could be read on its way.")
         if (p.unproven) {
-            val app = "\"${com.eumeter.keys.core.Shown.name(p.label).ifBlank { "(no name)" }}\" (${p.packageName})"
+            val app = "\"${FillPlan.appName(p.label) ?: "(no name)"}\" (${p.packageName})"
             IdLine("App id: ${p.packageName}")
             Warning("This was typed into " + (if (p.named) "a page in the browser $app, which eusafe does not know by its signature" else if (p.browser) "a part of the browser $app that has no address (a frame a page wrote itself, or the browser's own screen)" else "a page shown inside the app $app") +
                 ". eusafe cannot check which page it was" + (if (says != null) ": it is said to be $says" else ", and none was named") + ". Check the site's address. The login is saved for it and offered there.")

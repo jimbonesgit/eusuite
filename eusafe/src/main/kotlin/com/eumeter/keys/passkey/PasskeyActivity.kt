@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -105,7 +106,8 @@ class PasskeyActivity : ComponentActivity() {
     private var told by mutableStateOf(false)
 
     /** Who asks, settled: [origin] is what the signed client data says; [web] the page, for a browser; [hash] a browser's own client data hash. */
-    private class Asker(val pkg: String, val cert: String, val label: String, val origin: String, val web: Passkeys.Origin?, val hash: ByteArray?)
+    /** [named]: the app's name as Android gives it, ALREADY made fit to show ([asker]); never the raw one. */
+    private class Asker(val pkg: String, val cert: String, val named: String, val origin: String, val web: Passkeys.Origin?, val hash: ByteArray?)
     private sealed class Errand {
         class Listing(val get: PasskeyWire.Get, val option: BeginGetPublicKeyCredentialOption, val asker: Asker) : Errand()
         class Signing(val get: PasskeyWire.Get, val id: String, val asker: Asker) : Errand()
@@ -243,6 +245,17 @@ class PasskeyActivity : ComponentActivity() {
 
     private fun done(result: Intent) { setResult(Activity.RESULT_OK, result); finish() }
 
+    /**
+     * A WORD THE SITE OR ITS PAGE CHOSE (an account's name, what the site calls itself), fit to show ([PasskeyIntro.said];
+     * 2026-12-24, docs/EUSAFE.md §14.46). Until then these stood on the sheet almost as they came: quotes, zero-width
+     * marks, 256 characters. The site's id is never among them: it is a host by rule ([Passkeys.isRpId]), and it
+     * stands on a line of its own ([SiteLine]) whatever the words around it say.
+     */
+    private fun said(text: String?) = PasskeyIntro.said(text)
+
+    @Composable
+    private fun SiteLine(rpId: String) { Text(PasskeyIntro.siteLine(rpId), style = MaterialTheme.typography.bodyMedium) }
+
     @Composable
     private fun Intro(errand: Errand) {
         val (kind, rpId, a) = when (errand) {
@@ -252,7 +265,7 @@ class PasskeyActivity : ComponentActivity() {
             is Errand.Refused -> return
         }
         Page(PasskeyIntro.title(kind, rpId), onBack = { cancel(errand) }) {
-            Hint(PasskeyIntro.words(kind, rpId, a.label, a.pkg, a.web?.host))
+            Hint(PasskeyIntro.words(kind, rpId, a.named, a.pkg, a.web?.host))
             FilledTonalButton(onClick = { told = true }, modifier = Modifier.fillMaxWidth()) { Label("Unlock eusafe") }
             TextButton(onClick = { cancel(errand) }) { Label("Not now") }
         }
@@ -298,8 +311,9 @@ class PasskeyActivity : ComponentActivity() {
         for (h in found) {
             val pick = PendingIntent.getActivity(this, 0, Intent(this, PasskeyActivity::class.java).setAction(ACTION_GET).setPackage(packageName)
                 .setData(Uri.fromParts("eusafe-passkey", h.passkey.id, null)).putExtra(EXTRA_ID, h.passkey.id), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            val entry = PublicKeyCredentialEntry.Builder(this, h.passkey.account.ifBlank { h.entry.current.title.ifBlank { e.get.rpId } }, pick, e.option)
-            h.passkey.displayName.takeIf { it.isNotBlank() }?.let { entry.setDisplayName(it) }
+            // (the site's own words for the account, in Android's list too, are shown as any foreign name is: [said])
+            val entry = PublicKeyCredentialEntry.Builder(this, said(h.passkey.account).ifBlank { h.entry.current.title.ifBlank { e.get.rpId } }, pick, e.option)
+            said(h.passkey.displayName).takeIf { it.isNotBlank() }?.let { entry.setDisplayName(it) }
             b.addCredentialEntry(entry.build())
         }
         if (found.isNotEmpty()) { PasskeyHold.put(model, scope); handedOn = true }
@@ -320,7 +334,8 @@ class PasskeyActivity : ComponentActivity() {
             Passkeys.UvNeed.PROOF -> { LaunchedEffect(Unit) { prove(e, "${e.get.rpId} asks eusafe to check it is you. Unlock again to sign in.") }; return }
             Passkeys.UvNeed.PROOF_OR_WITHOUT -> if (!without) {
                 Page("Sign in to ${e.get.rpId}?", onBack = { no(e) }) {
-                    Hint("${e.get.rpId} would like eusafe to check it is you before it signs in" + (h.passkey.account.takeIf { it.isNotBlank() }?.let { " as $it" } ?: "") + ".")
+                    Hint("${e.get.rpId} would like eusafe to check it is you before it signs in" + (said(h.passkey.account).takeIf { it.isNotBlank() }?.let { " as $it" } ?: "") + ".")
+                    SiteLine(e.get.rpId)
                     FilledTonalButton(onClick = { prove(e, "Unlock again to sign in to ${e.get.rpId}.") }, modifier = Modifier.fillMaxWidth()) { Label("Check it is me") }
                     Hint("This passkey was made without that check, so the site may take it without one. It will then ask for your password as well.")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -333,7 +348,8 @@ class PasskeyActivity : ComponentActivity() {
         }
         if (a.web != null || h.passkey.allows(a.pkg, a.cert)) { LaunchedEffect(Unit) { sign(e, h.passkey, h.entry.uid, allowApp = false) }; return }
         Page("Sign in to ${e.get.rpId}?", onBack = { no(e) }) {
-            Hint("The app \"${a.label}\" (${a.pkg}) asks to sign in to ${e.get.rpId} as ${h.passkey.account.ifBlank { "you" }} with the passkey eusafe keeps.")
+            Hint("The app \"${a.named}\" (${a.pkg}) asks to sign in to ${e.get.rpId} as ${said(h.passkey.account).ifBlank { "you" }} with the passkey eusafe keeps.")
+            SiteLine(e.get.rpId)
             Warning("eusafe cannot check that this app belongs to ${e.get.rpId}: that takes the internet, which eusafe does not have. The site is told which app asked, " +
                 "and refuses one that is not its own. Say yes only if this is the site's own app.")
             // (under a warning the safe answer is the button; the other is plain text: docs/FAMILY_UI.md §10)
@@ -365,10 +381,11 @@ class PasskeyActivity : ComponentActivity() {
         // (the yes was given before the proof was asked for: with the proof, the making goes on)
         if (makeAfterProof && !working && model.provedWithin(Passkeys.UV_FRESH_PHONE_MS)) LaunchedEffect(Unit) { makeAfterProof = false; working = true; make(e) }
         Page("Make a passkey for ${c.rpId}?", onBack = { no(e) }) {
-            Hint((if (a.web != null) "${a.label} asks eusafe" else "The app \"${a.label}\" (${a.pkg}) asks eusafe") + " to make a passkey" +
-                (c.userName.ifBlank { c.displayName }.takeIf { it.isNotBlank() }?.let { " for $it" } ?: "") + " at ${c.rpId}. From then on you sign in there with eusafe instead of typing a password.")
+            Hint((if (a.web != null) "${a.named} asks eusafe" else "The app \"${a.named}\" (${a.pkg}) asks eusafe") + " to make a passkey" +
+                (said(c.userName).ifBlank { said(c.displayName) }.takeIf { it.isNotBlank() }?.let { " for $it" } ?: "") + " at ${c.rpId}. From then on you sign in there with eusafe instead of typing a password.")
+            SiteLine(c.rpId)
             Hint(if (home != null) "It is kept with your login \"${home.current.title.ifBlank { c.rpId }}\"." else "It is kept as a new login for ${c.rpId}.")
-            if (c.rpName.isNotBlank() && c.rpName != c.rpId) Hint("The site calls itself \"${c.rpName}\"; the passkey works only at ${c.rpId}.")
+            said(c.rpName).let { calls -> if (calls.isNotBlank() && calls != c.rpId) Hint("The site calls itself \"$calls\"; the passkey works only at ${c.rpId}.") }
             if (a.web == null) Warning("eusafe cannot check that this app belongs to ${c.rpId}. The passkey will sign in only from this app, until you allow another.")
             val can = !working && !model.busy && !model.readOnly
             if (a.web == null) {
@@ -433,6 +450,12 @@ class PasskeyActivity : ComponentActivity() {
 /** What the passkey sheet says before the unlock, and when leaving it locks: on plain values. */
 internal object PasskeyIntro {
     enum class Kind { LIST, SIGN, MAKE }
+
+    /** A word of the site's own, fit to show: [com.eumeter.keys.core.Shown.name], sixty characters. */
+    fun said(text: String?): String = com.eumeter.keys.core.Shown.name(text, 60)
+
+    /** The one true thing on the sheet, on a line of its own: the id the passkey is bound to. */
+    fun siteLine(rpId: String) = "Site: $rpId"
 
     fun title(kind: Kind, rpId: String) = if (kind == Kind.MAKE) "A passkey for $rpId?" else "Sign in to $rpId with a passkey?"
 

@@ -307,8 +307,11 @@ fun OpenVault(model: LockModel, lists: ListMemories = remember { ListMemories() 
         val r = route
         if (r is Route.FirstWords) return@LaunchedEffect   // it waits: the words first
         if (batch != null) hadBatch = true
-        if (batch != null && r != Route.PlaceCode) route = Route.PlaceCode
-        else if (scanned != null && (r !is Route.Edit || r.kind != EntryVersion.KIND_LOGIN) && r != Route.PlaceCode) route = Route.PlaceCode
+        // NEVER OVER AN EDITOR THAT IS OPEN (2026-12-24, docs/EUSAFE.md §14.46): this used to leave any editor but a
+        // login's at once, and a login's too for an export, without the question a Back asks; and a link from any
+        // app could do it. What came waits until the editor is left (a login's editor says so, and offers a key).
+        if (r is Route.Edit) return@LaunchedEffect
+        if ((batch != null || scanned != null) && r != Route.PlaceCode) route = Route.PlaceCode
     }
     // A launcher shortcut ("Codes"; "Search" is home's own) — never over an editor with text in it.
     val wanted = model.wanted
@@ -410,11 +413,11 @@ fun OpenVault(model: LockModel, lists: ListMemories = remember { ListMemories() 
         Route.Travel -> TravelPage(model, back = settings, done = home, backup = { route = Route.Backup() })
         Route.Pieces -> PiecesPage(model, back = recovery)
         Route.PlaceCode -> when {
-            batch != null -> PlaceBatchScreen(model, batch, done = { hadBatch = false; model.scannedBatch = null; route = Route.Codes },
-                cancel = { hadBatch = false; model.scannedBatch = null; route = Route.List })
+            batch != null -> PlaceBatchScreen(model, batch, done = { hadBatch = false; model.dropCode(); route = Route.Codes },
+                cancel = { hadBatch = false; model.dropCode(); route = Route.List })
             scanned != null -> PlaceCodeScreen(model, scanned,
-                into = { uid -> model.scannedCode = null; route = Route.Edit(uid, EntryVersion.KIND_LOGIN, scanned) },
-                cancel = { model.scannedCode = null; route = Route.List })
+                into = { uid -> model.dropCode(); route = Route.Edit(uid, EntryVersion.KIND_LOGIN, scanned) },
+                cancel = { model.dropCode(); route = Route.List })
             else -> LaunchedEffect(Unit) { route = if (hadBatch) Route.Codes else Route.List; hadBatch = false }
         }
     } }
@@ -1021,6 +1024,26 @@ fun CodesScreen(model: LockModel, back: () -> Unit, open: (String) -> Unit, brin
 
 // ---- a scanned one-time-code key ------------------------------------------------
 
+/** What is said about a key or an export that came from outside eusafe, and about what an export held that was not taken: on plain values. */
+internal object CodeWords {
+    /** How many "not taken" lines are shown; an export's lines are its writer's, and a warning is not theirs to fill. */
+    const val MAX_LINES = 6
+
+    /** [from]: who handed it over, in words ([LockModel.codeFrom]). */
+    fun linked(from: String) = "This did not come from a scan of yours inside eusafe: it was handed to eusafe by a link, from $from. " +
+        "A link can come from any app or page. If you did not ask for it just now, don't take it."
+
+    fun offered(named: String) = if (named.isEmpty()) "It is a key for an authenticator code, with no name." else "It names itself: $named."
+
+    /** The lines of what was not taken, at most [MAX_LINES] of them and the rest counted; null where there are none. */
+    fun notTaken(skipped: List<String>): String? {
+        if (skipped.isEmpty()) return null
+        val more = skipped.size - MAX_LINES
+        return "Not taken (the names are the export's own words):\n" + skipped.take(MAX_LINES).joinToString("\n") { "• $it" } +
+            (if (more > 0) "\n• and $more more" else "")
+    }
+}
+
 @Composable
 fun PlaceCodeScreen(model: LockModel, key: OtpScan.Result.Key, into: (uid: String?) -> Unit, cancel: () -> Unit) {
     var query by remember { mutableStateOf("") }
@@ -1028,6 +1051,11 @@ fun PlaceCodeScreen(model: LockModel, key: OtpScan.Result.Key, into: (uid: Strin
     Page("Authenticator code", onBack = cancel) {
         Text(if (named.isEmpty()) "A key for an authenticator code." else "Key for: $named", style = MaterialTheme.typography.titleMedium)
         if (model.readOnly) { Warning("This vault was written by a newer eusafe; update eusafe to add to it."); return@Page }
+        // (a key that came by a link: said to be one, and from whom; the safe answer is the button, FAMILY_UI §10)
+        model.codeFrom?.let { from ->
+            Warning(CodeWords.linked(from))
+            FilledTonalButton(onClick = cancel, modifier = Modifier.fillMaxWidth()) { Label("Don't take it") }
+        }
         Hint("Which login does it belong to? Nothing is saved until you press Save there.")
         FilledTonalButton(onClick = { into(null) }, modifier = Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.Add, "New login") }
         val logins = model.vault.logins
@@ -1056,7 +1084,8 @@ fun PlaceBatchScreen(model: LockModel, batch: OtpScan.Result.Many, done: () -> U
             Text("• " + k.shown.ifBlank { "(no name)" } + if (here) "  (already here)" else "",
                 style = MaterialTheme.typography.bodyMedium, color = if (here) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
         }
-        if (batch.skipped.isNotEmpty()) Warning("Not taken:\n" + batch.skipped.joinToString("\n") { "• $it" })
+        model.codeFrom?.let { Warning(CodeWords.linked(it)) }
+        CodeWords.notTaken(batch.skipped)?.let { Warning(it) }
         if (fresh.isEmpty()) {
             Hint("Nothing new: every code in it is already in eusafe.")
             FilledTonalButton(onClick = done, modifier = Modifier.fillMaxWidth()) { Label("Show my codes") }
@@ -1303,11 +1332,13 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
     val scan = if (!isLogin) null else model.platform.codeScanner { model.offerCode(it) }
     val scanned = model.scannedCode
     LaunchedEffect(scanned) {
-        if (scanned != null && isLogin) {
+        // ONLY THE PERSON'S OWN SCAN, started from this editor, lands here by itself. A key handed over from outside
+        // (a link any app or page can send) is offered below and taken by a yes (2026-12-24, docs/EUSAFE.md §14.46).
+        if (scanned != null && isLogin && model.codeFrom == null) {
             totp = scanned.text
             if (title.isBlank()) title = scanned.title
             if (user.isBlank()) user = scanned.account
-            model.scannedCode = null
+            model.dropCode()
         }
     }
 
@@ -1387,6 +1418,18 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
                 })
             TextButton(onClick = { generating = true }) { Label("Generate…") }
             com.eumeter.look.EuOutlinedTextField(urls, { urls = it }, label = { Label("Websites (one per line)") }, minLines = 1, modifier = Modifier.fillMaxWidth())
+            // What came from outside while this editor stood open: offered, never taken unasked.
+            val linkedFrom = model.codeFrom
+            if (scanned != null && linkedFrom != null) {
+                Warning(CodeWords.linked(linkedFrom) + " " + CodeWords.offered(scanned.shown))
+                FilledTonalButton(onClick = { model.dropCode() }, modifier = Modifier.fillMaxWidth()) { Label("Don't take it") }
+                TextButton(onClick = {
+                    totp = scanned.text
+                    if (title.isBlank()) title = scanned.title
+                    if (user.isBlank()) user = scanned.account
+                    model.dropCode()
+                }) { Label("Put it in this login") }
+            } else if (model.scannedBatch != null) Hint("An authenticator app's export is waiting. eusafe shows it once you have saved or left this login.")
             // (the setup key makes every code this login will ever have: shown as typed, and a secret to the keyboard)
             SecretBox(totp, { totp = it }, "Authenticator code (optional)", shown = true, mono = false,
                 trailingIcon = if (scan == null) null else ({ IconAction(Icons.Outlined.QrCodeScanner, "Scan the QR code", scan) }))

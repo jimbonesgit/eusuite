@@ -809,6 +809,10 @@ object Import {
         val authority = noScheme.substringBefore('/').substringBefore('\\').substringBefore('?').substringBefore('#')
         val host = authority.substringAfterLast('@').substringBefore(':').removeSuffix(".")
         if (host.any { it.isWhitespace() || it.isISOControl() || it in "@[]%<>\"'`{}|^" } || host.startsWith(".") || ".." in host) return null
+        // No host name is longer than 253 characters, and none holds a mark that only steers the text (a right-to-left
+        // override, a zero-width joiner), a character with no meaning or a half of one (2026-12-24, docs/EUSAFE.md §14.46).
+        if (host.length > 253 || host.any { Character.getType(it).let { t -> t == Character.FORMAT.toInt() || t == Character.UNASSIGNED.toInt() ||
+                t == Character.PRIVATE_USE.toInt() || t == Character.SURROGATE.toInt() || t == Character.LINE_SEPARATOR.toInt() || t == Character.PARAGRAPH_SEPARATOR.toInt() } }) return null
         return host.removePrefix("www.").takeIf { it.contains('.') && !it.startsWith(".") && !it.endsWith(".") }
     }
 }

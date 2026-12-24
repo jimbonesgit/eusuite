@@ -426,8 +426,15 @@ object Passkeys {
 
     fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
 
-    /** A site's word as it is kept and shown: no control characters, no more than [MAX_NAME]. */
-    fun clean(text: String): String = text.filter { !it.isISOControl() && it != ' ' && it != ' ' && it != '‮' && it != '‭' }.trim().take(MAX_NAME)
+    /**
+     * A site's word as it is KEPT: no control characters, no line breaks, no marks that only steer the text, no more
+     * than [MAX_NAME]. Where it is SHOWN it goes through [Shown.name] as every foreign name does (quotes, length;
+     * 2026-12-24, docs/EUSAFE.md §14.46): until then the sheet showed it as kept, zero-width marks and 256 characters and all.
+     */
+    fun clean(text: String): String = text.filter { c ->
+        val t = Character.getType(c)
+        !c.isISOControl() && t != Character.FORMAT.toInt() && t != Character.LINE_SEPARATOR.toInt() && t != Character.PARAGRAPH_SEPARATOR.toInt()
+    }.trim().take(MAX_NAME)
 
     // ---- the vault --------------------------------------------------------------------------
 

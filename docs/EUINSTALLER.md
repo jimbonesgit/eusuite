@@ -164,6 +164,54 @@ debug key alone can sign no update any more). Tried on the Pixel_8 emulator (And
 - a debug-only build was then refused (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`).
 
 `install-phone.sh` and `publish-release.sh` both sign this way, so Jim's phone and everyone's take the same builds.
+
+### One key: the day the old key is dropped
+
+**What stands today, and what follows from it** (found by a hostile read of eusafe, 2026-12-24; docs/EUSAFE.md
+§14.46). The lineage leaves the debug key's "permission" and "auth" rights on. Android therefore still counts an
+app signed with the debug key alone as the family's: it is granted `FAMILY_SEAM`, and a comparison of signatures
+between it and a release-signed family app says "same" (`EuSeam.isFamilyDoor` and the checks built on it). The
+debug key is the stock Android one of the building machine, with the stock password. Whoever has a copy of that
+file, and gets an app of theirs installed under a family id that is not on the phone, is believed as that app by
+the others. Jim, 2026-12-24: it stays so for now. A couple of people still run debug-signed apps, and dropping
+the rights would cut their apps off from each other; it is dropped when he confirms they are moved
+(docs/FOR_JIM_DECISIONS.md B22). Nothing in the lineage, the keys, `family-sign.sh` or `install-phone.sh` was
+changed.
+
+**What dropping it is.** One change to `scripts/release/eu-signing.lineage`, then every app signed again and
+released. On a copy first:
+
+    cp scripts/release/eu-signing.lineage /tmp/try.lineage
+    apksigner lineage --in /tmp/try.lineage --out /tmp/try.lineage \
+      --signer --ks ~/.android/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
+      --set-permission false --set-auth false
+    apksigner lineage --in /tmp/try.lineage --print-certs -v     # the first signer: permission false, auth false; installed data and shared uid still true
+
+(Written from apksigner's own description of `lineage`; not run here, since Jim decided to keep the rights. Run
+it on the copy and read what it prints before the real file is replaced.) "Installed data" stays on: that is what
+lets a phone holding a debug-signed app take the release-signed one as an update, and it must not be dropped
+while any such phone is left.
+
+**What it does.**
+- A phone whose family apps are all release-signed: nothing changes for the person. An app signed with the debug
+  key alone is no longer granted `FAMILY_SEAM` and no longer compares as the family's.
+- A phone still holding a debug-signed family app beside updated ones: that app still updates to the
+  release-signed build (installed data), but until it does it is outside the family: the door between it and the
+  updated apps closes (no sync of its data through eusync, no alarms shown in eutime, no Protect switches). That
+  is why it waits for everyone to be moved.
+- Android 8: no change either way. It reads the debug key's signature and no lineage.
+- The rights are read from each installed app's own copy of the lineage, so the change is in force on a phone
+  only once the apps there carry the new one: every app is signed again and released together.
+- `install-phone.sh` falls back to "signed with the debug key only" where the release key is not on the machine.
+  After the drop such a build is not family to release-signed apps on the phone; the fallback should then say so
+  in its report line, or go.
+
+**What to try then, on the emulator** (as on 2026-12-18): (1) a family-signed eusafe and eusync, new lineage: the
+door works both ways; (2) a made-up app signed with the debug key alone, under a family id that is not installed,
+asking for `FAMILY_SEAM`: not granted, and eusafe's family provider refuses it; (3) a debug-signed eumusic, then
+the newly signed build over it: taken as an update, its files kept; (4) a debug-only build over a newly signed
+app: refused; (5) an app signed with the OLD lineage beside one with the new: which of the two Android believes,
+so the release can say whether the apps must be updated together.
 A checkout without `keystore.properties` installs as built.
 
 ## Android's questions

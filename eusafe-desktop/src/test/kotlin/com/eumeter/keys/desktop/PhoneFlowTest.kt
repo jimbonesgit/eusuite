@@ -585,6 +585,44 @@ class PhoneFlowTest {
         assertEquals(LockModel.Screen.Locked, n.screen)
     }
 
+    /** 2026-12-24, docs/EUSAFE.md §14.46: the two minutes were for "the next absence", whenever it came, and a fill was served on them. */
+    @Test fun theErrandsLongerGraceIsThatErrandsOnlyAndServesNoFill() {
+        // An errand that never left the screen (no camera app): an absence that begins later is an ordinary one.
+        val (m, _) = setUp(phone("errand-never"), accept = false)
+        m.expectBack(); now.addAndGet(LockModel.ERRAND_START_MS + 1)
+        m.hidden(); now.addAndGet(LockModel.HIDDEN_GRACE_MS + 1); m.shown()
+        assertEquals(LockModel.Screen.Locked, m.screen)
+
+        // One that failed at once and said so.
+        val (n, _) = setUp(phone("errand-failed"), accept = false)
+        n.expectBack(); n.errandOver()
+        n.hidden(); now.addAndGet(LockModel.HIDDEN_GRACE_MS + 1); n.shown()
+        assertEquals(LockModel.Screen.Locked, n.screen)
+
+        // On an errand the vault waits for the errand's answer, and serves another app's fill for the plain half minute only.
+        val (r, _) = setUp(phone("errand-fill"), accept = false)
+        r.expectBack(); r.hidden()
+        now.addAndGet(10_000); assertTrue(r.stillOpen())
+        now.addAndGet(LockModel.HIDDEN_GRACE_MS); assertFalse("a fill is served on the errand's grace", r.stillOpen())
+        assertTrue("asking did not lock it: the errand goes on", r.isOpen)
+        r.shown(); assertEquals(LockModel.Screen.Open, r.screen)
+    }
+
+    /** 2026-12-24, docs/EUSAFE.md §14.46: a key from a link is marked as one, is a key only, and does not outlive a lock. */
+    @Test fun aKeyHandedOverFromOutsideIsMarkedAndDoesNotOutliveALock() {
+        val link = "otpauth://totp/Example:me%40example.org?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example"
+        val (m, _) = setUp(phone("linked"), accept = false)
+        m.offerCode(link)
+        assertNull("the person's own scan", m.codeFrom)
+        m.offerCode(link, from = "the app net.madeup.evil")
+        assertEquals("the app net.madeup.evil", m.codeFrom)
+        assertNotNull(m.scannedCode)
+        m.offerCode("WIFI:S:madeup;T:WPA;P:madeup-pass;;", from = "the app net.madeup.evil")
+        assertNull("a link is taken for a one-time-code key only", m.scannedWifi)
+        lock(m)
+        assertNull(m.scannedCode); assertNull(m.scannedBatch); assertNull(m.codeFrom)
+    }
+
     @Test fun aScannedKeyWaitsToBePlacedAndARefusalIsSaid() {
         val p = phone("scan")
         val (m, _) = setUp(p, accept = false)

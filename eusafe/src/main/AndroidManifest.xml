@@ -193,5 +193,11 @@
              the service for work shown as a standing notice, and the listener for the network coming and going. -->
         <service android:name="androidx.work.impl.foreground.SystemForegroundService" tools:node="remove" />
         <receiver android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$NetworkStateProxy" tools:node="remove" />
+        <!-- TWO PARTS LIBRARIES LEFT OPEN, which eusafe has no use for (2026-12-24, docs/EUSAFE.md §14.46): WorkManager's
+             listener for "say what you have queued", and the profile installer's for a developer's commands. Both
+             were guarded (only a computer over USB could send to them), and neither is anything a person's eusafe
+             does. What stays open is written in eusafe/exported.allow and judged on the built file. -->
+        <receiver android:name="androidx.work.impl.diagnostics.DiagnosticsReceiver" tools:node="remove" />
+        <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove" />
     </application>
 </manifest>

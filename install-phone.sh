@@ -163,7 +163,8 @@ FROM_PKGS=()
 has_installer() { "$ADB" -s "$TARGET" shell pm path com.eumeter.euinstaller >/dev/null 2>&1; }
 
 # WHAT THE BUILT FILE SAYS, READ BEFORE IT GOES ON (2026-12-24): an app with a written list of permissions
-# (<app>/permissions.allow; eusafe) is not installed if its APK lists one outside it, and eusafe not if its APK is a
+# (<app>/permissions.allow; eusafe) is not installed if its APK lists one outside it, one with a written list of what
+# other apps may reach (<app>/exported.allow; eusafe) not if its APK leaves more open, and eusafe not if its APK is a
 # debuggable build. Says why in the report and returns 1; never ends the script.
 judged() { # judged <app> <apk>
   local out
@@ -171,6 +172,12 @@ judged() { # judged <app> <apk>
     if ! out=$(python3 -I scripts/release/check-apk-permissions.py "$2" "$1/permissions.allow" 2>&1); then
       echo "$out" >&2
       eu_result "$1" no "its built file is not what $1/permissions.allow allows: $(echo "$out" | grep -v '^(' | head -1 | cut -c1-160)"; return 1
+    fi
+  fi
+  if [ -f "$1/exported.allow" ]; then
+    if ! out=$(python3 -I scripts/release/check-apk-permissions.py --exported "$2" "$1/exported.allow" 2>&1); then
+      echo "$out" >&2
+      eu_result "$1" no "its built file leaves open what $1/exported.allow does not allow: $(echo "$out" | grep -v '^(' | head -1 | cut -c1-160)"; return 1
     fi
   fi
   if [ "$1" = eusafe ]; then

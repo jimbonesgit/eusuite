@@ -172,6 +172,23 @@ object FillPlan {
      * "the app" with its name in quotes AND its id, because a name can be anything, a site's address too. A page
      * inside an app, or in a browser eusafe does not know: said as that, with the page only as what the app says.
      */
+    // ---- WORDS SOMEONE ELSE CHOSE, ON THEIR ONE WAY TO A SCREEN (2026-12-24, docs/EUSAFE.md §14.46) ----
+    // An app's name, the address an app says a page has, the page around a frame: whoever wrote them chose every
+    // character. The screens (FillActivity) take them only from here, cleaned and cut ([Shown]); a test reads the
+    // screens' source and fails on a raw one (ForeignWordsTest).
+
+    /** The host an app SAYS a page is at, fit to show; null where it names none. */
+    fun says(claimed: String?): String? = com.eumeter.keys.core.Shown.host(claimed)
+
+    /** The page around a frame, fit to show; a page that is there but names no host is said to be so, never left out. */
+    fun around(inside: String?): String? = inside?.let { com.eumeter.keys.core.Shown.host(it) ?: "a page eusafe cannot name" }
+
+    /** An app's name as Android gives it, fit to show; null where it has none. */
+    fun appName(label: String?): String? = com.eumeter.keys.core.Shown.name(label).takeIf { it.isNotBlank() }
+
+    /** A place as a title names it: the page's host, else the app's id. */
+    fun place(webDomain: String?, pkg: String?): String = com.eumeter.keys.core.Shown.name(Matching.label(webDomain, pkg), com.eumeter.keys.core.Shown.HOST)
+
     fun whereWords(webDomain: String?, pkg: String, label: String?, unproven: Boolean, named: Boolean, claimed: String?, browser: Boolean = false): String {
         val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }
         if (host != null && !unproven) return if (plain(webDomain)) "$host, $PLAIN" else host
@@ -260,7 +277,8 @@ object Unproven {
 
     /** What the app says the page is, as an address to offer beside the box (never put into it unasked); null where it names none. */
     fun offered(claimed: String?): String? =
-        claimed?.let { c -> com.eumeter.keys.core.Import.hostOf(c)?.let { if (Matching.schemeOf(c) == "http") "http://$it" else it } }
+        // (a host too long to show whole is not offered: the button would name less than it puts into the box)
+        claimed?.let { c -> com.eumeter.keys.core.Import.hostOf(c)?.takeIf { it == com.eumeter.keys.core.Shown.host(c) }?.let { if (Matching.schemeOf(c) == "http") "http://$it" else it } }
 
     /**
      * The address a login typed into such a page is saved for: what the person confirmed or typed, as a site's

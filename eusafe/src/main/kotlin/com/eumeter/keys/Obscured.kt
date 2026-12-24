@@ -62,6 +62,9 @@ object Obscured {
      */
     internal fun guardWindows(): Int = runCatching {
         android.view.inspector.WindowInspector.getGlobalWindowViews().count { v ->
+            // (and no window of eusafe is another autofill service's to read: a question's window is a view tree of
+            // its own, which the mark on the activity's window in [hide] does not reach; 2026-12-24, §14.46)
+            if (v.importantForAutofill != android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS) v.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             (!v.filterTouchesWhenObscured).also { if (it) v.filterTouchesWhenObscured = true }
         }
     }.getOrDefault(0)

@@ -6516,3 +6516,114 @@ the line, the card and the sheet, the debug banner, and the two tests of what wa
 (the seal's ten minutes of this start of the phone, the typed sign-in kept two minutes and handed over once).
 *Proved in a clean copy of the commit:* `:eusafe:testDebugUnitTest` 89 tests, `:eusafe-core:test` 455 tests,
 `:eusafe-desktop:compileKotlin`, all three without a failure.
+
+### 14.46 The phone, read a fourth time by somebody hostile: the code door, words that came from outside, what the built app leaves open, 2026-12-24
+
+A fourth fresh reader of the committed phone app found the fixes of §14.45 holding and nothing high, and nine
+things beside them, again brothers of what was fixed. Eight are closed here as rules; the first is Jim's to
+decide and is written up, with nothing changed.
+
+**1. The old debug key is still a family key (written up; nothing changed).** Every phone app is signed with the
+release key and carries a lineage that says the debug key handed over to it, with the old key's rights
+"permission" and "auth" left on (`scripts/release/eu-signing.lineage`). So an app signed with a copy of this
+machine's Android debug key (its password is the stock one) is still family to Android: it is granted
+`FAMILY_SEAM`, and `EuSeam.isFamilyDoor`, eusafe's `AndroidProtect` and `FamilyOffers` believe it by the name it
+takes. Under a family id that is not installed on the phone it could stand as eusync (read and write eusafe's
+carry folder, be handed the carry key or a restore) or as eumeter (flip the Protect switches). It is not believed
+as eubrowser for filling (that check is by name and the one current certificate). Getting there takes that key
+file and the person installing the app. Jim, 2026-12-24: the old key KEEPS its rights for now, because a couple of
+people are not yet on release-signed apps and dropping them would cut those people's apps off from each other;
+it is dropped once he confirms everyone is moved (docs/FOR_JIM_DECISIONS.md B22). eusafe's own checks were NOT
+tightened either, for the same reason: a check that refused the old signer would cut the same people off. What
+dropping it is, does and how to try it: docs/EUINSTALLER.md, "One key: the day the old key is dropped".
+
+**2. Any app could write into eusafe's warning through the code door.** The manifest names one scheme for a
+one-time-code link, `otpauth`; but an app that names eusafe's screen outright is held to no filter, and
+`MainActivity.takeCode` read anything whose scheme BEGAN with "otpauth". An `otpauth-migration:` export of any
+length passed, and after the unlock its names stood, as they came, in eusafe's own "Not taken:" warning, on a page
+eusafe opened by itself. Now: the door takes a VIEW of exactly `otpauth` and no longer than 2 000 characters
+(`CodeDoor.takes`); an export's names are cleaned and cut wherever they are read (`Shown.name`, 30 characters
+each, in eusafe-core's reader, so the computer has it too); the warning shows six lines and counts the rest, and
+says the names are the export's own words (`CodeWords.notTaken`). The forced page: it used to take the place of
+any editor but a login's, and of a login's too for an export, without the question a Back asks, so what was typed
+there left the screen unasked. Now nothing that arrives takes
+the place of an open editor: it waits until the editor is saved or left.
+
+**3. A linked key landed in an open login editor unasked.** A login's editor took whatever stood in
+`model.scannedCode` into its "Authenticator code" box, and the hint under it read as if the person had scanned it;
+a link from any app or page set that value. A key swapped in this way is the attacker's own key in the person's
+login. Now the model knows where a key came from (`LockModel.codeFrom`: null for the person's own scan inside
+eusafe, else who handed it over). Only their own scan lands in the editor by itself. A key from outside is
+offered in the editor under a warning that says it came by a link and from whom, with "Don't take it" as the
+button and "Put it in this login" as the plain line; on the page that asks which login a key belongs to, the same
+warning and button stand first. Who: the app's id where Android itself says it (Android 14 and later, and only
+for a sender that shares its identity), otherwise "another app or a page (Android does not say which)". The
+sender's own word for itself (the referrer) is not read: it is whatever the sender likes. A link is taken for a
+one-time-code key only, never as a Wi-Fi code. What waited does not outlive a lock (`dropCode` in `lock`); a link
+that arrives as eusafe comes back from too long away is handed over after that lock, not before it
+(`MainActivity.linked`). **Shared files changed for this**, for whoever works on the computer's side:
+`eusafe-ui/…/Model.kt` (`codeFrom`, `offerCode(text, from)`, `dropCode`, the lock), `VaultScreens.kt` (the route
+rule, `CodeWords`, the warning on the two pages, the offer in the editor). On the computer nothing calls
+`offerCode` with a sender, so nothing changes there but the wait behind an open editor.
+
+**4. The passkey sheet showed the site's own names almost as they came.** The account's name, its display name and
+what the site calls itself were kept and shown with quotes, zero-width marks, isolates and 256 characters. Now
+they are shown through `Shown.name` (60 characters; `PasskeyIntro.said`), in the rows handed to Android's own
+list too; what is KEPT loses every mark that only steers the text (`Passkeys.clean`); and the site's id, which is
+a host by rule, stands on a line of its own ("Site: …") on the sign-in and the making sheets.
+
+**5. Other foreign words without the rule; the class.** The page around a frame ("The page around it is …") was
+shown as it came, on the login sheet and the card and identity sheet; the save sheet showed the claimed host
+through the host reader only, which had no limit of length and let marks through. Now: `Import.hostOf` gives no
+host for more than 253 characters or for a mark that only steers the text; `Shown.host` is the one way a claimed
+address is shown (80 characters); a claimed host too long to show whole is not offered for the address box; and
+the fill's screens take every such word from four functions in one place (`FillPlan.says`, `around`, `appName`,
+`place`). A test reads the source of the two screens that draw for another app (`FillActivity.kt`,
+`PasskeyActivity.kt`) and fails where a field that holds another's words stands in a text raw, or where a value
+taken straight from such a field is shown by its name (`FourthReaderTest`). What that test does not see: a raw
+value handed on under another name through a call. It reads names, not the flow of values.
+
+**6. "Four parts open to other apps" was the source's count.** The built app had eight: the family door
+(`EuFamilyProvider`, behind `FAMILY_SEAM`), WorkManager's job service (behind Android's own `BIND_JOB_SERVICE`),
+and two listeners for a developer's commands over USB (WorkManager's diagnostics, the profile installer; both
+behind `DUMP`). The two listeners are taken out of the build (`tools:node="remove"`): eusafe has no use for
+either. What stays open is written in `eusafe/exported.allow` (six parts: the name, the permission that guards
+it, why), and the BUILT file is judged against it by `check-apk-permissions.py --exported`, in the release gate
+and in `install-phone.sh` before anything is installed. A part with a filter that does not say whether it is open
+counts as open.
+
+**7. The fill's lock was conditional.** `FillOpen.close()` locked the fill's vault only if its open page showed,
+the pattern §14.44 took out of `Vaults`. Now it locks whatever page shows. A test reads the phone's source for
+the pattern.
+
+**8. "Half a minute" was two minutes after any errand, and a failed errand's two minutes carried over.**
+`expectBack` set the grace of "the next absence", whenever it came. Now the longer grace is taken only by an
+absence that begins within five seconds of eusafe sending the person out, it ends with that absence, and an
+errand that did not start ends it at once (`errandOver`, called where the platform says what did not open).
+A fill in another app is never served on it: `stillOpen` counts the plain half minute whatever the errand's
+grace is, and says no without locking (the errand goes on). The words were already "half a minute"; they are
+true now for everything but eusafe's own camera or chooser errand, which keeps the vault for its answer for up
+to two minutes and serves nobody else meanwhile.
+
+**9. The six figures of a hand-over on an ordinary keyboard; a question's window and autofill.** The figures let
+a device into the vault: their box now uses the secret keyboard (`secretKeys(digits = true)`). And the mark that
+closes eusafe's windows to another autofill service was set on the activity's window only; a question that opens
+as a window of its own is a view tree of its own. Every window of eusafe now gets it where the touch filter is
+set (`Obscured.guardWindows`).
+
+**Seen on the emulator** (Android 17, the build `install-phone.sh` makes, a made-up vault with a PIN):
+- the built file: six parts other apps can reach, each in its list and guarded as written; five permissions; not
+  debuggable; the two developer listeners are not in the installed package.
+- a code link sent from outside while eusafe showed its home: the page "Authenticator code" with the warning
+  ("handed to eusafe by a link, from another app or a page (Android does not say which)") and "Don't take it" as
+  the button; its issuer, written with a double quote and a right-to-left override, showed as `Tide' Bank`.
+- an authenticator export sent straight at eusafe's screen by name (`otpauth-migration:`): nothing happened.
+- a new login's editor open with a name typed, then a code link from outside: the editor stayed, the name stayed,
+  the code box stayed empty, and the offer stood above it ("Don't take it", "Put it in this login").
+- the screen switched off and on, eusafe unlocked again: the editor came back with the name, and the offer was gone.
+- eusafe not running, started by a code link, unlocked: the same page with the same warning.
+
+**Not seen on any device:** an app that shares its identity, so a sender named by its id; "Put it in this login"
+pressed; an export scanned by the person while an editor is open (the wait, and the line that says so); the
+errand's grace with a real camera; the hand-over figures' keyboard; a question's window with another autofill
+service set; the passkey sheet's and the save sheet's new words (rules under test); a real phone, Android 11 to 16.

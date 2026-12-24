@@ -21,7 +21,7 @@ apk() {
     echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.madeup.keys" android:versionCode="1">'
     echo '<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>'
     for p in $(sed -n 's/^\([A-Za-z][A-Za-z0-9_.]*\).*/\1/p' eusafe/permissions.allow) "$@"; do echo "<uses-permission android:name=\"$p\"/>"; done
-    echo "<application android:label=\"made up\" android:debuggable=\"$dbg\"/></manifest>"; } > "$T/m.xml"
+    echo "<application android:label=\"made up\" android:debuggable=\"$dbg\">${PARTS:-}</application></manifest>"; } > "$T/m.xml"
   "$AAPT2" link -o "$out" --manifest "$T/m.xml" -I "$JAR" >/dev/null 2>&1 || { echo "NOT RUN: aapt2 could not make $out"; exit 2; }
 }
 apk "$T/good.apk" false; apk "$T/over.apk" false android.permission.INTERNET; apk "$T/debug.apk" true
@@ -44,6 +44,21 @@ cp "$T/over.apk" "$T/wrong/eusafe-2026-12-24.apk"
 "${C[@]}" --release "$T/wrong" >/dev/null; is "eusafe there with INTERNET fails" "$?" "1"
 cp "$T/debug.apk" "$T/dbg/eusafe-2026-12-24.apk"
 o=$("${C[@]}" --release "$T/dbg"); is "a debuggable eusafe in a release fails" "$?" "1"; has "  and is said" "$o" "DEBUGGABLE"
+
+# WHAT OTHER APPS CAN REACH, on the built file (eusafe/exported.allow; docs/EUSAFE.md §14.46)
+part() { echo "<$1 android:name=\"$2\" android:exported=\"true\" ${3:+android:permission=\"$3\"}/>"; }
+OWN=$(awk '!/^#/ && NF >= 2 { kind = ($1 ~ /Activity$/) ? "activity" : ($1 ~ /Provider$/) ? "provider android:authorities=\"made.up\"" : "service"
+  printf "<%s android:name=\"%s\" android:exported=\"true\"%s/>", kind, $1, ($2 == "open") ? "" : " android:permission=\"" $2 "\"" }' eusafe/exported.allow)
+PARTS="$OWN<activity android:name=\"com.madeup.Closed\" android:exported=\"false\"/>" apk "$T/parts.apk" false
+PARTS="$OWN$(part receiver androidx.madeup.LibraryReceiver android.permission.DUMP)" apk "$T/more.apk" false
+PARTS="$(echo "$OWN" | sed 's/ android:permission="android.permission.BIND_AUTOFILL_SERVICE"//')" apk "$T/bare.apk" false
+PARTS="$OWN<receiver android:name=\"com.madeup.Silent\"><intent-filter><action android:name=\"made.up.GO\"/></intent-filter></receiver>" apk "$T/silent.apk" false
+o=$("${C[@]}" --exported "$T/parts.apk" eusafe/exported.allow); is "eusafe's own open parts pass" "$?" "0"; has "  and are counted" "$o" "6 parts other apps can reach"
+o=$("${C[@]}" --exported "$T/more.apk" eusafe/exported.allow); is "a library's open listener beside them fails" "$?" "1"; has "  and is named" "$o" "NOT ALLOWED.*androidx.madeup.LibraryReceiver"
+o=$("${C[@]}" --exported "$T/bare.apk" eusafe/exported.allow); is "the fill service with its guard gone fails" "$?" "1"; has "  and is said" "$o" "guards com.eumeter.keys.fill.FillService with open"
+o=$("${C[@]}" --exported "$T/silent.apk" eusafe/exported.allow); is "a part with a filter that does not say is counted as open" "$?" "1"; has "  and is named" "$o" "NOT ALLOWED.*com.madeup.Silent"
+mkdir "$T/open"; cp "$T/more.apk" "$T/open/eusafe-2026-12-24.apk"
+o=$("${C[@]}" --release "$T/open"); is "a release whose eusafe leaves more open fails" "$?" "1"; has "  and is named" "$o" "androidx.madeup.LibraryReceiver"
 
 echo "check-apk-permissions: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

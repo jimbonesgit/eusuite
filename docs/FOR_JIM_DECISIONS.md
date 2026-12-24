@@ -339,6 +339,13 @@ came after that answer and are still yours to correct. As they were asked:
 
 B15 (sharing) and B17 (the fresh reader's attack) asked nothing more: they are in [the updates](FOR_JIM_UPDATES.md).
 
+**B22. The old debug key's family rights** (24 December; you: "Don't drop it yet, a couple users haven't been
+migrated yet"). Kept, and nothing was changed. What it leaves open: an app signed with a copy of the building
+machine's Android debug key still counts as family on a phone (docs/EUSAFE.md §14.46, point 1). The change for the
+day, the exact command and what to try are written in docs/EUINSTALLER.md ("One key: the day the old key is
+dropped"). **Waiting on you: say when everyone is on the release-signed apps.** Until then the answer in force is
+"keep".
+
 ## 1. Decisions
 
 Each line says what happens if you say nothing. Since 7 December ("better to build ahead, tell me what

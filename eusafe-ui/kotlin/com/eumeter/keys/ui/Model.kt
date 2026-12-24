@@ -2254,16 +2254,30 @@ class LockModel(
     /** An authenticator app's export that was scanned (several keys), waiting to be added or dropped; memory only. */
     var scannedBatch by mutableStateOf<com.eumeter.keys.core.OtpScan.Result.Many?>(null)
 
-    /** What a scan (ours, or a link another app handed over) read. */
-    fun offerCode(text: String) {
+    /**
+     * WHO HANDED OVER what waits in [scannedCode] or [scannedBatch], where it was not the person's own scan from
+     * inside eusafe: words for "from …" ("another app", or the app's id where Android says it). Null: their own scan.
+     * A KEY THAT CAME FROM OUTSIDE NEVER ENTERS A FIELD BY ITSELF (2026-12-24, docs/EUSAFE.md §14.46): any app can
+     * open eusafe with a one-time-code link, and until this date a login's editor that stood open took the link's
+     * key into its box unasked, with a hint that read as if the person had scanned it. Now it is offered, said to
+     * come from outside, and taken only by a yes; and it never takes the place of an editor that is open.
+     */
+    var codeFrom by mutableStateOf<String?>(null)
+
+    /** What a scan of ours read ([from] null), or what a link handed over from outside ([from]: who, in words). */
+    fun offerCode(text: String, from: String? = null) {
         // the same scan takes a network's "join" code: it becomes a new Wi-Fi entry, saved only by Save
-        com.eumeter.keys.core.WifiQr.parse(text)?.let { scannedWifi = it; return }
+        // (never from outside: a link is taken for a one-time-code key only)
+        if (from == null) com.eumeter.keys.core.WifiQr.parse(text)?.let { scannedWifi = it; return }
         when (val r = com.eumeter.keys.core.OtpScan.read(text)) {
-            is com.eumeter.keys.core.OtpScan.Result.Key -> scannedCode = r
-            is com.eumeter.keys.core.OtpScan.Result.Many -> scannedBatch = r
+            is com.eumeter.keys.core.OtpScan.Result.Key -> { scannedCode = r; scannedBatch = null; codeFrom = from }
+            is com.eumeter.keys.core.OtpScan.Result.Many -> { scannedBatch = r; scannedCode = null; codeFrom = from }
             is com.eumeter.keys.core.OtpScan.Result.No -> fail(r.why)
         }
     }
+
+    /** What waited to be placed is dropped (placed, or said no to). */
+    fun dropCode() { scannedCode = null; scannedBatch = null; codeFrom = null }
 
     /** The keys of [scannedBatch] that no login here holds yet (by the key itself, whatever it is named). */
     fun newInBatch(b: com.eumeter.keys.core.OtpScan.Result.Many): List<com.eumeter.keys.core.OtpScan.Result.Key> {
@@ -2429,6 +2443,9 @@ class LockModel(
         (screen as? Screen.Quick)?.let { at -> at.phrase.wipe(); screen = if (record != null) Screen.Locked else Screen.Welcome }
         importPreview = null; importSealed = null; importLocked = null; importCodes = null; importPlan = emptyList(); lastImport = null; importFile = null; scannedWifi = null
         confirmedAt = null; freshAt = null
+        // (a key that waited to be placed does not outlive the lock: after it, whoever unlocks would be asked about a
+        // key they never saw arrive; §14.46)
+        dropCode()
         protect?.locked()
         breach.locked()
         clearOpened()
@@ -2689,7 +2706,12 @@ class LockModel(
     fun hidden() {
         // Sealed to disk now too: Android may end the process while it is out of sight.
         park()
-        if (hiddenAt == null) hiddenAt = clock()
+        if (hiddenAt == null) {
+            val now = clock()
+            hiddenAt = now
+            graceMs = errandAt?.takeIf { (now - it) in 0..ERRAND_START_MS }?.let { errandMs } ?: hiddenGraceMs
+            errandAt = null
+        }
         armHidden()
     }
 
@@ -2702,7 +2724,21 @@ class LockModel(
      * last [ms] before it locks. Without it the 30 s grace locked the vault
      * mid-errand and the answer came back to a screen that was gone.
      */
-    fun expectBack(ms: Long = ERRAND_MS) { if (hiddenAt == null) graceMs = maxOf(hiddenGraceMs, ms) }
+    fun expectBack(ms: Long = ERRAND_MS) { if (hiddenAt == null) { errandMs = maxOf(hiddenGraceMs, ms); errandAt = clock() } }
+
+    /**
+     * THE LONGER GRACE IS FOR THE ERRAND AND NOTHING ELSE (2026-12-24, docs/EUSAFE.md §14.46). Until this date
+     * [expectBack] set the grace of "the next absence", whenever that came: an errand that never left the screen (no
+     * camera app, a chooser that would not open) left two minutes standing for whatever absence came next, an hour
+     * later. Now the longer grace is taken only by an absence that begins within [ERRAND_START_MS] of the asking, and
+     * it ends with that absence ([shown]); [errandOver] ends it where the errand failed at once. And nothing is
+     * served to another app on it: [stillOpen] counts the plain half minute whatever the errand's grace is.
+     */
+    @Volatile private var errandAt: Long? = null
+    @Volatile private var errandMs = 0L
+
+    /** The errand asked for did not start, or is done: the next absence is an ordinary one. */
+    fun errandOver() { errandAt = null }
 
     private fun armHidden() {
         val at = hiddenAt ?: return
@@ -2728,7 +2764,7 @@ class LockModel(
         // Back to a live editor: it holds the text, the copy put away is stale.
         if (editor != null && isOpen) dropParked()
         val at = hiddenAt; hiddenAt = null
-        val grace = graceMs; graceMs = hiddenGraceMs
+        val grace = graceMs; graceMs = hiddenGraceMs; errandAt = null
         // Also here: a sleeping phone runs no timers, so the one above may not have had its turn.
         if (at != null && unlocked && (clock() - at).let { it > grace || it < 0 }) lock(AWAY)
         touched()
@@ -2741,7 +2777,13 @@ class LockModel(
      * still "open" hours later, for whoever woke the phone (2026-12-24, docs/EUSAFE.md §14.41). Past the grace, or
      * with a clock that went back, it locks here and now. It starts nothing over: only [shown] ends an absence.
      */
-    fun stillOpen(): Boolean = stillUnlocked() && isOpen
+    fun stillOpen(): Boolean {
+        if (!stillUnlocked() || !isOpen) return false
+        // An errand's longer grace keeps the vault for the errand's own answer, never for a fill in another app:
+        // out of sight for more than the plain grace, nothing is served (and nothing is locked: the errand goes on).
+        val at = hiddenAt ?: return true
+        return (clock() - at) in 0..hiddenGraceMs
+    }
 
     /**
      * THE KEY IS HERE, whatever page shows: the open page, or the offer of an easier way in after the 24 words
@@ -2930,6 +2972,8 @@ class LockModel(
         const val CONFIRM_MS = 30_000L
         /** How long an errand eusafe itself started (camera, chooser) may take. */
         const val ERRAND_MS = 120_000L
+        /** How soon after eusafe sent the person out the absence must begin to be that errand's. */
+        const val ERRAND_START_MS = 5_000L
         /** How long a fresh proof stands for an export. */
         const val FRESH_MS = 300_000L
         const val FILL_KEEPS_MS = 3_600_000L

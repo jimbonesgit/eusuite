@@ -19,6 +19,12 @@ package com.eumeter.keys.core
  */
 object Shown {
     const val MAX = 40
+    /** A host is shown whole up to this many characters (the longest a host name can be is 253; none a person reads is near it). */
+    const val HOST = 80
+
+    /** The host of an address someone else wrote, fit to show; null where it names no host ([Import.hostOf]). */
+    fun host(address: String?): String? = address?.let { Import.hostOf(it) }?.let { name(it, HOST) }?.takeIf { it.isNotEmpty() }
+
     private const val QUOTES = "\"\u201c\u201d\u201e\u201f\u00ab\u00bb\u2033\u2036\uff02"
 
     fun name(raw: String?, max: Int = MAX): String {

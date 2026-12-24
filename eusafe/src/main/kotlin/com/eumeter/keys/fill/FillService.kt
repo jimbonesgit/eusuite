@@ -151,8 +151,12 @@ object FillOpen {
      */
     fun open(): com.eumeter.keys.ui.LockModel? = model?.takeIf { it.stillOpen() } ?: com.eumeter.keys.Held.open()
 
-    /** eusafe's own screen came up: what was opened for filling is locked. */
-    fun close() { model?.takeIf { it.isOpen }?.lock() }
+    /**
+     * eusafe's own screen came up: what was opened for filling is locked. WHATEVER PAGE IT SHOWS (2026-12-24,
+     * docs/EUSAFE.md §14.46): it used to lock only a vault on its open page, the very pattern taken out of
+     * [com.eumeter.keys.Vaults] (§14.44); the key can be here behind another page ([LockModel.unlocked]).
+     */
+    fun close() { model?.lock() }
 }
 
 /** A login, a card or an address waiting to be saved until the sheet opens, which is at once: kept two minutes at the most, in memory only. */
