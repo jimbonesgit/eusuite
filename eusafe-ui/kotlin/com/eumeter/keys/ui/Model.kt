@@ -1416,23 +1416,23 @@ class LockModel(
                 }
             }
         } finally { adopt(s) }
+        val skipped = importPlan.filter { it.doing == VaultSession.Doing.SAME || it.doing == VaultSession.Doing.TWIN }.map { it.item.draft.title.ifBlank { "(no name)" } }
+        val notTaken = importPlan.filter { it.doing == VaultSession.Doing.NOT_TAKEN }.map { com.eumeter.keys.core.Import.Missed(it.item.draft.title.ifBlank { "(no name)" }, it.why ?: "one of eusafe's own records") }
         importPreview = null; importPlan = emptyList(); importCodes = null
         lastImport = ImportDone(b.source, r, importFile, codesPlaced = placed, codesHere = codes?.already ?: 0, missed = b.missed + notTaken, skipped = skipped, warnings = b.warnings, left = b.left)
         notice = "From ${b.source}: " + listOfNotNull("${r.added} new", "$placed put into logins you have".takeIf { placed > 0 }, "${r.updated} updated".takeIf { r.updated > 0 }, "${r.unchanged + r.twins + (codes?.already ?: 0)} already here",
             counted(r.files, "file", "files").takeIf { r.files > 0 }).joinToString(", ") + "."
+        // (said to stay: something the file held is not in eusafe)
+        if (b.missed.isNotEmpty()) fail("Brought in from ${b.source}, but ${counted(b.missed.size, "item was", "items were")} NOT. This page names ${if (b.missed.size == 1) "it" else "them"} and says why.")   // (no names here: a notice can outlast the lock)
         if (r.filesLeft.isNotEmpty()) fail("Brought in from ${b.source}, but ${counted(r.filesLeft.size, "file was", "files were")} not: ${r.filesLeft.take(3).joinToString("; ")}${if (r.filesLeft.size > 3) "; …" else ""}. The entries themselves are in.")
         importDone = true
     }
 
     /** Take an import back as a whole ([VaultSession.undoImport]): what it added goes to Deleted, what it changed says again what it said before. */
-        val skipped = importPlan.filter { it.doing == VaultSession.Doing.SAME || it.doing == VaultSession.Doing.TWIN }.map { it.item.draft.title.ifBlank { "(no name)" } }
-        val notTaken = importPlan.filter { it.doing == VaultSession.Doing.NOT_TAKEN }.map { com.eumeter.keys.core.Import.Missed(it.item.draft.title.ifBlank { "(no name)" }, it.why ?: "one of eusafe's own records") }
     fun undoImport(id: String) = work {
         val s = session ?: run { fail(LOCKED_FIRST); return@work }
         val r = try { s.undoImport(id) } catch (e: Exception) { fail("Couldn't undo that import: ${e.message ?: e.javaClass.simpleName}."); return@work }
         adopt(s)
-        // (said to stay: something the file held is not in eusafe)
-        if (b.missed.isNotEmpty()) fail("Brought in from ${b.source}, but ${counted(b.missed.size, "item was", "items were")} NOT. This page names ${if (b.missed.size == 1) "it" else "them"} and says why.")   // (no names here: a notice can outlast the lock)
         lastImport = lastImport?.takeIf { it.report.id == id }?.let { ImportDone(it.source, it.report, it.file, it.fileGone, r, it.codesPlaced, it.codesHere, it.missed, it.skipped, it.warnings, it.left) } ?: lastImport
         notice = "Import undone: ${counted(r.removed, "entry", "entries")} moved to Deleted" + (if (r.putBack > 0) ", ${r.putBack} put back as before" else "") +
             (if (r.leftChanged > 0) ", ${r.leftChanged} changed since and left as ${if (r.leftChanged == 1) "it is" else "they are"}" else "") + "."
