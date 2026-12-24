@@ -16,6 +16,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
 import com.eumeter.common.LinkFrames
 import com.eumeter.eusync.EusyncStore
@@ -44,22 +47,31 @@ class SendActivity : ComponentActivity() {
         when {
             kind is NearbyShare.Kind.Empty -> { say("Nothing to send."); finish() }
             choices.isEmpty() -> { say("Switch on ${if (kind is NearbyShare.Kind.Link) "Open or Clipboard" else "Clipboard"} in eusync › Nearby first."); finish() }
-            choices.size == 1 -> { go(kind, choices[0]); finish() }
+            // text only lands on the computer's clipboard: it goes as it always did
+            !NearbyShare.asksFirst(choices) -> { go(kind, choices[0]); finish() }
             else -> {
+                // A PAGE THAT WOULD OPEN ON THE COMPUTER IS ALWAYS ASKED ABOUT, by the computer's name and with the
+                // address in full: any app in front can start this window, so nothing may open there unseen.
                 val peer = NearbyLink.peer(this)
+                val url = (kind as NearbyShare.Kind.Link).url
                 setContent {
                     EusyncTheme {
                         AlertDialog(
                             onDismissRequest = { finish() },
-                            title = { Text("Send to $peer") },
-                            text = { Text((kind as NearbyShare.Kind.Link).url) },
+                            title = { Text("Open this on $peer?") },
+                            text = {
+                                androidx.compose.foundation.text.selection.SelectionContainer {
+                                    Text(url, Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
+                                }
+                            },
                             confirmButton = {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     FilledTonalButton(onClick = { go(kind, LinkFrames.OPEN); finish() }, modifier = Modifier.fillMaxWidth()) { EuLabel("Open on $peer") }
-                                    FilledTonalButton(onClick = { go(kind, LinkFrames.CLIP); finish() }, modifier = Modifier.fillMaxWidth()) { EuLabel("Copy on $peer") }
+                                    if (LinkFrames.CLIP in choices) FilledTonalButton(onClick = { go(kind, LinkFrames.CLIP); finish() }, modifier = Modifier.fillMaxWidth()) { EuLabel("Copy on $peer") }
+                                    // in the column with the others: as a dismiss button it was laid over the button above it (seen on an emulator, 2026-12-24)
+                                    TextButton(onClick = { finish() }, modifier = Modifier.fillMaxWidth()) { EuLabel("Cancel") }
                                 }
                             },
-                            dismissButton = { TextButton(onClick = { finish() }) { EuLabel("Cancel") } },
                         )
                     }
                 }
@@ -96,7 +108,8 @@ class SendActivity : ComponentActivity() {
         val type = intent?.type ?: "application/octet-stream"
         val resolver = contentResolver
         // read while this activity still holds the grant: the copies are made now, sent when linked
-        val opened = uris.mapNotNull { u -> runCatching { Triple(resolver.openInputStream(u)!!, nameOf(u), resolver.getType(u) ?: type) }.getOrNull() }
+        // only what another app handed over: never a path, never eusync's own files (NearbyShare.readable)
+        val opened = uris.filter { NearbyShare.readable(it.scheme, it.authority, packageName) }.mapNotNull { u -> runCatching { Triple(resolver.openInputStream(u)!!, nameOf(u), resolver.getType(u) ?: type) }.getOrNull() }
         if (opened.isEmpty()) { say("Those files could not be read."); return }
         say(if (opened.size == 1) "Sending ${opened[0].second} to ${NearbyLink.peer(app)}…" else "Sending ${opened.size} files to ${NearbyLink.peer(app)}…")
         copier.execute {

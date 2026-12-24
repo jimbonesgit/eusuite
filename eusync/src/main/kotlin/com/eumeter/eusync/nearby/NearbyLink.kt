@@ -117,13 +117,18 @@ object NearbyLink {
     fun allowed(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < 31 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
-    /** The computers this phone is paired with (address, name): what the person chooses from. */
+    /**
+     * The devices this phone is paired with (address, name): what the person chooses from. Every one of them, those
+     * that say they are a computer first (a laptop that calls itself something else could never be chosen before).
+     */
     @SuppressLint("MissingPermission")
     fun paired(ctx: Context): List<Pair<String, String>> = runCatching {
         if (!allowed(ctx)) return emptyList()
-        ctx.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices.orEmpty()
-            .filter { it.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.COMPUTER }
-            .map { it.address to (it.name ?: it.address) }
+        NearbyShare.computersFirst(
+            ctx.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices.orEmpty().map {
+                NearbyShare.Paired(it.address, it.name ?: it.address, it.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.COMPUTER)
+            },
+        ).map { it.addr to it.name }
     }.getOrDefault(emptyList())
 
     // ── what the screen and the family call ───────────────────────────────
@@ -173,7 +178,7 @@ object NearbyLink {
         val st = session(ctx).state
         return when {
             !h.on -> ""
-            h.deviceAddr.isBlank() -> "Choose the computer below."
+            h.deviceAddr.isBlank() -> "Choose your computer."
             !allowed(ctx) -> "Needs the Nearby devices permission."
             st.phase != LinkSession.Phase.IDLE -> st.line
             else -> note.ifBlank { st.line }.ifBlank { "Looking for ${peer(ctx)}…" }
@@ -344,13 +349,15 @@ object NearbyLink {
     }
 
     /** `open`: a tap opens it, as the person's phone opens such a thing (eu:// in the family app it names). */
-    private fun opened(c: Context, url: String, title: String) {
-        if (!LinkFrames.openable(url)) return
+    private fun opened(c: Context, sent: String, title: String) {
+        // whatever the computer sent: only a web address or a family link, and exactly what was checked
+        val url = LinkFrames.openTarget(sent) ?: return
         val link = EuLink.parse(url)
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         link?.target?.androidPackage?.let { view.setPackage(it) }
         val pi = PendingIntent.getActivity(c, url.hashCode(), view, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val what = title.ifBlank { link?.title() ?: url }
+        // a web page's title is the sender's word: the address it really opens stands under it
+        val what = if (link != null) title.ifBlank { link.title() } else if (title.isBlank()) url else "$title\n$url"
         notify(c, CH_ARRIVED, url.hashCode(), "Open from ${peer(c)}", what, pi)
     }
 

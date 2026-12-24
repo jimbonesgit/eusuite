@@ -28,6 +28,33 @@ object NearbyShare {
         return Kind.Text(text!!)
     }
 
+    /** A device this phone is paired with, and whether it says it is a computer. */
+    data class Paired(val addr: String, val name: String, val computer: Boolean)
+
+    /**
+     * The order the paired devices are offered in: those that say they are a computer first, then every other one
+     * (a computer may report itself as something else, and must still be there to choose). Inside each part the
+     * order Android gave them is kept: never A to Z.
+     */
+    fun computersFirst(paired: List<Paired>): List<Paired> = paired.filter { it.computer } + paired.filter { !it.computer }
+
+    /**
+     * Whether a share is asked about before anything leaves the phone. A link that would OPEN on the computer
+     * always is: SendActivity can be started by any app in front, not only by the person through the share sheet,
+     * and an opened page is something the computer DOES. Text and files only land (clipboard, a folder).
+     */
+    fun asksFirst(choices: List<String>): Boolean = LinkFrames.OPEN in choices
+
+    /**
+     * Whether a shared file's address may be read at all: only `content:` handed over by another app, never a
+     * path (`file:`), never eusync's own providers, never a family app's door (which answers eusync and not the
+     * app that named it). Without this an app could name a file inside eusync's private folder (its link key, its
+     * sign-in) and have eusync itself read it and send it on.
+     */
+    fun readable(scheme: String?, authority: String?, ownPackage: String): Boolean =
+        scheme == "content" && !authority.isNullOrBlank() && authority != ownPackage && !authority.startsWith("$ownPackage.") &&
+            !(authority.startsWith("com.eumeter.") && authority.endsWith(".family"))
+
     /** What the computer's choices are, in the order shown: open first, then copy (only channels on here). */
     fun choices(kind: Kind, openOn: Boolean, clipOn: Boolean): List<String> = when (kind) {
         is Kind.Link -> listOfNotNull(LinkFrames.OPEN.takeIf { openOn }, LinkFrames.CLIP.takeIf { clipOn })

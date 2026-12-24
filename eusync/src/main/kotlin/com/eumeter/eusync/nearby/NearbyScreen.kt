@@ -105,7 +105,7 @@ fun NearbyBody() {
                             if (Build.VERSION.SDK_INT >= 31 && !granted(Manifest.permission.BLUETOOTH_CONNECT)) add(Manifest.permission.BLUETOOTH_CONNECT)
                             if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) add(Manifest.permission.POST_NOTIFICATIONS)
                         }
-                        if (need.isEmpty()) NearbyLink.setOn(ctx, true) else ask.launch(need.toTypedArray())
+                        if (need.isEmpty()) { allowed = NearbyLink.allowed(ctx); NearbyLink.setOn(ctx, true) } else ask.launch(need.toTypedArray())
                     }
                 },
                 about = "Over Bluetooth, between this phone and a computer you paired it with. No network, no account. " +
@@ -121,7 +121,7 @@ fun NearbyBody() {
                 if (computers.isEmpty()) {
                     // nothing to choose from yet: say what comes first, and lead there (not allowed to look: the card above says so)
                     if (allowed) Text(
-                        "This phone knows no paired computer yet. Pair the two in the phone's Bluetooth settings first " +
+                        "No device is paired with this phone yet. Pair the two in the phone's Bluetooth settings first " +
                             "(the computer's Bluetooth settings open, so it can be found). Back here, the computer then shows to choose.",
                         style = MaterialTheme.typography.bodySmall, color = EuColors.OnSurfaceWarm,
                     )
@@ -136,7 +136,8 @@ fun NearbyBody() {
                     )
                 }
                 val line = remember(v, st) { NearbyLink.line(ctx) }
-                if (line.isNotBlank()) SelectionContainer { Text(line, style = MaterialTheme.typography.bodySmall, color = EuColors.OnSurfaceMuted) }
+                // with nothing to choose from, "choose" is not said
+                if (line.isNotBlank() && !(computers.isEmpty() && home.deviceAddr.isBlank())) SelectionContainer { Text(line, style = MaterialTheme.typography.bodySmall, color = EuColors.OnSurfaceMuted) }
                 st?.sending?.takeIf { it.isNotBlank() }?.let { Hint(it) }
                 st?.receiving?.takeIf { it.isNotBlank() }?.let { Hint(it) }
                 st?.waitingFiles?.takeIf { it > 0 }?.let { Hint(if (it == 1) "1 file waiting to go." else "$it files waiting to go.") }

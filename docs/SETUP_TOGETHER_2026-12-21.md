@@ -201,13 +201,15 @@ it is used; and with nothing paired the page has **Open Bluetooth settings**.)
 6. Switch on at **both** ends what to try (all start off): Open on the other device, Clipboard, Files, One-time codes.
    Under each switch is how it is used, both directions.
 7. Try, one by one:
-   - phone browser › Share › **Send to computer**: the page opens on the computer;
+   - phone browser › Share › **Send to computer**: it asks "Open this on <computer>?" with the address in full
+     (new: always asked, so no app can open a page there unseen) › **Open on …**: the page opens on the computer;
    - computer: copy text › tray › **Send clipboard to phone**: "Copied from <computer>" on the phone;
    - phone: Gallery › a photo › Share. Two places to look. At the top, among the people and devices Android offers
      first, **the computer by its name with eusync's icon** (new; it is there only while Nearby is on and the computer
      chosen; on a Samsung that row can be switched off, Settings › Advanced features › "Show contacts when sharing
-     content", and I have not seen it on a real phone yet). Among the apps below, **Send to computer** with eusync's icon: slide the row of apps along, or press
-     **More** at its end, since Android puts an app never shared to before far along. Either one: the photo lands in
+     content", and I have not seen it on a real phone yet). Among the apps below it stands as **eusync**, with eusync's icon and "Send to computer" small under it (on the
+     emulator the small line was cut to "Send to co…", which may be why you did not see it): slide the row of apps
+     along, or press **More** at its end, since Android puts an app never shared to before far along. Either one: the photo lands in
      Downloads › From phone on the computer;
    - eubrowser on the computer › ≡ › **Open on phone**: a notification on the phone opens it.
 

@@ -193,6 +193,8 @@
    "date": "2026-12-23",
    "items": [
     "Nearby: the phone's sound and calls no longer go to the computer because the two are paired. A switch on the computer's Nearby page, off to start, decides it; the phone's page says where to switch it off on the phone for good.",
+    "Nearby on the phone: a page shared to Send to computer is always asked about first, with the address in full, before it opens on the computer. Text and files go as before.",
+    "Nearby on the phone: every paired device can be chosen, computers first. Before, a computer that called itself something else never showed.",
     "Nearby: every switch now says under it how it is used, in both directions: where to press on the phone or the computer, and what then happens on the other.",
     "Nearby: Settings › Nearby is the page itself, on the phone and the computer. Before, it held one more row or heading called Nearby.",
     "Nearby: the six digits of a first link show on the Nearby page of both, at the top, and eusync's window on the computer comes forward for them. Before, the computer showed them only on its first page.",
