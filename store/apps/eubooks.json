@@ -15,8 +15,12 @@
    "title": "Reading",
    "items": [
     {
-     "title": "A PDF reads like a book",
-     "text": "Set anew in your own type and size, with its cover, contents, notes and page numbers. Its own printed pages are one switch away."
+     "title": "A PDF is its pages",
+     "text": "Drawn from the file as it was printed, sharp at any zoom: one page, a continuous column, or two pages side by side. Zoom, turn, trim the margins. Select, copy, highlight, note and search its words, follow its links and contents, go to a page by its printed number."
+    },
+    {
+     "title": "A PDF as flowing text, if you ask",
+     "text": "Read as flowing text sets a PDF's words anew in your own type and size. It is rough for tables, formulas and columns, says so, and the pages are one press back."
     },
     {
      "title": "Scans and comics",
@@ -24,23 +28,35 @@
     },
     {
      "title": "Pages that turn",
-     "text": "A curl that follows your finger, a slide, a plain change, or one long scroll."
+     "text": "A curl that follows your finger, a slide, a fade, a plain change, or one long scroll. The first and the last page are hard stops: nothing turns past them."
     },
     {
      "title": "Highlight and note",
-     "text": "Press and drag over words, pick a colour, write a note if you like."
+     "text": "Choose words on purpose: drag over them with a mouse, or hold a word with a finger. Then Highlight, Note, Copy, Look up or Search. A single click or tap never makes a highlight. Every highlight can be recoloured or removed, with Undo."
     },
     {
      "title": "Find your way",
-     "text": "Contents, all your highlights in one list, bookmarks, and a slider along the foot. After a jump, one tap takes you back to where you were."
+     "text": "A bar with the way back to your books, the chapter you are in, contents with your place marked (made from the headings when a book brings none), all your highlights, bookmarks, go to a page, and a line along the foot. A click at the edge turns the page, a click in the middle shows the bar. After a jump, one tap takes you back."
     },
     {
      "title": "Find words",
      "text": "Search inside the book you are reading; accents and capitals do not matter."
     },
     {
+     "title": "Look up a word",
+     "text": "In a dictionary already on your device: Android's own on the phone, WordNet or another installed one on the computer. eubooks brings none and fetches none."
+    },
+    {
      "title": "Library",
-     "text": "The book you are reading first, then the newest. Search titles and everything you highlighted."
+     "text": "Covers or a list, counted. Filter by unread, reading and read. A book joins Go on reading only once you have really read in it. Search titles, authors and everything you highlighted."
+    },
+    {
+     "title": "All your highlights in one place",
+     "text": "Every highlight, note and bookmark of every book under its book: by book or newest first, narrowed by words, colour, notes or one book; opened at its place; removed, recoloured or copied many at once."
+    },
+    {
+     "title": "Names and covers put right",
+     "text": "A book whose file says \"test\", shouts in capitals or writes its author backwards is shown properly, and says where its title came from. You can correct title, author and cover by hand, and that stays."
     },
     {
      "title": "The same shelf on every device",
@@ -70,6 +86,10 @@
     {
      "title": "Placed, to check, or kept aside",
      "text": "Each highlight says how sure its place is. You decide about the doubtful ones."
+    },
+    {
+     "title": "A badly named copy still gets its highlights",
+     "text": "When the title does not match, eubooks looks for the highlights' own words in your books. You can also pair them yourself, from the Kindle page or from the book's page, and undo it."
     }
    ]
   }
@@ -77,23 +97,43 @@
  "custom": [
   {
    "title": "How a page turns",
-   "text": "Curl, slide, none or scroll."
+   "text": "Curl, slide, fade, none or scroll."
   },
   {
    "title": "The page's letters",
-   "text": "Size from small to very large, with or without serifs, line spacing, margins, and even or ragged edges."
+   "text": "Size, typeface (serif, sans serif, typewriter, and book typefaces your computer has), weight, room between lines and paragraphs, first line set in, margins, line length on a wide window, even or ragged edges, long words broken on the phone."
+  },
+  {
+   "title": "Paper and light",
+   "text": "As eubooks, black, dark, sepia, light, or your own paper and ink. Dim the page below the screen's lowest and warm it. On the phone: the screen's brightness in a book, and keep the screen on."
+  },
+  {
+   "title": "Shown while reading",
+   "text": "Each a switch, small in the margins: the chapter's name, the time, the battery, the printed page, the page of the chapter, how far through, the time left in the chapter."
+  },
+  {
+   "title": "Saved views",
+   "text": "Everything about the page under a name of your own, taken again in one press."
   },
   {
    "title": "Order of the shelf",
-   "text": "By what you read last, or by what you added last."
+   "text": "By what you read last, by what you added last, by title or by author. As covers or as a list."
+  },
+  {
+   "title": "Read, reading, unread",
+   "text": "Mark a book as read or unread, one or many at once, or when you add them. Take a book off Go on reading in one press."
+  },
+  {
+   "title": "A book's title, author and cover",
+   "text": "Yours to correct on the book's page. A picture of your own or one from inside the book as its cover."
   },
   {
    "title": "Four highlight colours",
    "text": "Yellow, blue, pink and orange."
   },
   {
-   "title": "A PDF's own pages",
-   "text": "For each PDF: as a book, or as it was printed."
+   "title": "How a PDF is shown",
+   "text": "One page, continuous, or two pages with the first alone. Margins trimmed for each page or the whole book. Turned by quarter turns. Paper as it is, dark or sepia. For each PDF: its pages, or flowing text."
   },
   {
    "title": "Books on all your devices",
@@ -138,11 +178,17 @@
  },
  "notyet": [
   "A book with a shop's lock cannot be opened here; you need your own copy without one, or keep its highlights with their words, unplaced.", "Kindle's KFX files are read from public descriptions and were proven only on made-up files: a real one may not open yet. It then stays on the shelf and says so.", "Comics packed as RAR (CBR), DjVu, LIT and CHM files are not opened; eubooks says what to do instead.", "An old Word file (.doc) comes in as plain text, without its bold, its pictures or its footnotes.",
-  "A scanned PDF is pictures: its words cannot be searched or highlighted.",
-  "In a PDF, tables and formulas may come out as plain lines; its own pages are there for those.",
-  "No typeface beyond the two.",
+  "A scanned PDF is pictures: its words cannot be selected, searched or highlighted. eubooks does not read words out of pictures.",
+  "In a PDF, a selection stays within one page, text printed sideways cannot be selected, forms cannot be filled in, and a PDF that asks for a password is not opened.",
+  "On the computer, scans stored as JPEG 2000 or JBIG2 may show as empty pages.",
+  "A PDF read as flowing text may lose its tables, formulas and columns; its pages are the default for that reason.",
+  "PDFs as pages were tried on made-up files only, and on the phone not at all yet.",
   "Kindle limits how much of a book can be exported, so some long highlights may arrive cut short.",
-  "The helper for all your Kindle books at once has never been run on Amazon's real page, only on a made-up one. If Amazon's page differs, it says so and shows what it saw. A phone's browser cannot run it surely: use a computer."
+  "The helper for all your Kindle books at once has never been run on Amazon's real page, only on a made-up one. If Amazon's page differs, it says so and shows what it saw. A phone's browser cannot run it surely: use a computer.",
+  "The typefaces inside a book are not used; a book set as text is one page wide, not two side by side.",
+  "Look up needs a dictionary that is already on your device; eubooks has none of its own.",
+  "A cover you choose from your own pictures stays on that device; a cover chosen from inside the book goes to all of them.",
+  "The reader's clicks, keys and choices were tried on made-up books in a window drawn for the tests, not yet on a real phone."
  ],
  "source": "eubooks",
  "builton": "Built on oleksandrbalan/pagecurl (Apache 2.0) for the curl, the Kindle reader of foliate-js (MIT), jsoup (MIT), Apache PDFBox with its Android port (Apache 2.0), and Apache Commons Compress (Apache 2.0) with XZ for Java (public domain) for comics packed as 7z.",
@@ -155,12 +201,12 @@
   {
    "file": "eubooks-pdf.webp",
    "where": "computer",
-   "caption": "A PDF set as a book, with its page numbers"
+   "caption": "A PDF as flowing text, by choice"
   },
   {
    "file": "eubooks-pdf-pages.webp",
    "where": "computer",
-   "caption": "The same PDF's own pages, one switch away"
+   "caption": "The same PDF as its pages"
   },
   {
    "file": "eubooks-curl.webp",
@@ -201,7 +247,20 @@
     "The helper for all books at once says more: the minutes left, which books have highlights hidden by the publisher's limit, and what to do when Amazon asks you to sign in again half way (it then reads only the books still missing).",
     "When Amazon's page is not what the helper expects, it shows what it saw, to copy and send: counts and the page's own names, never a title or a word of a book.",
     "After a Kindle import a page of figures shows what came: books, highlights, placed, waiting for a copy, not read and why. It opens again from the top of Bring your Kindle.",
-    "On the computer eubooks looks for Kindle's files by itself only while that page is open, and in Downloads only after you press a button there. One setting, Keep looking for Kindle files, makes it all the time."
+    "On the computer eubooks looks for Kindle's files by itself only while that page is open, and in Downloads only after you press a button there. One setting, Keep looking for Kindle files, makes it all the time.",
+    "A PDF opens as its own pages, as it was printed, and no longer as text set anew: that had broken good pages into lines. PDFs already on your shelf change by themselves, nothing to bring in again.",
+    "For a PDF: one page, continuous or two pages; zoom to any size and stay sharp; trim the margins; dark or sepia paper; select, copy, highlight, note and search on the page; contents, links and go to a page.",
+    "Read as flowing text is still there for a PDF, as a choice in View, marked as rough, with one press back to the pages.",
+    "A click or a tap on a word never makes a highlight any more. Clicking the edge of the page turns it; clicking the middle shows the bar with the way back to your books.",
+    "Choose words on purpose (drag with a mouse, hold with a finger, double click a word), then Highlight, Note, Copy, Look up or Search. Every highlight can be removed, with Undo, also the ones made by accident before.",
+    "The first and last page are hard stops: no more flipping back for ever. The end of a book offers Mark as read.",
+    "A book that came in as \"test\" by \"test\" now takes its name from its contents or title page, and its Kindle highlights find it by their own words. Titles in capitals and authors written \"Last, First\" are shown properly. Title, author and cover can be corrected by hand.",
+    "More covers are found, however the book names them.",
+    "Go on reading only offers a book you have really read in, and Not reading this takes it off. Mark books as read or unread; filter the shelf by unread, reading and read. No more \"0%\".",
+    "View: more typefaces, weight, paragraph spacing, first line set in, line length, paper colours, dimming and warmth, a fade page turn, what is shown in the margins while reading, and views saved under a name.",
+    "All highlights: every book's highlights and notes on one page, to search, filter, open, recolour, copy or remove many at once. The shelf can be a list, by title or author, and is counted.",
+    "Contents marks where you are; Go to a page; full screen on the computer (F11); keep the screen on and screen brightness in a book on the phone.",
+    "On a phone the shelf shows three covers across, and a search leaves the shelf where you were. A book that brings no list of contents gets one from its chapters' headings."
    ]
   },
   {

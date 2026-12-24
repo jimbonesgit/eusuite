@@ -44,6 +44,9 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
     /** Something is being taken in or placed. */
     var busy by mutableStateOf(false)
         private set
+    /** Books are left to look through for waiting highlights' words: the next [refresh] goes on. */
+    var more by mutableStateOf(false)
+        private set
     /** "Bring your Kindle" is open: the places Kindle's files land in are looked at by themselves ([look]). */
     var watching by mutableStateOf(false)
     /** Bumped whenever Kindle notes came in (a file given, found, pasted): the page then shows what came. */
@@ -114,6 +117,13 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
     suspend fun refresh() = work { tell(settleNow()) }
 
     fun decide(s: KindleTransfer.Status, bookId: String?) { transfer.decide(s.incoming, bookId) }
+
+    /** The library as it was last read, in the person's order: to pair a Kindle book with one of them by hand. */
+    fun books(): List<Shelved> = store.inOrder(shelf, emptyMap())
+    /** Kindle books whose highlights are in no copy yet: to bring into a book from its own page. */
+    fun waiting(): List<KindleTransfer.Status> = statuses.filter { it.state == KindleTransfer.State.WAITING || it.state == KindleTransfer.State.TO_CONFIRM || it.state == KindleTransfer.State.NO_COPY }
+    /** The Kindle books whose highlights are in [bookId]. */
+    fun inBook(bookId: String): List<KindleTransfer.Status> = statuses.filter { it.state == KindleTransfer.State.IN_BOOK && it.book?.id == bookId }
     fun undecide(s: KindleTransfer.Status) { transfer.undecide(s.incoming) }
 
     private var shelf: List<Shelved> = emptyList()
@@ -122,7 +132,14 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
     private fun settleNow(): List<String> {
         shelf = runCatching { store.shelf() }.getOrDefault(emptyList())
         val library = shelf.map { BookMatch.LibraryBook(it.id, it.title, it.authors) }
-        val st = transfer.status(library)
+        var st = transfer.status(library)
+        // the second route (core KindleTransfer.look): highlights still waiting are looked for in the words of the books
+        // themselves, the poorly named first; bounded, and what is left goes on at the next look ([more])
+        val text: (String) -> BookText? = { id -> shelf.firstOrNull { it.id == id }?.takeIf { it.read?.isFile == true }?.read?.let { read -> runCatching { Epub.open(read).use { e -> e.bookText() } }.getOrNull() } }
+        if (st.any { it.state == KindleTransfer.State.WAITING || it.state == KindleTransfer.State.TO_CONFIRM }) {
+            more = runCatching { transfer.look(st, library, store.poorlyNamed(shelf), text) }.getOrDefault(false)
+            st = transfer.status(library)
+        } else more = false
         val settled = transfer.settle(st,
             textOf = { id -> shelf.firstOrNull { it.id == id }?.let { store.ready(it) }?.read?.let { read -> runCatching { Epub.open(read).use { e -> e.bookText() } }.getOrNull() } },
             rowsOf = { store.rowsWithRemoved(it) },
@@ -130,7 +147,8 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
         statuses = st
         return settled.filter { it.written > 0 }.map { d ->
             val c = st.firstOrNull { it.book?.id == d.book.id }?.let { counts(it) }
-            "${d.kindle.title.ifBlank { d.book.title }} went into your copy (“${d.book.title}”): " + (c?.sentence ?: "")
+            "${d.kindle.title.ifBlank { d.book.title }} went into your copy (“${d.book.title}”): " + (c?.sentence ?: "") +
+                (st.firstOrNull { it.book?.id == d.book.id }?.evidence?.let { " Known by its words: ${it.words}." } ?: "")
         }
     }
 

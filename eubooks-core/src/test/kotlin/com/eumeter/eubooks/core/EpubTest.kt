@@ -72,7 +72,7 @@ class EpubTest {
         put("OEBPS/content.opf", if (withNav) opf else opf.replace(""" properties="nav"""", ""))
         put("OEBPS/nav.xhtml", nav); put("OEBPS/toc.ncx", ncx)
         put("OEBPS/text/cover.xhtml", cover); put("OEBPS/text/ch1.xhtml", ch1); put("OEBPS/text/ch2.xhtml", ch2)
-        put("OEBPS/images/cover art.jpg", "jpeg bytes")
+        put("OEBPS/images/cover art.jpg", "GIF89a made-up picture")
     }))
 
     @Test fun packageAndChapters() {

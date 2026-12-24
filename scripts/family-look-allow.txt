@@ -23,6 +23,8 @@ corner | euweather/src/main/kotlin/com/eumeter/euweather/shared/ExplorePictures.
 # ── colours ──────────────────────────────────────────────────────────────────────────────────────────────────────
 colour | eu-look/kotlin/com/eumeter/look/EuPalette.kt | * | the family's colours are written here, once
 colour | eu-look/kotlin/com/eumeter/look/EuFamilyTheme.kt | * | the family theme: the light look's steps and the error containers are this theme's own roles
+colour | eubooks/src/main/kotlin/com/eumeter/eubooks/shared/View.kt | WARM_LIGHT = Color( | the lamp light laid over a page by the person's "Warmth" choice: a colour of the page being read, as its paper and ink are, not a role of the app
+colour | eubooks/src/main/kotlin/com/eumeter/eubooks/shared/PdfView.kt | fun paperColor( | the paper a PDF page stands on while it is drawn: what the dark and sepia colour matrices of paperFilter make of white, so the empty sheet and the drawn page are one colour; a colour of the page being read, not a role of the app
 colour | eu-look/kotlin/com/eumeter/look/EuOrb.kt | * | the orb's own light (FAMILY_UI §18)
 colour | eu-look/desktop/com/eumeter/look/desk/EuWindowBar.kt | "close" | the close button's red under the pointer, as the desktop's own window buttons have it
 colour | app/src/main/kotlin/com/eumeter/app/ui/theme/Theme.kt | * | eumeter's phone theme: the roles' own values are set here

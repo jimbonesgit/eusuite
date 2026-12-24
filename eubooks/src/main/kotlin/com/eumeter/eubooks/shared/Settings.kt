@@ -1,6 +1,16 @@
 package com.eumeter.eubooks
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +59,7 @@ internal object BookGlyphs {
     val Larger by lazy { glyph("Larger", "M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14zM12,10h-2v2H9v-2H7V9h2V7h1v2h2v1z") }
     val Devices by lazy { glyph("Devices", "M4,6h18V4H4c-1.1,0 -2,0.9 -2,2v11H0v3h14v-3H4V6zM23,8h-6c-0.55,0 -1,0.45 -1,1v10c0,0.55 0.45,1 1,1h6c0.55,0 1,-0.45 1,-1V9c0,-0.55 -0.45,-1 -1,-1zM22,17h-4v-7h4v7z") }
     val Contrast by lazy { glyph("Contrast", "M12,22c5.52,0 10,-4.48 10,-10S17.52,2 12,2 2,6.48 2,12s4.48,10 10,10zM13,4.07c3.94,0.49 7,3.85 7,7.93s-3.05,7.44 -7,7.93V4.07z") }
+    val Quote by lazy { glyph("Quote", "M6,17h3l2,-4V7H5v6h3zM14,17h3l2,-4V7h-6v6h3z") }
     val Words by lazy { glyph("Words", "M2.5,4v3h5v12h3V7h5V4h-13zM21.5,9h-9v3h3v7h3v-7h3V9z") }
 }
 
@@ -63,25 +74,124 @@ internal fun <T> PickRow(label: String, options: List<T>, chosen: T, name: (T) -
     }
 }
 
-/** How a book's page looks and turns: the same rows under "Aa" in a book and in Settings. */
+/** A row of colours to choose one from. */
 @Composable
-internal fun ReadingRows(store: Store, beforeTurn: () -> Unit = {}) {
+private fun Swatches(label: String, colours: List<Long>, chosen: Long, onPick: (Long) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    EuSettingAnchor("Text size") {
-        Text("Text size", style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
-        Slider(store.textSize, { store.chooseTextSize(it) }, valueRange = 12f..40f)
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (c in colours) Box(Modifier.size(if (c == chosen) 36.dp else 30.dp).background(Color(c), androidx.compose.foundation.shape.CircleShape)
+                .border(if (c == chosen) 2.dp else 1.dp, if (c == chosen) colors.onSurface else colors.outline, androidx.compose.foundation.shape.CircleShape)
+                .clickable(onClickLabel = label) { onPick(c) })
+        }
     }
-    Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
-        Text("It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife.",
-            Modifier.padding(horizontal = (14 * store.sides.times).dp, vertical = 12.dp), color = colors.onBackground,
-            fontSize = store.textSize.sp, lineHeight = store.leading.em.em, textAlign = if (store.justify) TextAlign.Justify else TextAlign.Start,
-            fontFamily = if (store.sans) FontFamily.SansSerif else FontFamily.Serif)
+}
+
+/**
+ * VIEW: how a book's page is set, its paper, its light, what stands in its margins, how it turns. The same rows under
+ * "View" in a book and in Settings › Reading. Every change shows at once: in the sample here and on the page behind.
+ * [fixed]: the open book is pictures of pages (a comic, a PDF's own pages): the rows about text are left out.
+ */
+@Composable
+internal fun ReadingRows(store: Store, beforeTurn: () -> Unit = {}, fixed: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val host = LocalHost.current
+    val view = store.view
+    val faces = remember { host.typefaces() }
+    val look = view.look(colors)
+    var naming by remember { mutableStateOf(false) }
+
+    // sets of everything below, by a name of the person's own
+    EuSettingAnchor("Saved views") {
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Text("Saved views", style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (n in view.presets) FilterChip(selected = view.isPreset(n), onClick = { beforeTurn(); view.usePreset(n) }, label = { EuLabel(n) })
+                androidx.compose.material3.AssistChip(onClick = { naming = true }, label = { EuLabel("Save this view") })
+                view.presets.firstOrNull { view.isPreset(it) }?.let { n -> TextButton(onClick = { view.removePreset(n) }) { EuLabel("Remove “$n”") } }
+            }
+            if (view.presets.isEmpty()) Quiet("Set the page as you like it below, then save it under a name: one for the evening, one for the train.")
+        }
     }
-    EuSettingAnchor("Typeface") { PickRow("Typeface", listOf(false, true), store.sans, { if (it) "Sans serif" else "Serif" }) { store.chooseSans(it) } }
-    EuSettingAnchor("Room between lines") { PickRow("Room between lines", Leading.entries, store.leading, { it.label }) { store.chooseLeading(it) } }
-    EuSettingAnchor("Margins") { PickRow("Margins", Sides.entries, store.sides, { it.label }) { store.chooseSides(it) } }
-    EuSettingAnchor("Straight right edge") { EuSwitchRow("Straight right edge", store.justify, { store.chooseJustify(it) }) }
+    if (!fixed) {
+        EuSettingAnchor("Text size") {
+            Text("Text size", style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+            Slider(store.textSize, { store.chooseTextSize(it) }, valueRange = 12f..40f)
+        }
+        // the page as it will be: the same paper, ink, typeface, weight and room
+        Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.medium, color = look.paper, border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant)) {
+            Column(Modifier.padding(horizontal = (14 * store.sides.times).dp, vertical = 12.dp)) {
+                for ((i, words) in listOf("The lantern was lit at four, an hour before it was needed, out of habit and not out of fear.",
+                    "By the second winter the orchard had taught them what the first had only hinted at.").withIndex()) {
+                    if (i > 0) Spacer(Modifier.height((store.textSize * 0.55f * view.paraGap.times).dp))
+                    Text(words, Modifier.fillMaxWidth(), color = look.ink, fontSize = store.textSize.sp, lineHeight = store.leading.em.em, textAlign = if (store.justify) TextAlign.Justify else TextAlign.Start,
+                        fontFamily = view.family(faces), fontWeight = androidx.compose.ui.text.font.FontWeight(view.weight.weight),
+                        style = androidx.compose.ui.text.TextStyle(textIndent = androidx.compose.ui.text.style.TextIndent(firstLine = (store.textSize * view.indent.em).sp)))
+                }
+            }
+        }
+        EuSettingAnchor("Typeface") { PickRow("Typeface", faces, faces.firstOrNull { it.key == view.face } ?: faces.first(), { it.label }) { view.chooseFace(it.key) } }
+        EuSettingAnchor("Weight") { PickRow("Weight", Weight.entries, view.weight, { it.label }) { view.chooseWeight(it) } }
+        EuSettingAnchor("Room between lines") { PickRow("Room between lines", Leading.entries, store.leading, { it.label }) { store.chooseLeading(it) } }
+        EuSettingAnchor("Room between paragraphs") { PickRow("Room between paragraphs", ParaGap.entries, view.paraGap, { it.label }) { view.chooseParaGap(it) } }
+        EuSettingAnchor("First line set in") { PickRow("First line set in", Indent.entries, view.indent, { it.label }) { view.chooseIndent(it) } }
+        EuSettingAnchor("Margins") { PickRow("Margins", Sides.entries, store.sides, { it.label }) { store.chooseSides(it) } }
+        EuSettingAnchor("Line length") {
+            PickRow("Line length", Measure.entries, view.measure, { it.label }) { view.chooseMeasure(it) }
+            Quiet("On a wide window or a tablet: the text keeps to the middle and the lines stay short enough to read.")
+        }
+        EuSettingAnchor("Straight right edge") { EuSwitchRow("Straight right edge", store.justify, { store.chooseJustify(it) }) }
+        if (host.hyphenates) EuSettingAnchor("Break long words") { EuSwitchRow("Break long words", view.hyphens, { view.chooseHyphens(it) }, about = "At a line's end, where the word allows: evener lines, most of all with a straight right edge.") }
+    }
+    EuSettingAnchor("Paper") {
+        PickRow("Paper", Paper.entries, view.paper, { it.label }) { view.choosePaper(it) }
+        if (view.paper == Paper.OWN) {
+            Swatches("Paper colour", OWN_PAPERS, view.ownPaper) { view.chooseOwn(it, view.ownInk) }
+            Swatches("Ink colour", OWN_INKS, view.ownInk) { view.chooseOwn(view.ownPaper, it) }
+        }
+    }
     EuSettingAnchor("Page turn") { PickRow("Page turn", TurnStyle.entries, store.turn, { it.label }) { beforeTurn(); store.chooseTurn(it) } }
+
+    EuSettingAnchor("Dim the page") {
+        Text("Dim the page", style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+        Slider(view.dim, { view.chooseDim(it) }, valueRange = 0f..0.8f)
+        Quiet(if (host.ownsBrightness) "Darker than the screen's lowest, for reading in the dark." else "Darker than the screen's lowest. The screen's own brightness is your computer's to set.")
+    }
+    EuSettingAnchor("Warmth") {
+        Text("Warmth", style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+        Slider(view.warmth, { view.chooseWarmth(it) }, valueRange = 0f..0.6f)
+        Quiet("Takes the blue out of the page. It shows most on a light paper.")
+    }
+    if (host.ownsBrightness) EuSettingAnchor("Screen brightness in a book") {
+        Text("Screen brightness in a book", style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Slider(if (view.brightness < 0f) 0.5f else view.brightness, { view.chooseBrightness(it) }, Modifier.weight(1f), valueRange = 0.01f..1f)
+            TextButton(onClick = { view.chooseBrightness(-1f) }, enabled = view.brightness >= 0f) { EuLabel("As the phone") }
+        }
+        Quiet(if (view.brightness < 0f) "As the phone sets it." else "Only while a book is open in eubooks. The phone's own setting is not changed.")
+    }
+    if (host.keepsAwake) EuSettingAnchor("Keep the screen on") { EuSwitchRow("Keep the screen on", view.keepAwake, { view.chooseKeepAwake(it) }, about = "While a book is open.") }
+
+    EuSettingAnchor("Shown while reading") {
+        Text("Shown while reading", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+        Quiet("Small, in the page's margins. Each is yours to switch.")
+        EuSwitchRow("The chapter's name", view.showChapter, { view.chooseShow("showChapter", it) })
+        EuSwitchRow("The time", view.showClock, { view.chooseShow("showClock", it) }, about = if (com.eumeter.look.EuClock.hidden) "Not shown now: the time of day is hidden in the family's apps." else null)
+        if (remember { host.battery() } != null) EuSwitchRow("The battery", view.showBattery, { view.chooseShow("showBattery", it) })
+        EuSwitchRow("The printed page's number", view.showPrinted, { view.chooseShow("showPrinted", it) }, about = "Where the book gives them.")
+        EuSwitchRow("The page of the chapter", view.showPageOf, { view.chooseShow("showPageOf", it) }, about = "As in “12 of 30”.")
+        EuSwitchRow("How far through the book", view.showPercent, { view.chooseShow("showPercent", it) })
+        EuSwitchRow("Time left in the chapter", view.showTimeLeft, { view.chooseShow("showTimeLeft", it) }, about = "From how fast you are turning pages now; shown once a few pages have been read.")
+    }
+
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        androidx.compose.material3.AlertDialog(onDismissRequest = { naming = false }, title = { Text("Save this view") },
+            text = { androidx.compose.material3.OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("A name for it") }) },
+            confirmButton = { androidx.compose.material3.FilledTonalButton(onClick = { view.savePreset(name); naming = false }, enabled = name.isNotBlank()) { EuLabel("Save") } },
+            dismissButton = { TextButton(onClick = { naming = false }) { EuLabel("Cancel") } })
+    }
 }
 
 /** eubooks' settings, on the family's settings pages (eu-look EuSettings): grouped, with a search. */
@@ -91,9 +201,12 @@ internal fun BooksSettings(store: Store, pages: EuSettingsState, onClose: () -> 
     val back = { if (!pages.back()) onClose() }
     host.Back(true, back)
     val groups = listOf(
-        EuSettingsGroup("reading", "Reading", "Text, margins and how a page turns.", BookGlyphs.Words,
-            listOf(EuSetting("Text size", "font bigger smaller letters"), EuSetting("Typeface", "font serif sans"), EuSetting("Room between lines", "line spacing leading"),
-                EuSetting("Margins", "sides width"), EuSetting("Straight right edge", "justify justified align"), EuSetting("Page turn", "curl slide scroll none animation"),
+        EuSettingsGroup("reading", "Reading", "Type, paper, light, what the margins show and how a page turns.", BookGlyphs.Words,
+            listOf(EuSetting("Saved views", "preset profile named"), EuSetting("Text size", "font bigger smaller letters"), EuSetting("Typeface", "font serif sans"), EuSetting("Weight", "bold light heavier"),
+                EuSetting("Room between lines", "line spacing leading"), EuSetting("Room between paragraphs", "paragraph spacing gap"), EuSetting("First line set in", "indent paragraph"),
+                EuSetting("Margins", "sides width"), EuSetting("Line length", "column width narrow wide tablet"), EuSetting("Straight right edge", "justify justified align"),
+                EuSetting("Paper", "theme sepia black light dark colours background ink"), EuSetting("Page turn", "curl slide fade scroll none animation"),
+                EuSetting("Dim the page", "brightness dark night"), EuSetting("Warmth", "night light blue amber"), EuSetting("Shown while reading", "clock time battery progress percent page chapter"),
                 EuSetting("Highlight colour", "yellow blue pink orange marker"))) {
             ReadingRows(store)
             EuSettingAnchor("Highlight colour") { PickRow("Highlight colour", Mark.entries, store.lastMark, { it.label }) { store.chooseMark(it) } }

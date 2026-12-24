@@ -42,8 +42,19 @@ data class PageSpec(
     val justify: Boolean = true,
     /** Whole pages as pictures (a comic, a scan, a PDF's own pages): edge to edge, as large as they fit. */
     val full: Boolean = false,
+    /** The reader's own page, further (View.kt): the typeface (null: serif, or sans by [sans]), how heavy, the room between paragraphs, the first line set in, the longest a line may be, long words broken. */
+    val face: FontFamily? = null,
+    val weight: Int = 400,
+    val paraGap: Float = 1f,
+    val indentEm: Float = 0f,
+    /** In pixels; 0: as wide as the page allows. */
+    val maxText: Float = 0f,
+    val hyphens: Boolean = false,
+    /** The book's language, for where a word may be broken. */
+    val language: String = "",
 ) {
-    val marginX: Float get() = if (full) 0f else (if (width > 900 * density) 56f else 24f) * density * margins
+    private val sideX: Float get() = (if (width > 900 * density) 56f else 24f) * density * margins
+    val marginX: Float get() = if (full) 0f else if (maxText > 0f && width - 2 * sideX > maxText) (width - maxText) / 2 else sideX
     val marginTop: Float get() = if (flow || full) 0f else 28f * density
     /** Room at the foot for the place line. */
     val marginBottom: Float get() = if (flow) 0f else if (full) 34f * density else 40f * density
@@ -119,7 +130,7 @@ object Paginator {
                     val (text, style, indent) = styled(block, spec)
                     val layout = measurer.measure(text, style, constraints = Constraints(maxWidth = (spec.textWidth - indent).toInt().coerceAtLeast(40)), density = Density(spec.density))
                     val marker = block.marker.takeIf { it.isNotEmpty() }?.let { measurer.measure(AnnotatedString(it), style.copy(textIndent = null, textAlign = TextAlign.Start), density = Density(spec.density)) }
-                    val before = if (cur.isEmpty()) 0f else gap * spaceFactor(block.kind)
+                    val before = if (cur.isEmpty()) 0f else gap * spaceFactor(block.kind) * (if (block.kind == ParaKind.BODY) spec.paraGap else 1f)
                     var line = 0
                     var space = before
                     while (line < layout.lineCount) {
@@ -178,9 +189,9 @@ object Paginator {
         val style = TextStyle(
             color = if (p.kind == ParaKind.CAPTION) spec.muted else spec.ink,
             fontSize = (spec.textSize * size).sp,
-            fontWeight = if (heading) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (heading) FontWeight(maxOf(600, spec.weight + 200).coerceAtMost(900)) else FontWeight(spec.weight),
             fontStyle = if (p.kind == ParaKind.CAPTION) FontStyle.Italic else FontStyle.Normal,
-            fontFamily = if (p.kind == ParaKind.PRE) FontFamily.Monospace else if (spec.sans) FontFamily.SansSerif else FontFamily.Serif,
+            fontFamily = if (p.kind == ParaKind.PRE) FontFamily.Monospace else spec.face ?: if (spec.sans) FontFamily.SansSerif else FontFamily.Serif,
             lineHeight = (if (heading) minOf(1.3f, spec.line) else spec.line).em,
             lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
             textAlign = when {
@@ -188,7 +199,11 @@ object Paginator {
                 spec.justify && (p.kind == ParaKind.BODY || p.kind == ParaKind.QUOTE) -> TextAlign.Justify
                 else -> TextAlign.Start
             },
-            textIndent = null,
+            // a paragraph's first line set in, as printed books do; never a heading, a centred line, a list or a quote
+            textIndent = if (spec.indentEm > 0f && p.kind == ParaKind.BODY && !p.center) androidx.compose.ui.text.style.TextIndent(firstLine = (spec.textSize * spec.indentEm).sp) else null,
+            hyphens = if (spec.hyphens && !heading) androidx.compose.ui.text.style.Hyphens.Auto else androidx.compose.ui.text.style.Hyphens.None,
+            lineBreak = if (spec.hyphens && !heading) androidx.compose.ui.text.style.LineBreak.Paragraph else androidx.compose.ui.text.style.LineBreak.Simple,
+            localeList = if (spec.language.isNotBlank()) androidx.compose.ui.text.intl.LocaleList(spec.language) else null,
         )
         val text = AnnotatedString.Builder(p.text).apply {
             for (s in p.styles) {

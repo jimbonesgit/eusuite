@@ -94,9 +94,13 @@ class EveryKindSceneTest {
             draw(host, "kinds-1-library") { BooksApp(store) }
             fun open(b: Shelved, name: String, also: () -> Unit = {}) { draw(host, name) { ReaderScreen(b, store) {} }; also() }
             store.savePlace(harbour.id, 1, 0, 10)
-            open(harbour, "kinds-2-pdf-as-a-book")
-            store.choosePrinted(harbour.id, true); open(harbour, "kinds-3-pdf-own-pages"); store.choosePrinted(harbour.id, false)
-            val kept = store.myPlace(harbour.id)!!; assertTrue("its own pages keep the place in the book: $kept", kept.chapter == 1)
+            // a PDF opens as its own pages (PdfReader.kt); a place an earlier eubooks kept by the text set from it is the same place by the page
+            open(harbour, "kinds-2-pdf-its-pages")
+            val byPage = store.myPlace(harbour.id)!!; assertTrue("kept by the page now: $byPage", com.eumeter.eubooks.core.PdfPlace.isPage(byPage.chapter) && com.eumeter.eubooks.core.PdfPlace.page(byPage.chapter) in 1..3)
+            // as flowing text only when asked for, and the place goes with it
+            val prefs = com.eumeter.eubooks.PdfPrefs.of(host.dataDir)
+            prefs.chooseFlow(harbour.id, true); open(harbour, "kinds-3-pdf-as-flowing-text"); prefs.chooseFlow(harbour.id, false)
+            val kept = store.myPlace(harbour.id)!!; assertTrue("the flowing text keeps the place in the book: $kept", kept.chapter == 1)
             open(shelf.single { it.title == "Old scan" }, "kinds-4-scan"); open(shelf.single { it.kind == BookKind.CBZ }, "kinds-5-comic"); open(shelf.single { it.kind == BookKind.TXT }, "kinds-6-text")
             store.chooseTurn(TurnStyle.SCROLL); open(shelf.single { it.title == "Old scan" }, "kinds-7-scan-scrolled")
             assertTrue(File(data, "read").list()!!.any { it.startsWith(harbour.id) })

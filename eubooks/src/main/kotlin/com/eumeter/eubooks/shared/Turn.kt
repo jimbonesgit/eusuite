@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlinx.coroutines.Job
@@ -63,6 +64,13 @@ class TurnState {
     /** Where the running animation is headed: true = the turn completes. */
     internal var committing = false
     internal var onTurned: (Dir) -> Unit = {}
+    /** Whether there is a page to turn to, laid out and ready; and whether the book itself ends here. */
+    internal var canNext = true
+    internal var canPrev = true
+    internal var atEnd = false
+    internal var atStart = false
+    /** A turn was asked for past the book's end or before its beginning. */
+    internal var onLimit: (Dir) -> Unit = {}
 
     /** 0 = flat (the front page fully shown), 1 = turned. */
     val progress: Float get() = if (dir == null) 0f else ((corner.x - tip.x) / (2 * width)).coerceIn(0f, 1f)
@@ -104,9 +112,20 @@ private fun cornerFor(y: Float, w: Float, h: Float) = when {
  * Turns a page with an animation, as a tap or a key does: the corner lifts a little as it travels.
  * A turn still running finishes first (nothing dropped); this one runs as the state's job, so the
  * next tap or key can finish it in turn.
+ *
+ * THE BOOK'S TWO ENDS ARE HARD (Jim, 2026-12-23: "when on the first page it just endlessly keeps flipping page
+ * backwards"). Until then a tap, a key or the wheel ran the whole turn whether or not there was a page to turn to:
+ * a blank page curled over, and then the same page stood there again, for as long as one pressed. Now a turn that has
+ * no page to go to never starts: at the last page the corner lifts a little and settles back, at the first nothing
+ * moves, and the reader is told once ([TurnState.onLimit]) so it can say "the beginning" or "the end". A page that
+ * exists but is not laid out yet is simply waited for: nothing moves and nothing is said.
  */
 fun TurnState.launchTurn(scope: kotlinx.coroutines.CoroutineScope, d: Dir, style: TurnStyle) {
     finishNow()
+    if (!(if (d == Dir.NEXT) canNext else canPrev)) {
+        if (if (d == Dir.NEXT) atEnd else atStart) { if (d == Dir.NEXT) nudge(scope, style); onLimit(d) }
+        return
+    }
     if (style == TurnStyle.NONE || style == TurnStyle.SCROLL) { onTurned(d); return }
     val o = Offset(width, height * 0.96f)
     corner = o; committing = true
@@ -125,11 +144,39 @@ fun TurnState.launchTurn(scope: kotlinx.coroutines.CoroutineScope, d: Dir, style
     }
 }
 
+/** The last page's corner lifts a little and lies back: there is no page under it to turn to. Never a turn. */
+internal fun TurnState.nudge(scope: kotlinx.coroutines.CoroutineScope, style: TurnStyle) {
+    if (style != TurnStyle.CURL || dir != null) return
+    val o = Offset(width, height * 0.96f)
+    corner = o; committing = false; tip = o; dir = Dir.NEXT
+    job = scope.launch {
+        val a = Animatable(0f)
+        a.animateTo(1f, tween(320, easing = FastOutSlowInEasing)) {
+            val t = sin(PI * value).toFloat()
+            tip = Offset(width - width * LIFT * t, o.y - height * 0.02f * t)
+        }
+        job = null; dir = null
+    }
+}
+
+/** How far the last page's corner can be lifted, as a share of the page's width. */
+internal const val LIFT = 0.07f
+
 /**
  * THE PAGE, turnable. [drawPage] draws a page by its place: 0 the current one,
- * 1 the next, -1 the previous. [onTap], [onPress]/[onPressMove]/[onPressEnd]
- * (a long press, or with a mouse a press on the words: selecting) are the
- * reader's; a drag that is neither turns the page.
+ * 1 the next, -1 the previous.
+ *
+ * WHAT A HAND DOES ON THE PAGE (Jim, 2026-12-23: "one click on a word should never ever highlight"):
+ *  - a CLICK or a TAP is [onTap] and nothing else: the reader turns the page at the edges, shows its bar in the middle,
+ *    opens a highlight or follows a link. It never selects and never highlights;
+ *  - SELECTING IS DELIBERATE. With a mouse: a drag that starts on the book's words ([onWords]) selects
+ *    ([onPress], [onPressMove], [onPressEnd]); a drag that starts in the outer tenth of the page, or off the words, turns
+ *    the page with the curl. A double click is [onDouble] (a word), a third click [onTriple] (the paragraph). With a
+ *    finger: a long press selects a word and a drag from there extends it; every other drag turns the page. A drag that
+ *    starts on a selection's handle ([onGrab]) moves that end;
+ *  - a single click on words waits the moment a double click takes, so the first of two clicks does nothing by itself.
+ *
+ * [rtl]: a book read right to left: the page is turned from its left edge, and everything here is its mirror.
  */
 @Composable
 fun PageTurner(
@@ -140,15 +187,27 @@ fun PageTurner(
     look: PageLook,
     drawPage: DrawScope.(Int) -> Unit,
     onTurned: (Dir) -> Unit,
-    onTap: (Offset) -> Unit,
+    onTap: (Offset, Boolean) -> Unit,
     onPress: (Offset) -> Unit,
     onPressMove: (Offset) -> Unit,
     onPressEnd: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The book ends here: a turn forward (or back) is refused and said, not waited for. */
+    atEnd: Boolean = !canNext,
+    atStart: Boolean = !canPrev,
+    onLimit: (Dir) -> Unit = {},
+    onWords: (Offset) -> Boolean = { false },
+    onDouble: (Offset) -> Unit = {},
+    onTriple: (Offset) -> Unit = {},
+    onGrab: (Offset) -> Boolean = { false },
+    rtl: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val turned by rememberUpdatedState(onTurned)
     state.onTurned = { turned(it) }
+    val limit by rememberUpdatedState(onLimit)
+    state.onLimit = { limit(it) }
+    state.canNext = canNext; state.canPrev = canPrev; state.atEnd = atEnd; state.atStart = atStart
     val next by rememberUpdatedState(canNext)
     val prev by rememberUpdatedState(canPrev)
     val st by rememberUpdatedState(style)
@@ -156,34 +215,64 @@ fun PageTurner(
     val press by rememberUpdatedState(onPress)
     val pressMove by rememberUpdatedState(onPressMove)
     val pressEnd by rememberUpdatedState(onPressEnd)
+    val words by rememberUpdatedState(onWords)
+    val double by rememberUpdatedState(onDouble)
+    val triple by rememberUpdatedState(onTriple)
+    val grab by rememberUpdatedState(onGrab)
+    val mirrored by rememberUpdatedState(rtl)
 
     Canvas(modifier.pointerInput(Unit) {
+        // the clicks of a mouse, counted: where and when the last one ended, and a single click still waiting to act
+        var clicks = 0; var lastUp = 0L; var lastAt = Offset.Zero
+        var waiting: Job? = null
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            waiting?.cancel(); waiting = null
             state.finishNow()
             val w = size.width.toFloat(); val h = size.height.toFloat()
             state.width = w; state.height = h
+            // the page as the curl sees it: a book read right to left is its mirror
+            fun m(o: Offset) = if (mirrored) Offset(w - o.x, o.y) else o
             val mouse = down.type == PointerType.Mouse
-            // with a mouse, a press on the words selects at once; near the page's edges it turns the page
-            val onWords = mouse && down.position.x > w * 0.12f && down.position.x < w * 0.88f
+            val shift = currentEvent.keyboardModifiers.isShiftPressed
             val slop = viewConfiguration.touchSlop
-            // a tap, a drag, or (held without moving) a press
-            val first: String = if (onWords) "press" else withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            val edge = down.position.x < w * 0.10f || down.position.x > w * 0.90f
+            val onText = words(down.position)
+            val handle = grab(down.position)
+            // a tap, a drag, or (a finger held without moving) a press
+            // (an end of what is chosen is taken hold of only once it is moved: a click there is still a click, so a third
+            // click on a word just chosen is the paragraph and not a hold of its end)
+            val first: String = withTimeoutOrNull(if (mouse || handle) Long.MAX_VALUE / 4 else viewConfiguration.longPressTimeoutMillis) {
                 var r: String? = null
                 while (r == null) {
                     val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
                     r = when {
                         c == null || !c.pressed -> "up"
-                        (c.position - down.position).getDistance() > slop -> "drag"
+                        (c.position - down.position).getDistance() > slop -> if (handle) "select" else if (mouse && onText && !edge) "press" else "drag"
                         else -> null
                     }
                 }
                 r
             } ?: "press"
             when (first) {
-                "up" -> tap(down.position)
-                "press" -> {
-                    press(down.position)
+                "up" -> {
+                    if (handle) pressEnd()      // the end was touched and not moved: let go of it; what is chosen stays
+                    if (!mouse) { tap(down.position, false); return@awaitEachGesture }
+                    val now = down.uptimeMillis
+                    clicks = if (now - lastUp <= viewConfiguration.doubleTapTimeoutMillis && (down.position - lastAt).getDistance() < slop * 3) clicks + 1 else 1
+                    lastUp = now; lastAt = down.position
+                    when {
+                        // at the very edge clicks are for turning, one page each however fast: a second one chooses no word there
+                        edge -> tap(down.position, shift)
+                        clicks == 2 -> double(down.position)
+                        clicks >= 3 -> { triple(down.position); clicks = 0 }
+                        // on words a second click may follow (a word is chosen): the single click acts when it has not
+                        onText && !edge && !shift -> waiting = scope.launch { kotlinx.coroutines.delay(viewConfiguration.doubleTapTimeoutMillis); waiting = null; tap(down.position, false) }
+                        else -> tap(down.position, shift)
+                    }
+                }
+                "press", "select" -> {
+                    if (first == "press") press(down.position)
                     while (true) {
                         val ev = awaitPointerEvent()
                         val c = ev.changes.firstOrNull { it.id == down.id } ?: break
@@ -195,12 +284,14 @@ fun PageTurner(
                 "drag" -> {
                     // which way: the first movement says
                     val tracker = VelocityTracker()
-                    tracker.addPosition(down.uptimeMillis, down.position)
+                    tracker.addPosition(down.uptimeMillis, m(down.position))
                     val firstEv = currentEvent.changes.firstOrNull { it.id == down.id }
-                    val dx0 = (firstEv?.position?.x ?: down.position.x) - down.position.x
+                    val dx0 = m(firstEv?.position ?: down.position).x - m(down.position).x
                     val d = if (dx0 < 0) Dir.NEXT else Dir.PREV
                     val allowed = (d == Dir.NEXT && next) || (d == Dir.PREV && prev)
-                    if (allowed) {
+                    // at the last page the corner may be lifted a little and never turned; at the first there is nothing to lift
+                    val lift = !allowed && d == Dir.NEXT && state.atEnd && st == TurnStyle.CURL
+                    if (allowed || lift) {
                         val o = cornerFor(down.position.y, w, h)
                         state.corner = o
                         val start = if (d == Dir.NEXT) o else state.turnedTip(o)
@@ -209,17 +300,26 @@ fun PageTurner(
                     while (true) {
                         val ev = awaitPointerEvent()
                         val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        tracker.addPosition(c.uptimeMillis, c.position)
+                        tracker.addPosition(c.uptimeMillis, m(c.position))
                         if (!c.pressed) break
                         c.consume()
-                        if (!allowed) continue
-                        val delta = c.position - down.position
+                        if (!allowed && !lift) continue
+                        val delta = m(c.position) - m(down.position)
                         val o = state.corner
                         // forward, the corner is under the finger; back, the fold is (the page comes from behind the spine)
                         val raw = if (d == Dir.NEXT) o + delta else state.turnedTip(o) + delta * 2f
-                        state.tip = state.constrain(raw)
+                        state.tip = state.constrain(if (lift) Offset(raw.x.coerceAtLeast(o.x - w * LIFT), o.y + (raw.y - o.y).coerceIn(-h * 0.03f, h * 0.03f)) else raw)
                     }
-                    if (allowed) {
+                    if (lift) {
+                        state.job = scope.launch {
+                            val a = Animatable(state.tip, Offset.VectorConverter)
+                            a.animateTo(state.corner, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f)) { state.tip = value }
+                            state.job = null; state.dir = null
+                        }
+                        limit(d)
+                    } else if (!allowed) {
+                        if (if (d == Dir.NEXT) state.atEnd else state.atStart) limit(d)
+                    } else {
                         val v = tracker.calculateVelocity()
                         val fling = 600f * density
                         val p = state.progress
@@ -252,20 +352,33 @@ fun PageTurner(
         if (d == null) { drawPage(0); return@Canvas }
         val front = if (d == Dir.NEXT) 0 else -1
         val under = if (d == Dir.NEXT) 1 else 0
-        when (style) {
-            TurnStyle.CURL -> drawCurl(front, under, state.corner, state.tip, look, drawPage)
-            TurnStyle.SLIDE -> {
-                val t = state.progress
-                drawPage(under)
-                translate(left = -t * size.width) {
-                    drawPage(front)
-                    // the sliding page's edge casts a little shadow on the one beneath
-                    drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.28f * (1 - t)), Color.Transparent),
-                        startX = size.width, endX = size.width + 18f * density), topLeft = Offset(size.width, 0f),
-                        size = androidx.compose.ui.geometry.Size(18f * density, size.height))
+        // right to left: the whole turn is drawn as its mirror, each page on it the right way round again
+        val flip: DrawScope.(DrawScope.() -> Unit) -> Unit = { block -> if (rtl) withTransform({ scale(-1f, 1f, pivot = Offset(size.width / 2, size.height / 2)) }) { block() } else block() }
+        val page: DrawScope.(Int) -> Unit = { rel -> flip { drawPage(rel) } }
+        flip {
+            when (style) {
+                TurnStyle.CURL -> drawCurl(front, under, state.corner, state.tip, look, page)
+                TurnStyle.SLIDE -> {
+                    val t = state.progress
+                    page(under)
+                    translate(left = -t * size.width) {
+                        page(front)
+                        // the sliding page's edge casts a little shadow on the one beneath
+                        drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.28f * (1 - t)), Color.Transparent),
+                            startX = size.width, endX = size.width + 18f * density), topLeft = Offset(size.width, 0f),
+                            size = androidx.compose.ui.geometry.Size(18f * density, size.height))
+                    }
                 }
+                TurnStyle.FADE -> {
+                    // the page beneath shows through the one leaving, with nothing moving
+                    val t = state.progress.coerceIn(0f, 1f)
+                    page(under)
+                    drawIntoCanvas { it.saveLayer(Rect(0f, 0f, size.width, size.height), Paint().apply { alpha = 1f - t }) }
+                    page(front)
+                    drawIntoCanvas { it.restore() }
+                }
+                else -> page(if (state.progress > 0.5f) under else front)
             }
-            else -> drawPage(if (state.progress > 0.5f) under else front)
         }
     }
 }

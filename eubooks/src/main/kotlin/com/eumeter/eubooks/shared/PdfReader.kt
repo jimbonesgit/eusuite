@@ -1,0 +1,617 @@
+package com.eumeter.eubooks
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.eumeter.eubooks.core.Anchor
+import com.eumeter.eubooks.core.Annotation
+import com.eumeter.eubooks.core.Book
+import com.eumeter.eubooks.core.BookException
+import com.eumeter.eubooks.core.BookFiles
+import com.eumeter.eubooks.core.BookFind
+import com.eumeter.eubooks.core.BookKind
+import com.eumeter.eubooks.core.Epub
+import com.eumeter.eubooks.core.Fold
+import com.eumeter.eubooks.core.Kind
+import com.eumeter.eubooks.core.PageText
+import com.eumeter.eubooks.core.PdfBox
+import com.eumeter.eubooks.core.PdfPlace
+import com.eumeter.eubooks.core.Placement
+import com.eumeter.look.EuChip
+import com.eumeter.look.EuIconAction
+import com.eumeter.look.EuIcons
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSwitchRow
+import com.eumeter.look.EuThemeRow
+import com.eumeter.look.EuTopBar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+
+/**
+ * A PDF READ AS ITS PAGES (docs/EUBOOKS.md, "A PDF is its pages"). The page is the author's, drawn from the file;
+ * the words under it can still be chosen, copied, highlighted, noted and found, and the PDF's own contents, links
+ * and page numbers lead where they say. Places, bookmarks and highlights are kept by the page (core [PdfPlace]),
+ * in the same rows as any book's, so they go between devices as any book's do.
+ *
+ * The text eubooks sets from a PDF (core PdfBook) is no longer what is opened: it is offered as "Read as flowing
+ * text", marked as a rough setting, with the pages one tap away. What an earlier eubooks kept by that text (a
+ * place, highlights, what a Kindle import placed) is found again on the pages by the printed page and the words.
+ */
+
+/** The PDF a book on the shelf is shown from: the file itself, or the one inside a Kindle file; null when it is no PDF. */
+internal fun pdfOf(b: Shelved): File? {
+    b.pdf?.takeIf { it.isFile }?.let { return it }
+    // not read yet (just added): the file says what it is, and its pages need no making ready
+    if (b.read == null && b.trouble == null) return b.file.takeIf { runCatching { BookFiles.kind(it) == BookKind.PDF }.getOrDefault(false) }
+    return null
+}
+
+/** Between the pages and the flowing text of one PDF: the place kept by the page is the same place in the text. */
+internal object PdfFlow {
+    /** Before the flowing text opens: this device's place, when it was kept by the page, is written as the text's. */
+    fun arrive(store: Store, id: String, set: Book) {
+        val mine = store.myPlace(id) ?: return
+        if (!PdfPlace.isPage(mine.chapter)) return
+        val n = PdfPlace.page(mine.chapter) + 1
+        val m = set.pages.firstOrNull { it.label == "$n" } ?: set.pages.lastOrNull { (it.label.toIntOrNull() ?: Int.MAX_VALUE) <= n } ?: return
+        store.savePlace(id, m.chapter, m.offset, mine.percent)
+    }
+
+    /** A place in the text eubooks set from the PDF → the page it was printed on; null when the text does not say. */
+    fun page(set: Book?, chapter: Int, offset: Int): Int? =
+        set?.pages?.lastOrNull { it.chapter < chapter || it.chapter == chapter && it.offset <= offset }?.label?.toIntOrNull()?.minus(1)
+}
+
+/** Said over the flowing text of a PDF, until put away: what it is, and the way back. */
+@Composable
+internal fun FlowingNote(modifier: Modifier = Modifier, onPages: () -> Unit) {
+    var shown by remember { mutableStateOf(true) }
+    if (shown) EuChip("Flowing text, roughly set from the PDF: lines and layout may be wrong", onDismiss = { shown = false }, modifier = modifier.padding(12.dp),
+        action = "The pages", onAction = onPages, lines = 2)
+}
+
+/**
+ * Said over an EPUB whose pages are fixed designs with words laid on them (a picture book, a textbook page): eubooks
+ * draws such a page only when it is one picture (a comic); otherwise its words and pictures are shown in order.
+ */
+@Composable
+internal fun FixedPagesNote(modifier: Modifier = Modifier) {
+    var shown by remember { mutableStateOf(true) }
+    if (shown) EuChip("This book's pages are fixed designs. eubooks can't draw them as designed yet: their words and pictures are shown in order", onDismiss = { shown = false }, modifier = modifier.padding(12.dp), lines = 2)
+}
+
+private class OpenPdf(val doc: PdfDoc, val base: Book?, val start: Int, val mine: Place?)
+
+/** A highlight, note or bookmark where it is on the pages. [range]: its words in that page's text; null for a bookmark. */
+internal class OnPage(val note: Annotation, val page: Int, val range: IntRange?)
+
+@Composable
+internal fun PdfReading(shelved: Shelved, file: File, store: Store, prefs: PdfPrefs, at: Pair<Int, Int>?, onNotes: Boolean, onAbout: () -> Unit, close: () -> Unit) {
+    val host = LocalHost.current
+    var opened by remember { mutableStateOf<OpenPdf?>(null) }
+    var failed by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(shelved.id, file) {
+        failed = null; opened = null
+        runCatching { withContext(Dispatchers.IO) {
+            val doc = PdfDoc(host.pdf!!.open(file), shelved.id, host)
+            try {
+                if (doc.count == 0) throw BookException("This PDF has no pages.")
+                doc.begin()
+                val mine = store.myPlace(shelved.id)
+                // what an earlier eubooks kept by the text it set from the PDF needs that text to be found on the pages
+                val old = at?.let { !PdfPlace.isPage(it.first) } ?: (mine != null && !PdfPlace.isPage(mine.chapter)) || store.notes(shelved.id).any { it.anchor?.let { a -> !PdfPlace.isPage(a.chapter) && a.chapter >= 0 } == true }
+                val base: Book? = if (old) shelved.read?.takeIf { it.isFile && it != file }?.let { f -> runCatching { Epub.open(f).also { it.pages } }.getOrNull() } else null
+                val start = when {
+                    at != null -> if (PdfPlace.isPage(at.first)) PdfPlace.page(at.first) else PdfFlow.page(base, at.first, at.second) ?: 0
+                    mine == null -> 0
+                    PdfPlace.isPage(mine.chapter) -> PdfPlace.page(mine.chapter)
+                    else -> PdfFlow.page(base, mine.chapter, mine.offset) ?: (mine.percent.toLong() * (doc.count - 1) / 100).toInt()
+                }
+                OpenPdf(doc, base, start.coerceIn(0, doc.count - 1), mine)
+            } catch (e: Throwable) { doc.close(); throw e }
+        } }.onSuccess { opened = it }.onFailure { failed = (it as? BookException)?.message ?: "This PDF couldn't be opened." }
+    }
+    DisposableEffect(opened) { val o = opened; onDispose { o?.doc?.close(); runCatching { o?.base?.close() } } }
+    if (opened == null) host.Back(true, close)
+    val o = opened
+    when {
+        failed != null -> Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                SelectionContainer { Text(failed!!, color = MaterialTheme.colorScheme.onBackground) }
+                Spacer(Modifier.height(12.dp)); FilledTonalButton(onClick = close) { Text("Back to the library") }
+            }
+        }
+        o == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+        else -> androidx.compose.runtime.key(o) { PdfBook(o, shelved, store, prefs, at, onNotes, onAbout, close) }
+    }
+}
+
+@Composable
+private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs, at: Pair<Int, Int>?, onNotes: Boolean, onAbout: () -> Unit, close: () -> Unit) {
+    val host = LocalHost.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current.density
+    val colors = MaterialTheme.colorScheme
+    val doc = o.doc; val id = shelved.id
+    val state = remember { PdfViewState(doc, density, host.pointer).apply { layout = prefs.layout; crop = prefs.crop; turn = prefs.turn(id); coverAlone = prefs.coverAlone(id); page = leafOf(o.start).first } }
+    // a choice changed in the View list: the same page stays open
+    LaunchedEffect(prefs.layout, prefs.crop, prefs.turn(id), prefs.coverAlone(id)) {
+        val here = state.current
+        state.layout = prefs.layout; state.crop = prefs.crop; state.turn = prefs.turn(id); state.coverAlone = prefs.coverAlone(id)
+        if (state.paged || state.page != here) { state.zoom = if (state.paged) state.zoom.coerceAtLeast(1f) else state.zoom; state.goTo(here) } else state.settle()
+    }
+    LaunchedEffect(Unit) { doc.about() }
+
+    var notes by remember { mutableStateOf(store.notes(id)) }
+    LaunchedEffect(store.notesVersion) { notes = withContext(Dispatchers.IO) { store.notes(id) } }
+    var placed by remember { mutableStateOf<Map<String, OnPage>>(emptyMap()) }
+    LaunchedEffect(notes) { placed = withContext(Dispatchers.Default) { place(doc, o.base, notes) { placed = it } } }
+
+    var chrome by remember { mutableStateOf(true) }
+    var pinned by remember { mutableStateOf(false) }
+    var stir by remember { mutableStateOf(0) }
+    var overBars by remember { mutableStateOf(false) }
+    LaunchedEffect(chrome, pinned, stir) { if (chrome && !pinned) { delay(if (stir == 0) 3500 else 2600); if (!overBars) chrome = false } }
+    var sheet by remember { mutableStateOf(if (onNotes) "notes" else null) }   // "contents" | "notes" | "view" | "find" | "goto"
+    var selPage by remember { mutableStateOf(-1) }
+    var selAnchor by remember { mutableStateOf<IntRange?>(null) }
+    var selection by remember { mutableStateOf<IntRange?>(null) }
+    var dragging by remember { mutableStateOf(false) }
+    var active by remember { mutableStateOf<Annotation?>(null) }
+    var noteFor by remember { mutableStateOf<Annotation?>(null) }
+    var meaning by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var words by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<BookFind.Hit?>(null) }
+    var limit by remember { mutableStateOf<Dir?>(null) }
+    LaunchedEffect(limit) { if (limit != null) { delay(2200); limit = null } }
+    var other by remember { mutableStateOf(store.otherPlace(id)?.takeIf { p -> pageOf(o, p) != o.start }) }
+    var cameFrom by remember { mutableStateOf(o.mine?.takeIf { at != null }?.let { pageOf(o, it) }?.takeIf { it != o.start }) }
+    var turnsSince by remember { mutableStateOf(0) }
+    // opened only to look at one place (a highlight found from the library): closed again without reading on, the place in the book stays what it was
+    var looking by remember { mutableStateOf(at != null && o.mine != null) }
+    val onClose = { if (looking && o.mine != null) store.savePlace(id, o.mine.chapter, o.mine.offset, o.mine.percent); close() }
+    val finder = remember { BookFind(List(doc.count) { i -> { doc.wordsNow(i) } }) }
+    val focus = remember { FocusRequester() }
+
+    // the words and links of the pages in the window, read as they come into it
+    var layers by remember { mutableStateOf(0) }
+    val inWindow = state.sheets().map { it.page }
+    LaunchedEffect(inWindow) { for (p in inWindow) { doc.text(p); doc.links(p); layers++ } }
+
+    // the place is kept as the person reads: by the page
+    val current = state.current
+    LaunchedEffect(current) {
+        if (looking && current == o.start) return@LaunchedEffect
+        if (current != o.start) { looking = false; if (cameFrom != null && ++turnsSince >= 6) cameFrom = null }
+        withContext(Dispatchers.IO) { store.savePlace(id, PdfPlace.chapter(current), 0, PdfPlace.percent(current, doc.count)) }
+    }
+    LaunchedEffect(current) { selection = null; active = null }
+
+    fun jump(page: Int, top: Float? = null, keep: Boolean = true) {
+        if (keep) { if (cameFrom == null) cameFrom = state.current; turnsSince = 0; looking = false } else cameFrom = null
+        state.goTo(page, top); selection = null; active = null; sheet = null
+    }
+    fun bookmarkHere(): Annotation? = placed.values.lastOrNull { it.note.kind == Kind.BOOKMARK && it.page == state.current }?.note
+    fun toggleBookmark() {
+        val had = bookmarkHere()
+        if (had != null) { store.write(had.copy(deleted = true)); notes = notes.filter { it.uid != had.uid }; return }
+        val p = state.current
+        val a = Annotation(uid = UUID.randomUUID().toString(), book = id, kind = Kind.BOOKMARK, anchor = Anchor("", chapter = PdfPlace.chapter(p), start = 0, end = 0), placement = Placement.PLACED,
+            quote = doc.textIfRead(p)?.text?.take(90)?.replace('\n', ' ')?.replace('\t', ' ')?.trim().orEmpty().ifEmpty { "Page ${doc.label(p)}" }, source = "eubooks")
+        store.write(a); notes = notes + a
+    }
+
+    // what lies over a page's words: its highlights, a place found, the words being chosen
+    val dark = prefs.paper == PdfPaper.DARK
+    val marksMade = remember(placed, selection, selPage, found, words, layers, dark) { HashMap<Int, List<PageMarkBox>>() }
+    val marks: (Int) -> List<PageMarkBox> = { p ->
+        marksMade[p] ?: run {
+            val t = doc.textIfRead(p)
+            if (t == null) emptyList() else {
+                val out = ArrayList<PageMarkBox>()
+                for (x in placed.values) if (x.page == p && x.range != null && x.note.kind == Kind.HIGHLIGHT) {
+                    val c = Color(Mark.of(x.note.colour).argb).copy(alpha = if (dark) 0.40f else 0.62f)
+                    for (b in t.rects(x.range.first, x.range.last + 1)) out += PageMarkBox(b, c)
+                }
+                found?.let { f -> if (words.isNotBlank()) for (r in t.find(words)) { val c = colors.primary.copy(alpha = if (f.chapter == p && r.first == f.start) 0.60f else 0.30f); for (b in t.rects(r.first, r.last + 1)) out += PageMarkBox(b, c) } }
+                selection?.takeIf { selPage == p }?.let { s -> for (b in t.rects(s.first, s.last + 1)) out += PageMarkBox(b, colors.primary.copy(alpha = 0.38f)) }
+                out.also { marksMade[p] = it }
+            }
+        }
+    }
+
+    fun go(d: Dir) {
+        val style = if (prefs.pageTurn(store) == TurnStyle.SCROLL) TurnStyle.SLIDE else prefs.pageTurn(store)
+        when {
+            state.flat -> state.turner.launchTurn(scope, d, style)
+            state.paged -> if (!state.turnLeaf(d)) limit = d
+            else -> if (!state.scrollBy(0f, (if (d == Dir.NEXT) 1 else -1) * state.view.height * 0.9f)) limit = d
+        }
+    }
+    fun indexAt(p: Offset, nearest: Boolean, onPage: Int = -1): Pair<Sheet, Int>? {
+        val s = (if (onPage >= 0) state.sheets().firstOrNull { it.page == onPage } else state.sheetAt(p)) ?: return null
+        val q = s.toPage(p)
+        return doc.textIfRead(s.page)?.indexAt(q.x, q.y, nearest)?.let { s to it }
+    }
+    fun chosenWords(): String? = selection?.let { r -> doc.textIfRead(selPage)?.text?.let { t -> t.substring(r.first.coerceIn(0, t.length), (r.last + 1).coerceIn(0, t.length)) } }?.takeIf { it.isNotBlank() }
+    fun highlightChosen(m: Mark, note: Boolean = false) {
+        val r = selection ?: return; val t = doc.textIfRead(selPage)?.text ?: return
+        val s = r.first.coerceIn(0, t.length); val e = (r.last + 1).coerceIn(s, t.length)
+        if (t.substring(s, e).isBlank()) { selection = null; return }
+        val a = Annotation(uid = UUID.randomUUID().toString(), book = id, kind = Kind.HIGHLIGHT, anchor = Anchor.of(PdfPlace.chapter(selPage), t, s, e), placement = Placement.PLACED,
+            quote = t.substring(s, e), colour = m.key, source = "eubooks")
+        store.write(a); store.chooseMark(m); notes = notes + a; selection = null
+        if (note) noteFor = a
+    }
+    fun lookUp(w: String) {
+        val word = w.replace('\n', ' ').trim().take(80); selection = null
+        scope.launch { withContext(Dispatchers.IO) { runCatching { host.lookUp(word) }.getOrDefault("The dictionary could not be asked.") }?.let { meaning = word to it } }
+    }
+
+    fun closer(p: Offset) {
+        val s = state.sheetAt(p) ?: return
+        val q = s.toPage(p)
+        state.zoomToBlock(s, doc.textIfRead(s.page)?.blockAt(q.x, q.y), p); chrome = false; pinned = false
+    }
+    // a finger's second tap in the page's middle, soon after the first: a double tap (the fitted page's turner tells only taps)
+    val lastTap = remember { longArrayOf(0L) }; var lastTapAt by remember { mutableStateOf(Offset.Zero) }
+    val hands = PdfHands(
+        tap = fun(p: Offset) {
+            if (selection != null || active != null) { selection = null; active = null; return }
+            val now = System.nanoTime()
+            if (!host.pointer && state.flat && now - lastTap[0] < 300_000_000L && (p - lastTapAt).getDistance() < 40 * density) { lastTap[0] = 0L; closer(p); return }
+            lastTap[0] = 0L
+            state.sheetAt(p)?.let { s ->
+                val q = s.toPage(p)
+                doc.linksIfRead(s.page)?.firstOrNull { PdfBox(it.x, it.y, it.w, it.h).holds(q.x, q.y) }?.let { l ->
+                    if (l.uri != null) { if (l.uri!!.startsWith("http://") || l.uri!!.startsWith("https://") || l.uri!!.startsWith("mailto:")) host.openOutside(l.uri!!) } else jump(l.page, l.top)
+                    return
+                }
+                doc.textIfRead(s.page)?.indexAt(q.x, q.y)?.let { i -> placed.values.lastOrNull { it.page == s.page && it.range != null && i in it.range && it.note.kind == Kind.HIGHLIGHT }?.let { active = it.note; chrome = false; return } }
+            }
+            val edge = if (host.pointer) 0.2f else 0.25f
+            when {
+                state.paged && p.x < state.view.width * edge -> go(Dir.PREV)
+                state.paged && p.x > state.view.width * (1 - edge) -> go(Dir.NEXT)
+                else -> { lastTap[0] = now; lastTapAt = p; if (chrome) { chrome = false; pinned = false } else { chrome = true; pinned = true; stir++ } }
+            }
+        },
+        words = { p -> indexAt(p, false) != null },
+        press = fun(p: Offset) {
+            val (s, i) = indexAt(p, false) ?: return
+            // a mouse chooses letter by letter, a finger word by word
+            val w = if (host.pointer) i..i else doc.textIfRead(s.page)?.wordAt(i) ?: (i..i)
+            selPage = s.page; selAnchor = w; selection = w; active = null; chrome = false; pinned = false; dragging = true
+        },
+        pressMove = fun(p: Offset) {
+            val a = selAnchor ?: return
+            val (s, i) = indexAt(p, true, selPage) ?: return
+            val w = if (host.pointer) i..i else doc.textIfRead(s.page)?.wordAt(i) ?: (i..i)
+            selection = minOf(a.first, w.first)..maxOf(a.last, w.last)
+        },
+        pressEnd = { dragging = false; selAnchor = null; if (chosenWords() == null) selection = null },
+        double = { p -> closer(p) },
+        limit = { d -> limit = d; chrome = false },
+        stir = { p -> overBars = p.y < 72 * density || p.y > state.view.height - 150 * density; if (selection == null && active == null) { if (!chrome) pinned = false; chrome = true; stir++ } },
+    )
+
+    host.Back(true, onClose)
+    host.Back(cameFrom != null) { cameFrom?.let { jump(it, keep = false) } }
+    host.Back(state.zoom > 1.05f && state.paged) { state.zoom = 1f; state.pan = Offset.Zero; state.settle() }
+    host.Back(selection != null || active != null) { selection = null; active = null }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+
+    Box(host.pageEdges(Modifier.fillMaxSize()).background(colors.background).focusRequester(focus).focusable().onPreviewKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown || sheet != null || noteFor != null || meaning != null) return@onPreviewKeyEvent false
+        val mid = Offset(state.view.width / 2f, state.view.height / 2f)
+        val ctrl = e.isCtrlPressed || e.isMetaPressed
+        when {
+            ctrl && e.key == Key.F -> { sheet = "find"; true }
+            ctrl && e.key == Key.G -> { sheet = "goto"; true }
+            ctrl && (e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd) -> { state.zoomAt(state.zoom * 1.25f, mid); true }
+            ctrl && (e.key == Key.Minus || e.key == Key.NumPadSubtract) -> { state.zoomAt(state.zoom / 1.25f, mid); true }
+            ctrl && (e.key == Key.Zero || e.key == Key.NumPad0) -> { state.zoom = 1f; state.pan = Offset.Zero; state.settle(); true }
+            ctrl -> false
+            e.key == Key.DirectionRight || e.key == Key.PageDown || e.key == Key.Spacebar -> { if (state.paged && !state.flat && state.scrollBy(0f, state.view.height * 0.9f)) Unit else go(Dir.NEXT); true }
+            e.key == Key.DirectionLeft || e.key == Key.PageUp -> { if (state.paged && !state.flat && state.scrollBy(0f, -state.view.height * 0.9f)) Unit else go(Dir.PREV); true }
+            e.key == Key.DirectionDown -> { if (state.flat) go(Dir.NEXT) else if (!state.scrollBy(0f, 70 * density) && state.paged) go(Dir.NEXT); true }
+            e.key == Key.DirectionUp -> { if (state.flat) go(Dir.PREV) else if (!state.scrollBy(0f, -70 * density) && state.paged) go(Dir.PREV); true }
+            e.key == Key.MoveHome -> { jump(0); true }
+            e.key == Key.MoveEnd -> { jump(doc.count - 1); true }
+            else -> false
+        }
+    }) {
+        PdfSurface(state, prefs.pageTurn(store), prefs.paper, colors.background, marks, hands)
+
+        // another device's place, shown plainly; the person chooses (docs/EUBOOKS.md §5½)
+        other?.let { p ->
+            Surface(Modifier.align(Alignment.TopCenter).padding(12.dp), shape = MaterialTheme.shapes.medium, tonalElevation = 3.dp) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${p.deviceName.ifBlank { "Another device" }}: p. ${doc.label(pageOf(o, p))}", color = colors.onSurface)
+                    Spacer(Modifier.width(12.dp))
+                    TextButton(onClick = { other = null; jump(pageOf(o, p)) }) { Text("Go there") }
+                    TextButton(onClick = { other = null }) { Text("Stay") }
+                }
+            }
+        }
+
+        limit?.let { d -> EuChip(if (d == Dir.NEXT) "This is the last page" else "This is the first page", onDismiss = { limit = null }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) }
+        if (!chrome && active == null && selection == null && limit == null) cameFrom?.let { p ->
+            EuChip("Back to p. ${doc.label(p)}", onDismiss = { cameFrom = null }, onText = { jump(p, keep = false) }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
+        }
+
+        androidx.compose.animation.AnimatedVisibility(chrome, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+            PdfBars(doc, shelved.title, state, marked = bookmarkHere() != null, onMark = { toggleBookmark() }, onClose = onClose,
+                onSheet = { sheet = it; chrome = false; pinned = false }, onAbout = { if (looking && o.mine != null) store.savePlace(id, o.mine.chapter, o.mine.offset, o.mine.percent); onAbout() },
+                onPage = { jump(it) })
+        }
+
+        val chosen = if (dragging) null else chosenWords()
+        if (chosen != null && active == null) SelectionBar(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), last = store.lastMark,
+            onHighlight = { m -> highlightChosen(m) }, onNote = { highlightChosen(store.lastMark, note = true) },
+            onCopy = { host.copy(chosen); selection = null }, onLookUp = { lookUp(chosen) },
+            onSearch = { words = chosen.replace('\n', ' ').trim().take(80); selection = null; sheet = "find" })
+        active?.let { a ->
+            HighlightBar(a, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                onColour = { m -> val n = a.copy(colour = m.key); store.write(n); store.chooseMark(m); notes = notes.map { if (it.uid == n.uid) n else it }; active = n },
+                onNote = { noteFor = a },
+                onCopy = { host.copy(a.anchor?.exact?.ifBlank { null } ?: a.quote); active = null },
+                onRemove = { store.write(a.copy(deleted = true)); notes = notes.filter { it.uid != a.uid }; active = null })
+        }
+    }
+
+    meaning?.let { (w, text) ->
+        AlertDialog(onDismissRequest = { meaning = null }, title = { Text(w) },
+            text = { SelectionContainer { Text(text, Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) } },
+            confirmButton = { TextButton(onClick = { meaning = null }) { Text("Close") } })
+    }
+    noteFor?.let { a ->
+        var text by remember(a.uid) { mutableStateOf(a.note) }
+        AlertDialog(onDismissRequest = { noteFor = null }, title = { Text("Note") },
+            text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 3) },
+            confirmButton = { FilledTonalButton(onClick = { val n = a.copy(note = text.trim()); store.write(n); notes = notes.map { if (it.uid == n.uid) n else it }; if (active?.uid == n.uid) active = n; noteFor = null }) { Text("Keep") } },
+            dismissButton = { TextButton(onClick = { noteFor = null }) { Text("Cancel") } })
+    }
+
+    when (sheet) {
+        "contents" -> ListSheet("Contents", onClose = { sheet = null }) {
+            val toc = doc.outline.orEmpty()
+            items(toc) { t ->
+                Row(Modifier.fillMaxWidth().clickable { jump(t.page, t.y) }.padding(start = (16 + 18 * t.depth).dp, end = 16.dp, top = 12.dp, bottom = 12.dp)) {
+                    Text(t.title, Modifier.weight(1f), color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.width(12.dp)); Text(doc.label(t.page), color = colors.onSurfaceVariant)
+                }
+            }
+            if (toc.isEmpty()) item { Text(if (doc.outline == null) "Reading the contents." else "This PDF has no list of contents. The line at the foot of the page goes through it, and its number there takes a page to go to.", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
+        }
+        "notes" -> ListSheet("Highlights, notes and bookmarks", onClose = { sheet = null }) {
+            val list = notes.sortedWith(compareBy({ placed[it.uid]?.page ?: Int.MAX_VALUE }, { placed[it.uid]?.range?.first ?: 0 }))
+            if (list.isEmpty()) item { Text(if (doc.scan == true) "This PDF holds pictures of its pages and no words, so there is nothing to highlight. A page can be bookmarked from the bar." else (if (host.pointer) "Drag over words to choose them" else "Hold a word to choose it") + ", then Highlight. A bookmark is in the bar.", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
+            items(list, key = { it.uid }) { a ->
+                val on = placed[a.uid]; val mark = a.kind == Kind.BOOKMARK
+                Row(Modifier.fillMaxWidth().clickable(enabled = on != null) { on?.let { jump(it.page); if (!mark) active = a } }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    if (mark) Icon(BookGlyphs.Bookmarked, "Bookmark", Modifier.padding(top = 3.dp).size(16.dp), tint = colors.onSurfaceVariant)
+                    else Box(Modifier.padding(top = 6.dp).size(10.dp).background(Color(Mark.of(a.colour).argb), CircleShape))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        if (on != null) Text((if (mark) "Bookmark · " else "") + "p. ${doc.label(on.page)}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                        Text(a.anchor?.exact?.ifBlank { null } ?: a.quote, color = colors.onSurface, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        if (a.note.isNotBlank()) Text(a.note, color = colors.primary, style = MaterialTheme.typography.bodyMedium)
+                        if (on == null) Text("Not found on this PDF's pages", color = colors.error, style = MaterialTheme.typography.labelSmall)
+                        else if (a.placement == Placement.CHECK) Text("Placed, to check", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (on == null) EuIconAction(EuIcons.Delete, "Remove", onClick = { store.write(a.copy(deleted = true)); notes = notes.filter { it.uid != a.uid } }, tint = colors.error)
+                }
+            }
+        }
+        "view" -> ListSheet("How it looks", onClose = { sheet = null }) {
+            item { PdfViewRows(doc, id, state, store, prefs, onFlow = { sheet = null; prefs.chooseFlow(id, true) }) }
+        }
+        "find" -> if (doc.scan == true) ListSheet("Find in this book", onClose = { sheet = null }) {
+            item { Text("This PDF holds pictures of its pages and no words (a scan). Its pages can be read, bookmarked and looked at closely; there is nothing in it to search, choose or highlight.", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
+        } else FindSheet(finder, words, { words = it }, place = { h -> listOfNotNull(doc.outline?.lastOrNull { it.page <= h.chapter }?.title?.ifBlank { null }, "p. ${doc.label(h.chapter)}").joinToString(" · ") }, onClose = { sheet = null }) { h -> jump(h.chapter); found = h }
+        "goto" -> {
+            var said by remember { mutableStateOf("") }
+            var none by remember { mutableStateOf(false) }
+            val go = { val p = doc.pageNamed(said); if (p == null) none = true else jump(p) }
+            AlertDialog(onDismissRequest = { sheet = null }, title = { Text("Go to page") },
+                text = { Column {
+                    OutlinedTextField(said, { said = it; none = false }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(doc.label(state.current)) },
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { go() }), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done))
+                    Text(if (none) "This PDF has no page “${said.trim()}”." else if (doc.labels != null) "A page's own number (${doc.label(0)} to ${doc.label(doc.count - 1)}), or its count from 1 to ${doc.count}." else "1 to ${doc.count}.",
+                        Modifier.padding(top = 8.dp), color = if (none) colors.error else colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                } },
+                confirmButton = { FilledTonalButton(onClick = go) { Text("Go") } }, dismissButton = { TextButton(onClick = { sheet = null }) { Text("Cancel") } })
+        }
+    }
+}
+
+/** The page another device's place, or an older row of this one's, means. */
+private fun pageOf(o: OpenPdf, p: Place): Int =
+    (if (PdfPlace.isPage(p.chapter)) PdfPlace.page(p.chapter) else PdfFlow.page(o.base, p.chapter, p.offset) ?: (p.percent.toLong() * (o.doc.count - 1) / 100).toInt()).coerceIn(0, o.doc.count - 1)
+
+/**
+ * EVERY HIGHLIGHT, NOTE AND BOOKMARK ON ITS PAGE. One made on the pages says its page and is looked for there (and
+ * on the pages beside it: another device reads the PDF with another library). One from before, or from the PDF's
+ * flowing text, or placed by a Kindle import, says a place in the text eubooks set from the PDF: the printed page
+ * it fell on is tried first, then, for words long enough to be told apart, every page. What is not found is kept and
+ * listed as not found; nothing is rewritten. [soon] is given what is known after the quick part.
+ */
+private suspend fun place(doc: PdfDoc, base: Book?, notes: List<Annotation>, soon: (Map<String, OnPage>) -> Unit): Map<String, OnPage> {
+    val out = HashMap<String, OnPage>(); val far = ArrayList<Annotation>()
+    suspend fun near(a: Annotation, exact: String, start: Int, page: Int, reach: Int): Boolean {
+        for (d in listOf(0) + (1..reach).flatMap { listOf(it, -it) }) {
+            val p = page + d
+            if (p !in 0 until doc.count) continue
+            doc.text(p).locate(exact, if (d == 0) start else -1)?.let { out[a.uid] = OnPage(a, p, it); return true }
+        }
+        return false
+    }
+    for (a in notes) {
+        val an = a.anchor ?: continue
+        val exact = an.exact.ifBlank { if (a.kind == Kind.BOOKMARK) "" else a.quote }
+        if (PdfPlace.isPage(an.chapter)) {
+            val p = PdfPlace.page(an.chapter).coerceIn(0, doc.count - 1)
+            if (a.kind == Kind.BOOKMARK || exact.isBlank()) out[a.uid] = OnPage(a, p, null) else if (!near(a, exact, an.start, p, 1)) far += a
+        } else {
+            val p = if (an.chapter >= 0) PdfFlow.page(base, an.chapter, an.start) else null
+            when {
+                a.kind == Kind.BOOKMARK || exact.isBlank() -> if (p != null) out[a.uid] = OnPage(a, p.coerceIn(0, doc.count - 1), null)
+                a.placement == Placement.UNPLACED && an.chapter < 0 -> far += a
+                p == null || !near(a, exact, -1, p.coerceIn(0, doc.count - 1), 2) -> far += a
+            }
+        }
+    }
+    if (far.isEmpty()) return out
+    soon(HashMap(out))
+    // through the whole PDF, once, for those still to be found
+    val want = far.mapNotNull { a -> Fold.key((a.anchor?.exact?.ifBlank { null } ?: a.quote)).takeIf { it.length >= 12 }?.let { a to it } }.toMutableList()
+    if (want.isEmpty() || doc.count > 4000) return out
+    for (p in 0 until doc.count) {
+        if (want.isEmpty()) break
+        val folded = Fold.key(withContext(Dispatchers.IO) { doc.wordsNow(p) })
+        val it = want.iterator()
+        while (it.hasNext()) { val (a, k) = it.next(); if (k in folded) { doc.text(p).locate(a.anchor?.exact?.ifBlank { null } ?: a.quote)?.let { r -> out[a.uid] = OnPage(a, p, r); it.remove() } } }
+    }
+    return out
+}
+
+/** The reader's bar over a PDF: as a book's (Reader.kt), with the page where a book has its share read. */
+@Composable
+private fun PdfBars(doc: PdfDoc, title: String, state: PdfViewState, marked: Boolean, onMark: () -> Unit, onClose: () -> Unit, onSheet: (String) -> Unit, onAbout: () -> Unit, onPage: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val host = LocalHost.current
+    val tip: com.eumeter.look.EuTooltip? = if (host.pointer) com.eumeter.look.EuMouseTooltip else null
+    val here = state.current
+    doc.arrived
+    val chapter = doc.outline?.lastOrNull { it.page <= here }?.title?.ifBlank { null }
+    Column(Modifier.fillMaxSize()) {
+        Surface(color = colors.surface, tonalElevation = 2.dp) {
+            EuTopBar(title, onBack = onClose, divider = false, sub = chapter) {
+                EuIconAction(EuIcons.Search, "Find in this book", onClick = { onSheet("find") }, tooltip = tip)
+                EuIconAction(if (marked) BookGlyphs.Bookmarked else BookGlyphs.Bookmark, if (marked) "Remove the bookmark" else "Bookmark this page", onClick = onMark, tooltip = tip)
+                var more by remember { mutableStateOf(false) }
+                Box {
+                    EuIconAction(EuIcons.More, "More", onClick = { more = true }, tooltip = tip)
+                    androidx.compose.material3.DropdownMenu(more, { more = false }) {
+                        com.eumeter.look.EuMenuItem(text = { EuLabel("Go to page") }, onClick = { more = false; onSheet("goto") })
+                        com.eumeter.look.EuMenuItem(text = { EuLabel("About this book") }, onClick = { more = false; onAbout() })
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Surface(color = colors.surface, tonalElevation = 2.dp) {
+            var at by remember(here) { mutableStateOf(here.toFloat()) }
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                val shown = at.toInt().coerceIn(0, doc.count - 1)
+                Text(if (doc.labels != null) "Page ${doc.label(shown)} · ${shown + 1} of ${doc.count}" else "Page ${shown + 1} of ${doc.count}",
+                    Modifier.padding(top = 6.dp).clickable { onSheet("goto") }, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Slider(at, { at = it }, Modifier.weight(1f), valueRange = 0f..(doc.count - 1).coerceAtLeast(1).toFloat(), onValueChangeFinished = { onPage(at.toInt()) },
+                        colors = androidx.compose.material3.SliderDefaults.colors(inactiveTrackColor = colors.onSurface.copy(alpha = 0.22f)))
+                    Spacer(Modifier.width(12.dp))
+                    Text("${com.eumeter.eubooks.core.PdfPlace.percent(shown, doc.count)}%", color = colors.onSurfaceVariant)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(onClick = { onSheet("contents") }) { EuLabel("Contents") }
+                    TextButton(onClick = { onSheet("notes") }) { EuLabel("Highlights") }
+                    TextButton(onClick = { onSheet("view") }) { EuLabel("View") }
+                }
+            }
+        }
+    }
+}
+
+/** How a PDF's pages are shown: every choice, and at the foot the one that leaves the pages for flowing text. */
+@Composable
+private fun PdfViewRows(doc: PdfDoc, id: String, state: PdfViewState, store: Store, prefs: PdfPrefs, onFlow: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val host = LocalHost.current
+    Column(Modifier.padding(16.dp)) {
+        PickRow("Pages", PdfLayout.entries, prefs.layout, { it.label }) { prefs.chooseLayout(it) }
+        if (prefs.layout == PdfLayout.SPREAD) EuSwitchRow("First page alone", prefs.coverAlone(id), { prefs.chooseCoverAlone(id, it) }, about = "As a cover: the pages that face each other in the book then do here.")
+        if (prefs.layout != PdfLayout.SCROLL) PickRow("Page turn", listOf(TurnStyle.CURL, TurnStyle.SLIDE, TurnStyle.NONE), prefs.pageTurn(store), { it.label }) { prefs.choosePageTurn(it) }
+        PickRow("Cut the white margins", PdfCrop.entries, prefs.crop, { it.label }) { prefs.chooseCrop(it) }
+        PickRow("Paper", PdfPaper.entries, prefs.paper, { it.label }) { prefs.choosePaper(it) }
+        Text(when (prefs.paper) { PdfPaper.ASIS -> "The page as its author made it."; PdfPaper.DARK -> "Light turned to dark, colours kept as far as a rule can. Photographs come out wrong."; PdfPaper.SEPIA -> "A warm tint over the page." },
+            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Closeness", Modifier.weight(1f), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+            val mid = Offset(state.view.width / 2f, state.view.height / 2f)
+            TextButton(onClick = { state.zoomAt(state.zoom / 1.25f, mid) }) { EuLabel("Further") }
+            Text("${(state.zoom * 100).toInt()}%", color = colors.onSurfaceVariant)
+            TextButton(onClick = { state.zoomAt(state.zoom * 1.25f, mid) }) { EuLabel("Closer") }
+            TextButton(onClick = { state.zoom = 1f; state.pan = Offset.Zero; state.settle() }) { EuLabel("Fitted") }
+        }
+        Text(if (host.pointer) "Ctrl and the wheel, Ctrl + and Ctrl -, Ctrl 0 for fitted. A double click goes close to the column under the pointer, and back." else "Two fingers apart and together. A double tap goes close to the column under it, and back.",
+            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Turn the pages", Modifier.weight(1f), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { prefs.chooseTurn(id, prefs.turn(id) + 3) }) { EuLabel("To the left") }
+            TextButton(onClick = { prefs.chooseTurn(id, prefs.turn(id) + 1) }) { EuLabel("To the right") }
+        }
+        EuThemeRow(device = host.device)
+        if (doc.scan != true) {
+            Spacer(Modifier.height(12.dp))
+            Text("Read as flowing text", color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+            Text("The PDF's words set anew in your own type and size, for a small screen. It is a rough setting made by rule: lines may break in odd places, and tables, formulas and the page's design are lost. The pages stay one tap away.",
+                color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = onFlow) { EuLabel("Read as flowing text") }
+        } else Text("This PDF holds pictures of its pages and no words (a scan): it is read as its pages, and there is nothing in it to search, choose or highlight.", Modifier.padding(top = 12.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+}

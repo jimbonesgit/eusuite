@@ -10,6 +10,9 @@ import com.eumeter.eubooks.core.KindleParts
 import com.eumeter.eubooks.core.BookException
 import com.eumeter.eubooks.core.BookFiles
 import com.eumeter.eubooks.core.BookKind
+import com.eumeter.eubooks.core.BookNames
+import com.eumeter.eubooks.core.BookState
+import com.eumeter.eubooks.core.Fold
 import com.eumeter.eubooks.core.Epub
 import com.eumeter.eubooks.core.EpubWriter
 import org.json.JSONArray
@@ -21,7 +24,7 @@ import java.util.UUID
 
 /** How a page turns (docs/EUBOOKS.md §3). The curl is the default (Jim, 2026-11-27). */
 enum class TurnStyle(val key: String, val label: String) {
-    CURL("curl", "Curl"), SLIDE("slide", "Slide"), NONE("none", "None"), SCROLL("scroll", "Scroll");
+    CURL("curl", "Curl"), SLIDE("slide", "Slide"), FADE("fade", "Fade"), NONE("none", "None"), SCROLL("scroll", "Scroll");
     companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } ?: CURL }
 }
 
@@ -31,9 +34,9 @@ enum class Mark(val key: String, val label: String, val argb: Long) {
     companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } ?: YELLOW }
 }
 
-/** The order the library stands in. Never the alphabet: the book being read, or the newest. */
+/** The order the library stands in. Not the alphabet unless asked: the book being read, or the newest; by title or by author is the person's to choose. */
 enum class ShelfOrder(val key: String, val label: String) {
-    READ("read", "Last read"), ADDED("added", "Newest");
+    READ("read", "Last read"), ADDED("added", "Newest"), TITLE("title", "Title"), AUTHOR("author", "Author");
     companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } ?: READ }
 }
 
@@ -53,7 +56,13 @@ enum class Sides(val key: String, val label: String, val times: Float) {
  */
 data class Shelved(val file: File, val id: String, val title: String, val authors: List<String>, val cover: String?,
     val read: File? = file, val trouble: String? = null, val kind: BookKind = BookKind.EPUB,
-    /** The PDF its own pages are in: the file itself, or the one found inside a Kindle file. */ val pdf: File? = null)
+    /** The PDF its own pages are in: the file itself, or the one found inside a Kindle file. */ val pdf: File? = null,
+    /** Where the title shown came from (core BookNames): the book, its contents, its title page, the file's name, the person. */
+    val from: com.eumeter.eubooks.core.BookNames.From = com.eumeter.eubooks.core.BookNames.From.BOOK,
+    /** The file's own title as it stands there, whatever is shown. */ val said: String = title,
+    /** The title and authors as read from the file by eubooks' rules, before anything the person wrote. */ val readTitle: String = title, val readAuthors: List<String> = authors,
+    /** A cover the person chose from their own files, kept in eubooks' data. */ val ownCover: File? = null,
+    /** Each author as sorted ("Austen, Jane"), as far as the book or eubooks' rules give it. */ val sortAuthors: List<String> = emptyList())
 
 /** Where a device was in a book. */
 data class Place(val book: String, val chapter: Int, val offset: Int, val percent: Int, val at: Long, val device: String, val deviceName: String)
@@ -68,6 +77,8 @@ data class Place(val book: String, val chapter: Int, val offset: Int, val percen
  *   <data>/read/<hash>.epub        a PDF, a Kindle book, a text… set as eubooks reads it; made again whenever missing
  *   <data>/notes/<device>.jsonl    highlights, notes, bookmarks: one row each, appended (core/Annotation)
  *   <data>/places/<device>.jsonl   where this device was in each book, appended
+ *   <data>/state/<device>.jsonl    what the person said of a book: its title put right, read, its cover (core/BookState)
+ *   <data>/covers/<hash>           a cover the person chose from their own files
  *
  * One journal per device, as eusync carries them (docs/EUSUITE.md): another
  * device's journals are read beside this one's and never written.
@@ -95,6 +106,15 @@ class Store(private val host: BooksHost, deviceName: String) {
         private set
     var order by mutableStateOf(ShelfOrder.of(settings.getProperty("order")))
         private set
+    /** The three places of a page (back, the bar, on) were shown once, the first time a book was opened; never again. */
+    var hinted by mutableStateOf(settings.getProperty("hinted") == "true")
+        private set
+    fun chooseHinted() { hinted = true; set("hinted", "true") }
+    /** How the page is set and what stands round it (View.kt): typeface, weight, paper, what is shown while reading. */
+    val view: ReadingView by lazy { ReadingView(this) }
+    /** A setting of eubooks' own by its name, for what is kept beside this class (View.kt). */
+    fun pref(key: String): String? = settings.getProperty(key)
+    fun choose(key: String, value: String) = set(key, value)
     /** Bumped when highlights change, so open pages redraw. */
     var notesVersion by mutableStateOf(0)
         private set
@@ -143,6 +163,10 @@ class Store(private val host: BooksHost, deviceName: String) {
     fun chooseSides(s: Sides) { sides = s; set("sides", s.key) }
     fun chooseJustify(on: Boolean) { justify = on; set("justify", on.toString()) }
     fun chooseOrder(o: ShelfOrder) { order = o; set("order", o.key) }
+    /** The shelf as a list of lines (title, author, how it stands) and not as covers: the person's choice, for a long shelf. */
+    var shelfList by mutableStateOf(settings.getProperty("shelfList") == "true")
+        private set
+    fun chooseShelfList(on: Boolean) { shelfList = on; set("shelfList", on.toString()) }
 
     private fun set(k: String, v: String) {
         settings.setProperty(k, v)
@@ -177,25 +201,59 @@ class Store(private val host: BooksHost, deviceName: String) {
     fun shelf(): List<Shelved> {
         val out = bookFiles().sortedByDescending { it.lastModified() }.map { f -> shelved(f, idOf(f)) }
         keepIndex()
-        out.filter { it.read == null && it.trouble == null }.forEach { wait(it.file, it.id) }
+        out.filter { (it.read == null && it.trouble == null) || stale(it.id) }.forEach { wait(it.file, it.id) }
         return out
     }
 
     private fun shelved(f: File, id: String): Shelved {
         val o = synchronized(lock) { facts[id] }
-        val unread = Shelved(f, id, BookFiles.plainName(f.name), emptyList(), null, read = null)
+        val said = stateOf(id)
+        val unread = Shelved(f, id, said[BookState.TITLE]?.value?.ifBlank { null } ?: BookFiles.plainName(f.name), emptyList(), null, read = null)
         if (o == null || o.optInt("made") != EpubWriter.MADE) return unread
         val kind = BookKind.entries.firstOrNull { it.name == o.optString("kind") } ?: BookKind.EPUB
         o.optString("trouble").ifEmpty { null }?.let { return unread.copy(trouble = it, kind = kind) }
         val read = if (kind == BookKind.EPUB) f else File(readDir, "$id.epub").takeIf { it.isFile } ?: return unread
         val authors = o.optJSONArray("authors")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty()
-        return Shelved(f, id, o.optString("title").ifBlank { BookFiles.plainName(f.name) }, authors, o.optString("cover").ifEmpty { null }, read, null, kind,
-            pdf = if (kind == BookKind.PDF) f else BookFiles.innerPdf(File(readDir, "$id.epub")).takeIf { it.isFile })
+        val title = o.optString("title").ifBlank { BookFiles.plainName(f.name) }
+        // what the person wrote wins over whatever the file says, now and after any later reading of it
+        val myTitle = said[BookState.TITLE]?.value?.trim()?.ifEmpty { null }
+        // " " alone: the person said the book names no author
+        val myAuthors = said[BookState.AUTHORS]?.value?.takeIf { it.isNotEmpty() }?.split('\n')?.map { it.trim() }?.filter { it.isNotEmpty() }
+        val myCover = said[BookState.COVER]?.value?.ifEmpty { null }
+        val own = File(coversDir, id).takeIf { myCover == OWN_COVER && it.isFile }
+        return Shelved(f, id, myTitle ?: title, myAuthors ?: authors, (myCover?.takeIf { it != OWN_COVER } ?: o.optString("cover")).ifEmpty { null }, read, null, kind,
+            pdf = if (kind == BookKind.PDF) f else BookFiles.innerPdf(File(readDir, "$id.epub")).takeIf { it.isFile },
+            from = if (myTitle != null) BookNames.From.PERSON else BookNames.From.entries.firstOrNull { it.name == o.optString("from") } ?: BookNames.From.BOOK,
+            said = o.optString("said", title), readTitle = title, readAuthors = authors, ownCover = own,
+            // the person's own authors are sorted by eubooks' rule; the book's by what was read with them
+            sortAuthors = if (myAuthors != null) myAuthors.map { BookNames.author(it).second } else o.optJSONArray("sort")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty())
+    }
+
+    /** The names and cover were read by an older eubooks' rules: read again, once, behind the shelf ([FACTS]). */
+    private fun stale(id: String): Boolean = synchronized(lock) { facts[id] }?.let { it.optInt("made") == EpubWriter.MADE && !it.has("trouble") && it.optInt("facts") != FACTS } == true
+
+    /** What the book says of itself, by eubooks' rules (core BookNames; the cover however the book names it), into [o]. */
+    private fun readNames(read: File, f: File, kind: BookKind, o: JSONObject) {
+        Epub.open(read).use { b ->
+            val n = b.named(f.name)
+            // a book made from another kind of file was given its file's name where it had none of its own
+            val from = if (kind != BookKind.EPUB && n.from == BookNames.From.BOOK && Fold.key(n.said) == Fold.key(BookNames.fromFile(f.name))) BookNames.From.FILE else n.from
+            o.put("title", n.title).put("said", n.said).put("from", from.name).put("authors", JSONArray(n.authors)).put("sort", JSONArray(n.sort))
+                .put("cover", b.cover.orEmpty()).put("language", b.language).put("facts", FACTS)
+        }
     }
 
     /** Reads a book for the first time: what it is, its names, and for every kind but EPUB the copy the reader opens. */
     private fun prepare(f: File, id: String): Shelved = synchronized(making.computeIfAbsent(id) { Any() }) {
-        shelved(f, id).takeIf { it.read != null || it.trouble != null }?.let { return it }
+        shelved(f, id).takeIf { it.read != null || it.trouble != null }?.let { had ->
+            if (!stale(id) || had.read == null) return had
+            // ONE READING AGAIN of a book already on the shelf (2026-12-23): its names and cover by today's rules; the book's
+            // own copy is not made again, and what the person wrote of it stays theirs
+            val again = synchronized(lock) { JSONObject(facts.getValue(id).toString()) }
+            runCatching { readNames(had.read, f, had.kind, again) }.onFailure { again.put("facts", FACTS) }
+            synchronized(lock) { facts[id] = again; runCatching { SafeFile.writeText(factsFile, facts.values.joinToString("\n", postfix = "\n")) } }
+            return shelved(f, id)
+        }
         val o = JSONObject().put("id", id).put("made", EpubWriter.MADE)
         try {
             val kind = BookFiles.kind(f); o.put("kind", kind.name)
@@ -206,7 +264,7 @@ class Store(private val host: BooksHost, deviceName: String) {
                 BookFiles.innerPdf(tmp).takeIf { it.isFile }?.renameTo(BookFiles.innerPdf(to))
                 if (!tmp.renameTo(to)) { tmp.copyTo(to, overwrite = true); tmp.delete() }
             }
-            Epub.open(read).use { b -> o.put("title", b.title).put("authors", JSONArray(b.authors)).put("cover", b.cover.orEmpty()) }
+            readNames(read, f, kind, o)
         } catch (e: BookException) { o.put("trouble", e.message ?: "This book can't be opened."); if (e.keep) o.put("keep", true) }
         catch (e: Exception) { o.put("trouble", "This book can't be opened (${e.message ?: e.javaClass.simpleName}).") }
         catch (e: OutOfMemoryError) { o.put("trouble", "This book is too large for this device's memory.") }
@@ -216,7 +274,7 @@ class Store(private val host: BooksHost, deviceName: String) {
     private val making = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
     /** The book as the reader can open it, made ready now when it isn't yet. Takes a moment for a long PDF: never on the main thread. */
-    fun ready(b: Shelved): Shelved = if (b.read?.isFile == true || b.trouble != null) b else prepare(b.file, b.id)
+    fun ready(b: Shelved): Shelved = if ((b.read?.isFile == true && !stale(b.id)) || b.trouble != null) b else prepare(b.file, b.id)
 
     /** What is still to be made ready, one at a time, quietly. */
     private val waiting = LinkedHashMap<String, File>()
@@ -260,6 +318,9 @@ class Store(private val host: BooksHost, deviceName: String) {
     fun inOrder(books: List<Shelved>, read: Map<String, Place>): List<Shelved> {
         val added = compareByDescending<Shelved> { it.file.lastModified() }
         if (order == ShelfOrder.ADDED) return books.sortedWith(added)
+        // by title leaves a leading "The", "A", "An" out; by author is by family name, books with no author named last
+        if (order == ShelfOrder.TITLE) return books.sortedWith(compareBy<Shelved> { Fold.key(it.title).replace(Regex("^(the|a|an) "), "") }.then(added))
+        if (order == ShelfOrder.AUTHOR) return books.sortedWith(compareBy<Shelved>({ it.authors.isEmpty() }, { Fold.key(it.sortAuthors.firstOrNull() ?: it.authors.firstOrNull().orEmpty()) }, { Fold.key(it.title) }))
         val first = books.filter { it.id in read }.maxByOrNull { read.getValue(it.id).at }
         return listOfNotNull(first) + books.filter { it !== first }.sortedByDescending { maxOf(it.file.lastModified(), read[it.id]?.at ?: 0L) }
     }
@@ -335,6 +396,71 @@ class Store(private val host: BooksHost, deviceName: String) {
         } finally { tmp.delete() }
     }
 
+    // ── what the person said of a book ──────────────────────────────────────
+
+    private val stateDir get() = File(host.dataDir, "state")
+    private val coversDir get() = File(host.dataDir, "covers")
+    @Volatile private var states: Map<String, Map<String, BookState.Row>>? = null
+    /** Bumped when something is said of a book, so the shelf and an open page follow. */
+    var stateVersion by mutableStateOf(0)
+        private set
+
+    private fun allStates(): Map<String, Map<String, BookState.Row>> = states ?: BookState.current(
+        stateDir.listFiles { f -> f.name.endsWith(".jsonl") }.orEmpty().asSequence().flatMap { f -> runCatching { f.readLines() }.getOrDefault(emptyList()).asSequence() }).also { states = it }
+
+    /** How [book] stands by the person's word: the newest row of each thing said, from every device. */
+    fun stateOf(book: String): Map<String, BookState.Row> = allStates()[book].orEmpty()
+
+    /** The person's word on a book, kept and carried: [key] and [value] as core BookState names them. */
+    fun say(book: String, key: String, value: String) {
+        stateDir.mkdirs()
+        val had = stateOf(book)[key]
+        val row = BookState.Row(book, key, value, maxOf(System.currentTimeMillis(), (had?.at ?: 0) + 1), deviceId)
+        SafeFile.appendLines(File(stateDir, "$deviceId.jsonl"), listOf(row.toJson()))
+        states = null; stateVersion++; libraryVersion++
+    }
+
+    /** Title and authors put right by hand. A field left as eubooks read it is not kept as the person's: a later, better reading still reaches it. */
+    fun rename(b: Shelved, title: String, authors: List<String>) {
+        val t = title.replace(Regex("\\s+"), " ").trim()
+        val a = authors.map { it.replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() }
+        val had = stateOf(b.id)
+        val newTitle = if (t.isEmpty() || t == b.readTitle) "" else t
+        val newAuthors = if (a == b.readAuthors) "" else a.joinToString("\n").ifEmpty { " " }
+        if (newTitle != had[BookState.TITLE]?.value.orEmpty()) say(b.id, BookState.TITLE, newTitle)
+        if (newAuthors != had[BookState.AUTHORS]?.value.orEmpty()) say(b.id, BookState.AUTHORS, newAuthors)
+    }
+
+    /** A picture inside the book as its cover ([path]); null: the book's own again. */
+    fun chooseCover(b: Shelved, path: String?) = say(b.id, BookState.COVER, path.orEmpty())
+
+    /** A picture from the person's own files as the cover. Kept on this device (it is not carried to the others yet). */
+    fun chooseOwnCover(b: Shelved, bytes: ByteArray): Boolean {
+        if (!Epub.isPicture(bytes) || bytes.size > 24 * 1024 * 1024) return false
+        coversDir.mkdirs(); SafeFile.write(File(coversDir, b.id), bytes)
+        say(b.id, BookState.COVER, OWN_COVER)
+        return true
+    }
+
+    /** How a book stands (core Reading): unread, being read, read. [percent]: how far this device is in it, null when never opened. */
+    fun stand(book: String, percent: Int?): com.eumeter.eubooks.core.Reading.Stand = com.eumeter.eubooks.core.Reading.stand(stateOf(book), percent)
+    /** The person's word: read, or not. The place in the book stays where it is, and no date is made up for it. */
+    fun markRead(books: Collection<String>, read: Boolean) = books.forEach { say(it, BookState.READ, if (read) "read" else "unread") }
+    /** Taken off "Go on reading" in one action; reading it again puts it back. */
+    fun notReading(book: String) = say(book, BookState.READING, "off")
+    /**
+     * A book opened for the first time since eubooks tells looking from reading: not being read until a sitting counts
+     * (core Reading.counts), however far a look into it goes. A book with a place from before (1 % or more and no word
+     * on it) is left as it stands, being read, or every book the person is in the middle of would drop off the shelf's top.
+     */
+    fun opened(book: String) { if (stateOf(book)[BookState.READING] == null && (myPlace(book)?.percent ?: 0) < 1) say(book, BookState.READING, "off") }
+    /** This sitting counted as reading (core Reading.counts): said once, not at every page. */
+    fun reading(book: String) { val said = stateOf(book); val on = said[BookState.READING]; val read = said[BookState.READ]
+        if (on?.value != "on" || (read != null && read.at > on.at)) say(book, BookState.READING, "on") }
+
+    /** Books whose names eubooks could not take from the book itself, or that name no author: looked at first when Kindle highlights wait. */
+    fun poorlyNamed(books: List<Shelved>): Set<String> = books.filter { it.from != BookNames.From.BOOK && it.from != BookNames.From.PERSON || it.authors.isEmpty() }.map { it.id }.toSet()
+
     // ── kept on all the person's devices, by eusync ─────────────────────────
 
     private fun carry() = BookCarry(host.carryDir, host.dataDir, deviceId, host.libraryDir, { idOf(it) }, { host.discard(it) })
@@ -359,7 +485,7 @@ class Store(private val host: BooksHost, deviceName: String) {
             val s = carry().settle(still, t) { f -> shelved(f, idOf(f)).title }
             keepIndex()
             between = s
-            if (s.changed) { notesVersion++; libraryVersion++ }
+            if (s.changed) { states = null; stateVersion++; notesVersion++; libraryVersion++ }
         }
     }
     private val settling = Any()
@@ -370,6 +496,12 @@ class Store(private val host: BooksHost, deviceName: String) {
         val md = MessageDigest.getInstance("SHA-256")
         f.inputStream().use { s -> val buf = ByteArray(1 shl 16); while (true) { val n = s.read(buf); if (n < 0) break; md.update(buf, 0, n) } }
         return hex(md)
+    }
+
+    companion object {
+        /** The rules names and covers are read by (core BookNames, Epub.cover). Raised, every book is read again once: names only, never its words. */
+        const val FACTS = 2
+        const val OWN_COVER = "own"
     }
 
     private fun hex(md: MessageDigest) = md.digest().take(16).joinToString("") { "%02x".format(it) }

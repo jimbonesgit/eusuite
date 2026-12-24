@@ -27,6 +27,29 @@ interface BooksHost {
     /** A picture's bytes → something to draw; null when it can't be read. */
     fun decodeImage(bytes: ByteArray): ImageBitmap?
 
+    /** The same, made no larger than [most] pixels on its longer side (a cover on the shelf): never the full picture held. */
+    fun decodeSmall(bytes: ByteArray, most: Int): ImageBitmap? = decodeImage(bytes)
+
+    /** The meaning of [word] from a dictionary that is on this device already; eubooks itself has none and no internet. Null: shown by another program. Else the words to show (a meaning, or why there is none). */
+    fun lookUp(word: String): String? = "No dictionary can be asked on this device."
+
+    /** The typefaces a book's text can be set in here: the three every device has ([FACES]) and those this one has besides. */
+    fun typefaces(): List<Face> = FACES
+    /** Whether this device can break a long word at a line's end. */
+    val hyphenates: Boolean get() = false
+    /** How full the battery is, 0..100; null where there is none or it cannot be read. No leave is needed for it. */
+    fun battery(): Int? = null
+    /** Whether [brightness] does anything here (a phone's window; a computer's screen is the system's). */
+    val ownsBrightness: Boolean get() = false
+    /** The screen's brightness while eubooks' window shows, 0.01..1; below zero: the device's own again. Only this window, no leave asked. */
+    fun brightness(level: Float) {}
+    /** Whether [keepAwake] does anything here. */
+    val keepsAwake: Boolean get() = false
+    /** The screen stays on while this is on (a book open); off again when the book is left. */
+    fun keepAwake(on: Boolean) {}
+    /** Fills the whole screen with the window, and back; null where a window always does. */
+    val fullScreen: (() -> Unit)? get() = null
+
     /** Lets the person choose book files to add; [onChosen] gets each one's name and a way to read it. */
     fun chooseBooks(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit)
 

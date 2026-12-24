@@ -12,7 +12,8 @@ object Refind {
         chapters.getOrNull(a.chapter)?.text?.let { t -> if (t.regionMatches(a.start, a.exact, 0, a.exact.length)) return a }
         // the same chapter, then its neighbours, then all: a chapter read is a chapter taken apart
         for (c in listOf(a.chapter, a.chapter - 1, a.chapter + 1).filter { it in chapters.indices }) nearest(chapters[c].text, a)?.let { return a.copy(chapter = c, start = it, end = it + a.exact.length) }
-        if (a.exact.length >= 24) for (c in chapters.indices) if (c !in a.chapter - 1..a.chapter + 1) nearest(chapters[c].text, a)?.let { return a.copy(chapter = c, start = it, end = it + a.exact.length) }
+        // a highlight made on a PDF's own pages says a page, not a chapter of this text (core PdfPlace): its words alone say where it is
+        if (a.exact.length >= 24 || a.chapter !in chapters.indices && a.exact.length >= 8) for (c in chapters.indices) if (c !in a.chapter - 1..a.chapter + 1) nearest(chapters[c].text, a)?.let { return a.copy(chapter = c, start = it, end = it + a.exact.length) }
         return a
     }
 

@@ -13,6 +13,7 @@ import java.security.MessageDigest
  *
  *   notes/<device>.000.jsonl    each device's highlights, notes and bookmarks, its own journal in parts
  *   places/<device>.000.jsonl   where each device is in each book
+ *   state/<device>.000.jsonl    what the person said of a book: read, its title corrected, its cover ([BookState])
  *   books/<device>.jsonl        the shelf: a row for each book added or taken away ([Row])
  *   files/<hash>.00000          the books themselves, lent in pieces out of the library's own files (CarryLent)
  *
@@ -47,8 +48,8 @@ class BookCarry(private val root: File, private val data: File, private val devi
 
     /** Everything settled both ways. [books]: the library's book files. Call off the main thread; costs little when nothing changed. */
     fun settle(books: List<File>, now: Long = System.currentTimeMillis(), title: (File) -> String = { BookFiles.plainName(it.name) }): Standing {
-        listOf("notes", "places").forEach { File(root, it).mkdirs() }; lines.mkdirs(); files.mkdirs()
-        var changed = journals("notes") or journals("places")
+        listOf("notes", "places", "state").forEach { File(root, it).mkdirs() }; lines.mkdirs(); files.mkdirs()
+        var changed = journals("notes") or journals("places") or journals("state")
         val rows = rows().toMutableMap()
         val known = runCatching { mine.readLines().toSet() }.getOrDefault(emptySet())
         val have = LinkedHashMap<String, File>()

@@ -52,8 +52,13 @@ class Epub private constructor(private val zip: ZipFile) : Book {
     override val title: String
     override val authors: List<String>
     override val language: String
-    override val cover: String?
     override val fixed: Boolean
+    /** Right to left: the next page is on the left (Arabic, Hebrew, a Japanese book set in columns). */
+    override val rtl: Boolean
+    /** What the file says of itself beyond its title, as it stands there ([BookNames] decides what the shelf shows). */
+    val details: Details
+    private val coverNamed: List<String>
+    private val guideCover: String?
     /** Made by eubooks out of another kind of file: by which version of its converters ([EpubWriter.MADE]); 0 for a book that came as an EPUB. */
     val made: Int
     private val spine: List<String>
@@ -76,10 +81,27 @@ class Epub private constructor(private val zip: ZipFile) : Book {
 
         fun local(e: Element) = e.tagName().substringAfter(':').lowercase()
         val all = opf.allElements
-        val meta = all.filter { local(it) in setOf("title", "creator", "language", "meta") }
-        title = meta.firstOrNull { local(it) == "title" }?.text()?.trim().orEmpty()
-        authors = meta.filter { local(it) == "creator" }.map { it.text().trim().trimEnd(';', ',').trim() }.filter { it.isNotEmpty() }
+        val meta = all.filter { local(it) in setOf("title", "creator", "contributor", "language", "meta") }
         language = meta.firstOrNull { local(it) == "language" }?.text()?.trim().orEmpty()
+        // EPUB 3 says more about an element in <meta refines="#its-id" property="…">; EPUB 2 in opf: attributes on it
+        val refines = meta.filter { local(it) == "meta" && it.hasAttr("refines") }.groupBy { it.attr("refines").removePrefix("#") }
+        fun refined(e: Element, property: String) = refines[e.attr("id")].orEmpty().firstOrNull { it.attr("property") == property }?.text()?.trim().orEmpty()
+        fun attrOf(e: Element, name: String) = e.attributes().firstOrNull { it.key.substringAfter(':').equals(name, true) }?.value?.trim().orEmpty()
+        val titles = meta.filter { local(it) == "title" && it.text().isNotBlank() }
+        // of several titles the main one; a subtitle is kept beside it
+        val main = titles.firstOrNull { refined(it, "title-type") == "main" } ?: titles.firstOrNull { refined(it, "title-type").isEmpty() } ?: titles.firstOrNull()
+        title = main?.text()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        fun creatorsOf(tag: String) = meta.filter { local(it) == tag }.map { e ->
+            BookNames.Creator(e.text().trim(), attrOf(e, "file-as").ifEmpty { refined(e, "file-as") }, attrOf(e, "role").ifEmpty { refined(e, "role") })
+        }
+        // a creator said only in a <meta> (dcterms:creator, or a converter's own "author")
+        val inMeta = meta.filter { local(it) == "meta" && !it.hasAttr("refines") && (it.attr("property") in setOf("dcterms:creator", "dc:creator") || it.attr("name").lowercase() in setOf("author", "dc.creator", "dcterms.creator")) }
+            .map { BookNames.Creator(it.text().trim().ifEmpty { it.attr("content").trim() }) }
+        val creators = creatorsOf("creator").ifEmpty { inMeta } + creatorsOf("contributor").filter { it.role.lowercase() == "aut" }
+        fun first(tag: String) = all.firstOrNull { local(it) == tag && it.parent()?.let { p -> local(p) } == "metadata" }?.text()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        details = Details(title, titles.firstOrNull { refined(it, "title-type") == "subtitle" }?.text()?.trim().orEmpty(), creators,
+            first("publisher"), first("date"), Jsoup.parse(first("description")).text().trim(), language)
+        authors = BookNames.authors(creators, language = language).first
 
         manifest = all.filter { local(it) == "item" }.associate {
             it.attr("id") to Item(resolve(opfDir, it.attr("href")), it.attr("media-type"), it.attr("properties"))
@@ -87,6 +109,7 @@ class Epub private constructor(private val zip: ZipFile) : Book {
         fixed = meta.any { local(it) == "meta" && it.attr("property") == "rendition:layout" && it.text().trim() == "pre-paginated" }
         made = meta.firstOrNull { local(it) == "meta" && it.attr("name") == "eubooks-made" }?.attr("content")?.toIntOrNull() ?: 0
         val spineEl = all.firstOrNull { local(it) == "spine" }
+        rtl = spineEl?.attr("page-progression-direction").equals("rtl", true)
         val refs = all.filter { local(it) == "itemref" }
         // every spine item, linear or not: a "non-linear" one (notes, an answer key) is still part of the book
         spine = refs.mapNotNull { manifest[it.attr("idref")]?.takeIf { m -> m.type.contains("html") || m.type.isEmpty() }?.href }
@@ -94,8 +117,103 @@ class Epub private constructor(private val zip: ZipFile) : Book {
         navHref = manifest.values.firstOrNull { "nav" in it.properties.split(' ') }?.href
         ncxHref = spineEl?.attr("toc")?.let { manifest[it]?.href }
             ?: manifest.values.firstOrNull { it.type == "application/x-dtbncx+xml" }?.href
-        cover = manifest.values.firstOrNull { "cover-image" in it.properties.split(' ') }?.href
-            ?: meta.firstOrNull { local(it) == "meta" && it.attr("name") == "cover" }?.attr("content")?.let { manifest[it]?.href }
+        // every way a book names its cover, in the order they are trusted ([cover] takes the first that is a picture)
+        val named = ArrayList<String>()
+        manifest.values.firstOrNull { "cover-image" in it.properties.split(' ') }?.let { named += it.href }
+        meta.filter { local(it) == "meta" && it.attr("name").equals("cover", true) }.map { it.attr("content").trim() }.filter { it.isNotEmpty() }.forEach { c ->
+            // the id of a manifest item, as the format says; often its path instead, a common mistake
+            (manifest[c] ?: manifest.entries.firstOrNull { it.key.equals(c, true) }?.value)?.let { named += it.href }
+            named += resolve(opfDir, c)
+        }
+        coverNamed = named
+        guideCover = all.filter { local(it) == "reference" }.firstOrNull { it.attr("type").lowercase().let { t -> t == "cover" || "coverimage" in t || t == "other.ms-coverimage-standard" } }
+            ?.attr("href")?.takeIf { it.isNotBlank() }?.let { resolve(opfDir, it).substringBefore('#') }
+    }
+
+    /** What the file says of itself. [said]: its own title; [creators]: everyone it names, with their roles. */
+    class Details(val said: String, val subtitle: String, val creators: List<BookNames.Creator>, val publisher: String, val date: String,
+        val description: String, val language: String)
+
+    /** The title and author the NCX gives (EPUB 2's contents file): often right where the package's own are a leftover. */
+    val docTitle: String? by lazy { ncxWords("doctitle") }
+    val docAuthor: String? by lazy { ncxWords("docauthor") }
+    private fun ncxWords(tag: String): String? = runCatching {
+        val doc = Jsoup.parse(decode(bytes(ncxHref ?: return null) ?: return null), "", Parser.xmlParser())
+        doc.allElements.firstOrNull { it.tagName().substringAfter(':').lowercase() == tag }?.text()?.replace(Regex("\\s+"), " ")?.trim()?.ifEmpty { null }
+    }.getOrNull()
+
+    /**
+     * The heading of the book's title page: among the first four parts, the first that is nearly only a heading
+     * (under 600 letters in all, a picture or none). Null where the book has no such page: never a chapter's heading.
+     */
+    val titlePage: String? by lazy {
+        runCatching {
+            (0 until minOf(spine.size, 4)).firstNotNullOfOrNull { i ->
+                val c = chapters[i]
+                if (c.text.length > 600) return@firstNotNullOfOrNull null
+                c.blocks.filterIsInstance<Para>().firstOrNull { it.kind == ParaKind.H1 || it.kind == ParaKind.H2 }?.text?.replace('\n', ' ')?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.length in 2..200 }
+            }
+        }.getOrNull()
+    }
+
+    /** The book's names as the shelf shows them ([BookNames]). [fileName]: the person's own file, for a book that does not say. */
+    fun named(fileName: String): BookNames.Named {
+        val (people, sort) = BookNames.authors(details.creators, listOfNotNull(docAuthor), language)
+        val (t, from) = BookNames.title(details.said, people + details.creators.map { it.name }, docTitle, { titlePage }, fileName)
+        return BookNames.Named(BookNames.shown(t, language), people, sort, from, details.said)
+    }
+
+    // ── the cover ───────────────────────────────────────────────────────────
+
+    /**
+     * THE COVER, however the book names it (Jim, 2026-12-23: "some books the front page is not being pulled out as cover
+     * as it should despite there being one"). In this order, the first that IS a picture (known by its first bytes, never
+     * by its name or the kind the book claims): the manifest's `cover-image` (EPUB 3); `<meta name="cover">` (EPUB 2), its
+     * content read as an id and, as many books wrongly write it, as a path; the guide's cover reference; the navigation
+     * page's `epub:type="cover"` landmark; a manifest picture whose id or name says cover; a file named cover.jpg / .jpeg /
+     * .png / .gif / .webp anywhere in the book; the first part of the book when it is a page of one picture (as Calibre
+     * writes it, an <img> or an <svg><image>). Where one of these is a page and not a picture, the page's first picture is
+     * taken; where it is an SVG drawing, the picture it holds.
+     */
+    override val cover: String? by lazy { runCatching { findCover() }.getOrNull() }
+
+    private fun findCover(): String? {
+        val tried = HashSet<String>()
+        fun picture(path: String?, depth: Int = 0): String? {
+            val p = path?.substringBefore('#')?.takeIf { it.isNotEmpty() } ?: return null
+            if (!tried.add(p.lowercase()) || depth > 2) return null
+            val name = entries[p.lowercase()] ?: return null
+            val head = runCatching { zip.getInputStream(zip.getEntry(name)).use { s -> val b = ByteArray(512); var n = 0; while (n < b.size) { val r = s.read(b, n, b.size - n); if (r < 0) break; n += r }; b.copyOf(n) } }.getOrNull() ?: return null
+            if (isPicture(head)) return name
+            val words = String(head, Charsets.ISO_8859_1).lowercase()
+            val low = p.lowercase()
+            // a page (or an SVG drawing) that holds the cover: its first picture
+            if ("<svg" in words || "<html" in words || "<?xml" in words || low.endsWith("html") || low.endsWith(".htm") || low.endsWith(".svg") || low.endsWith(".xml")) {
+                val doc = Jsoup.parse(decode(bytes(name) ?: return null), "", Parser.xmlParser())
+                val dir = name.substringBeforeLast('/', "")
+                for (e in doc.allElements) {
+                    val n = e.tagName().substringAfter(':').lowercase()
+                    val src = when (n) { "img" -> e.attr("src"); "image" -> e.attr("xlink:href").ifEmpty { e.attr("href") }; else -> "" }
+                    if (src.isNotEmpty() && !src.startsWith("data:")) picture(resolve(dir, src), depth + 1)?.let { return it }
+                }
+            }
+            return null
+        }
+        for (c in coverNamed) picture(c)?.let { return it }
+        picture(guideCover)?.let { return it }
+        runCatching { nav("landmarks", false)?.allElements?.firstOrNull { it.tagName() == "a" && it.attr("epub:type").split(' ').contains("cover") }?.attr("href") }.getOrNull()
+            ?.let { picture(resolve(navHref.orEmpty().substringBeforeLast('/', ""), it)) }?.let { return it }
+        fun stem(path: String) = path.substringAfterLast('/').substringBeforeLast('.').lowercase()
+        val pictures = manifest.entries.filter { (_, m) -> m.type.startsWith("image/") || m.href.substringAfterLast('.').lowercase() in PICTURE_KINDS }
+        (pictures.firstOrNull { stem(it.value.href) == "cover" } ?: pictures.firstOrNull { it.key.lowercase().let { id -> id == "cover" || id == "cover-image" || id == "coverimage" } }
+            ?: pictures.firstOrNull { "cover" in stem(it.value.href) || "cover" in it.key.lowercase() })?.let { picture(it.value.href) }?.let { return it }
+        entries.keys.filter { stem(it) == "cover" && it.substringAfterLast('.') in PICTURE_KINDS }.minByOrNull { it.count { c -> c == '/' } }?.let { picture(it) }?.let { return it }
+        // the book's first page, when it is one picture and next to no words
+        chapters.firstOrNull()?.let { c ->
+            val pics = c.blocks.filterIsInstance<Picture>()
+            if (pics.size == 1 && c.text.length < 80) picture(pics[0].src)?.let { return it }
+        }
+        return null
     }
 
     private val loaded = arrayOfNulls<Chapter>(spine.size)
@@ -116,7 +234,25 @@ class Epub private constructor(private val zip: ZipFile) : Book {
 
     override fun resource(path: String): ByteArray? = runCatching { bytes(path) }.getOrNull()
 
-    override val toc: List<TocEntry> by lazy { (runCatching { readNav() }.getOrNull() ?: emptyList()).ifEmpty { runCatching { readNcx() }.getOrNull() ?: emptyList() } }
+    private val ownToc: List<TocEntry> by lazy { (runCatching { readNav() }.getOrNull() ?: emptyList()).ifEmpty { runCatching { readNcx() }.getOrNull() ?: emptyList() } }
+    override val toc: List<TocEntry> by lazy { ownToc.ifEmpty { headings() } }
+    override val tocMade: Boolean get() = ownToc.isEmpty() && toc.isNotEmpty()
+
+    /**
+     * A book that brings no list of contents is still got about in: each part's first heading (h1 to h3, a line of
+     * at most 120 letters) stands for it. Fewer than two such headings are no list.
+     */
+    private fun headings(): List<TocEntry> {
+        val out = ArrayList<TocEntry>()
+        for (c in chapters.indices) {
+            val ch = runCatching { chapters[c] }.getOrNull() ?: continue
+            val i = ch.blocks.indexOfFirst { it is Para && (it.kind == ParaKind.H1 || it.kind == ParaKind.H2 || it.kind == ParaKind.H3) && it.text.isNotBlank() }
+            if (i < 0) continue
+            val t = ch.blocks[i].text.replace(Regex("\\s+"), " ").trim()
+            if (t.length <= 120) out += TocEntry(t, c, ch.starts[i], 0)
+        }
+        return if (out.size >= 2) out else emptyList()
+    }
 
     override fun locate(target: String): Pair<Int, Int>? {
         val path = target.substringBefore('#')
@@ -200,6 +336,15 @@ class Epub private constructor(private val zip: ZipFile) : Book {
 
     companion object {
         const val MAX_ENTRY = 64L * 1024 * 1024
+        private val PICTURE_KINDS = setOf("jpg", "jpeg", "jpe", "png", "gif", "webp", "bmp")
+
+        /** A raster picture, by how its bytes begin: JPEG, PNG, GIF, WebP, BMP. */
+        fun isPicture(b: ByteArray): Boolean {
+            fun at(i: Int) = if (i < b.size) b[i].toInt() and 0xFF else -1
+            return (at(0) == 0xFF && at(1) == 0xD8) || (at(0) == 0x89 && at(1) == 0x50 && at(2) == 0x4E && at(3) == 0x47) ||
+                (at(0) == 0x47 && at(1) == 0x49 && at(2) == 0x46) || (at(0) == 0x42 && at(1) == 0x4D && b.size > 26) ||
+                (at(0) == 0x52 && at(1) == 0x49 && at(2) == 0x46 && at(3) == 0x46 && at(8) == 0x57 && at(9) == 0x45 && at(10) == 0x42 && at(11) == 0x50)
+        }
 
         fun open(file: File): Epub {
             val zip = try { ZipFile(file) } catch (e: Exception) { throw BookException("This file isn't a readable EPUB (it isn't a zip).") }

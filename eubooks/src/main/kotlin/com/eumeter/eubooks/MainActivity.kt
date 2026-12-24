@@ -75,6 +75,26 @@ class PhoneHost(private val activity: MainActivity) : BooksHost {
     override val libraryDir = File(activity.filesDir, "books")
     override val dataDir: File = activity.filesDir
 
+    /** The three every device has, and two more of Android's own. */
+    override fun typefaces() = com.eumeter.eubooks.FACES + listOf("sans-serif-condensed" to "Condensed", "casual" to "Casual").map { (name, label) ->
+        com.eumeter.eubooks.Face(name, label, androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.create(name, android.graphics.Typeface.NORMAL))) }
+    override val hyphenates = true
+    /** Read from the system's own figure: no permission. */
+    override fun battery(): Int? = runCatching {
+        (activity.getSystemService(android.content.Context.BATTERY_SERVICE) as android.os.BatteryManager).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }
+    }.getOrNull()
+    override val ownsBrightness = true
+    /** Only eubooks' own window, while it shows: the phone's setting is not touched, and no permission is asked. */
+    override fun brightness(level: Float) = activity.runOnUiThread {
+        val a = activity.window.attributes
+        a.screenBrightness = if (level < 0f) android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else level.coerceIn(0.01f, 1f)
+        activity.window.attributes = a
+    }
+    override val keepsAwake = true
+    override fun keepAwake(on: Boolean) = activity.runOnUiThread {
+        if (on) activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
     override fun decodeImage(bytes: ByteArray): ImageBitmap? = runCatching {
         // a picture is decoded no larger than the screen needs (a 6000 px scan would be 140 MB as pixels)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -84,6 +104,29 @@ class PhoneHost(private val activity: MainActivity) : BooksHost {
         while (longest / sample > 2400) sample *= 2
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
     }.getOrNull()
+
+    override fun decodeSmall(bytes: ByteArray, most: Int): ImageBitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        while (longest / (sample * 2) >= most) sample *= 2
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+    }.getOrNull()
+
+    /**
+     * A WORD'S MEANING: handed to whatever dictionary the person has on the phone (Android's own "define", then any app
+     * that takes chosen words). eubooks holds no dictionary and has no internet; no app is named or forced.
+     */
+    override fun lookUp(word: String): String? {
+        val w = word.trim().take(80)
+        if (w.isEmpty()) return "There is no word to look up."
+        val define = Intent("android.intent.action.DEFINE").putExtra(Intent.EXTRA_TEXT, w)
+        if (runCatching { activity.startActivity(define) }.isSuccess) return null
+        val process = Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain").putExtra(Intent.EXTRA_PROCESS_TEXT, w).putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+        if (runCatching { activity.startActivity(Intent.createChooser(process, "Look up")) }.isSuccess) return null
+        return "No app on this phone takes a word to look up. With a dictionary app installed, Look up opens it. eubooks itself never goes on the internet."
+    }
 
     override fun chooseBooks(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) = activity.choose(onChosen)
 

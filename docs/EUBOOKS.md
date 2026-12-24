@@ -179,7 +179,8 @@ its name (`BookFiles`). EPUB is read as it is; everything else is written once a
 (`read/<hash>.epub`, made again whenever missing or when `EpubWriter.MADE` rises), so one reader, one search and one kind of
 highlight serve them all. The person's file is never changed.
 
-- **PDF** (`PdfBook`; letters through PDFBox on the computer, its Android port on the phone): running heads and page numbers
+- **PDF** (shown as its own pages since 2026-12-23: "A PDF is its pages" below; what follows is "Read as flowing text" now).
+  (`PdfBook`; letters through PDFBox on the computer, its Android port on the phone): running heads and page numbers
   taken off, lines joined to paragraphs, hyphens closed, columns read in order, headings found by their type and by the PDF's own
   outline, footnotes linked, pictures kept, the first page as the cover, every printed page remembered ("p. 12 · 34%").
   "Aa" › **The PDF's own pages** shows it as printed, at the same place. A **scan** has no words: its pages are shown themselves,
@@ -193,6 +194,94 @@ highlight serve them all. The person's file is never changed.
   old .doc are read since 2026-12-21: below.)
 - **Known limits:** tables in a PDF become lines of text; formulas are read as letters; a two-line footnote under two columns
   may leave its last words in the text. On the phone, seen on an emulator (2026-12-20): PDFs and a Word file made ready, a PDF read as a book, "Aa" with the switch. Not seen there: a PDF's own pages and a scan opened, and no real phone.
+
+#### A PDF is its pages (2026-12-23)
+
+Jim, 2026-12-23, with his own library on the computer: "pdfs that looks lovely, book views, got butchered to be unreadable
+disgusting messes of text broken up on lines in weird ways … and the pdf i brought in i can still open and read wonderfully."
+
+**What was wrong.** Since 2026-12-20 a PDF was *opened* as the text eubooks sets from it (`PdfBook`: letters taken out with
+PDFBox, lines guessed into paragraphs, written as an EPUB of our own in `read/<hash>.epub`). The pages as printed were one
+switch away under "Aa", off unless switched on, and shown through the reflow engine as plain pictures: no words to choose,
+no search, a fixed 1600 px picture. The file itself was never changed; only what was shown was wrong.
+
+**Now.** A PDF is shown as the pages its author made, always, unless the person asks otherwise. Nothing is imported again:
+the file in the library is the book; the text set from it is a copy eubooks keeps for the shelf's title and cover and
+for "Read as flowing text", and no longer what opens. A PDF just added opens at once (its pages need no making ready).
+The old switch (`printed.<book>`) is no longer read.
+
+- **Files**: core `PdfText.kt` (the words under a page, the white round a page, a place by the page), core `PdfSource.kt`
+  (what a PDF library gives: now also a page's size, links, the PDF's own page numbers); shared `PdfPages.kt` (how a
+  platform draws a page, the choices, the open PDF and what it holds), `PdfView.kt` (where pages lie, zoom, the hand),
+  `PdfReader.kt` (the reader round it). Beside the reflow engine, not in it. Hooks in `Reader.kt`: `ReaderScreen` sends a
+  PDF there; `ListSheet`, `FindSheet`, `SelectionBar` and `HighlightBar` are shared with it.
+- **Drawn by**: PDFBox's renderer on the computer (`PdfDesk.kt`), Android's own `PdfRenderer` on the phone (`PdfPhone.kt`;
+  no permission). A part of a page is drawn straight into a picture of the size asked for (`PagePainter.paint`), so the
+  memory used is that of what is seen, whatever the closeness.
+- **Sharp**: a page is drawn at the very pixels it is shown at (laid pixel on pixel, nothing smoothed) up to 2400 px on
+  its longer side (1800 on the phone). Closer than that, only the part in the window is drawn again at that closeness
+  once the hand rests, over the page's own picture, which stays under it meanwhile.
+- **Memory**: drawn pages are held up to 160 MB on the computer and 72 MB on the phone, the least lately shown going first;
+  two close-up parts at most (8 and 4 megapixels); the words of 24 pages. Everything that reads the file runs off the main
+  thread, in two lanes of one thread each (one draws, one reads words). On the computer a picture's dots live outside
+  Java's own memory and Java does not tidy them by itself (the first test run was ended by the system at 7 GB): a
+  picture that leaves the ones held is given back by hand (`PagePainter.release`), two seconds later, or sooner once
+  64 MB of newer ones wait behind it, so the window is never drawing one that is gone. At most three pictures wait to
+  be written to the cache; pages turned faster than that are not kept that time (this queue was the second thing
+  with no bound). **Measured, 2026-12-24, made-up 600-page PDF, this computer**: a page drawn 1000 px wide in 20 ms on
+  average, a part at 8 times in 28 ms, the first page of the file shown 0.1 to 0.5 s after opening; pictures held and
+  waiting at most 217 MB (held to 240). The whole program, all 600 pages drawn 1200 px wide, read and cached under
+  `-Xmx160m`, stood from page 100 to the end at about 600 MB in four runs and at 920 MB in a fifth, steady within each
+  run: some 230 MB is Java, Compose and PDFBox before the first page, up to 160 MB Java's own memory, the pictures up to
+  240 MB, and the rest is the C library keeping memory the pictures gave back, more in some runs than others (not
+  bounded from our side). The test holds it to no growth between page 200 and page 575 and under 1200 MB at any moment.
+  A third thing
+  without a bound was found the same way: the PNG bytes Skia hands out for each page written to the cache were left to
+  Java's tidying (the program stood at 1040 MB); they are closed now. Under the phone's bounds, run on the computer,
+  pictures at most 97 MB, held to 112 (`PdfPagesTest`).
+- **Kept on disk**: fitted pages as PNG in the app's cache (`~/.cache/eubooks/pages/<book>/`, the phone's cache folder),
+  up to 300 MB on the computer and 100 MB on the phone, the least lately shown going first. Never in the library or in
+  what eusync carries.
+- **Fast to turn**: the pages before and after are drawn as soon as the open one is.
+- **Views** ("View" in the bar; `pdf.properties`, this device's): **One page** fitted (the default), **Continuous** (the
+  page's width, scrolled), **Two pages** side by side with "First page alone" (on, so facing pages face). Closer and
+  further with Ctrl+wheel, two fingers, Ctrl + / - / 0; a double click or tap goes close to the column under it and back; a
+  drag moves a page looked at closely; the pages can be turned a quarter left or right. **Cut the white margins**: off,
+  each page, or the whole book (one box for all, so nothing jumps), found from a small picture of the page so drawings and
+  scans count. **Page turn**: curl, slide or none for a fitted page (the family's `PageTurner`, drawing page pictures).
+  **Paper**: as printed (the default: the page is the author's, on the app's dark ground), dark (light turned to dark with
+  each colour's hue kept, by a colour matrix: photographs come out wrong), sepia.
+- **The wheel**: fitted pages, one push is one page however many events it sends; a page looked at closely is moved, and
+  turned only by a new push at its edge; continuous reading glides.
+- **Words on the page** (`PageText`): the letters' own boxes from the PDF, put in reading order (columns one after the
+  other, a word cut at a line's end joined again). Choosing by a drag (a mouse) or a hold (a finger), then Highlight, Note,
+  Copy, Look up, Search, as in any book; a click alone never highlights. Find marks every place on the page. The PDF's
+  links are followed (inside: to the page; outside: offered to the person's browser), its outline is Contents, its own
+  page numbers ("iv", "12") are shown and taken by "Go to page".
+- **Places, bookmarks, highlights are by the page** (`PdfPlace`): the same rows as any book's, the page written where a
+  chapter is (raised by 1,000,000) and a highlight's range a place in that page's words, with the words themselves. So
+  they are carried like any book's; another device, which reads the PDF with another library, finds a highlight by its
+  words on that page or the ones beside it.
+- **What an earlier eubooks kept** (a place, highlights, what a Kindle import placed) says a place in the text set from the
+  PDF. It is found on the pages by the printed page that text remembers, then by its words there and on the two pages
+  each side; words of twelve letters or more are looked for through the whole PDF. What is not found stays in the list,
+  marked "Not found on this PDF's pages", and is never dropped or rewritten.
+- **A scan** (no words on any of a dozen pages through it): read as its pages like any PDF; Find, the list of highlights
+  and View say plainly that there is nothing to search, choose or highlight. No text recognition.
+- **Read as flowing text**: at the foot of View, with what it is ("a rough setting made by rule: lines may break in odd
+  places, and tables, formulas and the page's design are lost"). While it is open a line over the page says so and "The
+  pages" leads back; the place is the same place both ways.
+- **Not done, or only in part**: letters that stand another way than the page is shown (a table printed sideways) cannot
+  be chosen; a selection does not run from one page to the next; a table is read as its gaps fall; the phone's side
+  compiles and holds its bounds in a test on the computer but was never run on a phone or an emulator, so Android's
+  renderer, the pinch and the finger's hold are untried; nothing was seen in a real window either, only off screen
+  (`PdfSceneTest`: every view, paper, the margins, a highlight made and removed, a long book's contents, search, go to
+  page); forms cannot be filled; a PDF with a password is not opened. PDFBox draws no JPEG 2000 picture and
+  no JBIG2 one without two more libraries (many scans from libraries are one or the other): such a page comes out
+  empty on the computer. Android's renderer draws both.
+- **An EPUB with fixed pages** (`rendition:layout` pre-paginated): shown as pages when each page is one picture (comics);
+  otherwise its words and pictures are shown in order and a line says so (`FixedPagesNote`). CBZ, CB7, CBT: pages as
+  pictures, as before. CBR and DjVu are not opened and say so.
 
 #### KFX, and the comic and old formats (2026-12-21, Jim: "ready for full import any file type import from kindle")
 
@@ -727,6 +816,140 @@ library, the phone's page on a phone.
   at once" above).
 - The phone has no folder door (Android won't let an app watch Downloads without a broad storage permission);
   the share sheet is the door. OK?
+
+### The reader's hands, the shelf's memory, a book's names (2026-12-23)
+
+Jim, 2026-12-23, after a first evening with his own books: nothing shows how to leave a book; a book came in as
+"test" by "test"; covers missing; "Go on reading" forced by one opening; no way to say a book is read; "0%"; pages
+flipping back for ever at the first page; "one click on a word should never ever highlight", and highlights that
+could not be removed; authors written two ways, titles in capitals; "need way more choice about how reading
+surfaces presented"; and, the same night, "lets you manage big amounts of books … highlights coherently and
+intuitively". What was wrong, and what is there now. (PDFs as pages are another section's.)
+
+**What a hand does on a page** (`Turn.kt` `PageTurner`, `Reader.kt` `tapOn`). The cause of the worst of it was one
+line: every press of a mouse on the middle of the page went to the "press" path, which chose the word under it and
+wrote a highlight when the button came up. A click therefore never reached the code that shows the bar or opens an
+existing highlight's menu, so on a computer nothing was visible and nothing made by accident could be taken away.
+Now:
+
+- a click or a tap is one thing only: at the page's edges (the outer fifth of a window, the outer quarter of a
+  phone's page) it turns the page; in the middle it shows or hides the bar; on a highlight it opens that
+  highlight's menu; on a link it follows it. It never chooses words and never makes anything;
+- choosing words is deliberate. Mouse: a drag that starts on words (not in the outer tenth, where a drag is the
+  curl) chooses them; a double click a word; a third click its paragraph; Shift and a click reach to there; the two
+  ends can be dragged (an end is taken hold of only once it moves: a click on it is still a click). Finger: a long
+  press chooses a word and a drag from there extends it. A single click on words waits the moment a double click
+  takes; in the outer tenth it does not wait, and clicks there only ever turn, one page each however fast;
+- chosen words carry a small menu beside them: Highlight (with the four colours), Note, Copy, Look up, Search.
+  Only Highlight (or Note) makes a highlight. Escape, Back or a click elsewhere lets go and leaves nothing;
+- a highlight's menu: its colour, Note, Copy, Remove. Remove is at once, with Undo for nine seconds; it is a
+  tombstone row in the journal, so it stays removed after a restart, on the other devices, and through a later
+  Kindle import. The list of a book's highlights has Remove on every row and picks several (a hold, or Ctrl and a
+  click);
+- Look up asks a dictionary that is already on the device and nothing else: on the phone Android's own Define, or
+  whichever installed program takes selected text; on the computer `wn` (WordNet), a dict server on this computer,
+  `sdcv`, or GoldenDict if one is installed. With none, it says so in one sentence. eubooks brings no dictionary and
+  fetches none.
+
+**The book's two ends are hard** (`Turn.kt` `launchTurn`). A tap, a key or the wheel ran the whole turn animation
+without asking whether there was a page to turn to, and then the same page stood there again: for ever, at the
+first page. A turn with no page to go to now never starts: at the first page nothing moves and "The beginning of
+the book" is said for a moment; at the last the corner lifts a little and lies back, and "The end of the book"
+offers Mark as read and Back to the shelf. The same for a drag, the edges, the wheel, every key, a key held down
+and a burst of wheel events (one push is one page: the first event of a burst turns, the rest, until the wheel has
+been still for 220 ms or is pushed the other way, turn nothing). A book read right to left (`page-progression-
+direction="rtl"`) is the mirror of all of it.
+
+**The reader's bar** shows when a book opens, when the pointer goes to the top or the foot of the window or moves
+after four seconds' rest, and at a key that is not a reading key; it fades while one reads. (Not at every move of
+the pointer: it would lie over the page's last lines each time one reaches for the edge to turn.) A click in the
+middle keeps it or puts it away; a click that comes within a second and a half of the pointer's own movement
+having brought the bar keeps it, since reaching for the middle to click is how one asks for it. The keys stay the
+page's: when a button that had them goes away (the end's "Mark as read", a sheet), they return to the book. Top: the arrow back to the shelf with the book's name and the chapter one is
+in, Find, Bookmark, More (About this book, Go to a page, Use this page's picture as the cover, Full screen, Keys).
+Foot: where one is (the page of the chapter's pages, the printed page), a line to move through the book, Contents,
+Highlights, View. The first time a book is opened the page's three places are shown once. Keys on the computer are
+listed under More › Keys (F1): Esc and Alt+Left leave (first closing what is open), arrows, Page Up/Down, Space,
+Home, End, Ctrl+F, Ctrl+L, Ctrl+G, Ctrl+D, F11.
+
+**View** (`View.kt`, `Settings.kt` `ReadingRows`; the same rows in Settings › Reading). Text size; typeface (serif,
+sans serif, typewriter, and whichever of a short list of book typefaces the computer has installed; two more of
+Android's on the phone); weight; room between lines and between paragraphs; first line set in; margins; line length
+on a wide window; straight right edge; long words broken (phone); paper (as eubooks, black, dark, sepia, light, or
+the person's own paper and ink from ten of each); page turn (curl, slide, fade, none, scroll); the page dimmed below
+the screen's least and warmed, drawn by eubooks itself; on the phone the brightness of eubooks' own window and
+"keep the screen on", neither of which needs a permission; what is shown small in the margins while reading (the
+chapter's name, the time unless the family's clock is hidden, the battery, the printed page, the page of the
+chapter, how far through, the time left in the chapter from this sitting's own page turns, once five pages give a
+figure). All of it can be saved under a name ("Evening") and taken again in one press. A sample in the page's own
+paper and type follows every change; the page behind is laid out again keeping the place. Not there: the typefaces
+inside a book are not used; two pages side by side for a book set as text.
+
+**Names** (`eubooks-core` `BookNames`, its rules in its own comment). The title was the first `dc:title` taken as
+it stood. Now a title that is a placeholder (empty, "test", "untitled", a file's name with its kind, only digits,
+the same words as its author) gives way to, in order: the title in the book's contents file, the heading of its
+title page, the file's name; where the title came from is said on the book's page ("About this book"). A title in
+capitals throughout is shown in title case. Authors stand as "First Last"; "Last, First" is turned round with care
+for suffixes, particles, institutions and languages where the family name rightly comes first; several in one
+field are parted; translators and illustrators are not listed as authors; an author given only in a `<meta>`, in
+the contents file, or as a contributor with the author's role is found. **No "test" of ours was ever written into
+a book's details**: the only "test" in the import path is a device name in the tests. A book already on a shelf is
+read again once for its names and cover (`Store.FACTS`), without being converted again. **What the person writes
+on the book's page (Edit details) wins for good**: it is a row in `state/<device>.jsonl` (`BookState`), newest
+wins, carried by eusync as the notes and places are, and no later reading of the file touches it. The shelf's
+"Check details" lists the books whose names look doubtful, to put right one after another.
+
+**Covers** (`Epub.findCover`). In order: the manifest's `cover-image`; `<meta name="cover">` as an id, then as a
+path; the guide's cover; the nav's landmarks; a picture named or identified as cover; any `cover.*` in the file; a
+first chapter that is one picture. A page or an SVG that holds the picture is followed to it. Whatever is named
+must be a picture by its first bytes, else the next way is tried. Decoded no larger than the shelf shows them and
+held by book and cover, so a cover put right replaces the old one. The person can choose a picture of their own
+(kept on this device only) or a page's picture from inside the book (carried).
+
+**Read, being read, unread** (`eubooks-core` `Reading`). Opening a book is looking at it. A book is being read
+from the sitting in which three pages were turned onward, or one page and two minutes; that is said once as a row.
+The first opening of a book writes "not being read" (`Store.opened`), so a look into it, however far, leaves it
+unread; a book with a place of 1 % or more from before this rule and no word on it stays "being read", or every
+book in mid-reading would have dropped off the top. (A PDF read as its pages does not write that row yet: it is
+"being read" from 1 %.)
+Only then does the shelf offer "Go on reading" for it, show how far it is, and move it to the front. "Not reading
+this" takes it off in one action. Mark as read / unread: from a book's menu, its page, the end of the book, for
+many at once (Select), and for books just added. The place in the book never moves for it and no date is made up.
+The shelf filters by All, Unread, Reading, Read, and is left as it was while a book is open (its scroll, its
+filter). No percent is shown anywhere for a book at 0. Kindle's exports carry no "read" state, so none is taken
+from them.
+
+**Kindle highlights for a badly named book** (`KindleTransfer.look`, `status`). A Kindle book whose title matches
+no book is looked for by its highlights' own words: the first 44 letters of up to eight of its longest highlights,
+in the words of each library book not yet paired, the badly named first; three found, and three in five of those
+tried, pair them; fewer are offered. A book is opened once for all waiting Kindle books and the answer kept; one
+call opens at most thirty books and stops after six seconds. A title put right by hand places them at the next
+look. And always by hand: "Choose from my books" on the Kindle page, "Bring waiting highlights here" on a book's
+page, "Not my copy" to take them out again.
+
+**Many books, many highlights.** The shelf counts its books, can be a list, and orders by last read, newest, title
+or author (never the alphabet unless asked). A book with no cover of its own wears its name on a plain one and
+the name is not said again underneath. "All highlights" (a chip over the shelf, and in the gear) is one
+page of every book's highlights under their books: narrowed by words, by colour, to notes, to bookmarks, to one
+book; "Fold all" leaves the books alone with their counts, and a book's heading opens it; "Newest first" is one
+list of all of them, each with its book and day; a press opens the book at that place and Back returns to the
+same spot of the list; several can be picked and removed (with Undo), given a colour, or copied as text. A book's
+own list of highlights says for each where it is: the chapter's name, the printed page, how far through.
+
+Tested (made-up books only, never a real one): `BookNamesTest`, `EpubShapesTest` (every shape of names and covers
+above), `KindleWordsRouteTest`, `ReadingTest` in eubooks-core; `ReaderHandsTest`, `NamesOnTheShelfTest`,
+`BigLibraryWalkTest` (300 books, 3,000 highlights), `ReaderSceneTest` on the real screens drawn with no window. The phone
+build was walked on an emulator with no network (Pixel 8 picture, 40 made-up books, 2026-12-24): the shelf three
+covers across, a book's menu and page, the first-opening hint, taps at the edges to the first page and no
+further, a held word and its two-line menu, a highlight made, pressed and removed with Undo, View, Contents,
+"Go on reading" after three pages, Check details, search, the phone set to light. Once in five such walks the
+app's process was gone right after Highlight was pressed (the highlight had been written; nothing in the crash
+log; the emulator had just cold-started with its launcher not answering): not seen again, cause not found.
+Never tried: a real phone, a real window on a desktop, a real person's books, MOBI/AZW3 files.
+
+On a phone the shelf stands three covers across; the menu over chosen words is two lines there (Highlight and
+its colours, then Note, Copy, Look up, Search); a search leaves the shelf where it stood; a book that brings no
+list of contents gets one from its parts' headings, and the list says so.
 
 ### Open for Jim
 

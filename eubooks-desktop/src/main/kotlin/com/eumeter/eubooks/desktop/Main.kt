@@ -50,6 +50,73 @@ class DeskHost(private val backs: DeskBack) : BooksHost {
     override fun decodeImage(bytes: ByteArray): ImageBitmap? =
         runCatching { org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
 
+    /** The three every device has, and whichever of a short list of book typefaces this computer has installed. Nothing is fetched. */
+    @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+    private val faces: List<com.eumeter.eubooks.Face> by lazy {
+        val mgr = runCatching { org.jetbrains.skia.FontMgr.default }.getOrNull()
+        com.eumeter.eubooks.FACES + listOf("Literata", "EB Garamond", "Noto Serif", "Gentium Book Plus", "Linux Libertine O", "Liberation Serif", "DejaVu Serif", "Noto Sans", "Atkinson Hyperlegible", "OpenDyslexic", "Ubuntu")
+            .filter { name -> runCatching { (mgr?.matchFamily(name)?.count() ?: 0) > 0 }.getOrDefault(false) }
+            .map { name ->
+                val w = androidx.compose.ui.text.font.FontWeight; val st = androidx.compose.ui.text.font.FontStyle
+                com.eumeter.eubooks.Face(name, name, androidx.compose.ui.text.font.FontFamily(
+                    androidx.compose.ui.text.platform.SystemFont(name), androidx.compose.ui.text.platform.SystemFont(name, w.Bold),
+                    androidx.compose.ui.text.platform.SystemFont(name, w.Normal, st.Italic), androidx.compose.ui.text.platform.SystemFont(name, w.Bold, st.Italic)))
+            }
+    }
+    override fun typefaces() = faces
+
+    /** A laptop's battery, as the system says it; null on a computer without one. */
+    override fun battery(): Int? = runCatching {
+        File("/sys/class/power_supply").listFiles { f -> f.name.startsWith("BAT") }?.firstOrNull()?.let { File(it, "capacity").readText().trim().toInt().coerceIn(0, 100) }
+    }.getOrNull()
+
+    /** The window, once there is one: for full screen. */
+    @Volatile var window: androidx.compose.ui.awt.ComposeWindow? = null
+    private var before = androidx.compose.ui.window.WindowPlacement.Floating
+    private fun toggleFull(w: androidx.compose.ui.awt.ComposeWindow) {
+        if (w.placement == androidx.compose.ui.window.WindowPlacement.Fullscreen) w.placement = before
+        else { before = w.placement; w.placement = androidx.compose.ui.window.WindowPlacement.Fullscreen }
+    }
+    override val fullScreen: (() -> Unit)? get() { val w = window ?: return null; return { toggleFull(w) } }
+
+    /** Decoded at a size near what is wanted where the format can (a JPEG at a half, quarter or eighth), then drawn down to it. */
+    override fun decodeSmall(bytes: ByteArray, most: Int): ImageBitmap? = runCatching {
+        val full = org.jetbrains.skia.Image.makeFromEncoded(bytes)
+        val longest = maxOf(full.width, full.height)
+        if (longest <= most) return@runCatching full.toComposeImageBitmap()
+        val k = most.toFloat() / longest
+        val w = (full.width * k).toInt().coerceAtLeast(1); val h = (full.height * k).toInt().coerceAtLeast(1)
+        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(w, h)
+        surface.canvas.drawImageRect(full, org.jetbrains.skia.Rect.makeWH(full.width.toFloat(), full.height.toFloat()), org.jetbrains.skia.Rect.makeWH(w.toFloat(), h.toFloat()),
+            org.jetbrains.skia.SamplingMode.LINEAR, null, true)
+        val small = surface.makeImageSnapshot().toComposeImageBitmap()
+        full.close(); surface.close()
+        small
+    }.getOrNull()
+
+    /**
+     * A WORD'S MEANING, from a dictionary already on this computer and never from the internet: WordNet (`wn`), a dictd
+     * server on this computer (`dict -h 127.0.0.1`), StarDict's files (`sdcv`). Their words are shown in eubooks. Where
+     * only GoldenDict is installed, the word is handed to it. None: said plainly, with what would make it work.
+     */
+    override fun lookUp(word: String): String? {
+        val w = word.trim().take(80)
+        if (w.isEmpty() || w.startsWith("-")) return "There is no word to look up."
+        fun run(vararg cmd: String): String? = runCatching {
+            val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().use { it.readText() }
+            if (!p.waitFor(6, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); null } else out.trim().ifEmpty { null }
+        }.getOrNull()
+        fun has(cmd: String) = System.getenv("PATH").orEmpty().split(':').any { File(it, cmd).canExecute() }
+        var asked = false
+        if (has("wn")) { asked = true; run("wn", w, "-over")?.takeIf { "Overview of" in it }?.let { return it } }
+        if (has("dict")) { asked = true; run("dict", "-h", "127.0.0.1", w)?.takeIf { "definition" in it && "No definitions found" !in it }?.let { return it } }
+        if (has("sdcv")) { asked = true; run("sdcv", "-n", w)?.takeIf { "Nothing similar" !in it && "-->" in it }?.let { return it } }
+        if (has("goldendict")) { runCatching { ProcessBuilder("goldendict", w).start() }; return null }
+        return if (asked) "“$w” is not in the dictionary on this computer."
+            else "No dictionary is installed on this computer, and eubooks never goes on the internet. With WordNet, a dictd server with a dictionary, sdcv or GoldenDict installed, Look up shows the meaning here."
+    }
+
     override fun chooseBooks(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {
         val d = java.awt.FileDialog(null as java.awt.Frame?, "Add books", java.awt.FileDialog.LOAD)
         d.isMultipleMode = true
@@ -210,6 +277,7 @@ fun main(args: Array<String>) {
             onPreviewKeyEvent = { backs.key(it) },
         ) {
             DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eubooks"); onDispose { m.close() } }
+            DisposableEffect(window) { host.window = window; onDispose { host.window = null } }
             // one place to drop files: anything dropped on the window goes through the Kindle door (books into the library)
             DisposableEffect(window) {
                 window.dropTarget = dropTarget { files -> dropScope.launch { kindle.receive(files.map { f -> f.name to { f.inputStream() } }) } }

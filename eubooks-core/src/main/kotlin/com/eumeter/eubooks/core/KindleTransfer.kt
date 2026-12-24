@@ -51,7 +51,18 @@ class KindleTransfer(val dir: File, private val device: String) {
         NO_COPY,
     }
 
-    data class Status(val incoming: Incoming, val state: State, val book: BookMatch.LibraryBook?, val candidates: List<BookMatch.Match>)
+    data class Status(val incoming: Incoming, val state: State, val book: BookMatch.LibraryBook?, val candidates: List<BookMatch.Match>,
+        /** Paired, or offered, because its highlights' own words stand in that book ([look]); null when by title, or by the person. */
+        val evidence: Evidence? = null,
+        /** The person's own word paired it (or said there is no copy). */
+        val byHand: Boolean = false)
+
+    /** [found] of [tried] of a Kindle book's highlights stand, word for word, in library book [book]. */
+    data class Evidence(val book: String, val found: Int, val tried: Int) {
+        /** Three or more, and three in five of those tried: the book is the book, whatever its title says. */
+        val sure: Boolean get() = found >= SURE_FOUND && found * 5 >= tried * 3
+        val words: String get() = "$found of $tried of its highlights tried stand word for word in this book"
+    }
 
     // ── the door ────────────────────────────────────────────────────────────
 
@@ -135,6 +146,7 @@ class KindleTransfer(val dir: File, private val device: String) {
     fun status(library: List<BookMatch.LibraryBook>): List<Status> {
         val decided = decisions()
         val byId = library.associateBy { it.id }
+        val found = evidence()
         return incoming().map { inc ->
             val word = inc.keys.mapNotNull { decided[it] }.firstOrNull { it.isNotEmpty() }
             val match = BookMatch.match(inc.book, library).let { m ->
@@ -142,13 +154,87 @@ class KindleTransfer(val dir: File, private val device: String) {
                 m.copy(candidates = m.candidates.filter { BookMatch.titleSimilarity(inc.book.title, it.book) >= TITLE_ASK })
             }
             when {
-                word == NO_COPY -> Status(inc, State.NO_COPY, null, match.candidates)
-                word != null && byId[word] != null -> Status(inc, State.IN_BOOK, byId[word], match.candidates)
+                word == NO_COPY -> Status(inc, State.NO_COPY, null, match.candidates, byHand = true)
+                word != null && byId[word] != null -> Status(inc, State.IN_BOOK, byId[word], match.candidates, byHand = true)
                 match.sure -> Status(inc, State.IN_BOOK, match.best!!.book, match.candidates)
-                match.candidates.isNotEmpty() -> Status(inc, State.TO_CONFIRM, null, match.candidates)
-                else -> Status(inc, State.WAITING, null, emptyList())
+                else -> {
+                    // THE SECOND ROUTE: the highlights' own words found in a book ([look]). One book that surely holds them is
+                    // the book; two that do (two editions on the shelf), or one that holds only a few, are asked about.
+                    val ev = found.filter { (k, _) -> k in inc.keys }.flatMap { it.value }.filter { it.book in byId && it.found > 0 }
+                        .groupBy { it.book }.map { (_, l) -> l.maxBy { it.found } }.sortedByDescending { it.found }
+                    val sure = ev.filter { it.sure }
+                    val offered = ev.map { BookMatch.Match(byId.getValue(it.book), 0.5 + 0.5 * it.found / it.tried.coerceAtLeast(1)) } +
+                        match.candidates.filter { c -> ev.none { it.book == c.book.id } }
+                    when {
+                        sure.size == 1 -> Status(inc, State.IN_BOOK, byId[sure[0].book], offered, evidence = sure[0])
+                        offered.isNotEmpty() -> Status(inc, State.TO_CONFIRM, null, offered, evidence = ev.firstOrNull())
+                        else -> Status(inc, State.WAITING, null, emptyList())
+                    }
+                }
             }
         }
+    }
+
+    // ── the second route: the highlights' own words ─────────────────────────
+
+    /**
+     * The words to look for: up to [PROBES] of a Kindle book's longest highlights, the first [PROBE] letters of each
+     * (folded as the placer folds). Its start, because the apps' exports cut a long highlight's END short.
+     */
+    fun probes(b: KindleBook): List<String> = b.clips.asSequence().filter { it.kind == Kind.HIGHLIGHT }
+        .map { Fold.key(it.text).removeSuffix("...").trim() }.filter { it.length >= PROBE }.distinct()
+        .sortedByDescending { it.length }.take(PROBES).map { it.substring(0, PROBE) }.toList()
+
+    private fun short(key: String) = hash(key.toByteArray()).take(10)
+
+    /** What [look] found so far: a Kindle book's key → the books its words stand in. */
+    private fun evidence(): Map<String, List<Evidence>> {
+        val out = HashMap<String, MutableList<Evidence>>()
+        for (o in rows().filter { it.optString("t") == "looked" }) {
+            val hits = o.optJSONArray("hits") ?: continue
+            for (i in 0 until hits.length()) {
+                val h = hits.optJSONObject(i) ?: continue
+                out.getOrPut(h.optString("key")) { ArrayList() } += Evidence(o.optString("book"), h.optInt("found"), h.optInt("tried"))
+            }
+        }
+        return out
+    }
+
+    /**
+     * LOOKS FOR WAITING HIGHLIGHTS IN THE BOOKS THEMSELVES (Jim, 2026-12-23: a book stood on the shelf as "test" by
+     * "test", and its Kindle highlights would have waited for ever for a title that matched). For every Kindle book
+     * still waiting or unsure, a handful of its highlights are looked for, word for word, in the words of library books
+     * no Kindle book is in yet: [first] (books whose names are poor) before the rest. Three found, and three in five of
+     * those tried, pair the two ([Evidence.sure]); fewer are offered to the person.
+     *
+     * BOUNDED: a book is opened once for all the waiting Kindle books together and the answer is kept (a "looked" row),
+     * so it is opened again only when a Kindle book it was never tried with arrives; one call opens at most [maxBooks]
+     * books and stops after [budgetMs]. Returns true when books are left for a next call.
+     */
+    fun look(statuses: List<Status>, library: List<BookMatch.LibraryBook>, first: Set<String>, textOf: (String) -> BookText?,
+             maxBooks: Int = 30, budgetMs: Long = 6_000, now: () -> Long = System::currentTimeMillis): Boolean {
+        val waiting = statuses.filter { (it.state == State.WAITING || it.state == State.TO_CONFIRM) && !it.byHand }
+            .map { it.incoming to probes(it.incoming.book) }.filter { it.second.isNotEmpty() }
+        if (waiting.isEmpty()) return false
+        val taken = statuses.filter { it.state == State.IN_BOOK }.mapNotNull { it.book?.id }.toSet()
+        val tried = HashMap<String, MutableSet<String>>()
+        for (o in rows().filter { it.optString("t") == "looked" }) tried.getOrPut(o.optString("book")) { HashSet() } += o.optString("with").split(' ')
+        val todo = library.filter { it.id !in taken }.sortedBy { if (it.id in first) 0 else 1 }
+            .mapNotNull { b -> waiting.filter { short(it.first.key) !in tried[b.id].orEmpty() }.takeIf { it.isNotEmpty() }?.let { b to it } }
+        val start = now(); var opened = 0
+        for ((b, groups) in todo) {
+            if (opened >= maxBooks || now() - start > budgetMs) return true
+            val all = runCatching { textOf(b.id)?.all }.getOrNull()
+            opened++
+            val hits = org.json.JSONArray()
+            if (all != null) for ((inc, ps) in groups) {
+                val n = ps.count { all.contains(it) }
+                if (n > 0) hits.put(JSONObject().put("key", inc.key).put("found", n).put("tried", ps.size))
+            }
+            // a book that could not be read now is not written down: it is tried again
+            if (all != null) append(JSONObject().put("t", "looked").put("book", b.id).put("with", groups.joinToString(" ") { short(it.first.key) }).put("hits", hits).put("at", now()))
+        }
+        return false
     }
 
     // ── placing ─────────────────────────────────────────────────────────────
@@ -257,6 +343,9 @@ class KindleTransfer(val dir: File, private val device: String) {
 
     companion object {
         const val NO_COPY = "-"
+        const val PROBES = 8
+        const val PROBE = 44
+        const val SURE_FOUND = 3
         const val TITLE_ASK = 0.45
 
         /** A Kindle book's key: its title's words and its author's, as matching sees them. */

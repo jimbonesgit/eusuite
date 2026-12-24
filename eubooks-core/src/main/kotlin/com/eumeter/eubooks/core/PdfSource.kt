@@ -22,9 +22,14 @@ class PdfImage(val x: Float, val y: Float, val w: Float, val h: Float,
     /** JPEG or PNG; null when it can't be read. */
     val bytes: () -> ByteArray?)
 
-class PdfPage(val width: Float, val height: Float, val glyphs: List<Glyph>, val images: List<PdfImage> = emptyList())
+class PdfPage(val width: Float, val height: Float, val glyphs: List<Glyph>, val images: List<PdfImage> = emptyList(),
+    /** Its letters stand another way than the page is shown (a table printed sideways): [glyphs] are then no places on the page as it is drawn. */
+    val turned: Boolean = false)
 
 class PdfMark(val title: String, val page: Int, /** From the page's top; null when the outline only names the page. */ val y: Float?, val depth: Int)
+
+/** A place on a page that leads somewhere when pressed: to [page] of this PDF (from its top at [top], when the link says), or out to [uri]. In points from the page's top left, as it is shown. */
+class PdfLink(val x: Float, val y: Float, val w: Float, val h: Float, val page: Int = -1, val top: Float? = null, val uri: String? = null)
 
 interface PdfSource : AutoCloseable {
     val pageCount: Int
@@ -37,6 +42,12 @@ interface PdfSource : AutoCloseable {
     fun picture(i: Int, width: Int): ByteArray?
     /** A part of page [i], in points, drawn [width] pixels wide. */
     fun part(i: Int, x: Float, y: Float, w: Float, h: Float, width: Int): ByteArray? = null
+    /** Page [i]'s width and height in points, as it is shown (turned as the file says); its letters are not read for it. */
+    fun size(i: Int): Pair<Float, Float> = page(i).let { it.width to it.height }
+    /** What can be pressed on page [i]. */
+    fun links(i: Int): List<PdfLink> = emptyList()
+    /** Each page's number as the PDF itself calls it ("iv", "12", "A-3"), one per page; null when it names none. */
+    val labels: List<String>? get() = null
 }
 
 /** Opens a PDF; each platform brings its own. Throws [BookException] for a locked or broken one. */

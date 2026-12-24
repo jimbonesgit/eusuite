@@ -577,6 +577,11 @@ private fun BookRow(s: KindleTransfer.Status, kindle: KindleIn, isOpen: Boolean,
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val b = s.incoming.book
+    var picking by remember { mutableStateOf(false) }
+    // THESE HIGHLIGHTS BELONG TO THIS BOOK: any book of the shelf, by the person's own word, whatever its title says
+    if (picking) BookPicker("Which book are these highlights in?", kindle.books(), onDismiss = { picking = false }) { chosen ->
+        picking = false; kindle.decide(s, chosen.id); scope.launch { kindle.refresh() }
+    }
     val hs = b.clips.count { it.kind == Kind.HIGHLIGHT }
     val ns = b.clips.count { it.kind == Kind.NOTE || it.note.isNotEmpty() }
     Surface(modifier, shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
@@ -594,18 +599,19 @@ private fun BookRow(s: KindleTransfer.Status, kindle: KindleIn, isOpen: Boolean,
                 KindleTransfer.State.IN_BOOK -> {
                     val c = kindle.counts(s)
                     val bk = s.book!!
-                    Text("In “${bk.title}”: ${c.sentence}", color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+                    Text("In “${bk.title}”: ${c.sentence}" + (s.evidence?.let { " Known by its words: ${it.words}." } ?: ""), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         kindle.shelved(bk.id)?.let { sh -> FilledTonalButton(onClick = { onOpen(sh) }) { Text("Open") } }
                         TextButton(onClick = { kindle.decide(s, null); scope.launch { kindle.refresh() } }) { Text("Not my copy") }
                     }
                 }
                 KindleTransfer.State.TO_CONFIRM -> {
-                    Text("Is one of these your copy?", color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+                    Text("Is one of these your copy?" + (s.evidence?.let { " (${it.words.replace("this book", "“" + s.candidates.first().book.title + "”")})" } ?: ""), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (m in s.candidates.take(3)) FilledTonalButton(onClick = { kindle.decide(s, m.book.id); scope.launch { kindle.refresh() } }) {
                             Text(m.book.title + (m.book.authors.firstOrNull()?.let { ", $it" } ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        TextButton(onClick = { picking = true }) { Text("Choose from my books") }
                         TextButton(onClick = addCopy) { Text("Add my copy") }
                         TextButton(onClick = { kindle.decide(s, null); scope.launch { kindle.refresh() } }) { Text("I have no copy") }
                     }
@@ -614,12 +620,16 @@ private fun BookRow(s: KindleTransfer.Status, kindle: KindleIn, isOpen: Boolean,
                     Text("Waiting for your own copy: its highlights go in the moment you add it.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = addCopy) { Text("Add my copy") }
+                        TextButton(onClick = { picking = true }) { Text("Choose from my books") }
                         TextButton(onClick = { kindle.decide(s, null); scope.launch { kindle.refresh() } }) { Text("I have no copy") }
                     }
                 }
                 KindleTransfer.State.NO_COPY -> {
                     Text("Kept here, without a copy.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { kindle.undecide(s); scope.launch { kindle.refresh() } }) { Text("I have a copy after all") }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { kindle.undecide(s); scope.launch { kindle.refresh() } }) { Text("I have a copy after all") }
+                        TextButton(onClick = { picking = true }) { Text("Choose from my books") }
+                    }
                 }
             }
             EuFoldHeader("Its highlights and notes", b.clips.count { it.text.isNotBlank() }, isOpen, onToggle = toggle)

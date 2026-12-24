@@ -6,9 +6,12 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import com.eumeter.eubooks.core.BookException
 import com.eumeter.eubooks.core.Glyph
 import com.eumeter.eubooks.core.PdfImage
+import com.eumeter.eubooks.core.PdfLink
 import com.eumeter.eubooks.core.PdfMark
 import com.eumeter.eubooks.core.PdfOpener
 import com.eumeter.eubooks.core.PdfPage
@@ -23,6 +26,11 @@ import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionGoTo
+import com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionURI
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDDestination
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDNamedDestination
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitWidthDestination
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
@@ -44,7 +52,7 @@ class PdfPhone(ctx: Context) : PdfOpener {
 
     private class At(val dir: Int, val g: Glyph)
 
-    private class Source(private val file: File, cache: File) : PdfSource {
+    private class Source(private val file: File, cache: File) : PdfSource, PagePainter {
         // the parts of a long PDF stand in a file and not in the phone's memory
         private val docBox = lazy {
             try { PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly().setTempDir(cache)) }
@@ -79,9 +87,10 @@ class PdfPhone(ctx: Context) : PdfOpener {
         }
 
         private val reader by lazy { Reader() }
-        override fun page(i: Int): PdfPage = reader.read(doc.getPage(i))
+        override fun page(i: Int): PdfPage = synchronized(this) { reader.read(doc.getPage(i)) }
 
-        private fun drawn(i: Int, width: Int): Bitmap? = renderer?.openPage(i)?.use { p ->
+        private fun drawn(i: Int, width: Int): Bitmap? = synchronized(fd) { drawnNow(i, width) }
+        private fun drawnNow(i: Int, width: Int): Bitmap? = renderer?.openPage(i)?.use { p ->
             val w = width.coerceAtLeast(1); val h = (w.toLong() * p.height / p.width.coerceAtLeast(1)).toInt().coerceIn(1, 8000)
             Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.WHITE); p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
         }
@@ -90,6 +99,10 @@ class PdfPhone(ctx: Context) : PdfOpener {
 
         override fun part(i: Int, x: Float, y: Float, w: Float, h: Float, width: Int): ByteArray? {
             if (reader.turned(doc.getPage(i))) return null
+            return synchronized(fd) { partNow(i, x, y, w, h, width) }
+        }
+
+        private fun partNow(i: Int, x: Float, y: Float, w: Float, h: Float, width: Int): ByteArray? {
             return renderer?.openPage(i)?.use { p ->
                 val s = (width / w).coerceIn(1f, 4f)
                 val b = Bitmap.createBitmap((min(w, p.width - x) * s).toInt().coerceAtLeast(1), (min(h, p.height - y) * s).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
@@ -99,7 +112,71 @@ class PdfPhone(ctx: Context) : PdfOpener {
             }
         }
 
-        override fun close() { runCatching { renderer?.close() }; runCatching { fd.close() }; if (docBox.isInitialized()) doc.close() }
+        override fun close() { synchronized(fd) { runCatching { renderer?.close() }; runCatching { fd.close() } }; synchronized(this) { if (docBox.isInitialized()) doc.close() } }
+
+        // ── the pages as they are shown (shared PdfReader.kt) ────────────────
+
+        /** Drawn pages may be kept here between openings: the phone's own cache, which Android may empty and nothing carries. */
+        override val cacheDir: File = File(cache, "pages")
+
+        private fun quarter(p: PDPage) = ((p.rotation % 360 + 360) % 360) / 90 * 90
+
+        /** Android's own measure where it can draw the PDF (what it draws is what is shown); the file's otherwise. */
+        override fun size(i: Int): Pair<Float, Float> {
+            synchronized(fd) { runCatching { renderer?.openPage(i)?.use { p -> p.width.toFloat() to p.height.toFloat() } }.getOrNull() }?.let { return it }
+            return synchronized(this) { doc.getPage(i).let { p -> p.cropBox.let { b -> if (quarter(p) % 180 == 0) b.width to b.height else b.height to b.width } } }
+        }
+
+        override val labels: List<String>? by lazy {
+            synchronized(this) { runCatching { doc.documentCatalog.pageLabels?.labelsByPageIndices?.toList() }.getOrNull() }
+                ?.takeIf { l -> l.size == pageCount && l.withIndex().any { (i, s) -> s != "${i + 1}" } }
+        }
+
+        private fun shown(p: PDPage, x: Float, y: Float): Pair<Float, Float> {
+            val b = p.cropBox; val ux = x - b.lowerLeftX; val uy = y - b.lowerLeftY
+            return when (quarter(p)) { 90 -> uy to ux; 180 -> b.width - ux to uy; 270 -> b.height - uy to b.width - ux; else -> ux to b.height - uy }
+        }
+
+        override fun links(i: Int): List<PdfLink> = synchronized(this) {
+            val p = doc.getPage(i); val out = ArrayList<PdfLink>()
+            for (a in runCatching { p.annotations }.getOrNull().orEmpty()) {
+                if (a !is PDAnnotationLink || out.size >= 2000) continue
+                runCatching {
+                    val r = a.rectangle ?: return@runCatching
+                    val (x0, y0) = shown(p, r.lowerLeftX, r.lowerLeftY); val (x1, y1) = shown(p, r.upperRightX, r.upperRightY)
+                    val x = min(x0, x1); val y = min(y0, y1); val w = abs(x1 - x0); val h = abs(y1 - y0)
+                    val act = a.action
+                    if (act is PDActionURI) { act.uri?.takeIf { it.isNotBlank() }?.let { out += PdfLink(x, y, w, h, uri = it) }; return@runCatching }
+                    var d: PDDestination? = a.destination ?: (act as? PDActionGoTo)?.destination
+                    if (d is PDNamedDestination) d = doc.documentCatalog.findNamedDestinationPage(d)
+                    val pd = d as? PDPageDestination ?: return@runCatching
+                    val n = pd.retrievePageNumber()
+                    if (n !in 0 until pageCount) return@runCatching
+                    val top = when (pd) { is PDPageXYZDestination -> pd.top; is PDPageFitWidthDestination -> pd.top; else -> -1 }
+                    val to = doc.getPage(n)
+                    out += PdfLink(x, y, w, h, page = n, top = if (top > 0 && quarter(to) == 0) to.cropBox.upperRightY - top else null)
+                }
+            }
+            out
+        }
+
+        override fun encode(image: androidx.compose.ui.graphics.ImageBitmap): ByteArray? =
+            runCatching { ByteArrayOutputStream().also { image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() }.getOrNull()
+
+        override fun decode(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap? =
+            runCatching { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+
+        /** A part of page [i] drawn straight into the picture asked for, by Android's own renderer: only what is seen is held. */
+        override fun paint(i: Int, x: Float, y: Float, w: Float, h: Float, pxW: Int, pxH: Int): androidx.compose.ui.graphics.ImageBitmap? = synchronized(fd) {
+            if (pxW < 1 || pxH < 1 || w <= 0f || h <= 0f) return null
+            renderer?.openPage(i)?.use { p ->
+                val sx = pxW / w; val sy = pxH / h
+                val b = Bitmap.createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888)
+                b.eraseColor(Color.WHITE)
+                p.render(b, null, Matrix().apply { setScale(sx, sy); postTranslate(-x * sx, -y * sy) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                b.asImageBitmap()
+            }
+        }
 
         private inner class Reader : PDFTextStripper() {
             private val found = ArrayList<At>()
@@ -125,7 +202,7 @@ class PdfPhone(ctx: Context) : PdfOpener {
                     val x0 = max(0f, xs.minOf { it.first }); val x1 = min(w, xs.maxOf { it.first }); val y0 = max(0f, xs.minOf { it.second }); val y1 = min(h, xs.maxOf { it.second })
                     if (x1 - x0 < 3 || y1 - y0 < 3) null else PdfImage(x0, y0, x1 - x0, y1 - y0, System.identityHashCode(im.cosObject).toString()) { bytesOf(im) }
                 }
-                return PdfPage(w, h, found.filter { it.dir == dir }.map { it.g }, images)
+                return PdfPage(w, h, found.filter { it.dir == dir }.map { it.g }, images, turned = dir != quarter(p))
             }
 
             override fun processTextPosition(t: TextPosition) {

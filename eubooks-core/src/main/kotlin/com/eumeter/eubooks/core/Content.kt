@@ -98,12 +98,16 @@ interface Book : AutoCloseable {
     val language: String
     val chapters: List<Chapter>
     val toc: List<TocEntry>
+    /** [toc] is not the book's own: it has none, and this one was made from its parts' headings. */
+    val tocMade: Boolean get() = false
     /** The bytes of a picture or other file inside the book, by its path; null when there is none. */
     fun resource(path: String): ByteArray?
     /** The cover picture's path, if the book names one. */
     val cover: String?
     /** Whole pages as pictures (a scan, a comic): shown edge to edge. */
     val fixed: Boolean get() = false
+    /** Read right to left: the next page lies to the left. */
+    val rtl: Boolean get() = false
     /** The printed book's pages, in order; empty when the book doesn't say. */
     val pages: List<PageMark> get() = emptyList()
     /** Where Kindle's own locations begin (label: the location's number), for a book that came from a Kindle file; empty otherwise. */

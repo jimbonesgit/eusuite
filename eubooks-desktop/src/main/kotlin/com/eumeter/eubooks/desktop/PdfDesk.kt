@@ -2,7 +2,9 @@ package com.eumeter.eubooks.desktop
 
 import com.eumeter.eubooks.core.BookException
 import com.eumeter.eubooks.core.Glyph
+import com.eumeter.eubooks.PagePainter
 import com.eumeter.eubooks.core.PdfImage
+import com.eumeter.eubooks.core.PdfLink
 import com.eumeter.eubooks.core.PdfMark
 import com.eumeter.eubooks.core.PdfOpener
 import com.eumeter.eubooks.core.PdfPage
@@ -16,12 +18,19 @@ import org.apache.pdfbox.pdmodel.PDPage
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionGoTo
+import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDDestination
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDNamedDestination
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitWidthDestination
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
 import org.apache.pdfbox.rendering.PDFRenderer
 import org.apache.pdfbox.text.PDFTextStripper
 import org.apache.pdfbox.text.TextPosition
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -38,7 +47,7 @@ val DeskPdf = PdfOpener { file -> DeskPdfSource(file) }
 
 private class At(val dir: Int, val g: Glyph)
 
-private class DeskPdfSource(file: File) : PdfSource {
+private class DeskPdfSource(file: File) : PdfSource, PagePainter {
     private val doc: PDDocument = try { Loader.loadPDF(file) } catch (e: InvalidPasswordException) { throw BookException("This PDF is locked with a password. eubooks opens it once it is saved without one.") }
         catch (e: Exception) { throw BookException("This PDF is damaged and can't be opened.") }
     private val renderer by lazy { PDFRenderer(doc).apply { isSubsamplingAllowed = true } }
@@ -66,7 +75,7 @@ private class DeskPdfSource(file: File) : PdfSource {
 
     private val reader = Reader()
 
-    override fun page(i: Int): PdfPage = reader.read(doc.getPage(i))
+    override fun page(i: Int): PdfPage = synchronized(this) { reader.read(doc.getPage(i)) }
 
     override fun picture(i: Int, width: Int): ByteArray? {
         val box = doc.getPage(i).let { p -> if (p.rotation % 180 == 0) p.cropBox.width else p.cropBox.height }
@@ -82,7 +91,77 @@ private class DeskPdfSource(file: File) : PdfSource {
         return jpeg(cut)
     }
 
-    override fun close() = doc.close()
+    override fun close() = synchronized(this) { doc.close() }
+
+    // ── the pages as they are shown (shared PdfReader.kt) ────────────────────
+
+    /** Drawn pages may be kept here between openings (never in the library, which is carried between devices). */
+    override val cacheDir: File = File(System.getProperty("eubooks.cache") ?: ((System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() } ?: (System.getProperty("user.home") + "/.cache")) + "/eubooks"), "pages")
+
+    private fun quarter(p: PDPage) = ((p.rotation % 360 + 360) % 360) / 90 * 90
+
+    override fun size(i: Int): Pair<Float, Float> = doc.getPage(i).let { p -> p.cropBox.let { b -> if (quarter(p) % 180 == 0) b.width to b.height else b.height to b.width } }
+
+    override val labels: List<String>? by lazy {
+        runCatching { doc.documentCatalog.pageLabels?.labelsByPageIndices?.toList() }.getOrNull()
+            ?.takeIf { l -> l.size == pageCount && l.withIndex().any { (i, s) -> s != "${i + 1}" } }
+    }
+
+    /** A point of the page's own space → as the page is shown: from its top left, turned as the file says. */
+    private fun shown(p: PDPage, x: Float, y: Float): Pair<Float, Float> {
+        val b = p.cropBox; val ux = x - b.lowerLeftX; val uy = y - b.lowerLeftY
+        return when (quarter(p)) { 90 -> uy to ux; 180 -> b.width - ux to uy; 270 -> b.height - uy to b.width - ux; else -> ux to b.height - uy }
+    }
+
+    override fun links(i: Int): List<PdfLink> = synchronized(this) {
+        val p = doc.getPage(i); val out = ArrayList<PdfLink>()
+        for (a in runCatching { p.annotations }.getOrNull().orEmpty()) {
+            if (a !is PDAnnotationLink || out.size >= 2000) continue
+            runCatching {
+                val r = a.rectangle ?: return@runCatching
+                val (x0, y0) = shown(p, r.lowerLeftX, r.lowerLeftY); val (x1, y1) = shown(p, r.upperRightX, r.upperRightY)
+                val x = min(x0, x1); val y = min(y0, y1); val w = abs(x1 - x0); val h = abs(y1 - y0)
+                val act = a.action
+                if (act is PDActionURI) { act.uri?.takeIf { it.isNotBlank() }?.let { out += PdfLink(x, y, w, h, uri = it) }; return@runCatching }
+                var d: PDDestination? = a.destination ?: (act as? PDActionGoTo)?.destination
+                if (d is PDNamedDestination) d = doc.documentCatalog.findNamedDestinationPage(d)
+                val pd = d as? PDPageDestination ?: return@runCatching
+                val n = pd.retrievePageNumber()
+                if (n !in 0 until pageCount) return@runCatching
+                val top = when (pd) { is PDPageXYZDestination -> pd.top; is PDPageFitWidthDestination -> pd.top; else -> -1 }
+                val to = doc.getPage(n)
+                out += PdfLink(x, y, w, h, page = n, top = if (top > 0 && quarter(to) == 0) to.cropBox.upperRightY - top else null)
+            }
+        }
+        out
+    }
+
+    /**
+     * A part of page [i] drawn straight into the picture asked for, so a page looked at closely costs the memory of
+     * what is seen and not of the whole page at that size.
+     */
+    override fun paint(i: Int, x: Float, y: Float, w: Float, h: Float, pxW: Int, pxH: Int): androidx.compose.ui.graphics.ImageBitmap? = synchronized(this) {
+        if (pxW < 1 || pxH < 1 || w <= 0f || h <= 0f) return null
+        val img = BufferedImage(pxW, pxH, BufferedImage.TYPE_INT_RGB)
+        val sx = pxW / w; val sy = pxH / h
+        val g = img.createGraphics()
+        try {
+            // PDFBox clears the page with the picture's background, which is black until it is said
+            g.background = Color.WHITE; g.color = Color.WHITE; g.fillRect(0, 0, pxW, pxH)
+            g.translate((-x * sx).toDouble(), (-y * sy).toDouble())
+            renderer.renderPageToGraphics(i, g, sx, sy)
+        } finally { g.dispose() }
+        img.toComposeImageBitmap()
+    }
+
+    override fun release(image: androidx.compose.ui.graphics.ImageBitmap) { runCatching { image.asSkiaBitmap().close() } }
+
+    override fun encode(image: androidx.compose.ui.graphics.ImageBitmap): ByteArray? =
+        // each thing Skia hands out is closed here: left to Java's tidying, 600 pages' worth stood in memory at once
+        runCatching { org.jetbrains.skia.Image.makeFromBitmap(image.asSkiaBitmap()).use { im -> im.encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)?.use { it.bytes } } }.getOrNull()
+
+    override fun decode(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap? =
+        runCatching { org.jetbrains.skia.Image.makeFromEncoded(bytes).use { it.toComposeImageBitmap() } }.getOrNull()
 
     private inner class Reader : PDFTextStripper() {
         private val found = ArrayList<At>()
@@ -109,7 +188,7 @@ private class DeskPdfSource(file: File) : PdfSource {
                 val x0 = max(0f, xs.minOf { it.first }); val x1 = min(w, xs.maxOf { it.first }); val y0 = max(0f, xs.minOf { it.second }); val y1 = min(h, xs.maxOf { it.second })
                 if (x1 - x0 < 3 || y1 - y0 < 3) null else PdfImage(x0, y0, x1 - x0, y1 - y0, System.identityHashCode(im.cosObject).toString()) { bytesOf(im) }
             }
-            return PdfPage(w, h, found.filter { it.dir == dir }.map { it.g }, images)
+            return PdfPage(w, h, found.filter { it.dir == dir }.map { it.g }, images, turned = dir != quarter(p))
         }
 
         override fun processTextPosition(t: TextPosition) {

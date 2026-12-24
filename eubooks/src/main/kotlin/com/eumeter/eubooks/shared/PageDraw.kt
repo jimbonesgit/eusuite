@@ -21,7 +21,9 @@ data class PageLook(val paper: Color, val ink: Color, val muted: Color)
  * words, pictures, rules, and the place line at the foot. Used for the page
  * at rest and, unchanged, for both sides of a page in mid-turn (Turn.kt).
  */
-fun DrawScope.drawPage(page: Page?, look: PageLook, marks: List<Marked>, selection: IntRange?, selColor: Color, foot: TextLayoutResult?) {
+fun DrawScope.drawPage(page: Page?, look: PageLook, marks: List<Marked>, selection: IntRange?, selColor: Color, foot: TextLayoutResult?,
+                       /** Small words in the top margin, at its start and its end (the chapter's name; the time, the battery): the person's choice, off unless asked. */
+                       head: TextLayoutResult? = null, headEnd: TextLayoutResult? = null) {
     drawRect(look.paper)
     if (page == null) return
     for (piece in page.pieces) when (piece) {
@@ -51,6 +53,8 @@ fun DrawScope.drawPage(page: Page?, look: PageLook, marks: List<Marked>, selecti
         is RulePiece -> drawLine(look.muted.copy(alpha = 0.5f), Offset(size.width * 0.4f, piece.y), Offset(size.width * 0.6f, piece.y), strokeWidth = 1.2f * density)
     }
     foot?.let { drawText(it, topLeft = Offset((size.width - it.size.width) / 2, size.height - 28f * density)) }
+    head?.let { drawText(it, topLeft = Offset(20f * density, 8f * density)) }
+    headEnd?.let { drawText(it, topLeft = Offset(size.width - it.size.width - 20f * density, 8f * density)) }
 }
 
 /** The chapter offset under a point of the page, or null when the point is on no words. */
@@ -62,6 +66,20 @@ fun Page.offsetAt(p: Offset, nearest: Boolean = false): Int? {
     val local = Offset(p.x - hit.x, (p.y - hit.y + hit.top).coerceIn(hit.top, hit.top + hit.height - 0.5f))
     val o = hit.layout.getOffsetForPosition(local)
     return (hit.blockStart + o).coerceIn(hit.startOffset, hit.endOffset)
+}
+
+/** Whether a point lies on the book's words (a drag from there selects them; from anywhere else it turns the page). */
+fun Page.onWords(p: Offset): Boolean {
+    val piece = pieces.filterIsInstance<TextPiece>().firstOrNull { p.y >= it.y && p.y <= it.y + it.height } ?: return false
+    return p.x >= piece.x - 6f && p.x <= piece.x + piece.layout.size.width + 6f
+}
+
+/** Where the letter at chapter offset [o] stands on this page; null when it is on another. */
+fun Page.boxOf(o: Int): androidx.compose.ui.geometry.Rect? {
+    val piece = pieces.filterIsInstance<TextPiece>().firstOrNull { o >= it.startOffset && o < it.endOffset } ?: return null
+    val len = piece.layout.layoutInput.text.length
+    if (len == 0) return null
+    return piece.layout.getBoundingBox((o - piece.blockStart).coerceIn(0, len - 1)).translate(piece.x, piece.y - piece.top)
 }
 
 /** The word around chapter offset [o] on this page, as a chapter range (end exclusive). */
