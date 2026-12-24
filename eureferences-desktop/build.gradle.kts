@@ -16,16 +16,18 @@ plugins {
 
 val eubooksPdf = tasks.register<Sync>("eubooksPdf") {
     from("../eubooks-desktop/src/main/kotlin/com/eumeter/eubooks/desktop/PdfDesk.kt")
+    // what both implement to draw a page: one small file, borrowed with them
+    from("../eubooks/src/main/kotlin/com/eumeter/eubooks/shared/PagePainter.kt")
     into(layout.buildDirectory.dir("eubooks-pdf"))
 }
 
-kotlin {
-    jvmToolchain(17)
 val madeUpZotero = tasks.register<Sync>("madeUpZotero") {
     from("../eureferences-core/src/test/kotlin/com/eumeter/eureferences/MadeUpZotero.kt")
     into(layout.buildDirectory.dir("made-up-zotero"))
 }
 
+kotlin {
+    jvmToolchain(17)
     // the family's desktop look: tabs shared between the apps (docs/SHARED_TABS.md §14)
     sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
     // every screen and the store, the phone's too (eureferences/)
@@ -33,10 +35,10 @@ val madeUpZotero = tasks.register<Sync>("madeUpZotero") {
     // the family's PDF reading, eubooks' (what a PDF holds: :eubooks-core PdfSource; PDFBox behind it: eubooks-desktop
     // PdfDesk.kt), compiled here as it stands and never written a second time
     sourceSets["main"].kotlin.srcDir(eubooksPdf)
-}
-
     // the made-up Zotero folder the core's tests build, for this window's tests too (one builder, never a second)
     sourceSets["test"].kotlin.srcDir(madeUpZotero)
+}
+
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
 
 dependencies {
@@ -48,10 +50,10 @@ dependencies {
     implementation(project(":eu-common"))
     implementation(project(":eu-desk"))
     implementation(libs.org.json)
-    implementation(compose.desktop.currentOs)
-    implementation(compose.material3)
     // Zotero's own folder is read here (ZoteroData): a private copy of its database, opened with the driver eumessages uses already
     implementation("org.xerial:sqlite-jdbc:3.41.2.2")
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation(libs.coroutines.swing)
     testImplementation(libs.junit)

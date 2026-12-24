@@ -66,6 +66,8 @@ android {
 
 val eubooksPdf = tasks.register<Sync>("eubooksPdf") {
     from("../eubooks/src/main/kotlin/com/eumeter/eubooks/PdfPhone.kt")
+    // what both implement to draw a page: one small file, borrowed with them
+    from("../eubooks/src/main/kotlin/com/eumeter/eubooks/shared/PagePainter.kt")
     into(layout.buildDirectory.dir("eubooks-pdf"))
 }
 tasks.named("preBuild") { dependsOn(eubooksPdf) }
