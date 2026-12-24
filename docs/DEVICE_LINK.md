@@ -152,9 +152,14 @@ L1 alone is useful: it gives the "send it to my other device" people ask for
   chosen, eusync publishes a sharing shortcut (`NearbyLink.shareTarget`,
   `res/xml/shortcuts.xml`), so the computer stands by its name, with
   eusync's icon, among the direct targets at the top of the sheet; (2) the
-  Files switch and the guide say both places. Never seen on a real phone or
-  an emulator: Samsung's sheet shows direct targets only with its "Show
-  contacts when sharing content" on.
+  Files switch and the guide say both places. **Seen on a stock emulator
+  (Android 17 image, 2026-12-24)**, sharing a made-up picture from the
+  Photos viewer: the computer by its name with eusync's icon alone in the
+  top row, and among the apps a tile that reads **eusync** with "Send to
+  co…" cut short under it, which is the likeliest reason it was not seen;
+  the words at the switch and in the guide now say "eusync". Not seen on a
+  Samsung: its sheet draws both rows its own way and shows direct targets
+  only with "Show contacts when sharing content" on.
 - **Nothing paired.** The page says to pair the two in the system's
   Bluetooth settings first, with **Open Bluetooth settings**: the phone's
   own settings (`Settings.ACTION_BLUETOOTH_SETTINGS`, no permission); on the
@@ -288,6 +293,42 @@ playing is never named).
   lines, messages only, exactly as before (Bluetooth's own encryption
   alone).
 
+### What an app on the phone can make the computer do (2026-12-23)
+
+The link itself is sealed between the two devices, but its ways in on the
+phone are not all behind the family's signature. Read as someone who has
+got an ordinary app onto the phone and has it in front:
+
+| Way in | Who can reach it | What it could do | Now |
+|---|---|---|---|
+| `SendActivity` ("Send to computer"), exported, as a share target must be | **any app in front** (Android lets an app start another's exported window from the foreground) | **open**: with only Open switched on, a lone link opened in the computer's browser **at once, with nothing asked**: pages of the app's choosing opened on the computer, seen on the phone only as a toast | **Closed.** A link that would open is always asked about first, "Open this on <computer>?", with the address in full; nothing leaves the phone before the press (`NearbyShare.asksFirst`) |
+| | | **clipboard**: text put on the computer's clipboard (at most `CLIP_CAP`), replacing what was there | **As it was, by decision** (text goes without a question). Seen each time: a toast on the phone, and "Copied from <phone>" with the first line on the computer. What stays possible: a paste on the computer, soon after, of something the person did not copy. Only with Clipboard on at both ends |
+| | | **files**: a file into Downloads › From phone | **As it was.** Never opened or run by us; the name is made safe, nothing is written over, 50 MB each, a notice each. What stays possible: unwanted files in that one folder |
+| | | **files read with eusync's own rights**: the app names a path (`file:`) inside eusync's private folder, or a family app's door, and eusync reads it and sends it: the link's identity key or the cloud sign-in would have landed in a plain folder on the computer | **Closed.** Only `content:` addresses handed over by another app are read; never a path, never eusync's own providers, never a family door (`NearbyShare.readable`) |
+| | | **codes, messages** | not reachable from here |
+| The family door (`linkSend`, `linkStatus`) | apps signed with the family's key (`FAMILY_SEAM`) | open and clipboard for any family app; `msg` and `code` for eumessages alone; no files | unchanged |
+| `ClipActivity` | not exported: only the tile | | unchanged |
+| `NearbyTile`, `NearbyReceiver` | the system only (the tile's bind permission; broadcasts only Android may send) | | unchanged |
+| A text message from anyone | whoever can send the phone a message that says it is a code | "Code from your phone: …" **offered** under a code box in eubrowser for five minutes; never filled without a click | unchanged; written here so it is known |
+
+**The computer trusts nothing the phone says about an address.** Both ends
+ask one gate, `LinkFrames.openTarget`, when sending and again when
+receiving, and the computer once more at the last step before a program is
+started (`Nearby.RealPorts.open`). Only: a web address (http or https) with a
+host, nothing before the host that could pass for one (`user@`), no space,
+control character or line break, at most 8000 characters; or a well-formed
+family link to an app of the family. Never `file:`, `javascript:`, `data:`,
+`intent:`, `content:` or any other scheme, and what is opened is exactly the
+checked text, trimmed. On the phone a page from the computer is a
+notification, never opened by itself, and it shows the address under the
+title the computer gave (the title is the sender's word). Tested with
+hostile addresses: `eu-common` `LinkOpenGateTest`, and through the link in
+`NearbyDeskTest` (a phone engine sending them raw).
+**Not looked at:** what every family app does with every kind of family
+link it is handed (`eu://<app>/…` reaches that app's own "open"). A
+lookalike host in another alphabet passes, as it does in any browser: the
+confirming step shows the address in full so the person can read it.
+
 ### The rule between eusync and eumessages
 
 Whenever eusync's Nearby is on, eumessages' own link stands down on that
@@ -322,7 +363,25 @@ way round): the newer end notices the older one and speaks messages only.
   `BluetoothSettingsTest`: each desktop's own page, never another's.
 - `eumessages-desktop` `LinkThroughEusyncTest`: riding eusync, swapping
   live, lines both ways, up/down.
-- `eusync` `NearbyShareTest`: what shared text becomes.
+- `eusync` `NearbyShareTest`: what shared text becomes; a page that would
+  open is always asked about, text never; only `content:` handed over by
+  another app is read; every paired device offered, computers first, in
+  Android's own order.
+- **On an emulator (2026-12-24, a debug build, the family's other apps taken
+  off it for the run, its network cut off):** the Nearby page from the
+  welcome line: the link switch, with nothing paired the words and **Open
+  Bluetooth settings** (which opens Android's Connected devices), each
+  switch's how-to text read off the screen, the sound card; with a chosen
+  computer written into the app's own file (an emulator has no Bluetooth
+  peer to pair with): the sharing shortcut published and shown in the real
+  share sheet, a picture shared to it queued for the computer, "Open this
+  on Test computer?" with the address in full for a shared page, text gone
+  without a question, and a path into eusync's own folder refused ("Those
+  files could not be read."). No crash in the log. **Not shown by an
+  emulator:** a paired device in the list, the codes, anything arriving,
+  the notice channels, the tile; and Settings › Nearby itself was not
+  reached (eusync's settings need a record set up), only the same cards
+  under the welcome page's line.
 - **Only real hardware proves:** that the guard really keeps the phone's
   sound and calls on the phone (BlueZ closing what PipeWire holds, the
   phone's reconnecting); BlueZ registering the service and the

@@ -64,9 +64,11 @@ object Nearby {
         }.getOrNull()
 
         override fun open(url: String) {
+            // asked once more at the last step before a program is started: only a web address or a family link
+            val u = com.eumeter.common.LinkFrames.openTarget(url) ?: return
             // a family link goes to its app's open window (FamilyOpen); anything else to the person's own handler
-            EuLink.parse(url)?.let { if (FamilyOpen.open(it)) return }
-            run("xdg-open", url)
+            EuLink.parse(u)?.let { if (FamilyOpen.open(it)) return }
+            run("xdg-open", u)
         }
 
         override fun notify(title: String, body: String, click: (() -> Unit)?) { runCatching { FamilyNotify.post("eusync", title, body, click = click) } }

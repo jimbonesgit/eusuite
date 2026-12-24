@@ -120,7 +120,8 @@ class NearbyDesk(
             val peer = peerName()
             when (ch) {
                 LinkFrames.MSG -> ports.toEumessages(JSONObject().put("op", LinkFamily.IN).put("line", frame.toString()))
-                LinkFrames.OPEN -> frame.optString("url").takeIf { LinkFrames.openable(it) }?.let { ports.open(it) }
+                // whatever the phone sent: only a web address or a family link is ever handed on, and exactly what was checked
+                LinkFrames.OPEN -> LinkFrames.openTarget(frame.optString("url"))?.let { ports.open(it) }
                 LinkFrames.CLIP -> {
                     val text = frame.optString("text").take(LinkFrames.CLIP_CAP)
                     if (text.isNotEmpty()) {
@@ -238,7 +239,7 @@ class NearbyDesk(
     /** Where it stands, in one line for settings and status. */
     fun line(): String {
         if (!home.on) return ""
-        if (home.deviceAddr.isBlank()) return "Choose the phone below."
+        if (home.deviceAddr.isBlank()) return "Choose your phone above."
         val s = _state.value ?: session.state
         return if (s.phase == LinkSession.Phase.IDLE) helperNote.value.ifBlank { s.line } else s.line
     }

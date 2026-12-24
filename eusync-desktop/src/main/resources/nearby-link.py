@@ -25,6 +25,11 @@ is ever named: when this helper stops, nothing of it is left.
 
     link.py --list          the phones this computer is paired with, one JSON object per line
     link.py <address> [--phone-audio]      run the link with that phone
+    link.py --help          these lines, and nothing else: BlueZ is not asked anything
+
+NEVER RUN BY A TEST OR A HELPER AGAINST THIS COMPUTER'S REAL BLUETOOTH unless asked for by name (docs/TESTS.md):
+every way of running it but --help asks the real BlueZ on the system bus. The tests load this file and drive
+AudioGuard with a stand-in (eusync-desktop NearbyDeskTest).
 
 Nothing here touches a network: Bluetooth, to a device the person paired.
 """
@@ -191,7 +196,19 @@ def knock(profile, address):
     return True
 
 
+USAGE = """nearby-link.py: eusync's Bluetooth end on the computer. Run by eusync, never by hand.
+  nearby-link.py --list                       the devices this computer is paired with (asks BlueZ)
+  nearby-link.py <address> [--phone-audio]    run the link with that phone (asks BlueZ, offers a service)
+  nearby-link.py --help                       these lines; BlueZ is not asked anything
+Not to be run against this computer's real Bluetooth by a test or a helper unless asked for by name (docs/TESTS.md)."""
+
+
 def main():
+    # said before anything is asked of BlueZ: no address is a mistake, not a reason to look at the real adapter
+    args = sys.argv[1:]
+    if not args or args[0] in ("--help", "-h") or (args[0].startswith("-") and args[0] != "--list"):
+        say(USAGE)
+        return 0 if args and args[0] in ("--help", "-h") else 2
     if dbus is None:
         say("#err This computer cannot run the Bluetooth helper (python3 with dbus and gi).")
         return 1

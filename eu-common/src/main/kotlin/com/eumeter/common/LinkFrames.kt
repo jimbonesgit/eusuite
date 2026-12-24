@@ -79,11 +79,12 @@ object LinkFrames {
             if (phone) "Needs eumessages on both. Messages arriving on this phone show in eumessages on the computer, and a reply typed there is sent from this phone."
             else "Needs eumessages on both. Messages arriving on the phone show in eumessages here, and a reply typed here is sent from the phone."
         OPEN ->
-            if (phone) "To the computer: on a page in any browser or app, Share › Send to computer. It opens in the computer's browser at once " +
-                "(with Clipboard on too, it asks first: open it there or copy it there). euweather (a place's menu) and eumaps (a place's card) have Open on computer too.\n" +
+            if (phone) "To the computer: on a page in any browser or app, Share › Send to computer. It asks first, with the address in full: " +
+                "Open on the computer, and the page opens in the computer's browser. " +
+                "euweather (a place's menu) and eumaps (a place's card) have Open on computer too.\n" +
                 "From the computer: in eubrowser, the ≡ menu › Open on phone. A notification arrives here, and a tap on it opens the page."
             else "To the phone: in eubrowser, the ≡ menu › Open on phone. A notification arrives on the phone, and a tap on it opens the page.\n" +
-                "From the phone: on a page in any browser or app, Share › Send to computer. It opens here in your browser at once."
+                "From the phone: on a page in any browser or app, Share › Send to computer, then Open in the question the phone asks. It opens here in your browser."
         CLIP ->
             if (phone) "To the computer: select text in any app, Share › Send to computer. Or copy it and tap the quick-settings tile " +
                 "Send clipboard to computer (add it once: pull the quick settings down, Edit, drag the tile in). Then paste on the computer.\n" +
@@ -93,8 +94,9 @@ object LinkFrames {
                 "From the phone: select text, Share › Send to computer, or the quick-settings tile Send clipboard to computer. Then paste here.\n" +
                 "Only text you send. The clipboard is never read on its own."
         FILE ->
-            if (phone) "To the computer: on a photo or file in Gallery or any app, Share › Send to computer (eusync's icon among the apps: " +
-                "slide the row along or press More when it is not among the first. Android may also offer the computer by its name at the top). Or eufiles › a file's menu › Send to computer. " +
+            if (phone) "To the computer: on a photo or file in Gallery or any app, Share › Send to computer (among the apps it stands as eusync, " +
+                "with eusync's icon and Send to computer small under it: slide the row along or press More when it is not among the first. " +
+                "Above the apps, Android may also offer the computer by its name). Or eufiles › a file's menu › Send to computer. " +
                 "It lands in the computer's Downloads › From phone.\n" +
                 "From the computer: eusync's tray icon › Send a file to phone…, or eufiles › a file's menu › Send to phone. " +
                 "It lands here in Download › From computer.\n" +
@@ -126,10 +128,37 @@ object LinkFrames {
     fun code(code: String, from: String, at: Long): JSONObject = frame(CODE).put("code", code).put("from", from).put("at", at)
 
     /** Whether [url] is something the `open` channel carries: a web address or a family link. */
-    fun openable(url: String): Boolean {
-        val u = url.trim()
-        if (u.isEmpty() || u.length > 8_000 || u.any { it == '\n' || it == '\r' }) return false
-        return EuLink.looksLike(u) || u.startsWith("https://", true) || u.startsWith("http://", true)
+    fun openable(url: String): Boolean = openTarget(url) != null
+
+    /**
+     * THE ONE GATE OF THE `open` CHANNEL, asked by the end that sends and again by the end that receives (the
+     * receiver trusts nothing the other end says: docs/DEVICE_LINK.md "What an app on the phone can make the
+     * computer do"). The address as it may be opened, or null. Only:
+     *  - a web address, http or https, with a host, and nothing before the host that could pass for one
+     *    (`https://bank.example@elsewhere.example` is refused: what stands before the @ is not where it goes);
+     *  - a well-formed family link to an app of the family (`eu://<app>/<kind>/…`).
+     * Never file:, javascript:, data:, intent:, content: or any other scheme; never a control character, a space
+     * or a line break inside; never over 8000 characters. What comes back is [url] trimmed, so nothing opened
+     * differs from what was checked.
+     */
+    fun openTarget(url: String?): String? {
+        val u = url?.trim() ?: return null
+        if (u.isEmpty() || u.length > 8_000) return null
+        if (u.any { it.isWhitespace() || it.isISOControl() || it == '\u2028' || it == '\u2029' || it == '\\' }) return null
+        if (EuLink.looksLike(u)) return u.takeIf { EuLink.parse(u)?.target != null }   // an app of the family, by name
+        val rest = when {
+            u.startsWith("https://", true) -> u.substring(8)
+            u.startsWith("http://", true) -> u.substring(7)
+            else -> return null
+        }
+        val authority = rest.takeWhile { it != '/' && it != '?' && it != '#' }
+        if ('@' in authority) return null
+        val host = if (authority.startsWith("[")) authority.substringBefore(']', "").drop(1) else if (':' in authority) authority.substringBeforeLast(':') else authority
+        val port = if (authority.startsWith("[")) authority.substringAfter(']', "").removePrefix(":") else if (':' in authority) authority.substringAfterLast(':') else ""
+        if (host.isEmpty() || host.startsWith(".") || port.any { !it.isDigit() }) return null
+        // a host is letters, digits, dots and hyphens (other alphabets as letters), or an address in brackets
+        if (!authority.startsWith("[") && host.any { !(it.isLetterOrDigit() || it == '.' || it == '-') }) return null
+        return u
     }
 
     /** The first line of [text], at most [max] characters, for a quiet notification. */

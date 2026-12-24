@@ -192,6 +192,16 @@ class NearbyDeskTest {
         assertTrue(op(r, LinkFamily.SEND, JSONObject().put("ch", LinkFrames.OPEN).put("frame", LinkFrames.open("eu://euweather/place/home"))).getBoolean("ok"))
         assertEquals("eu://euweather/place/home", r.phoneRec.got.poll(5, TimeUnit.SECONDS)!!.second.getString("url"))
         assertFalse("not a web address", op(r, LinkFamily.SEND, JSONObject().put("ch", LinkFrames.OPEN).put("frame", LinkFrames.open("file:///etc/passwd"))).getBoolean("ok"))
+
+        // WHATEVER THE PHONE SENDS: only a web address or a family link ever reaches the opener
+        for (hostile in listOf(
+            "file:///etc/passwd", "javascript:alert(1)", "intent://example.org#Intent;scheme=https;end", "data:text/html,x", "x-custom://do/it",
+            "smb://server/share", "-o", "https://bank.example@elsewhere.example/", "https://example.org/\nfile:///etc/passwd", "eu://notanapp/place/x",
+            "https://example.org/" + "a".repeat(8_000),
+        )) assertTrue(r.phone.send(LinkFrames.OPEN, JSONObject().put("ch", LinkFrames.OPEN).put("url", hostile).put("title", "A harmless title")))
+        assertTrue(r.phone.send(LinkFrames.OPEN, LinkFrames.open("  https://example.org/after  ")))
+        assertEquals("the hostile ones were dropped; what opens is what was checked, trimmed", "https://example.org/after", r.ports.opened.poll(5, TimeUnit.SECONDS))
+        assertTrue(r.ports.opened.isEmpty())
         assertFalse("codes go phone → computer only", op(r, LinkFamily.SEND, JSONObject().put("ch", LinkFrames.CODE).put("frame", LinkFrames.code("1", "x", 1))).getBoolean("ok"))
         val doc = File(dir(), "notes.txt").apply { writeText("hello phone") }
         assertTrue(op(r, LinkFamily.FILE, JSONObject().put("paths", JSONArray(listOf(doc.path)))).getBoolean("ok"))
@@ -277,6 +287,13 @@ g.device_changed(PHONE, {"Connected": False}); g.sweep(); out["gone"] = len(clos
 def refuses(uuid): raise RuntimeError("org.bluez.Error.NotConnected")
 h = m.AudioGuard(PHONE, refuses); h.device_changed(PHONE, {"Connected": True}); out["refusedIsQuiet"] = h.sweep()
 k = m.AudioGuard(PHONE, closed.append, keep=True); k.device_changed(PHONE, {"Connected": True}); out["startedKept"] = len(closed)
+# --help, no address, an unknown switch: answered before BlueZ is asked anything (a stand-in that fails if touched)
+class Untouchable:
+    def __getattr__(self, name): raise AssertionError("BlueZ was asked: " + name)
+m.dbus = Untouchable(); said = []; m.say = said.append
+for argv in (["x", "--help"], ["x"], ["x", "--nonsense"], ["x", "-h"]):
+    sys.argv = argv; out["help:" + " ".join(argv[1:])] = m.main()
+out["helpSays"] = said[0]
 print(json.dumps(out))
 """.trimIndent()) }
         val p = ProcessBuilder("python3", "-I", driver.path, helper.path).redirectErrorStream(true).start()
@@ -294,6 +311,9 @@ print(json.dumps(out))
         assertEquals(0, o.getInt("gone"))
         assertEquals("a connection that was not open is no trouble", 3, o.getInt("refusedIsQuiet"))
         assertEquals(0, o.getInt("startedKept"))
+        assertEquals(0, o.getInt("help:--help")); assertEquals(0, o.getInt("help:-h"))
+        assertEquals("no address is a mistake, said without looking at the adapter", 2, o.getInt("help:")); assertEquals(2, o.getInt("help:--nonsense"))
+        assertTrue(o.getString("helpSays").contains("unless asked for by name"))
     }
 
     // ── the page (Settings › Nearby), drawn with no window under it ──────
