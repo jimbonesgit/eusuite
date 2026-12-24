@@ -90,7 +90,7 @@ internal object Covers {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BookPage(book: Shelved, store: Store, kindle: KindleIn?, onClose: () -> Unit, onOpen: (Shelved) -> Unit, onNotes: (Shelved) -> Unit) {
+fun BookPage(book: Shelved, store: Store, kindle: KindleIn?, onClose: () -> Unit, onOpen: (Shelved) -> Unit, onNotes: (Shelved) -> Unit, /** Shows the shelf with only this series' books. */ onSeries: (String) -> Unit = {}) {
     val host = LocalHost.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
@@ -123,7 +123,10 @@ fun BookPage(book: Shelved, store: Store, kindle: KindleIn?, onClose: () -> Unit
                         Text(b.title, color = colors.onBackground, style = MaterialTheme.typography.titleLarge)
                         Text(if (b.authors.isEmpty()) "No author named" else b.authors.joinToString(", "), color = colors.onSurfaceVariant)
                         // where the title came from, said plainly: a wrong one is seen for what it is
-                        Text("Title " + b.from.words + (if (b.from != BookNames.From.BOOK && b.said.isNotBlank() && b.said != b.title) " (the file says “${b.said}”)" else "") + ".",
+                        // the series the book says it is part of: a press shows the shelf with that series alone, in its order
+                        if (b.series.isNotEmpty()) Text((if (b.seriesIndex.isNotEmpty()) "Book ${b.seriesIndex} of the series " else "Of the series ") + b.series + ". Show the series",
+                            Modifier.clickable { onSeries(b.series) }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
+                        Text("Title " + b.from.words + (if (b.from != BookNames.From.BOOK && b.said.isNotBlank() && b.said != b.title) " (there it says only “${b.said}”)" else "") + ".",
                             color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         // how it stands, said only when there is something to say: never "0%"
                         when (stand) {

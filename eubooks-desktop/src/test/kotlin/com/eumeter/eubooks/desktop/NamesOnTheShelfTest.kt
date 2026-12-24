@@ -69,11 +69,12 @@ class NamesOnTheShelfTest {
     }
 
     @Test fun itsKindleHighlightsReachItByTheirWords() = Home().use {
-        // nothing in the file says what it is: named after its file, and still the highlights find it
+        // nothing in the file says what it is: and still the highlights find it
         Made.epub(File(lib, "x9.epub"), title = "test", author = "test", text = line)
         Made.epub(File(lib, "other.epub"), title = "Another Book", author = "Some One")
         val s = store(); val b = s.shelf().first { it.file.name == "x9.epub" }.let { s.ready(it) }; s.shelf().forEach { s.ready(it) }
-        assertEquals(BookNames.From.FILE, b.from)
+        // (a file called only "x9" says no more than "test" does: the book's own word stays, and Check details asks)
+        assertEquals(BookNames.From.BOOK, b.from); assertEquals("test", b.title)
         val kindle = KindleIn(s, host)
         runBlocking { kindle.receive(listOf("The Garden Letters - Notebook.html" to { notebook("The Garden Letters", 5).byteInputStream() })); var n = 0; while (kindle.more && n++ < 20) kindle.refresh() }
         val st = kindle.statuses.single()

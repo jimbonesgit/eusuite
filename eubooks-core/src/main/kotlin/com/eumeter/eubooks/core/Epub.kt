@@ -57,6 +57,8 @@ class Epub private constructor(private val zip: ZipFile) : Book {
     override val rtl: Boolean
     /** What the file says of itself beyond its title, as it stands there ([BookNames] decides what the shelf shows). */
     val details: Details
+    /** The series the book's own details name, if any. */
+    val series: BookNames.Series?
     private val coverNamed: List<String>
     private val guideCover: String?
     /** Made by eubooks out of another kind of file: by which version of its converters ([EpubWriter.MADE]); 0 for a book that came as an EPUB. */
@@ -102,6 +104,15 @@ class Epub private constructor(private val zip: ZipFile) : Book {
         details = Details(title, titles.firstOrNull { refined(it, "title-type") == "subtitle" }?.text()?.trim().orEmpty(), creators,
             first("publisher"), first("date"), Jsoup.parse(first("description")).text().trim(), language)
         authors = BookNames.authors(creators, language = language).first
+        // A SERIES, where the book's own details name one: EPUB 3's belongs-to-collection (of the kind "series", or of no
+        // kind said) with its group-position; calibre's calibre:series and calibre:series_index
+        series = meta.filter { local(it) == "meta" && it.attr("property") == "belongs-to-collection" && it.text().isNotBlank() }
+            .firstOrNull { refined(it, "collection-type").let { t -> t.isEmpty() || t == "series" } }
+            ?.let { BookNames.Series(it.text().replace(Regex("\\s+"), " ").trim(), refined(it, "group-position").trim().removeSuffix(".0")) }
+            ?: meta.firstOrNull { local(it) == "meta" && it.attr("name").equals("calibre:series", true) && it.attr("content").isNotBlank() }?.let { s ->
+                BookNames.Series(s.attr("content").replace(Regex("\\s+"), " ").trim(),
+                    meta.firstOrNull { local(it) == "meta" && it.attr("name").equals("calibre:series_index", true) }?.attr("content")?.trim()?.removeSuffix(".0").orEmpty())
+            }
 
         manifest = all.filter { local(it) == "item" }.associate {
             it.attr("id") to Item(resolve(opfDir, it.attr("href")), it.attr("media-type"), it.attr("properties"))

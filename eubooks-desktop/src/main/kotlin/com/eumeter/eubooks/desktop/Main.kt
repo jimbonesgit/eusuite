@@ -152,6 +152,13 @@ class DeskHost(private val backs: DeskBack) : BooksHost {
         }.apply { isDaemon = true }.start()
     }
 
+    override fun saveText(name: String, text: String, onDone: (String?) -> Unit) {
+        Thread {
+            val f = Native.saveFile(File(System.getProperty("user.home"), name))
+            onDone(f?.let { runCatching { com.eumeter.common.SafeFile.writeText(it, text); it.path }.getOrNull() })
+        }.apply { isDaemon = true }.start()
+    }
+
     override fun chooseFolder(onChosen: (DoorFolder?) -> Unit) {
         Thread { onChosen(Native.pickFolder(File(System.getProperty("user.home")))?.let { FileFolder(it) }) }.apply { isDaemon = true }.start()
     }
@@ -327,6 +334,16 @@ object Native {
         ))?.let { return it.map(::File) }
         val ch = javax.swing.JFileChooser(start).apply { dialogTitle = "Choose files"; isMultiSelectionEnabled = true }
         return if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFiles.toList() else emptyList()
+    }
+
+    /** Where to save a file, offered as [suggested]; null when the person chose nothing. The system asks before writing over one. */
+    fun saveFile(suggested: File): File? {
+        dialog(listOf(
+            listOf("zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=Save as", "--filename=${suggested.absolutePath}"),
+            listOf("kdialog", "--getsavefilename", suggested.absolutePath, "--title", "Save as"),
+        ))?.let { return it.firstOrNull()?.let(::File) }
+        val ch = javax.swing.JFileChooser(suggested.parentFile).apply { dialogTitle = "Save as"; selectedFile = suggested }
+        return if (ch.showSaveDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile else null
     }
 
     fun pickFolder(start: File): File? {

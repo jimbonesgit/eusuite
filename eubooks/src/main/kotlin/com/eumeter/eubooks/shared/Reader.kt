@@ -1,5 +1,7 @@
 package com.eumeter.eubooks
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -73,6 +75,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eumeter.eubooks.core.Anchor
+import com.eumeter.eubooks.core.ParaKind
+import com.eumeter.eubooks.core.Para
 import com.eumeter.eubooks.core.Book
 import com.eumeter.eubooks.core.Picture
 import com.eumeter.eubooks.core.PrintedPages
@@ -120,7 +124,7 @@ internal class OpenBook(val book: Book, val id: String, /** The same book set as
 private data class Pos(val chapter: Int, val page: Int)
 
 @Composable
-fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onNotes: Boolean = false, onAbout: () -> Unit = {}, onClose: () -> Unit) {
+fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onNotes: Boolean = false, /** A highlight not placed in this copy, whose place the person is about to find. */ placing: Annotation? = null, onAbout: () -> Unit = {}, onClose: () -> Unit) {
     val host = LocalHost.current
     // A PDF IS ITS PAGES (PdfReader.kt): shown as its author made it, unless the person asked for its words as flowing text
     val pdfPrefs = remember { PdfPrefs.of(host.dataDir) }
@@ -160,7 +164,7 @@ fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onN
             }
         }
         else -> Box(Modifier.fillMaxSize()) { androidx.compose.runtime.key(ob) { Reading(ob, store, at, onNotes, onClose,
-            ownPages = if (both) own else null, onOwnPages = { if (it) pdfPrefs.chooseFlow(shelved.id, false) }, moves = shelved.kind == com.eumeter.eubooks.core.BookKind.PDF, title = shelved.title, onAbout = onAbout) }
+            ownPages = if (both) own else null, onOwnPages = { if (it) pdfPrefs.chooseFlow(shelved.id, false) }, moves = shelved.kind == com.eumeter.eubooks.core.BookKind.PDF, title = shelved.title, placing = placing, onAbout = onAbout) }
             if (both) FlowingNote(Modifier.align(Alignment.TopCenter)) { pdfPrefs.chooseFlow(shelved.id, false) }
             else if (ob.book.fixed && !ob.pictures) FixedPagesNote(Modifier.align(Alignment.TopCenter)) }
     }
@@ -170,7 +174,7 @@ fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onN
 private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Boolean, close: () -> Unit,
     /** A PDF set as a book: whether its own pages are shown instead; null for any other book. */ ownPages: Boolean? = null, onOwnPages: (Boolean) -> Unit = {},
     /** Highlights are looked for by their words (core Refind): this book's text was made on this device. */ moves: Boolean = false,
-    /** The book's name as the shelf shows it (the person's own correction included). */ title: String = ob.book.title, onAbout: () -> Unit = {}) {
+    /** The book's name as the shelf shows it (the person's own correction included). */ title: String = ob.book.title, placing: Annotation? = null, onAbout: () -> Unit = {}) {
     val host = LocalHost.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -202,9 +206,11 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     // The very place read at. Laying the book out again (the keyboard over Find, another text size, the phone turned) keeps THIS,
     // not the start of whichever page it fell on: that start lies a little earlier each time, so the book slipped back a page.
     var kept by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    // where the person was before a jump (a link, the contents, a search, the slider): one tap, or Back, returns there
+    // WHERE THE PERSON WAS BEFORE A JUMP (a link, the contents, a search, the slider). Only the "Back to 12%" chip goes
+    // there, and it is offered until the first page turned or for a few seconds. Back and Escape NEVER jump: they used
+    // to, for the next five turns, so leaving a book after Contents threw the person back and kept that as the place.
     var cameFrom by remember { mutableStateOf(start?.takeIf { at != null && (it.chapter to it.offset) != at }?.let { ob.fromBase(it.chapter, it.offset) }) }
-    var turnsSince by remember { mutableStateOf(0) }
+    LaunchedEffect(cameFrom) { if (cameFrom != null) { kotlinx.coroutines.delay(8000); cameFrom = null } }
     // THIS SITTING: pages turned onward and since when the book is open. Opening a book is not yet reading it (core Reading)
     var turnsOn by remember { mutableStateOf(0) }
     val openedAt = remember { System.currentTimeMillis() }
@@ -213,7 +219,10 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     // opened only to look at one place (a highlight found from the library): closed again without reading on, the place in the book stays what it was
     var looking by remember { mutableStateOf(at != null && start != null) }
     val finder = remember { com.eumeter.eubooks.core.BookFind(ob.base.chapters.indices.map { i -> { ob.base.chapters[i].text } }) }
-    var words by remember { mutableStateOf("") }
+    // FINDING THE PLACE of a highlight that was kept without one (All highlights › Find its place): Find opens on its
+    // first words; the place the person presses in the list becomes the highlight's place
+    var placingRow by remember { mutableStateOf(placing?.takeIf { ob.base === ob.book }) }
+    var words by remember { mutableStateOf(placingRow?.let { firstWords(it.quote) }.orEmpty()) }
     var found by remember { mutableStateOf<com.eumeter.eubooks.core.BookFind.Hit?>(null) }
     // THE READER'S BAR: shown when a book opens and whenever the pointer moves, fading while one reads; a tap or a click
     // in the middle of the page shows it to stay ([pinned]) or puts it away
@@ -227,6 +236,8 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     var dragging by remember { mutableStateOf(false) }
     var removed by remember { mutableStateOf<List<Annotation>>(emptyList()) }
     var meaning by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // a footnote shown over the page: its mark, its words, where it stands in the book
+    var footnote by remember { mutableStateOf<Triple<String, String, Pair<Int, Int>>?>(null) }
     var limit by remember { mutableStateOf<Dir?>(null) }
     var goingTo by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<String?>(null) }
@@ -243,7 +254,9 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     var selChapter by remember { mutableStateOf(-1) }
     var active by remember { mutableStateOf<Annotation?>(null) }
     var noteFor by remember { mutableStateOf<Annotation?>(null) }
-    var sheet by remember { mutableStateOf(if (onNotes) "notes" else null) }   // "contents" | "notes" | "look" | "find"
+    // the note asked for on words only chosen: its highlight is made when the note is kept, so leaving the note leaves nothing
+    var noteFresh by remember { mutableStateOf<String?>(null) }
+    var sheet by remember { mutableStateOf(if (onNotes) "notes" else if (placingRow != null) "find" else null) }   // "contents" | "notes" | "look" | "find"
     val onClose = { if (looking && start != null) store.savePlace(ob.id, start.chapter, start.offset, start.percent); close() }
     host.Back(true, onClose)
     // Escape (Back on the phone) first lets go of what is chosen, with nothing made
@@ -252,6 +265,10 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     LaunchedEffect(removed) { if (removed.isNotEmpty()) { kotlinx.coroutines.delay(9000); removed = emptyList() } }
     LaunchedEffect(limit) { if (limit == Dir.PREV) { kotlinx.coroutines.delay(2600); limit = null } }
     val turn = remember { TurnState() }
+    // continuous reading's own way of moving, set by it while it shows: the keys move the column by it
+    val scroller = remember { arrayOfNulls<(Float) -> Unit>(1) }
+    // a selection being reached over a page's end: the turn that follows keeps it
+    var carrySel by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(look.paper)) {
@@ -260,7 +277,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         val spec = PageSpec(wPx, hPx, store.textSize, look.ink, look.muted, colors.primary, density.density, flow = scroll,
             sans = store.sans, line = store.leading.em, margins = store.sides.times, justify = store.justify, full = ob.pictures,
             face = view.family(faces), weight = view.weight.weight, paraGap = view.paraGap.times, indentEm = view.indent.em,
-            maxText = view.measure.dp * density.density, hyphens = view.hyphens && host.hyphenates, language = ob.book.language)
+            maxText = view.measure.px(store.textSize, density.density), hyphens = view.hyphens && host.hyphenates, language = ob.book.language)
 
         // a new page size, text size or way of reading lays the book out again, keeping the place
         LaunchedEffect(spec) {
@@ -327,15 +344,18 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                 Dir.NEXT -> if (p.page + 1 < cur.pages.size) p.copy(page = p.page + 1) else if (ob.pages[p.chapter + 1] != null) Pos(p.chapter + 1, 0) else p
                 Dir.PREV -> if (p.page > 0) p.copy(page = p.page - 1) else ob.pages[p.chapter - 1]?.let { Pos(p.chapter - 1, it.pages.size - 1) } ?: p
             }
-            selection = null; active = null; found = null; looking = false; limit = null
+            // words being reached over a page's end stay chosen through that one turn, within their chapter
+            if (!(carrySel && pos?.chapter == selChapter)) selection = null
+            carrySel = false
+            active = null; found = null; looking = false; limit = null
             if (d == Dir.NEXT && pos != p) turnedOn()
-            // read on for a few pages: the place left behind is no longer a place to go back to
-            if (cameFrom != null && ++turnsSince >= 6) cameFrom = null
+            // a page turned: the person reads here now, and the place left behind is no longer offered
+            cameFrom = null
         }
         fun here(): Pair<Int, Int>? = pos?.let { p -> ob.pages[p.chapter]?.pages?.getOrNull(p.page)?.let { p.chapter to it.start } }
         fun jump(ch: Int, off: Int, keep: Boolean = true) {
             // several jumps in a row go back to where the reading was, not to the jump before
-            if (keep) { if (cameFrom == null) cameFrom = here(); turnsSince = 0; looking = false } else cameFrom = null
+            if (keep) { if (cameFrom == null) cameFrom = here(); looking = false } else cameFrom = null
             turn.finishNow(); pendingOffset = ch to off; pos = null; selection = null; active = null; sheet = null }
 
         fun marksIn(ch: Int): List<Marked> = if (ob.base !== ob.book) emptyList() else notes.filter { it.kind == Kind.HIGHLIGHT && it.placement != Placement.UNPLACED && it.anchor?.chapter == ch }
@@ -355,7 +375,6 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                 placement = Placement.PLACED, quote = text.substring(o.coerceIn(0, text.length), (o + 90).coerceAtMost(text.length)).replace('\n', ' ').replace("\uFFFC", "").trim().ifEmpty { ob.pageLabel(here()!!.first, here()!!.second)?.let { "Page $it" }.orEmpty() }, source = "eubooks")
             store.write(a); notes = notes + a
         }
-        host.Back(cameFrom != null) { cameFrom?.let { (c, o) -> jump(c, o, keep = false) } }
 
         val footStyle = TextStyle(color = look.muted, fontSize = 11.sp)
         // HOW LONG A PAGE TAKES, from this sitting only: the middle one of the times between pages turned onward, leaving
@@ -384,7 +403,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
 
         fun highlightAt(page: Page, p: Offset): Annotation? {
             val o = page.offsetAt(p) ?: return null
-            return notes.lastOrNull { it.kind == Kind.HIGHLIGHT && it.anchor?.chapter == page.chapter && o >= it.anchor!!.start && o < it.anchor!!.end }
+            return notes.lastOrNull { it.kind == Kind.HIGHLIGHT && it.anchor?.chapter == page.chapter && o >= it.anchor!!.start && o <= it.anchor!!.end }   // its last letter's far edge too
         }
         // the pages there are to turn to: laid out and ready, and whether the book itself goes on
         fun more(d: Dir): Boolean {
@@ -393,6 +412,14 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             return if (d == Dir.NEXT) p.page + 1 < cur.pages.size || p.chapter + 1 < ob.book.chapters.size else p.page > 0 || p.chapter > 0
         }
         fun go(d: Dir) = turn.launchTurn(scope, d, store.turn)
+        /** Whether the next page is still this chapter's: chosen words can reach onto it. */
+        fun sameChapterOn(): Boolean = pos?.let { p -> p.chapter == selChapter && p.page + 1 < (ob.pages[p.chapter]?.pages?.size ?: 0) } == true
+        // THE PHONE'S VOLUME KEYS TURN PAGES while a book is read (View; on unless switched off): the lower key onward
+        androidx.compose.runtime.DisposableEffect(view.volumeTurns, sheet == null && noteFor == null && meaning == null && !goingTo && large == null, scroll) {
+            if (view.volumeTurns && sheet == null && noteFor == null && meaning == null && !goingTo && large == null)
+                host.volumeKeys = { down -> if (hint) { hint = false; store.chooseHinted() }; if (scroll) scroller[0]?.invoke(if (down) hPx * 0.88f else -hPx * 0.88f) else go(if (down) Dir.NEXT else Dir.PREV) }
+            onDispose { host.volumeKeys = null }
+        }
         fun showBar(stay: Boolean) { chrome = true; pinned = stay; stir++ }
 
         /**
@@ -410,18 +437,26 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             }
             if (selection != null || active != null) { selection = null; active = null; return }
             if (page != null) {
-                page.linkAt(p)?.let { href ->
+                page.linkStyleAt(p, 14f * density.density)?.let { (st, mark) ->
+                    val href = st.href!!
                     if (href.startsWith("http://") || href.startsWith("https://") || href.startsWith("mailto:")) host.openOutside(href)
-                    else ob.book.locate(href)?.let { (c, o) -> jump(c, o) }
+                    else ob.book.locate(href)?.let { (c, o) ->
+                        // A FOOTNOTE'S MARK (a raised figure, "[3]", an asterisk): the note is shown right here, over the
+                        // page, with the way to where it stands; any other link goes there
+                        val words = if (st.sup || NOTE_MARK.matches(mark.trim())) noteWords(ob.book, c, o) else null
+                        if (words != null) footnote = Triple(mark.trim(), words, c to o) else jump(c, o)
+                    }
                     return
                 }
                 highlightAt(page, p)?.let { active = it; chrome = false; return }
             }
-            // the outer fifth of a window, the outer quarter of a phone's page
-            val e = if (host.pointer) 0.2f else 0.25f
+            // back a page: the outer fifth of a window, the outer quarter of a phone's page. The next page: the whole 40% on
+            // the other side, where the thumb rests (a tap at two thirds of the width used to bring the bar). Mirrored in a
+            // book read from the right.
+            val x = if (rtl) width - p.x else p.x
             when {
-                paged && p.x < width * e -> go(if (rtl) Dir.NEXT else Dir.PREV)
-                paged && p.x > width * (1 - e) -> go(if (rtl) Dir.PREV else Dir.NEXT)
+                paged && x < width * zoneBack(host.pointer) -> go(Dir.PREV)
+                paged && x > width * (1 - ZONE_NEXT) -> go(Dir.NEXT)
                 // moving the mouse to click for the bar had already brought it: that click keeps it, it does not put it away
                 chrome && !pinned && System.currentTimeMillis() - movedIn[0] < 1500 -> { pinned = true; stir++ }
                 chrome -> { chrome = false; pinned = false }
@@ -429,6 +464,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             }
         }
         // SELECTING: a drag over words with a mouse, a long press with a finger. It chooses words and makes nothing.
+        val footSince = remember { longArrayOf(0L) }
         fun choose(page: Page, w: IntRange) { selAnchor = w; selBase = w; selection = w; selChapter = page.chapter; active = null; chrome = false; pinned = false }
         fun pressStart(page: Page?, p: Offset) {
             page ?: return
@@ -443,6 +479,16 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             val o = page.offsetAt(p, nearest = true) ?: return
             val w = page.wordAt(o) ?: (o..o)
             selection = minOf(a.first, w.first)..maxOf(a.last, w.last)
+            // OVER A PAGE'S END: held at the page's foot for a moment, the page turns and the choosing goes on there
+            // (within the chapter; a selection cannot cross a chapter's end)
+            val now = System.currentTimeMillis()
+            if (!scroll && p.y > hPx * 0.94f && sameChapterOn() && turn.dir == null) {
+                if (footSince[0] == 0L) {
+                    footSince[0] = now
+                    // (held quite still there, nothing moves to say so: a moment later the page turns all the same)
+                    scope.launch { kotlinx.coroutines.delay(700); if (footSince[0] == now && dragging && sameChapterOn() && turn.dir == null) { footSince[0] = 0L; carrySel = true; go(Dir.NEXT) } }
+                } else if (now - footSince[0] > 650) { footSince[0] = 0L; carrySel = true; go(Dir.NEXT) }
+            } else footSince[0] = 0L
         }
         /** The words chosen, as they stand in the book; null when nothing (or only space) is chosen. */
         fun chosenWords(): Triple<Int, Int, String>? {
@@ -452,7 +498,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             return if (e - s < 1 || text.substring(s, e).isBlank()) null else Triple(s, e, text.substring(s, e))
         }
         // the drag ends: the words stay chosen, with their small menu. NOTHING is highlighted until the person says so
-        fun pressEnd() { dragging = false; selAnchor = null; if (chosenWords() == null) selection = null }
+        fun pressEnd() { dragging = false; selAnchor = null; footSince[0] = 0L; if (chosenWords() == null) selection = null }
         fun selectWord(page: Page?, p: Offset) {
             page ?: return
             page.pictureAt(p)?.let { large = it; return }
@@ -485,10 +531,10 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             val a = Annotation(uid = UUID.randomUUID().toString(), book = ob.id, kind = Kind.HIGHLIGHT,
                 anchor = Anchor.of(selChapter, ob.book.chapters[selChapter].text, s, e), placement = Placement.PLACED, quote = words,
                 colour = m.key, source = "eubooks")
+            if (note) { noteFresh = a.uid; noteFor = a; return }
             store.write(a); store.chooseMark(m)
             notes = notes + a
             selection = null; active = a
-            if (note) noteFor = a
         }
         /** Removed at once, with a way back for a few seconds; kept across restarts and carried as every row is. */
         fun remove(list: List<Annotation>) {
@@ -525,7 +571,22 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                 e.key == Key.MoveHome -> { jump(0, 0); return@onPreviewKeyEvent true }
                 e.key == Key.MoveEnd -> { toEnd(); return@onPreviewKeyEvent true }
             }
-            if (scroll) return@onPreviewKeyEvent false
+            if (scroll) {
+                // CONTINUOUS: the keys move the column, a screen or a few lines at a time (they did nothing)
+                val by = scroller[0] ?: return@onPreviewKeyEvent false
+                val lines = store.textSize * density.density * 1.5f * 3
+                return@onPreviewKeyEvent when (e.key) {
+                    Key.PageDown -> { by(hPx * 0.88f); true }
+                    Key.PageUp -> { by(-hPx * 0.88f); true }
+                    Key.Spacebar -> { by(if (e.isShiftPressed) -hPx * 0.88f else hPx * 0.88f); true }
+                    Key.DirectionDown -> { by(lines); true }
+                    Key.DirectionUp -> { by(-lines); true }
+                    else -> false
+                }
+            }
+            // Shift and a turning key with words chosen: the page turns and the words stay chosen, so Shift and a click
+            // on the next page reaches them over the page's end
+            if (e.isShiftPressed && selection != null && (e.key == Key.PageDown || e.key == Key.DirectionRight || e.key == Key.DirectionDown) && sameChapterOn()) { carrySel = true; go(Dir.NEXT); return@onPreviewKeyEvent true }
             when (e.key) {
                 Key.DirectionRight -> { go(if (rtl) Dir.PREV else Dir.NEXT); true }
                 Key.DirectionLeft -> { go(if (rtl) Dir.NEXT else Dir.PREV); true }
@@ -547,9 +608,12 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                     if (c.type != androidx.compose.ui.input.pointer.PointerType.Mouse) continue
                     val now = System.currentTimeMillis()
                     if (ev.type == PointerEventType.Move && !c.pressed) {
-                        overBars = c.position.y < 64 * density.density || c.position.y > size.height - 132 * density.density
+                        // while a small chip waits at the foot (the way back after a jump, Undo), the pointer going to it does
+                        // not bring the bar over it: only the very top does
+                        val chipWaits = !chrome && (cameFrom != null || removed.isNotEmpty() || said != null)
+                        overBars = c.position.y < 64 * density.density || (c.position.y > size.height - 132 * density.density && !chipWaits)
                         val far = last == Offset.Unspecified || (c.position - last).getDistance() > 24 * density.density
-                        if ((overBars || (far && now - busy > BAR_REST_MS)) && !hint && selection == null && active == null) { if (!chrome) { pinned = false; movedIn[0] = now }; chrome = true; stir++ }
+                        if ((overBars || (far && now - busy > BAR_REST_MS && !chipWaits)) && !hint && selection == null && active == null) { if (!chrome) { pinned = false; movedIn[0] = now }; chrome = true; stir++ }
                         if (far) { last = c.position; busy = now }
                     } else if (ev.type != PointerEventType.Enter && ev.type != PointerEventType.Exit) busy = now
                 }
@@ -562,8 +626,8 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                     if (pos?.chapter != c) { kept = c to 0; pos = Pos(c, 0); scope.launch { ensure(c) } }
                 })
             } else if (scroll) {
-                ScrollReading(ob, pos!!, ::marksIn, look, selection, selChapter, colors.primary.copy(alpha = 0.3f),
-                    ensure = { ensure(it) },
+                ScrollReading(ob, pos!!, ::marksIn, look, selection, selChapter, colors.primary.copy(alpha = 0.3f), scroller,
+                    ensure = { ensure(it) }, onDouble = { page, p -> selectWord(page, p) },
                     onTap = { page, p, w -> tapOn(page, p, w, false) },
                     onPress = { page, p -> pressStart(page, p) }, onMove = { page, p -> pressMove(page, p) },
                     onEnd = { pressEnd() },
@@ -630,10 +694,13 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                 }
             }
 
+            // WHERE THE SMALL CHIPS STAND (the way back after a jump, Undo, what was just done): in the page's foot margin,
+            // and over the bar when it shows, never on its buttons
+            val chipFoot = if (chrome) 156.dp else 14.dp
             // the way back after a jump
-            if (!chrome && active == null && selection == null && removed.isEmpty() && limit == null) cameFrom?.let { (c, o) ->
+            if (active == null && selection == null && removed.isEmpty() && limit == null) cameFrom?.let { (c, o) ->
                 com.eumeter.look.EuChip(ob.percent(c, o).let { if (it > 0) "Back to $it%" else "Back to the beginning" }, onDismiss = { cameFrom = null }, onText = { jump(c, o, keep = false) },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = chipFoot))
             }
 
             // the book's two ends, said quietly; never a turn
@@ -652,7 +719,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             }
 
             androidx.compose.animation.AnimatedVisibility(chrome && !hint, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
-                ReaderBars(ob, title, pos, onLarge = if (ob.pictures) ({ pos?.let { large = (ob.book.chapters[it.chapter].blocks.firstOrNull() as? Picture)?.src } }) else null, marked = bookmarkHere() != null, onMark = { toggleBookmark() }, onClose = onClose,
+                ReaderBars(ob, title, pos, paged = !scroll, rtl = rtl, onLarge = if (ob.pictures) ({ pos?.let { large = (ob.book.chapters[it.chapter].blocks.firstOrNull() as? Picture)?.src } }) else null, marked = bookmarkHere() != null, onMark = { toggleBookmark() }, onClose = onClose,
                     onSheet = { sheet = it; chrome = false; pinned = false }, onAbout = { if (looking && start != null) store.savePlace(ob.id, start.chapter, start.offset, start.percent); onAbout() },
                     onGoTo = { goingTo = true },
                     // a page that holds a picture can give the book its cover
@@ -688,29 +755,52 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
 
             // a highlight just removed can be brought back
             if (removed.isNotEmpty()) com.eumeter.look.EuChip(if (removed.size == 1) "Highlight removed" else "${removed.size} removed", onDismiss = { removed = emptyList() },
-                action = "Undo", onAction = { undoRemove() }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
+                action = "Undo", onAction = { undoRemove() }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = chipFoot))   // over the bar, never on its buttons
 
-            said?.let { com.eumeter.look.EuChip(it, onDismiss = { said = null }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) }
+            said?.let { com.eumeter.look.EuChip(it, onDismiss = { said = null }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = chipFoot)) }
 
             // the first time a book is opened, once: where a tap does what
-            if (hint && pos != null && !scroll) ZonesHint(if (host.pointer) 0.2f else 0.25f, host.pointer, rtl) { hint = false; store.chooseHinted() }
+            if (hint && pos != null && !scroll) ZonesHint(zoneBack(host.pointer), ZONE_NEXT, host.pointer, rtl) { hint = false; store.chooseHinted() }
         }
 
         meaning?.let { (w, text) ->
+            host.Back(true) { meaning = null }
             AlertDialog(onDismissRequest = { meaning = null }, title = { Text(w) },
                 text = { SelectionContainer { Text(text, Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) } },
                 confirmButton = { TextButton(onClick = { meaning = null }) { Text("Close") } })
         }
+        footnote?.let { (mark, text, at) ->
+            host.Back(true) { footnote = null }
+            AlertDialog(onDismissRequest = { footnote = null }, title = { Text("Note $mark") },
+                text = { SelectionContainer { Text(text, Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) } },
+                confirmButton = { TextButton(onClick = { footnote = null }) { Text("Close") } },
+                dismissButton = { TextButton(onClick = { footnote = null; jump(at.first, at.second) }) { Text("Go to the note") } })
+        }
         large?.let { src -> LargePicture(ob.book, src) { large = null } }
         noteFor?.let { a ->
             var text by remember(a.uid) { mutableStateOf(a.note) }
-            AlertDialog(onDismissRequest = { noteFor = null },
-                title = { Text("Note") },
-                text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 3) },
-                confirmButton = { FilledTonalButton(onClick = {
-                    val n = a.copy(note = text.trim()); store.write(n); active = n; noteFor = null
-                }) { Text("Keep") } },
-                dismissButton = { TextButton(onClick = { noteFor = null }) { Text("Cancel") } })
+            val field = remember { FocusRequester() }
+            val fresh = noteFresh == a.uid
+            // Cancel, Escape, a click beside it: nothing is made and nothing is lost. Words only chosen stay chosen.
+            fun leave() { noteFresh = null; noteFor = null }
+            fun keep() {
+                val n = a.copy(note = text.trim()); store.write(n)
+                if (fresh) { store.chooseMark(Mark.of(n.colour)); notes = notes + n; selection = null } else notes = notes.map { if (it.uid == n.uid) n else it }
+                active = n; noteFresh = null; noteFor = null
+            }
+            host.Back(true) { leave() }
+            // the field has the keys the moment it is there: one types at once
+            LaunchedEffect(a.uid) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; runCatching { field.requestFocus() } }
+            AlertDialog(onDismissRequest = { leave() },
+                title = { Text(if (a.note.isBlank()) "Note" else "Edit note") },
+                text = { Column {
+                    // the words the note is about
+                    Text("“" + (a.anchor?.exact?.ifBlank { null } ?: a.quote).replace('\n', ' ').trim() + "”", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().focusRequester(field), minLines = 3, placeholder = { Text("Your note") })
+                } },
+                confirmButton = { FilledTonalButton(onClick = { keep() }) { Text("Keep") } },
+                dismissButton = { TextButton(onClick = { leave() }) { Text("Cancel") } })
         }
 
         if (goingTo) {
@@ -726,9 +816,12 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                 ob.fromBase(pg.chapter, pg.offset).let { (c, o) -> jump(c, o) }; return true
             }
             var wrong by remember { mutableStateOf(false) }
+            host.Back(true) { goingTo = false }
+            val goField = remember { FocusRequester() }
+            LaunchedEffect(Unit) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; runCatching { goField.requestFocus() } }
             AlertDialog(onDismissRequest = { goingTo = false }, title = { Text("Go to a page") },
                 text = { Column {
-                    OutlinedTextField(text, { text = it; wrong = false }, Modifier.fillMaxWidth(), singleLine = true, isError = wrong,
+                    OutlinedTextField(text, { text = it; wrong = false }, Modifier.fillMaxWidth().focusRequester(goField), singleLine = true, isError = wrong,
                         label = { Text(if (printed) "A page's number, or 40%" else "How far through, as in 40") },
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (there()) goingTo = false else wrong = true }),
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done))
@@ -775,7 +868,12 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                     items(list, key = { it.uid }) { a ->
                         val mark = a.kind == Kind.BOOKMARK
                         NoteRow(picked = a.uid in picked, picking = picked.active, onPick = { picked.toggle(a.uid) },
-                            onOpen = { a.anchor?.let { ob.fromBase(it.chapter, it.start) }?.let { (c, o) -> jump(c, o) } }, onRemove = { remove(listOf(a)) }) {
+                            onOpen = { if (a.placement == Placement.UNPLACED && ob.base === ob.book) { placingRow = a; words = firstWords(a.quote); sheet = "find" } else a.anchor?.let { ob.fromBase(it.chapter, it.start) }?.let { (c, o) -> jump(c, o) } }, onRemove = { remove(listOf(a)) },
+                            extra = { close ->
+                                if (a.placement == Placement.UNPLACED && ob.base === ob.book) com.eumeter.look.EuMenuItem(text = { com.eumeter.look.EuLabel("Find its place") }, onClick = { close(); placingRow = a; words = firstWords(a.quote); sheet = "find" })
+                                if (a.placement == Placement.CHECK) com.eumeter.look.EuMenuItem(text = { com.eumeter.look.EuLabel("It is in the right place") }, onClick = { close(); val n = a.copy(placement = Placement.PLACED); store.write(n); notes = notes.map { if (it.uid == n.uid) n else it } })
+                                com.eumeter.look.EuMenuItem(text = { com.eumeter.look.EuLabel("Copy") }, onClick = { close(); host.copy(a.anchor?.exact?.ifBlank { null } ?: a.quote) })
+                            }) {
                             if (mark) Icon(BookGlyphs.Bookmarked, "Bookmark", Modifier.padding(top = 3.dp).size(16.dp), tint = colors.onSurfaceVariant)
                             else Box(Modifier.padding(top = 6.dp).size(10.dp).background(Color(Mark.of(a.colour).argb), CircleShape))
                             Spacer(Modifier.width(12.dp))
@@ -787,7 +885,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                                 Text(a.anchor?.exact?.ifBlank { null } ?: a.quote, color = colors.onSurface, maxLines = 4, overflow = TextOverflow.Ellipsis)
                                 if (a.note.isNotBlank()) Text(a.note, color = colors.primary, style = MaterialTheme.typography.bodyMedium)
                                 when {
-                                    a.placement == Placement.UNPLACED -> Text("Not found in this copy of the book", color = colors.error, style = MaterialTheme.typography.labelSmall)
+                                    a.placement == Placement.UNPLACED -> Text("Not placed in this copy yet. Its menu has Find its place.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                                     a.placement == Placement.CHECK -> Text("Placed, to check", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
@@ -803,17 +901,27 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                     }
                 }
             }
-            "look" -> ListSheet("View", onClose = { sheet = null }) {
-                item {
-                    Column(Modifier.padding(16.dp)) {
-                        if (ownPages != null) com.eumeter.look.EuSwitchRow("The PDF's own pages", ownPages, { turn.finishNow(); onOwnPages(it) }, about = "As they were printed. Off: set as a book, in your type and size.")
-                        ReadingRows(store, beforeTurn = { turn.finishNow() }, fixed = ob.pictures)
-                        Text("eubooks itself", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
-                        com.eumeter.look.EuThemeRow(device = host.device)
-                    }
-                }
+            // VIEW lies beside the page (under it on a phone), and the page stays in sight and live: every choice is seen
+            // on the very page being read, not on two lines of a sample over a hidden book
+            "look" -> ViewSheet(wide = wPx > 700 * density.density, onClose = { sheet = null }) {
+                if (ownPages != null) com.eumeter.look.EuSwitchRow("The PDF's own pages", ownPages, { turn.finishNow(); onOwnPages(it) }, about = "As they were printed. Off: set as a book, in your type and size.")
+                ReadingRows(store, beforeTurn = { turn.finishNow() }, fixed = ob.pictures, sample = false)
+                Text("eubooks itself", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+                com.eumeter.look.EuThemeRow(device = host.device)
             }
-            "find" -> FindSheet(finder, words, { words = it }, place = { h -> ob.fromBase(h.chapter, h.start).let { (c, o) -> chapterName(ob, c, o) } }, onClose = { sheet = null }) { h -> ob.fromBase(h.chapter, h.start).let { (c, o) -> jump(c, o) }; found = h.takeIf { ob.base === ob.book } }
+            "find" -> FindSheet(finder, words, { words = it }, place = { h -> ob.fromBase(h.chapter, h.start).let { (c, o) -> chapterName(ob, c, o) } }, onClose = { sheet = null; placingRow = null },
+                title = if (placingRow != null) "Find its place" else "Find in this book",
+                above = placingRow?.let { p -> "Press the place where these words stand, and the highlight is put there. Take words away if nothing is found.\n“" + p.quote.replace('\n', ' ').trim().take(300) + "”" }) { h ->
+                val p = placingRow
+                if (p != null) {
+                    // the highlight goes where the person says: from the place found, as long as its words, within its paragraph
+                    val text = ob.base.chapters[h.chapter].text
+                    val end = (h.start + p.quote.trim().length.coerceAtLeast(h.end - h.start)).coerceAtMost(text.indexOf('\n', h.start).let { if (it < 0) text.length else it }).coerceAtLeast(h.end)
+                    val n = p.copy(anchor = Anchor.of(h.chapter, text, h.start, end), placement = Placement.PLACED, colour = p.colour.ifEmpty { store.lastMark.key })
+                    store.write(n); notes = notes.filter { it.uid != n.uid } + n; placingRow = null
+                    ob.fromBase(h.chapter, h.start).let { (c, o) -> jump(c, o, keep = false) }; active = n; said = "The highlight is placed here."
+                } else { ob.fromBase(h.chapter, h.start).let { (c, o) -> jump(c, o) }; found = h.takeIf { ob.base === ob.book } }
+            }
         }
     }
 }
@@ -870,23 +978,61 @@ internal fun SelectionBar(modifier: Modifier, last: Mark, onHighlight: (Mark) ->
     }
 }
 
-/** Shown once, the first time a book is opened: what a tap does where. Any tap puts it away for good. */
+/** How much of the page's width, at the side one came from, goes back a page: a fifth of a window, a quarter of a phone's page. */
+internal fun zoneBack(pointer: Boolean) = if (pointer) 0.2f else 0.25f
+/** How much of the width, at the other side, turns to the next page. */
+internal const val ZONE_NEXT = 0.4f
+
+/**
+ * Shown once, the first time a book is opened: what a tap does where. It covers the page whole (over a page that still
+ * showed through, its small words could not be read), says the rest in plain size at the top, and draws the three
+ * places as wide as they are. Any tap puts it away for good.
+ */
 @Composable
-private fun ZonesHint(edge: Float, pointer: Boolean, rtl: Boolean, onDone: () -> Unit) {
+private fun ZonesHint(back: Float, next: Float, pointer: Boolean, rtl: Boolean, onDone: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxSize().background(colors.background.copy(alpha = 0.86f)).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDone)) {
-        @Composable fun androidx.compose.foundation.layout.RowScope.zone(weight: Float, words: String, line: Boolean) {
-            if (line) androidx.compose.material3.VerticalDivider(color = colors.outline)
-            Box(Modifier.weight(weight).fillMaxSize(), Alignment.Center) { Text(words, Modifier.padding(8.dp), color = colors.onBackground, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.bodyMedium) }
+    val tap = if (pointer) "Click" else "Tap"
+    Column(Modifier.fillMaxSize().background(colors.background).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDone)) {
+        Text(if (pointer) "Arrows, Space and the wheel turn pages. Esc leaves the book. Drag over words to choose them."
+            else "Pull a corner to turn the page as paper. Hold a word to choose it.",
+            Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 40.dp, bottom = 16.dp), color = colors.onBackground, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            @Composable fun androidx.compose.foundation.layout.RowScope.zone(weight: Float, head: String, words: String, line: Boolean) {
+                if (line) androidx.compose.material3.VerticalDivider(color = colors.outline)
+                Column(Modifier.weight(weight).fillMaxSize().padding(8.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                    Text(head, color = colors.onBackground, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+                    if (words.isNotEmpty()) Text(words, Modifier.padding(top = 6.dp), color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            val mid = 1 - back - next
+            if (rtl) zone(next, "$tap here", "The next page", false) else zone(back, "$tap here", "Back a page", false)
+            zone(mid, "$tap in the middle", "The bar: back to your books, contents, search, how it reads", true)
+            if (rtl) zone(back, "$tap here", "Back a page", true) else zone(next, "$tap here", "The next page", true)
         }
-        val tap = if (pointer) "Click" else "Tap"
-        zone(edge, if (rtl) "$tap here: the next page" else "$tap here: back a page", false)
-        zone(1 - 2 * edge, "$tap in the middle: the bar, with the way back to your books, the contents, search and how it reads.\n\n" +
-            (if (pointer) "Arrows, Space and the wheel turn pages; Esc leaves the book. Drag over words to choose them." else "Pull a corner to turn the page. Hold a word to choose it.") +
-            "\n\n$tap anywhere to begin.", true)
-        zone(edge, if (rtl) "$tap here: back a page" else "$tap here: the next page", true)
+        Text("$tap anywhere to begin", Modifier.fillMaxWidth().padding(24.dp), color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
     }
 }
+
+/** A link's own words that are a footnote's mark: a figure, alone or in brackets, or one of the printer's signs. */
+internal val NOTE_MARK = Regex("""[\[(]?(\d{1,4}|[*†‡§¶]{1,3}|[a-z])[\])]?\.?""")
+
+/**
+ * The words of the note a footnote's mark leads to: the paragraph at that place, and the next where that one is only
+ * the note's own number. Null when what stands there is no note one could read in a small window (a heading, a long
+ * passage, nothing): the link is then followed as any other.
+ */
+internal fun noteWords(book: Book, chapter: Int, offset: Int): String? {
+    val ch = book.chapters.getOrNull(chapter) ?: return null
+    val i = ch.blockAt(offset); if (i < 0) return null
+    val first = (ch.blocks[i] as? Para) ?: return null
+    if (first.kind in setOf(ParaKind.H1, ParaKind.H2, ParaKind.H3)) return null
+    var words = first.text.trim()
+    if (NOTE_MARK.matches(words)) words = (words + " " + ((ch.blocks.getOrNull(i + 1) as? Para)?.text?.trim().orEmpty())).trim()
+    return words.takeIf { it.length in 2..2400 }
+}
+
+/** The first few words of a highlight, to look for it by: enough to find it, few enough to forgive a cut end. */
+internal fun firstWords(quote: String): String = quote.replace('\n', ' ').trim().split(Regex("\\s+")).take(6).joinToString(" ").trim('“', '”', '"', '\'', '.', ',', ';', ':', '…', ' ')
 
 /** The contents' own name for a place, with how far in it is. */
 private fun chapterName(ob: OpenBook, chapter: Int, offset: Int): String {
@@ -897,7 +1043,7 @@ private fun chapterName(ob: OpenBook, chapter: Int, offset: Int): String {
 /** Find in the book: every place, in reading order, with the line around it; a tap goes there and the way back is offered. */
 @Composable
 internal fun FindSheet(finder: com.eumeter.eubooks.core.BookFind, words: String, onWords: (String) -> Unit, place: (com.eumeter.eubooks.core.BookFind.Hit) -> String,
-                      onClose: () -> Unit, onPick: (com.eumeter.eubooks.core.BookFind.Hit) -> Unit) {
+                      onClose: () -> Unit, title: String = "Find in this book", /** Said over the field: what is being looked for and why. */ above: String? = null, onPick: (com.eumeter.eubooks.core.BookFind.Hit) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val hits by androidx.compose.runtime.produceState<List<com.eumeter.eubooks.core.BookFind.Hit>?>(null, words) {
         value = null
@@ -907,7 +1053,8 @@ internal fun FindSheet(finder: com.eumeter.eubooks.core.BookFind, words: String,
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (words.isEmpty()) runCatching { focus.requestFocus() } }
-    ListSheet("Find in this book", onClose, top = {
+    ListSheet(title, onClose, top = {
+        if (above != null) SelectionContainer { Text(above, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 6, overflow = TextOverflow.Ellipsis) }
         OutlinedTextField(words, onWords, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus), singleLine = true,
             placeholder = { Text("Words in the book") }, leadingIcon = { Icon(EuIcons.Search, null) },
             trailingIcon = { if (words.isNotEmpty()) EuIconAction(EuIcons.Close, "Clear", onClick = { onWords("") }) })
@@ -948,22 +1095,37 @@ internal val KEYS = listOf(
     "A drag over words" to "Chooses them: Highlight, Note, Copy, Look up, Search",
     "A double click, a third click" to "Chooses a word, its paragraph",
     "Shift and a click" to "Chooses up to there",
+    "Shift and Page Down, with words chosen" to "Turns the page and keeps them chosen: Shift and a click then reaches over the page's end",
     "A drag from the page's edge" to "Turns the page as paper",
 )
 
-/** One row of the highlights list: a tap goes there; a hold (Ctrl and a click) picks it among several; its own Remove at the end. */
+/**
+ * One row of the highlights list: a tap goes there; a hold (Ctrl and a click) picks it among several. What else can be
+ * done to it is behind its own small menu at the end ([extra], then Remove): an X that removed at one press, right by
+ * the place one presses to open, took highlights away by accident.
+ */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun NoteRow(picked: Boolean, picking: Boolean, onPick: () -> Unit, onOpen: () -> Unit, onRemove: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+internal fun NoteRow(picked: Boolean, picking: Boolean, onPick: () -> Unit, onOpen: () -> Unit, onRemove: () -> Unit,
+                     extra: @Composable (close: () -> Unit) -> Unit = {}, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val host = LocalHost.current
     var ctrl by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    host.Back(menu) { menu = false }
     Row(Modifier.fillMaxWidth().background(if (picked) colors.secondaryContainer else Color.Transparent)
         .pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial); ctrl = e.keyboardModifiers.isCtrlPressed } } }
         .combinedClickable(onClick = { if (picking || ctrl) onPick() else onOpen() }, onLongClick = onPick)
         .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (picking) { androidx.compose.material3.Checkbox(picked, { onPick() }); Spacer(Modifier.width(4.dp)) }
         Row(Modifier.weight(1f).padding(vertical = 4.dp), content = content)
-        if (!picking) EuIconAction(EuIcons.Close, "Remove", onClick = onRemove, tint = colors.onSurfaceVariant)
+        if (!picking) Box {
+            EuIconAction(EuIcons.More, "More for this one", onClick = { menu = true }, tint = colors.onSurfaceVariant)
+            androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                extra { menu = false }
+                com.eumeter.look.EuMenuItem(text = { com.eumeter.look.EuLabel("Remove", color = colors.error) }, onClick = { menu = false; onRemove() })
+            }
+        }
     }
 }
 
@@ -973,7 +1135,7 @@ internal fun NoteRow(picked: Boolean, picking: Boolean, onPick: () -> Unit, onOp
  * and how it reads. It shows when a book opens and when the pointer moves, and fades while one reads.
  */
 @Composable
-private fun ReaderBars(ob: OpenBook, title: String, pos: Pos?, onLarge: (() -> Unit)?, marked: Boolean, onMark: () -> Unit, onClose: () -> Unit, onSheet: (String) -> Unit, onAbout: () -> Unit, onPercent: (Int) -> Unit,
+private fun ReaderBars(ob: OpenBook, title: String, pos: Pos?, /** Read as pages (not one long column): the bar says which page of the chapter. */ paged: Boolean, /** A book read from the right: the line through the book runs from the right too. */ rtl: Boolean, onLarge: (() -> Unit)?, marked: Boolean, onMark: () -> Unit, onClose: () -> Unit, onSheet: (String) -> Unit, onAbout: () -> Unit, onPercent: (Int) -> Unit,
                        onGoTo: () -> Unit = {}, onCover: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val host = LocalHost.current
@@ -987,6 +1149,8 @@ private fun ReaderBars(ob: OpenBook, title: String, pos: Pos?, onLarge: (() -> U
                 if (!ob.base.fixed) EuIconAction(EuIcons.Search, "Find in this book", onClick = { onSheet("find") }, tooltip = tip)
                 EuIconAction(if (marked) BookGlyphs.Bookmarked else BookGlyphs.Bookmark, if (marked) "Remove the bookmark" else "Bookmark this page", onClick = onMark, tooltip = tip)
                 var more by remember { mutableStateOf(false) }
+                // Escape (Back) with the menu open closes the menu, not the book
+                host.Back(more) { more = false }
                 Box {
                     EuIconAction(EuIcons.More, "More", onClick = { more = true }, tooltip = tip)
                     androidx.compose.material3.DropdownMenu(more, { more = false }) {
@@ -1000,12 +1164,13 @@ private fun ReaderBars(ob: OpenBook, title: String, pos: Pos?, onLarge: (() -> U
             }
         }
         Spacer(Modifier.weight(1f))
+        androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else LocalLayoutDirection.current) {
         Surface(color = colors.surface, tonalElevation = 2.dp) {
             var pct by remember(page) { mutableStateOf(page?.let { ob.percent(it) }?.toFloat() ?: 0f) }
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 // where one is: the chapter's page of its pages, the printed page where the book has them, how far through
                 val where = page?.let { pg -> listOfNotNull(
-                    ob.pages[pg.chapter]?.pages?.size?.takeIf { !ob.pictures }?.let { n -> "Page ${pg.index + 1} of $n in this chapter" },
+                    ob.pages[pg.chapter]?.pages?.size?.takeIf { !ob.pictures && paged }?.let { n -> "Page ${pg.index + 1} of $n in this chapter" },
                     ob.pageLabel(pg.chapter, pg.start)?.let { if (ob.pictures) "Page $it of ${ob.book.chapters.size}" else "p. $it" }).joinToString(" · ") }
                 if (!where.isNullOrEmpty()) Text(where, Modifier.padding(top = 6.dp), color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1020,6 +1185,28 @@ private fun ReaderBars(ob: OpenBook, title: String, pos: Pos?, onLarge: (() -> U
                     TextButton(onClick = { onSheet("notes") }) { com.eumeter.look.EuLabel("Highlights") }
                     TextButton(onClick = { onSheet("look") }) { com.eumeter.look.EuLabel("View") }
                 }
+            }
+        }
+        }
+    }
+}
+
+/**
+ * VIEW, OVER THE LIVE PAGE: a sheet at the window's side where there is room, at the foot of a phone's screen, with the
+ * page still showing beside or above it. A press on the page puts it away.
+ */
+@Composable
+private fun ViewSheet(wide: Boolean, onClose: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    LocalHost.current.Back(true, onClose)
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClickLabel = "Close View", onClick = onClose))
+        Surface((if (wide) Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(380.dp) else Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.58f))
+            // a press on the sheet itself is the sheet's, never the page's under it
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent() } } },
+            color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp, shadowElevation = 12.dp) {
+            Column {
+                com.eumeter.look.EuTopBar("View", onBack = onClose)
+                Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp), content = content)
             }
         }
     }
@@ -1049,7 +1236,8 @@ internal fun ListSheet(title: String, onClose: () -> Unit, top: @Composable () -
 @Composable
 private fun ScrollReading(
     ob: OpenBook, at: Pos, marksIn: (Int) -> List<Marked>, look: PageLook, selection: IntRange?, selChapter: Int, selColor: Color,
-    ensure: suspend (Int) -> ChapterPages?,
+    /** Filled while this shows: moves the column by so many pixels (the keys, the phone's volume keys). */ scroller: Array<((Float) -> Unit)?>,
+    ensure: suspend (Int) -> ChapterPages?, onDouble: (Page, Offset) -> Unit,
     onTap: (Page, Offset, Float) -> Unit, onPress: (Page, Offset) -> Unit, onMove: (Page, Offset) -> Unit, onEnd: (Page) -> Unit,
     onPlace: (Int, Int) -> Unit,
 ) {
@@ -1058,6 +1246,13 @@ private fun ScrollReading(
     val all = ob.book.chapters.indices.flatMap { c -> ob.pages[c]?.pages.orEmpty() }
     val first = remember { all.indexOfFirst { it.chapter == at.chapter && it.index == at.page }.coerceAtLeast(0) }
     val list = rememberLazyListState(first)
+    val mover = rememberCoroutineScope()
+    androidx.compose.runtime.DisposableEffect(list) {
+        scroller[0] = { dy -> mover.launch { list.animateScrollBy(dy) } }
+        onDispose { scroller[0] = null }
+    }
+    // the last click of a mouse: a second one on the same spot chooses the word there
+    val click = remember { longArrayOf(0L) }; val clickAt = remember { floatArrayOf(0f, 0f) }
     LaunchedEffect(list.firstVisibleItemIndex, all.size) { all.getOrNull(list.firstVisibleItemIndex)?.let { onPlace(it.chapter, it.index) } }
     LazyColumn(Modifier.fillMaxSize(), state = list) {
         items(all, key = { "${it.chapter}:${it.index}" }) { page ->
@@ -1067,6 +1262,24 @@ private fun ScrollReading(
             Canvas(Modifier.fillMaxWidth().height(hDp).pointerInput(page) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (down.type == androidx.compose.ui.input.pointer.PointerType.Mouse) {
+                        // A MOUSE: a drag chooses words (the wheel moves the column), a second click a word. Only a long
+                        // hold chose anything here before.
+                        var moved = false
+                        while (true) {
+                            val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) break
+                            if (!moved && (c.position - down.position).getDistance() > viewConfiguration.touchSlop) { moved = true; onPress(page, down.position) }
+                            if (moved) { onMove(page, c.position); c.consume() }
+                        }
+                        val now = System.currentTimeMillis()
+                        when {
+                            moved -> onEnd(page)
+                            now - click[0] < viewConfiguration.doubleTapTimeoutMillis && kotlin.math.abs(down.position.x - clickAt[0]) < 12 * density && kotlin.math.abs(down.position.y - clickAt[1]) < 12 * density -> { click[0] = 0L; onDouble(page, down.position) }
+                            else -> { click[0] = now; clickAt[0] = down.position.x; clickAt[1] = down.position.y; onTap(page, down.position, size.width.toFloat()) }
+                        }
+                        return@awaitEachGesture
+                    }
                     val long = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                         var r: Boolean? = null
                         while (r == null) {

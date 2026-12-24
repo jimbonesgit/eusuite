@@ -109,7 +109,8 @@ class ReaderHandsTest {
         if (!has("Highlights")) click(w / 2f, h * 0.3f)
         press("Highlights")
         assertTrue(has("river") && has("stone") && has("window"))
-        press("Remove", 0)                      // one, by its own button
+        assertFalse("nothing goes at one press: Remove is in the row's menu", has("Remove"))
+        press("More for this one", 0); press("Remove")
         assertEquals(2, highlights().size); assertTrue(has("Undo"))
         shot("hands-4-list")
         // the rest, picked together
@@ -180,9 +181,9 @@ class ReaderHandsTest {
 
     @Test fun aFingerTapsTurnsAndHoldsToChoose() = Stage(touch = true) { Made.epub(File(it, "sample.epub")) }.use {
         open(hinted = false)
-        assertTrue("the first time, where a tap does what: ${words().map { it.first }}", hasPart("in the middle: the bar"))
+        assertTrue("the first time, where a tap does what: ${words().map { it.first }}", (has("Tap in the middle") || has("Click in the middle")))
         shot("hands-6-hint")
-        click(w / 2f, h / 2f); assertFalse("any tap puts it away", hasPart("in the middle: the bar")); assertTrue(store.hinted)
+        click(w / 2f, h / 2f); assertFalse("any tap puts it away", (has("Tap in the middle") || has("Click in the middle"))); assertTrue(store.hinted)
         assertEquals(0 to 0, place())
         repeat(4) { click(w / 2f, h * 0.5f + it * 11f, wait = 12) }
         assertEquals("a tap on a word never makes a highlight", 0, highlights().size); assertFalse(has("Look up"))

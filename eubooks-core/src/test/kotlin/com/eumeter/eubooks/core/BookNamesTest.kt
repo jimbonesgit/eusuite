@@ -99,4 +99,39 @@ class BookNamesTest {
         assertEquals(emptyList<String>(), BookNames.authors(listOf(c("test"))).first)
         assertEquals(BookNames.authorKey("Tolkien, J.R.R."), BookNames.authorKey("J. R. R. Tolkien"))
     }
+
+    // ── what a hostile walk found, 2026-12-24 ──
+    @Test fun anAuthorInCapitalsAndARoleInBrackets() {
+        fun shown(n: String, lang: String = "") = BookNames.author(n, "", lang).first
+        assertEquals("Omar Castellan", shown("OMAR CASTELLAN"))
+        assertEquals("J. R. R. Tolkien", shown("J. R. R. TOLKIEN"))
+        assertEquals("Ludwig van Beethoven", shown("LUDWIG VAN BEETHOVEN"))
+        // left alone: one word (it may be a pen name or a set of initials), a firm, a name with small letters
+        for (n in listOf("SAKI", "IBM", "Omar Castellan", "村上 春樹")) assertEquals(n, shown(n))
+        // what stands in brackets after a name is what the person did, not part of the name
+        assertEquals("Tom Reed", shown("Tom Reed (Translator)"))
+        assertEquals("Tom Reed", shown("Tom Reed [Editor]"))
+        assertEquals("Mara Venn" to "aut", BookNames.bare("Mara Venn (Author)"))
+        assertEquals("Tom Reed" to "other", BookNames.bare("Tom Reed (translator)"))
+        assertEquals("Mara Venn (the younger)" to "", BookNames.bare("Mara Venn (the younger)"))
+        // a translator named only by brackets is no author when an author is named
+        fun c(n: String, role: String = "") = BookNames.Creator(n, "", role)
+        assertEquals(listOf("Mara Venn"), BookNames.authors(listOf(c("Mara Venn"), c("Tom Reed (Translator)"))).first)
+        assertEquals(listOf("Tom Reed"), BookNames.authors(listOf(c("Tom Reed (Translator)"))).first)
+    }
+
+    @Test fun aTitleThatReadsLikeAFilesName() {
+        for (t in listOf("book_final_v2 (1)", "salt_road", "The Salt Road (2)", "Salt Road v2", "report-final", "notes.docx")) assertTrue(t, BookNames.fileLike(t))
+        for (t in listOf("The Final Problem", "Emma", "Catch-22", "Henry IV, Part 2", "V.", "The Copy", "Volume 2")) assertFalse(t, BookNames.fileLike(t))
+    }
+
+    @Test fun aFileNamedOnlyByACodeIsNoBetterThanALeftoverWord() {
+        // "test" in a file called "b003": the file's name says no more than the book did, so it is not put in its place
+        assertEquals("test" to BookNames.From.BOOK, title("test", listOf("test"), null, null, "b003.epub"))
+        assertEquals("test" to BookNames.From.BOOK, title("test", emptyList(), null, null, "book-07.epub"))
+        // a file's name that says something still stands in, and so does any name when the book says nothing at all
+        assertEquals("The Salt Road" to BookNames.From.FILE, title("test", emptyList(), null, null, "The Salt Road.epub"))
+        assertEquals(BookNames.From.FILE, title("", emptyList(), null, null, "b003.epub").second)
+        assertFalse("its words do not contradict themselves", BookNames.From.FILE.words.contains("does not say"))
+    }
 }

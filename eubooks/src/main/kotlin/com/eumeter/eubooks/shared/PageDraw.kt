@@ -91,7 +91,13 @@ fun Page.wordAt(o: Int): IntRange? {
 }
 
 /** The link under a point, if any: its target as resolved in the book ("text/ch2.xhtml#n3", or an outside https://…). */
-fun Page.linkAt(p: Offset): String? {
+fun Page.linkAt(p: Offset, slack: Float = 12f): String? = linkStyleAt(p, slack)?.first?.href
+
+/**
+ * The link under a point with its own words (a footnote's mark is "3", "*", raised small). [slack]: how far beside the
+ * words a press still counts, in pixels: a raised figure is a small thing to hit with a finger.
+ */
+fun Page.linkStyleAt(p: Offset, slack: Float = 12f): Pair<com.eumeter.eubooks.core.Style, String>? {
     val piece = pieces.filterIsInstance<TextPiece>().firstOrNull { p.y >= it.y && p.y <= it.y + it.height } ?: return null
     val at = Offset(p.x - piece.x, p.y - piece.y + piece.top)
     val local = piece.layout.getOffsetForPosition(at)
@@ -99,8 +105,11 @@ fun Page.linkAt(p: Offset): String? {
     if (text.isEmpty()) return null
     // the words must really be under the finger, not merely the nearest on the line
     val box = piece.layout.getBoundingBox(local.coerceIn(0, text.length - 1))
-    if (at.x < box.left - 12f || at.x > box.right + 12f) return null
-    return piece.para.styles.firstOrNull { it.href != null && local >= it.start && local <= it.end }?.href
+    if (at.x < box.left - slack || at.x > box.right + slack) return null
+    // a link right at the press, or (for a small raised mark) within a letter of it
+    val st = piece.para.styles.firstOrNull { it.href != null && local >= it.start && local <= it.end }
+        ?: piece.para.styles.firstOrNull { it.href != null && it.sup && local >= it.start - 1 && local <= it.end + 1 } ?: return null
+    return st to piece.para.text.substring(st.start.coerceIn(0, piece.para.text.length), st.end.coerceIn(0, piece.para.text.length))
 }
 
 /** The picture under a point, by its path in the book. */

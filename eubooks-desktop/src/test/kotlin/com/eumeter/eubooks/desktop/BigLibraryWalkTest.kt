@@ -32,7 +32,8 @@ class BigLibraryWalkTest {
         assertTrue(doubtful, doubtful.substringAfter("· ").toInt() >= 16)
         press(doubtful); until("the list of doubtful names") { has("Names eubooks is not sure of. What you write stays yours.") }
         shot("big-2-check-details")
-        assertTrue(hasPart("Named after its file") || hasPart("The file's own title is")); assertTrue(hasPart("The file writes it"))
+        assertTrue(hasPart("is a leftover word") || hasPart("The file's own title is")); assertTrue(has("All are right"))
+        assertFalse("capitals already put right are not asked about", hasPart("The file writes it"))
         key(Key.Escape); until("back on the shelf") { has("300 books") }
         // nothing is being read: no "Go on reading", no percent anywhere
         assertFalse(has("Go on reading")); assertFalse(words().any { it.first.endsWith("%") })
@@ -53,7 +54,7 @@ class BigLibraryWalkTest {
         rightClick(at(first.title).x, at(first.title).y - 60f); press("Select")
         assertTrue("picking: ${words().map { it.first }.take(12)}", has("Mark as read"))
         shot("big-5-picking")
-        press("More"); press("Select all"); press("Mark as read")
+        press("More"); press("Select all shown"); press("Mark as read")
         assertEquals(300, store.shelf().count { store.stand(it.id, null) == Reading.Stand.READ })
         press("Read"); pump(20); assertTrue("all of them are read: ${words().map { it.first }.take(12)}", has("300 of 300 books")); shot("big-6-read")
         press("Unread"); pump(20); assertTrue(has("No unread books."))
@@ -91,7 +92,7 @@ class BigLibraryWalkTest {
         // many at once: everything shown, removed and brought back
         val shown = before.substringBefore(" of").toInt()
         val (x, y) = row.second.center.let { it.x to it.y }
-        drag(x, y, x, y, hold = 70, steps = 1); assertTrue("a hold picks: ${words().map { it.first }.take(12)}", has("Select all shown") || has("More"))
+        drag(x, y, x, y, hold = 70, steps = 1); shot("big-10b-held"); assertTrue("a hold picks: ${words().map { it.first }.take(40)}", has("Select all shown") || has("More"))
         press("More"); press("Select all shown"); shot("big-11-picked")
         press("Remove"); pump(20)
         assertEquals(3000 - shown, store.allNotes().size); assertTrue(has("Undo")); shot("big-12-removed")

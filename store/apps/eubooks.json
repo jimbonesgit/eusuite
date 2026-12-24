@@ -48,11 +48,15 @@
     },
     {
      "title": "Library",
-     "text": "Covers or a list, counted. Filter by unread, reading and read. A book joins Go on reading only once you have really read in it. Search titles, authors and everything you highlighted."
+     "text": "Covers or a list, counted. Filter by unread, reading and read, by a collection of your own, or by a series. A book joins Go on reading only once you have really read in it. Search titles, authors, series and everything you highlighted."
+    },
+    {
+     "title": "Collections and series",
+     "text": "Make collections on the shelf and put books in them, one or many at once; a book can be in several. A series is shown where the book itself names one, in its own order."
     },
     {
      "title": "All your highlights in one place",
-     "text": "Every highlight, note and bookmark of every book under its book: by book or newest first, narrowed by words, colour, notes or one book; opened at its place; removed, recoloured or copied many at once."
+     "text": "Every highlight, note and bookmark of every book under its book: by book or newest first, narrowed by words, colour, notes, one book, from Kindle or made here, not placed or to check. Each says where it came from, its chapter and Kindle's own date where there is one. Opened at its place; one without a place opens its book to find it. Removed, recoloured or copied many at once, or saved as a Markdown file."
     },
     {
      "title": "Names and covers put right",
@@ -117,7 +121,11 @@
   },
   {
    "title": "Order of the shelf",
-   "text": "By what you read last, by what you added last, by title or by author. As covers or as a list."
+   "text": "By what you read last, by what you added last, by title or by author. As covers, small, medium or large, or as a list."
+  },
+  {
+   "title": "Volume keys turn pages",
+   "text": "On the phone, while a book is open: the lower key goes on, the upper key back. A switch in View, on unless you turn it off."
   },
   {
    "title": "Read, reading, unread",
@@ -186,6 +194,9 @@
   "Kindle limits how much of a book can be exported, so some long highlights may arrive cut short.",
   "The helper for all your Kindle books at once has never been run on Amazon's real page, only on a made-up one. If Amazon's page differs, it says so and shows what it saw. A phone's browser cannot run it surely: use a computer.",
   "The typefaces inside a book are not used; a book set as text is one page wide, not two side by side.",
+  "A table in a book is set as its cells one under the other, not as a grid. On the computer words are not hyphenated at a line's end.",
+  "Words chosen can reach over a page's end (hold the drag at the foot of the page, or Shift and Page Down), but not over a chapter's end.",
+  "A series is known only where the book's own file names it; you cannot yet name one yourself. Use a collection for that.",
   "Look up needs a dictionary that is already on your device; eubooks has none of its own.",
   "A cover you choose from your own pictures stays on that device; a cover chosen from inside the book goes to all of them.",
   "The reader's clicks, keys and choices were tried on made-up books in a window drawn for the tests, not yet on a real phone."
@@ -240,6 +251,26 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-24",
+   "items": [
+    "Collections: make them on the shelf, put one book or many in, show one at a press. A book can be in several. Removing a collection keeps its books.",
+    "A series is shown under its books and on the book's page where the book itself names one, with its books in order.",
+    "Cover size on the shelf: small, medium or large.",
+    "After a jump (contents, a link, a search, the slider) your place is never lost: Back to where you were is a chip to press, and leaving the book keeps the place you left at.",
+    "Escape closes the note, the menu or the box on top, and only then the book. A note you give up leaves no highlight behind. The note's box shows the words it is about and takes your typing at once.",
+    "Select all on the shelf takes the books shown, not the whole library. Shift and a click picks a range. Marking books read or unread has an Undo.",
+    "All highlights says where each came from, its chapter and Kindle's own date, and can show only those from Kindle, made here, not placed or to check. A highlight without a place opens its book to find it. Removing one is in its own menu, not one press away.",
+    "Your highlights can be saved as a Markdown file where you choose.",
+    "On the phone the volume keys turn pages (a switch in View). The app opens again in your book after Android has closed it in the background. The shelf's buttons no longer run off the side.",
+    "The next page is a tap anywhere on the side you read toward (two fifths of the page). The first-time help is plain to read.",
+    "View opens beside or under the page, and the page changes as you choose. Text size is a number. Lines keep to about 65 letters on a wide window unless you choose otherwise.",
+    "Read as one long column on the computer: Page Down, Space and the arrows move it, and words can be chosen with the mouse.",
+    "A press on a footnote's small number shows the note where you are, with the way to it.",
+    "An author written in capitals, or with (Translator) after the name, is shown properly. Check details has All are right and no longer asks about capitals already put right.",
+    "About this book, opened from inside a book, returns to your page."
+   ]
+  },
   {
    "date": "2026-12-23",
    "items": [

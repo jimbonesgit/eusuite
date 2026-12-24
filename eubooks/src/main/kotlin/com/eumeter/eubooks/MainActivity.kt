@@ -71,6 +71,8 @@ class TreeFolder(private val cr: android.content.ContentResolver, private val tr
 class PhoneHost(private val activity: MainActivity) : BooksHost {
     override val device = "phone"
     override val pointer = false
+    override val hasVolumeKeys = true
+    @Volatile override var volumeKeys: ((Boolean) -> Unit)? = null
     /** In eubooks' own storage; shown to eufiles through a documents provider in a later stage (docs/EUBOOKS.md §5½). */
     override val libraryDir = File(activity.filesDir, "books")
     override val dataDir: File = activity.filesDir
@@ -151,6 +153,7 @@ class PhoneHost(private val activity: MainActivity) : BooksHost {
     override fun chooseFiles(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) = activity.chooseAny(onChosen)
 
     override fun chooseFolder(onChosen: (DoorFolder?) -> Unit) = activity.chooseFolder(onChosen)
+    override fun saveText(name: String, text: String, onDone: (String?) -> Unit) = activity.saveText(name, text, onDone)
 
     /** The phone's door is the share list (ReceiveActivity), not a folder. */
     override val doorDir: File? = null
@@ -194,6 +197,19 @@ class MainActivity : ComponentActivity() {
         anyPicker.launch(arrayOf("*/*"))
     }
 
+    // a file of the person's own making (their highlights as Markdown): the system's "save" window, no storage permission
+    private var saving: Pair<String, (String?) -> Unit>? = null
+    private val saver = registerForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        val (text, done) = saving ?: return@registerForActivityResult
+        saving = null
+        if (uri == null) { done(null); return@registerForActivityResult }
+        Thread {
+            val ok = runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray(Charsets.UTF_8)) } }.isSuccess
+            runOnUiThread { done(if (ok) nameOf(uri) else null) }
+        }.start()
+    }
+    fun saveText(name: String, text: String, onDone: (String?) -> Unit) { saving = text to onDone; saver.launch(name) }
+
     private var chosenFolder: ((DoorFolder?) -> Unit)? = null
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val cb = chosenFolder; chosenFolder = null
@@ -219,6 +235,17 @@ class MainActivity : ComponentActivity() {
 
     private var kindle: KindleIn? = null
     private var store: Store? = null
+    private var host: PhoneHost? = null
+
+    /** The volume keys turn pages while a book is open and the person left that on (View): only then are they taken. */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val turn = host?.volumeKeys
+        if (turn != null && (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP)) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) turn(event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     /** What was read or marked just now is ready for eusync before this window is put away. */
     override fun onStop() {
@@ -244,7 +271,7 @@ class MainActivity : ComponentActivity() {
         EuTheme.keptIn(prefs.getString("theme", null)) { v -> prefs.edit().putString("theme", v).apply() }
         // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
-        val host = PhoneHost(this)
+        val host = PhoneHost(this).also { this.host = it }
         val name = (if (Build.VERSION.SDK_INT >= 25) android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME) else null)
             ?.ifBlank { null } ?: Build.MODEL ?: "Phone"
         val store = Store(host, name).also { this.store = it }

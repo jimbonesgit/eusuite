@@ -47,6 +47,12 @@ interface BooksHost {
     val keepsAwake: Boolean get() = false
     /** The screen stays on while this is on (a book open); off again when the book is left. */
     fun keepAwake(on: Boolean) {}
+    /** Whether the device has volume keys that [volumeKeys] can take (a phone). */
+    val hasVolumeKeys: Boolean get() = false
+    /** While set, the volume keys are given to it and not to the volume (true: the lower key). The open book sets it and takes it away. */
+    var volumeKeys: ((Boolean) -> Unit)?
+        get() = null
+        set(_) {}
     /** Fills the whole screen with the window, and back; null where a window always does. */
     val fullScreen: (() -> Unit)? get() = null
 
@@ -67,6 +73,13 @@ interface BooksHost {
 
     /** Words to the clipboard. */
     fun copy(text: String)
+
+    /**
+     * Words into a file the person chooses, in a place they choose, through the system's own "save" window: no leave is
+     * asked for and nothing else of theirs is seen. [name] is offered as the file's name. [onDone]: where it went, as
+     * words to show; null when they chose nothing or it could not be written.
+     */
+    fun saveText(name: String, text: String, onDone: (String?) -> Unit) = onDone(null)
 
     /** Words from the clipboard (the Kindle notebook page's words, copied by the person); null when there are none. */
     fun paste(): String?

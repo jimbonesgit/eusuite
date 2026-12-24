@@ -59,6 +59,19 @@ class EpubShapesTest {
         assertEquals("the-file", named(epub("<dc:title>Untitled</dc:title>")).title)
     }
 
+    @Test fun aSeriesIsReadWhereTheBookNamesOne() {
+        fun series(meta: String) = Epub.open(epub("<dc:title>The Second Tide</dc:title>$meta")).use { it.series }
+        // EPUB 3: belongs-to-collection with its place
+        assertEquals(BookNames.Series("Tides", "2"), series("""<meta property="belongs-to-collection" id="c1">Tides</meta><meta refines="#c1" property="collection-type">series</meta><meta refines="#c1" property="group-position">2</meta>"""))
+        assertEquals(BookNames.Series("Tides", ""), series("""<meta property="belongs-to-collection" id="c1">Tides</meta>"""))
+        // a collection that is a set and not a series is not one
+        assertEquals(null, series("""<meta property="belongs-to-collection" id="c1">Complete Works</meta><meta refines="#c1" property="collection-type">set</meta>"""))
+        // calibre's own
+        assertEquals(BookNames.Series("Tides", "3"), series("""<meta name="calibre:series" content="Tides"/><meta name="calibre:series_index" content="3.0"/>"""))
+        assertEquals(BookNames.Series("Tides", "2.5"), series("""<meta name="calibre:series" content="Tides"/><meta name="calibre:series_index" content="2.5"/>"""))
+        assertEquals(null, series(""))
+    }
+
     @Test fun epub3MainTitleAmongSeveralAndRefinedCreators() {
         val n = named(epub("""<dc:title id="t2">A History of the Coast</dc:title><meta refines="#t2" property="title-type">subtitle</meta>
             <dc:title id="t1">The Salt Road</dc:title><meta refines="#t1" property="title-type">main</meta>

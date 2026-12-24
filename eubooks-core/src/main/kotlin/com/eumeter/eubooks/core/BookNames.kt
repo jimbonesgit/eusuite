@@ -41,9 +41,12 @@ object BookNames {
         BOOK("from the book's own details"),
         CONTENTS("from the book's table of contents, because its own details say a placeholder"),
         TITLE_PAGE("from the book's title page, because its own details say a placeholder"),
-        FILE("from the file's name, because the book does not say"),
+        FILE("from the file's name, because the book's own details give no real title"),
         PERSON("as you wrote it"),
     }
+
+    /** A series the book says it belongs to, and its place in it ("2", "2.5"; empty when not said). */
+    data class Series(val name: String, val index: String = "")
 
     /** [title]: as shown. [said]: the file's own title, as it stands there. [sort]: each author's sort form ("Austen, Jane"). */
     data class Named(val title: String, val authors: List<String>, val sort: List<String>, val from: From, val said: String)
@@ -77,6 +80,20 @@ object BookNames {
     /** A file's name as a title would stand: its kind and underscores off. */
     fun fromFile(fileName: String): String = BookFiles.plainName(fileName.substringAfterLast('/')).replace('_', ' ').replace(Regex("\\s+"), " ").trim()
 
+    /**
+     * A title that reads like a file's name, though the book gives it as its title ("book_final_v2 (1)", "Draft3.docx"):
+     * underscores, a copy's number in brackets at the end, a version's or a draft's mark. Shown as it is, and offered
+     * under "Check details".
+     */
+    fun fileLike(title: String): Boolean {
+        val t = title.trim()
+        return '_' in t || FILE_KIND.matches(t) || Regex("""\(\d{1,3}\)$""").containsMatchIn(t) ||
+            Regex("""(?i)[-. ]v\d{1,3}$""").containsMatchIn(t) || Regex("""(?i)[-](final|draft|copy)\d*$""").containsMatchIn(t)
+    }
+
+    /** A file's name that is only a code ("b003", "book-07", "0012"): no better a title than a leftover word. */
+    private fun codeName(stem: String) = stem.trim().let { t -> t.length < 4 || Regex("""^\p{L}{0,6}[-_ .]?\d+$""").matches(t) || (t.none { it == ' ' || it == '_' || it == '-' } && t.length > 24) }
+
     /** A file's name that is no title: numbers, underscores, one long run. */
     private fun junkName(stem: String) = '_' in stem || Regex("\\d{4,}").containsMatchIn(stem) || (' ' !in stem.trim() && stem.length > 24)
 
@@ -97,7 +114,8 @@ object BookNames {
         val file = fromFile(fileName)
         // a title that is only its author's name, or its file's odd name, is still what the book says: kept when nothing better is found
         if (own.isNotEmpty() && !placeholder(own)) return shown(own) to From.BOOK
-        if (!placeholder(file)) return file to From.FILE
+        // the file's name stands in only when it says more than the book did: "b003" for a book titled "test" does not
+        if (!placeholder(file) && (own.isEmpty() || !codeName(BookFiles.plainName(fileName.substringAfterLast('/'))))) return file to From.FILE
         return (own.ifEmpty { file }.ifEmpty { "Untitled" }) to if (own.isEmpty()) From.FILE else From.BOOK
     }
 
@@ -156,10 +174,29 @@ object BookNames {
         b == Character.UnicodeScript.HAN || b == Character.UnicodeScript.HIRAGANA || b == Character.UnicodeScript.KATAKANA || b == Character.UnicodeScript.HANGUL
     }
 
+    /** What a name says of the person in brackets after it ("(Translator)", "(ed.)"), as a role's code; null when it says nothing known. */
+    private val ROLE_WORDS = Regex("""(?i)\s*[(\[]\s*(author|aut|translator|translated by|trans|tr|trl|editor|edited by|ed|eds|edt|illustrator|illustrated by|illus|ill|foreword|introduction|intro|afterword|narrator|compiler|contributor|adapter|photographer)\.?\s*[)\]]\s*$""")
+    private fun roleOf(word: String) = when (word.lowercase().trimEnd('.')) { "author", "aut" -> "aut"; else -> "other" }
+
+    /** A name with what stands in brackets after it taken off, and what that said: "aut", "other", or "" when there was nothing. */
+    fun bare(name: String): Pair<String, String> {
+        val m = ROLE_WORDS.find(name) ?: return name to ""
+        return name.substring(0, m.range.first).trim() to roleOf(m.groupValues[1])
+    }
+
+    /** A person's name written ALL IN CAPITALS ("OMAR CASTELLAN") in its usual form; initials, particles and a firm's name as the title rule has them. */
+    private fun nameCase(name: String, language: String): String {
+        val cased = name.filter { it.isUpperCase() || it.isLowerCase() }
+        if (cased.length < 4 || cased.any { it.isLowerCase() } || name.trim().split(Regex("\\s+")).size < 2 || FIRM.containsMatchIn(name)) return name
+        val locale = when (language.take(2).lowercase()) { "tr" -> Locale("tr"); "az" -> Locale("az"); else -> Locale.ROOT }
+        // a single letter is an initial and stays a capital; "VAN", "DE" between names go small as in a title
+        return name.trim().split(Regex("\\s+")).mapIndexed { i, w -> if (w.trim { !it.isLetter() }.length == 1) w else word(w, i == 0, locale) }.joinToString(" ")
+    }
+
     /** One person's name as shown, and its sort form. [language]: the book's (`dc:language`). */
     fun author(name: String, fileAs: String = "", language: String = ""): Pair<String, String> {
-        val n = name.replace(Regex("\\s+"), " ").trim().trim(';', ',').trim()
-        val f = fileAs.replace(Regex("\\s+"), " ").trim().trim(';', ',').trim()
+        val n = nameCase(bare(name.replace(Regex("\\s+"), " ").trim()).first, language).trim(';', ',').trim()
+        val f = nameCase(bare(fileAs.replace(Regex("\\s+"), " ").trim()).first, language).trim(';', ',').trim()
         // an element with nothing in it but a file-as; a name that is the sort form while file-as is the plain one
         val given = when { n.isEmpty() -> f; ',' in n && f.isNotEmpty() && ',' !in f -> f; else -> n }
         val sortGiven = when { ',' in f -> f; ',' in n -> n; else -> "" }
@@ -198,7 +235,8 @@ object BookNames {
 
     /** The authors to show, and their sort forms: only authors where the book names roles; placeholders out; one person once. */
     fun authors(creators: List<Creator>, fallback: List<String> = emptyList(), language: String = ""): Pair<List<String>, List<String>> {
-        val real = creators.filter { it.name.isNotBlank() || it.fileAs.isNotBlank() }
+        // "Jane Doe (Translator)": what the brackets say is the person's part where the book names none
+        val real = creators.filter { it.name.isNotBlank() || it.fileAs.isNotBlank() }.map { c -> if (c.role.isBlank()) c.copy(role = bare(c.name.ifBlank { c.fileAs }).second) else c }
         val writers = real.filter { it.role.isBlank() || it.role.lowercase() in setOf("aut", "author") }.ifEmpty { real }
         val seen = HashSet<String>()
         val out = ArrayList<Pair<String, String>>()

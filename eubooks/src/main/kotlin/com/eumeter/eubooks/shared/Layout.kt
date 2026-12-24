@@ -199,6 +199,9 @@ object Paginator {
                 spec.justify && (p.kind == ParaKind.BODY || p.kind == ParaKind.QUOTE) -> TextAlign.Justify
                 else -> TextAlign.Start
             },
+            // the words' own direction decides where a line starts: an Arabic or Hebrew paragraph begins at the right, and
+            // its last line (which a straight right edge leaves short) ends at the left, not the other way round
+            textDirection = androidx.compose.ui.text.style.TextDirection.Content,
             // a paragraph's first line set in, as printed books do; never a heading, a centred line, a list or a quote
             textIndent = if (spec.indentEm > 0f && p.kind == ParaKind.BODY && !p.center) androidx.compose.ui.text.style.TextIndent(firstLine = (spec.textSize * spec.indentEm).sp) else null,
             hyphens = if (spec.hyphens && !heading) androidx.compose.ui.text.style.Hyphens.Auto else androidx.compose.ui.text.style.Hyphens.None,

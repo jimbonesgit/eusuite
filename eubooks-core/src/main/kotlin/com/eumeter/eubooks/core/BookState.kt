@@ -20,6 +20,10 @@ object BookState {
     const val READING = "reading"
     /** The cover the person chose: a picture's path inside the book, or "own" for one they picked from their files. */
     const val COVER = "cover"
+    /** The book-id under which the person's collections stand: key = a collection's id, value = its name (empty: removed). */
+    const val COLLECTIONS = "@collections"
+    /** With a collection's id after it: "1" when the book is in that collection, empty when taken out. */
+    const val IN = "in:"
 
     data class Row(val book: String, val key: String, val value: String, val at: Long, val device: String) {
         fun toJson(): String = JSONObject().put("book", book).put("key", key).put("value", value).put("at", at).put("device", device).toString()

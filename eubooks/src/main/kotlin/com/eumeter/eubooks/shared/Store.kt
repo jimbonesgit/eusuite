@@ -62,7 +62,8 @@ data class Shelved(val file: File, val id: String, val title: String, val author
     /** The file's own title as it stands there, whatever is shown. */ val said: String = title,
     /** The title and authors as read from the file by eubooks' rules, before anything the person wrote. */ val readTitle: String = title, val readAuthors: List<String> = authors,
     /** A cover the person chose from their own files, kept in eubooks' data. */ val ownCover: File? = null,
-    /** Each author as sorted ("Austen, Jane"), as far as the book or eubooks' rules give it. */ val sortAuthors: List<String> = emptyList())
+    /** Each author as sorted ("Austen, Jane"), as far as the book or eubooks' rules give it. */ val sortAuthors: List<String> = emptyList(),
+    /** The series the book's own details name, and its place in it ("2"); empty where it names none. */ val series: String = "", val seriesIndex: String = "")
 
 /** Where a device was in a book. */
 data class Place(val book: String, val chapter: Int, val offset: Int, val percent: Int, val at: Long, val device: String, val deviceName: String)
@@ -167,6 +168,10 @@ class Store(private val host: BooksHost, deviceName: String) {
     var shelfList by mutableStateOf(settings.getProperty("shelfList") == "true")
         private set
     fun chooseShelfList(on: Boolean) { shelfList = on; set("shelfList", on.toString()) }
+    /** How large the covers on the shelf are: 0 small, 1 as they were, 2 large. */
+    var coverSize by mutableStateOf(settings.getProperty("coverSize")?.toIntOrNull()?.coerceIn(0, 2) ?: 1)
+        private set
+    fun chooseCoverSize(n: Int) { coverSize = n.coerceIn(0, 2); set("coverSize", coverSize.toString()) }
 
     private fun set(k: String, v: String) {
         settings.setProperty(k, v)
@@ -226,7 +231,8 @@ class Store(private val host: BooksHost, deviceName: String) {
             from = if (myTitle != null) BookNames.From.PERSON else BookNames.From.entries.firstOrNull { it.name == o.optString("from") } ?: BookNames.From.BOOK,
             said = o.optString("said", title), readTitle = title, readAuthors = authors, ownCover = own,
             // the person's own authors are sorted by eubooks' rule; the book's by what was read with them
-            sortAuthors = if (myAuthors != null) myAuthors.map { BookNames.author(it).second } else o.optJSONArray("sort")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty())
+            sortAuthors = if (myAuthors != null) myAuthors.map { BookNames.author(it).second } else o.optJSONArray("sort")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty(),
+            series = o.optString("series"), seriesIndex = o.optString("seriesIndex"))
     }
 
     /** The names and cover were read by an older eubooks' rules: read again, once, behind the shelf ([FACTS]). */
@@ -240,6 +246,7 @@ class Store(private val host: BooksHost, deviceName: String) {
             val from = if (kind != BookKind.EPUB && n.from == BookNames.From.BOOK && Fold.key(n.said) == Fold.key(BookNames.fromFile(f.name))) BookNames.From.FILE else n.from
             o.put("title", n.title).put("said", n.said).put("from", from.name).put("authors", JSONArray(n.authors)).put("sort", JSONArray(n.sort))
                 .put("cover", b.cover.orEmpty()).put("language", b.language).put("facts", FACTS)
+                .put("series", b.series?.name.orEmpty()).put("seriesIndex", b.series?.index.orEmpty())
         }
     }
 
@@ -451,6 +458,30 @@ class Store(private val host: BooksHost, deviceName: String) {
     fun stand(book: String, percent: Int?): com.eumeter.eubooks.core.Reading.Stand = com.eumeter.eubooks.core.Reading.stand(stateOf(book), percent)
     /** The person's word: read, or not. The place in the book stays where it is, and no date is made up for it. */
     fun markRead(books: Collection<String>, read: Boolean) = books.forEach { say(it, BookState.READ, if (read) "read" else "unread") }
+    /** How each of [books] stood as read or unread by the person's word ("" where they never said), to put back ([putRead]). */
+    fun readWords(books: Collection<String>): Map<String, String> = books.associateWith { stateOf(it)[BookState.READ]?.value.orEmpty() }
+    /** Puts back what [readWords] kept: the Undo of marking many books at once. */
+    fun putRead(was: Map<String, String>) = was.forEach { (book, word) -> if (stateOf(book)[BookState.READ]?.value.orEmpty() != word) say(book, BookState.READ, word) }
+
+    // ── COLLECTIONS: the person's own shelves ───────────────────────────────
+    // A collection is a name; a book can be in several. Both are rows of the same journal as read and unread (core
+    // BookState), so eusync carries them as it carries those: the collection under the book-id COLLECTIONS with its own
+    // id as the key and its name as the value (an empty name: removed); a book's place in it under the book, key
+    // "in:<id>", value "1" (empty: taken out). The newest row stands, on every device.
+
+    /** The collections there are, in the order they were made (their id begins with when). Never by the alphabet. */
+    fun collections(): List<Pair<String, String>> = stateOf(BookState.COLLECTIONS).values.filter { it.value.isNotBlank() }.sortedBy { it.key }.map { it.key to it.value }
+    fun makeCollection(name: String): String? {
+        val n = name.replace(Regex("\\s+"), " ").trim().take(60); if (n.isEmpty()) return null
+        collections().firstOrNull { it.second.equals(n, true) }?.let { return it.first }
+        val id = java.lang.Long.toString(System.currentTimeMillis(), 36).padStart(9, '0') + UUID.randomUUID().toString().take(4)
+        say(BookState.COLLECTIONS, id, n); return id
+    }
+    fun renameCollection(id: String, name: String) { val n = name.replace(Regex("\\s+"), " ").trim().take(60); if (n.isNotEmpty()) say(BookState.COLLECTIONS, id, n) }
+    /** The collection goes; the books in it stay on the shelf. */
+    fun removeCollection(id: String) = say(BookState.COLLECTIONS, id, "")
+    fun inCollection(book: String, id: String): Boolean = stateOf(book)[BookState.IN + id]?.value == "1"
+    fun collect(books: Collection<String>, id: String, on: Boolean) = books.forEach { if (inCollection(it, id) != on) say(it, BookState.IN + id, if (on) "1" else "") }
     /** Taken off "Go on reading" in one action; reading it again puts it back. */
     fun notReading(book: String) = say(book, BookState.READING, "off")
     /**
@@ -505,7 +536,7 @@ class Store(private val host: BooksHost, deviceName: String) {
 
     companion object {
         /** The rules names and covers are read by (core BookNames, Epub.cover). Raised, every book is read again once: names only, never its words. */
-        const val FACTS = 2
+        const val FACTS = 3
         const val OWN_COVER = "own"
     }
 

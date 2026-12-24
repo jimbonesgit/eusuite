@@ -94,7 +94,7 @@ private fun Swatches(label: String, colours: List<Long>, chosen: Long, onPick: (
  * [fixed]: the open book is pictures of pages (a comic, a PDF's own pages): the rows about text are left out.
  */
 @Composable
-internal fun ReadingRows(store: Store, beforeTurn: () -> Unit = {}, fixed: Boolean = false) {
+internal fun ReadingRows(store: Store, beforeTurn: () -> Unit = {}, fixed: Boolean = false, /** Two lines set as the page will be: shown where no page is in sight (Settings); in a book the page itself shows it. */ sample: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     val host = LocalHost.current
     val view = store.view
@@ -116,11 +116,15 @@ internal fun ReadingRows(store: Store, beforeTurn: () -> Unit = {}, fixed: Boole
     }
     if (!fixed) {
         EuSettingAnchor("Text size") {
-            Text("Text size", style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
-            Slider(store.textSize, { store.chooseTextSize(it) }, valueRange = 12f..40f)
+            // the size as a number: to find the same one again, and to say it to someone
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Text size", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+                Text("${store.textSize.toInt()}", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+            Slider(store.textSize, { store.chooseTextSize(kotlin.math.round(it)) }, valueRange = 12f..40f)
         }
         // the page as it will be: the same paper, ink, typeface, weight and room
-        Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.medium, color = look.paper, border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant)) {
+        if (sample) Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.medium, color = look.paper, border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant)) {
             Column(Modifier.padding(horizontal = (14 * store.sides.times).dp, vertical = 12.dp)) {
                 for ((i, words) in listOf("The lantern was lit at four, an hour before it was needed, out of habit and not out of fear.",
                     "By the second winter the orchard had taught them what the first had only hinted at.").withIndex()) {
@@ -139,7 +143,7 @@ internal fun ReadingRows(store: Store, beforeTurn: () -> Unit = {}, fixed: Boole
         EuSettingAnchor("Margins") { PickRow("Margins", Sides.entries, store.sides, { it.label }) { store.chooseSides(it) } }
         EuSettingAnchor("Line length") {
             PickRow("Line length", Measure.entries, view.measure, { it.label }) { view.chooseMeasure(it) }
-            Quiet("On a wide window or a tablet: the text keeps to the middle and the lines stay short enough to read.")
+            Quiet("On a wide window or a tablet: the text keeps to the middle and the lines stay short enough to read. As a book: about 65 letters a line, whatever the size.")
         }
         EuSettingAnchor("Straight right edge") { EuSwitchRow("Straight right edge", store.justify, { store.chooseJustify(it) }) }
         if (host.hyphenates) EuSettingAnchor("Break long words") { EuSwitchRow("Break long words", view.hyphens, { view.chooseHyphens(it) }, about = "At a line's end, where the word allows: evener lines, most of all with a straight right edge.") }
@@ -172,6 +176,7 @@ internal fun ReadingRows(store: Store, beforeTurn: () -> Unit = {}, fixed: Boole
         Quiet(if (view.brightness < 0f) "As the phone sets it." else "Only while a book is open in eubooks. The phone's own setting is not changed.")
     }
     if (host.keepsAwake) EuSettingAnchor("Keep the screen on") { EuSwitchRow("Keep the screen on", view.keepAwake, { view.chooseKeepAwake(it) }, about = "While a book is open.") }
+    if (host.hasVolumeKeys) EuSettingAnchor("Volume keys turn pages") { EuSwitchRow("Volume keys turn pages", view.volumeTurns, { view.chooseVolumeTurns(it) }, about = "While a book is open: the lower key goes on, the upper one back. Off: they are the volume's.") }
 
     EuSettingAnchor("Shown while reading") {
         Text("Shown while reading", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)

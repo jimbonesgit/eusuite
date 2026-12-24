@@ -1027,6 +1027,86 @@ On a phone the shelf stands three covers across; the menu over chosen words is t
 its colours, then Note, Copy, Look up, Search); a search leaves the shelf where it stood; a book that brings no
 list of contents gets one from its parts' headings, and the list says so.
 
+### What a hostile walk found, and what was done (2026-12-24)
+
+Somebody set on finding fault walked eubooks with made-up books. Thirteen of its fifteen groups of faults were the
+reader's and the shelf's (the PDF's and the Kindle pages' were other work). Each as it now stands:
+
+- **The place after a jump.** Back and Escape never jump. After Contents, a link, a search or the slider, a chip
+  "Back to 12%" is offered until the first page turned or for eight seconds, and only the chip goes back. Leaving
+  the book keeps the place one was at. (Escape used to go back to before the jump, for the next five turns, and
+  that became the place kept.)
+- **Escape closes what is on top.** The note's box, Go to a page, the meaning of a word, a footnote and every menu
+  each take Escape before the book does (`host.Back`, newest first). The note's field and the Go to field have the
+  keys the moment they open; the note's box shows the words it is about.
+- **A note makes nothing until kept.** Note on chosen words used to write a highlight first; given up, it left
+  one behind. Now the row is written by Keep, and Cancel leaves the words chosen.
+- **Select all shown.** On the shelf it takes the books a search or a filter left, never the library behind them.
+  Shift and a click picks from the last book picked to this one; Ctrl and a click picks one. Marking read or
+  unread says what it did with an Undo that puts every book back as it stood.
+- **All highlights, for a Kindle life.** Narrowed also to From Kindle, Made here, Not placed, To check. A row says
+  its book, where it came from (which Kindle way), its chapter, Kindle's page and Kindle's own date, or "no date
+  from Kindle" (never the day it was brought in). A short highlight shows the words around it. Nothing goes at one
+  press: Remove, Copy, Find its place and It is in the right place are in the row's menu. A row without a place
+  opens the book with Find on its first words; the place pressed there becomes the highlight's place. The line of
+  the count stays at the top. Everything shown, or what is picked, is saved as a Markdown file where the person
+  says (the system's own save window: no permission), or copied as before.
+- **One long column on a computer.** Page Down, Page Up, Space and the arrows move it; a drag chooses words and a
+  second click a word; the bar no longer speaks of a page of the chapter.
+- **The first-time words** are on a plain ground, with the three zones drawn and "Tap anywhere to begin". The
+  next page is the whole 40% on the side one reads toward, back a page the outer fifth (a quarter on a phone),
+  mirrored in a book read from the right.
+- **View** opens beside the page on a wide window and under it on a phone, and the page behind it changes as one
+  chooses. The text size is a number. Line length "As a book" (about 65 letters, whatever the size) is the
+  default on a wide window; hyphens are on with justified text where the device can hyphenate (the phone; the
+  computer cannot yet).
+- **The phone.** The volume keys turn pages (a switch in View, on by default; they are the phone's own again as
+  soon as a sheet or box is open and outside a book). The Undo chip stands clear of the bar. The shelf's chips
+  wrap onto lines of their own. There is no card about eusync on the shelf, ever: carrying is one quiet switch in
+  Settings. After Android ends the app in the background it opens again in the book (the book open is kept in the
+  window's saved state; the place was always on disk).
+- **Names.** An author in capitals is given its usual form; what stands in brackets after a name ("(Translator)")
+  is taken as what the person did; a title that reads like a file's name is asked about in Check details; a file
+  called only by a code ("b003") no longer stands in for a title of "test"; About says where a name came from in
+  words that do not contradict themselves. Check details no longer asks about capitals already put right, has
+  "All are right", shows each cover and opens the book's page.
+- **About this book** from inside a book lies over the book: Back returns to the page.
+- **A selection over a page's end.** With words chosen, Shift and Page Down (or Right, Down) turns the page and
+  keeps them, so Shift and a click on the next page reaches there; a drag held at the page's foot turns the page
+  and goes on. Not over a chapter's end.
+- **Footnotes.** A press on a note's figure (within 14 dp of it) shows the note in a small window with "Go to the
+  note". The last line of Arabic or Hebrew text is set from the right. The bar's foot is mirrored in a book read
+  from the right. Tables are still set as their cells one under the other.
+- **Collections and series.** A book can be in several collections; the shelf shows one at a press on its chip
+  and every book again at another. Made, renamed and removed on the shelf (removing one keeps its books). Many
+  books picked go in at once. They are rows of the shelf's own state (`@collections` and `in.<id>` in `state/`),
+  so they are carried and merged as read marks are. A series is read where the book names one (EPUB 3
+  belongs-to-collection, calibre:series): said under the book, and on the book's page with "Show the series",
+  which shows its books in their order. Cover size: small, medium, large.
+- **A highlight is on disk at once**: `SafeFile.appendLines` flushes and syncs before `Store.write` returns. A test
+  starts another program that writes one and is ended in the same breath; the row is there.
+
+**Tried.** `:eubooks-core:test` 132 tests and `:eubooks-desktop:test` 54 tests, none failing (one skipped in
+each), with `WalkOneFixesTest` new: the place kept after a jump, Escape closing what is on top, Select all shown
+with a Shift range and Undo, a highlight on disk when the program that wrote it is ended at once, scroll mode's
+keys, drag and double click, collections and series, a highlight without a place given one, the footnote's
+window, the Markdown file. The phone app was built and walked on an emulator (a Pixel 8 picture, no network,
+sixteen made-up books): the shelf's chips within its width and no eusync on it, names put right, a collection
+made, the first-time words and a tap turning the page, the volume keys, View under the page, Undo clear of the
+bar, the book reopened at its page after Android ended the app in the background, a footnote shown. The emulator
+needs 4 GB: with the 2 GB it is given by default its own low-memory killer ends the app in front, which is what
+"the app was gone once" in earlier walks was.
+
+**Never tried.** A real phone, a real window on the computer, any book of Jim's. Hyphens were not seen made on the
+phone. Saving the Markdown file through the system's own save window was only compiled. For a PDF read as its
+pages, finding a place for a highlight and the volume keys are not wired.
+
+**Left.** Tables as cells one under the other; no hyphens on the computer; only the bar's foot mirrored for a book
+read from the right; chosen words do not cross a chapter's end; a series cannot be named by hand and the shelf
+has no order by series; in scroll mode the place kept is the page at the top; `Store.say` does more work than it
+should when very many books arrive at once.
+
+
 ### Open for Jim
 
 - The desktop library's place: `~/Documents/eubooks/` proposed (taken unless Jim says otherwise).

@@ -38,10 +38,21 @@ enum class Indent(val key: String, val label: String, val em: Float) {
     companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } ?: NONE }
 }
 
-/** How long a line may be on a wide window or a tablet: the text keeps to the middle, the margins take the rest. */
+/**
+ * How long a line may be on a wide window or a tablet: the text keeps to the middle, the margins take the rest.
+ * [BOOK], the one eubooks starts with: about 65 letters a line whatever the text's size, as a printed book's page has
+ * (the whole width of a wide window gave lines of 95 and more, which the eye loses its place in). On a phone's width
+ * every choice is the whole width.
+ */
 enum class Measure(val key: String, val label: String, val dp: Int) {
-    FULL("full", "The whole width", 0), LONG("long", "Long", 820), MEDIUM("medium", "Medium", 660), SHORT("short", "Short", 520);
-    companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } ?: FULL }
+    BOOK("book", "As a book", -1), FULL("full", "The whole width", 0), LONG("long", "Long", 820), MEDIUM("medium", "Medium", 660), SHORT("short", "Short", 520);
+    /** The widest the text may be, in pixels; 0: as wide as the page. */
+    fun px(textSizeSp: Float, density: Float): Float = if (this == BOOK) textSizeSp * density * LETTERS * LETTER_EM else dp * density
+    companion object {
+        /** Letters to a line "as a book", and how wide a letter of running text is on average, in the text's size. */
+        const val LETTERS = 65; const val LETTER_EM = 0.47f
+        fun of(k: String?) = entries.firstOrNull { it.key == k } ?: BOOK
+    }
 }
 
 /** The paper and ink of the page. [APP]: eubooks' own theme (dark unless chosen otherwise). [OWN]: the person's two colours. */
@@ -68,8 +79,8 @@ class ReadingView(private val store: Store) {
     var paraGap by mutableStateOf(ParaGap.of(store.pref("paraGap"))); private set
     var indent by mutableStateOf(Indent.of(store.pref("indent"))); private set
     var measure by mutableStateOf(Measure.of(store.pref("measure"))); private set
-    /** Long words broken at the line's end, where the device can (the host says). */
-    var hyphens by mutableStateOf(flag("hyphens", false)); private set
+    /** Long words broken at the line's end, where the device can (the host says). On from the start: with a straight right edge and no breaks, a phone's narrow page is set with rivers of space. */
+    var hyphens by mutableStateOf(flag("hyphens", true)); private set
 
     // ── the paper ───────────────────────────────────────────────────────────
     var paper by mutableStateOf(Paper.of(store.pref("paper"))); private set
@@ -81,6 +92,8 @@ class ReadingView(private val store: Store) {
     /** The screen's own brightness while a book is open (phone): 0.01..1, or below zero for the phone's own. */
     var brightness by mutableStateOf(store.pref("brightness")?.toFloatOrNull() ?: -1f); private set
     var keepAwake by mutableStateOf(flag("keepAwake", false)); private set
+    /** The phone's volume keys turn the pages while a book is open (the lower key onward). On unless switched off. */
+    var volumeTurns by mutableStateOf(flag("volumeTurns", true)); private set
 
     // ── shown while reading, small, in the page's margins ───────────────────
     var showClock by mutableStateOf(flag("showClock", false)); private set
@@ -102,6 +115,7 @@ class ReadingView(private val store: Store) {
     fun chooseDim(v: Float) { dim = v.coerceIn(0f, 0.8f); store.choose("dim", dim.toString()) }
     fun chooseWarmth(v: Float) { warmth = v.coerceIn(0f, 0.6f); store.choose("warmth", warmth.toString()) }
     fun chooseBrightness(v: Float) { brightness = if (v < 0f) -1f else v.coerceIn(0.01f, 1f); store.choose("brightness", brightness.toString()) }
+    fun chooseVolumeTurns(on: Boolean) { volumeTurns = on; store.choose("volumeTurns", on.toString()) }
     fun chooseKeepAwake(on: Boolean) { keepAwake = on; store.choose("keepAwake", on.toString()) }
     fun chooseShow(key: String, on: Boolean) {
         when (key) { "showClock" -> showClock = on; "showBattery" -> showBattery = on; "showChapter" -> showChapter = on; "showPrinted" -> showPrinted = on
