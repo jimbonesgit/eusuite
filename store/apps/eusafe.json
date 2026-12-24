@@ -315,6 +315,8 @@
     "Sites are now told that a passkey was made by eusafe. Before, eusafe said nothing and a site could show another maker's name.",
     "When eusafe needs you (to unlock, to allow a browser, a passkey, an SSH key or a command), it now comes to the front with the keyboard in it, as a small box over what you were doing. Before, it could open behind your other windows. If the desktop will not let it come forward, a notification says so.",
     "The terminal command (eusafe --get) now works in an installed eusafe. Before, it answered that eusafe did not answer, every time.",
+    "eubrowser's filling and the SSH agent now ask the computer, for every connection, whether it comes from your own account. Before, an installed eusafe could not ask and relied on its folder being closed to other accounts, without saying so.",
+    "An eusafe that cannot make that check keeps filling, the SSH agent and the terminal command off, and says so when it starts.",
     "A question from eusafe (Allow, Sign, Give it, Fill) can be answered yes only a moment after it appears, so a click meant for something else does not land on it.",
     "The page that offers an easier way in after the 24 words no longer waits unlocked behind a closed window: closed there, eusafe locks.",
     "Without your passphrase, the tray, the key and other programs can only lock eusafe. Unlocking always means typing the passphrase into eusafe's own box.",

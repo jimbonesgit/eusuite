@@ -68,8 +68,8 @@ class SecretDoor(
     @Synchronized fun start() {
         if (server != null) return
         // the door lets in only who the kernel says is this account: a Java packed without the means to ask would let
-        // in nobody and say nothing (an installed eusafe did exactly that until 2026-12-24), so it says so here
-        check(canAskWho()) { "this eusafe cannot ask the computer who is at the other end" }
+        // in nobody and say nothing (an installed eusafe did exactly that until 2026-12-24), so it says so here ([Peer])
+        Peer.refuse()
         val dir = socketPath.parent.toFile()
         dir.mkdirs()
         runCatching { Files.setPosixFilePermissions(dir.toPath(), PosixFilePermissions.fromString("rwx------")) }
@@ -81,7 +81,7 @@ class SecretDoor(
         Thread({
             while (true) {
                 val c = runCatching { s.accept() }.getOrNull() ?: break
-                if (!ownAccount(c)) { runCatching { c.close() }; continue }
+                if (!Peer.own(c)) { runCatching { c.close() }; continue }
                 if (serving.incrementAndGet() > MAX_CONNECTIONS) { serving.decrementAndGet(); runCatching { c.close() }; continue }
                 runCatching { Thread({ try { serve(c) } finally { serving.decrementAndGet() } }, "eusafe-cli-client").apply { isDaemon = true }.start() }
                     .onFailure { serving.decrementAndGet(); runCatching { c.close() } }
@@ -93,11 +93,6 @@ class SecretDoor(
         server?.close(); server = null
         runCatching { Files.deleteIfExists(socketPath) }
     }
-
-    /** Only this account. Where the kernel does not say who is there, nobody is let in (the folder's 0700 is the other guard, not the only one). */
-    private fun ownAccount(c: SocketChannel): Boolean = runCatching {
-        c.getOption(jdk.net.ExtendedSocketOptions.SO_PEERCRED).user.name == System.getProperty("user.name")
-    }.getOrDefault(false)
 
     private fun serve(c: SocketChannel) = try {
         c.use {
@@ -172,9 +167,6 @@ class SecretDoor(
     }
 
     companion object {
-        /** The packed Java has the kernel's "who is there" (module jdk.net). */
-        internal fun canAskWho(): Boolean = runCatching { jdk.net.ExtendedSocketOptions.SO_PEERCRED != null }.getOrDefault(false)
-
         const val MAX_REQUEST = 4096
         const val MAX_CONNECTIONS = 4
         const val UNLOCK_MS = 45_000L
@@ -284,6 +276,8 @@ fun TerminalSection(model: LockModel, bridge: Bridge, door: SecretDoor) {
     Section("A secret for a command")
     SwitchRow("Let a command in the terminal ask eusafe for a secret", bridge.settings.terminal,
         detail = "For a script that would otherwise keep a password in a file. This window asks every single time, naming the entry and what ran the command. There is no way to make it stop asking.") { on ->
+        // (a door that cannot ask who connects is not switched on, and the switch stays off: [Peer])
+        if (on) Peer.cannot()?.let { model.fail(it); return@SwitchRow }
         bridge.update { it.copy(terminal = on) }
         if (on) runCatching { door.start() }.onFailure { model.fail("The terminal command couldn't be switched on: ${it.message ?: it.javaClass.simpleName}.") } else door.stop()
     }

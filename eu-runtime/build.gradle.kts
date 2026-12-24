@@ -41,6 +41,11 @@ val sharedRuntime by tasks.registering {
     val jdk = packagingJdk.map { it.metadata.installationPath.asFile.absolutePath }
     val out = layout.buildDirectory.dir("shared")
     val wanted = modules.joinToString(",")
+    // each desktop app's own `modules(...)`, read from its build file as text (no app is configured for this)
+    val appsAsk: Map<String, List<String>> = rootDir.listFiles()!!.filter { File(it, "build.gradle.kts").isFile }.associate { d ->
+        d.name to Regex("""(?m)^\s*modules\(([^)]*)\)""").findAll(File(d, "build.gradle.kts").readText()).flatMap { Regex("\"([a-z.]+)\"").findAll(it.groupValues[1]).map { m -> m.groupValues[1] } }.toList()
+    }.filterValues { it.isNotEmpty() }
+    inputs.property("appsAsk", appsAsk.toString())
     inputs.files(jars); inputs.property("jdk", jdk); inputs.property("modules", wanted); outputs.dir(out)
     doLast {
         val to = out.get().asFile
@@ -50,6 +55,12 @@ val sharedRuntime by tasks.registering {
             .redirectErrorStream(true).start()
         val said = p.inputStream.bufferedReader().readText()
         check(p.waitFor() == 0) { "jlink: $said" }
+        // What was asked for is what is in it, read from the runtime itself; and every module an app names for its own
+        // package is named here (2026-12-24: eusafe's own code used jdk.net, no list named it, and every installed
+        // eusafe ran without the check that asks who connects to it; docs/EUSAFE.md §14.35).
+        val has = Regex("MODULES=\"([^\"]*)\"").find(File(to, "runtime/release").readText())!!.groupValues[1].split(" ").toSet()
+        check(has.containsAll(wanted.split(","))) { "the shared runtime is without ${(wanted.split(",") - has).joinToString(", ")}" }
+        appsAsk.forEach { (app, asks) -> check(has.containsAll(asks)) { "$app names ${(asks - has).joinToString(", ")} in its modules(...), and the shared runtime does not hold it: add it to the list in eu-runtime/build.gradle.kts" } }
         // Skia, as the apps' own packages carry it: beside their jars, and its jar (with nothing else in it) left out
         val skiko = File(to, "jars").listFiles()!!.single { it.name.startsWith("skiko-awt-runtime-linux-x64") }
         ZipFile(skiko).use { z ->

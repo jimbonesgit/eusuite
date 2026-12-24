@@ -672,21 +672,25 @@ fun main(args: Array<String>) {
                 // locked and out of sight: the small unlock box, and no window (a window that was open asks on its own page)
                 raiseToUnlock = unlockUp,
                 show = { awayAfter = false; visible = true; raised++ }).also { b ->
+                // THIS EUSAFE CANNOT ASK WHO CONNECTS (a Java packed without the means, as every installed one was until
+                // 2026-12-24): said once, plainly, whatever is switched on; none of the three doors starts ([Peer]).
+                val who = Peer.cannot()
+                if (who != null) model.fail(who)
                 // The bridge that couldn't start is said (eubrowser then finds no eusafe, with nothing here to explain it).
                 runCatching { b.start() }.onFailure { e ->
-                    if (b.settings.enabled) model.fail("eubrowser can't reach eusafe just now: its connection couldn't be opened (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.")
+                    if (who == null && b.settings.enabled) model.fail("eubrowser can't reach eusafe just now: its connection couldn't be opened (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.")
                 }
                 platform.bridge = b
                 platform.find = { findWanted = true }
                 // SSH (§14.21): there only once switched on. Asked while out of sight, the window comes up for the question.
                 val agent = SshAgent(model, raise = askUp, raiseToUnlock = unlockUp)
                 platform.ssh = agent
-                if (b.settings.sshAgent) runCatching { agent.start() }.onFailure { e -> model.fail("The SSH agent couldn't start (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
+                if (b.settings.sshAgent && who == null) runCatching { agent.start() }.onFailure { e -> model.fail("The SSH agent couldn't start (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
                 // a secret for a command (§14.27): there only once switched on; every call is a question in this window
                 val door = SecretDoor(model, raise = askUp, raiseToUnlock = unlockUp,
                     switchOff = { b.update { it.copy(terminal = false) }; platform.door?.stop(); model.notice = "The terminal command is switched off. Settings switches it on again." })
                 platform.door = door
-                if (b.settings.terminal) runCatching { door.start() }.onFailure { e -> model.fail("The terminal command couldn't be switched on (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
+                if (b.settings.terminal && who == null) runCatching { door.start() }.onFailure { e -> model.fail("The terminal command couldn't be switched on (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
                 platform.quit = { platform.clearCopied(); model.closeNow(); b.stop(); agent.stop(); door.stop(); exitApplication() }
             }
         }
@@ -893,7 +897,10 @@ fun main(args: Array<String>) {
 fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
     val s = bridge.settings
     fun change(f: (BridgeSettings) -> BridgeSettings) = bridge.update(f)
-    SwitchRow("Let eubrowser fill and save logins", s.enabled) { on -> change { it.copy(enabled = on) } }
+    // (a door that cannot ask who connects stays shut, and says why here too: [Peer])
+    val who = remember { Peer.cannot() }
+    SwitchRow("Let eubrowser fill and save logins", s.enabled, enabled = who == null || s.enabled) { on -> change { it.copy(enabled = on) } }
+    who?.let { Hint(it) }
     if (s.enabled) {
         if (s.clients.isEmpty()) Hint("One more step: go to eubrowser. It offers to connect, and this window asks you once.")
         else Hint("Click a login box in eubrowser and pick the login. Signing in somewhere new offers to save it here. Logins come only while " +

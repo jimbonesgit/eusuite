@@ -207,6 +207,8 @@ class Bridge(
     /** Listen (always: "show" must reach a hidden eusafe); every other request needs [BridgeSettings.enabled]. */
     @Synchronized fun start() {
         if (server != null) return
+        // who connects is asked of the kernel for every connection: where that cannot be asked, nothing listens ([Peer])
+        Peer.refuse()
         val dir = socketPath.parent.toFile()
         dir.mkdirs()
         runCatching { Files.setPosixFilePermissions(dir.toPath(), PosixFilePermissions.fromString("rwx------")) }
@@ -222,7 +224,7 @@ class Bridge(
                 val c = runCatching { s.accept() }.getOrNull() ?: break
                 // No more at once than a browser ever needs: the rest are closed unanswered, so that nothing
                 // can use up threads and memory by opening connections and saying nothing.
-                if (!ownAccount(c)) { runCatching { c.close() }; continue }
+                if (!Peer.own(c)) { runCatching { c.close() }; continue }
                 if (serving.incrementAndGet() > MAX_CONNECTIONS) { serving.decrementAndGet(); runCatching { c.close() }; continue }
                 runCatching { Thread({ try { serve(c) } finally { serving.decrementAndGet() } }, "eusafe-bridge-client").apply { isDaemon = true }.start() }
                     .onFailure { serving.decrementAndGet(); runCatching { c.close() } }
@@ -233,15 +235,10 @@ class Bridge(
     private val serving = java.util.concurrent.atomic.AtomicInteger()
     private val watch = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "eusafe-bridge-watch").apply { isDaemon = true } }
 
-    /** The other end runs as this account (asked of the kernel). Where that cannot be asked, the folder's permissions stand alone. */
-    private fun ownAccount(c: SocketChannel): Boolean = runCatching {
-        c.getOption(jdk.net.ExtendedSocketOptions.SO_PEERCRED).user.name == System.getProperty("user.name")
-    }.getOrDefault(true)
-
     private fun closedToOthers(dir: File): Boolean = runCatching {
         val p = Files.getPosixFilePermissions(dir.toPath())
         p.none { it.name.startsWith("GROUP_") || it.name.startsWith("OTHERS_") } && Files.getOwner(dir.toPath()).name == System.getProperty("user.name")
-    }.getOrDefault(true)     // (a file system with no such permissions: nothing to check by)
+    }.getOrDefault(false)    // (permissions that cannot be read are not taken for closed: nothing listens, and [start] says why)
 
     @Synchronized fun stop() {
         server?.close(); server = null

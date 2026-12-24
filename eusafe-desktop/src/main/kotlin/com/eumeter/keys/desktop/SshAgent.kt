@@ -80,6 +80,7 @@ class SshAgent(
 
     @Synchronized fun start() {
         if (server != null) return
+        Peer.refuse()      // (who connects is asked of the kernel each time: where it cannot be asked, no agent)
         val dir = socketPath.parent.toFile()
         dir.mkdirs()
         runCatching { Files.setPosixFilePermissions(dir.toPath(), PosixFilePermissions.fromString("rwx------")) }
@@ -91,7 +92,7 @@ class SshAgent(
         Thread({
             while (true) {
                 val c = runCatching { s.accept() }.getOrNull() ?: break
-                if (!ownAccount(c)) { runCatching { c.close() }; continue }
+                if (!Peer.own(c)) { runCatching { c.close() }; continue }
                 if (serving.incrementAndGet() > MAX_CONNECTIONS) { serving.decrementAndGet(); runCatching { c.close() }; continue }
                 runCatching { Thread({ try { serve(c) } finally { serving.decrementAndGet() } }, "eusafe-ssh-client").apply { isDaemon = true }.start() }
                     .onFailure { serving.decrementAndGet(); runCatching { c.close() } }
@@ -104,10 +105,6 @@ class SshAgent(
         runCatching { Files.deleteIfExists(socketPath) }
         synchronized(allowed) { allowed.clear() }
     }
-
-    private fun ownAccount(c: SocketChannel): Boolean = runCatching {
-        c.getOption(jdk.net.ExtendedSocketOptions.SO_PEERCRED).user.name == System.getProperty("user.name")
-    }.getOrDefault(true)
 
     private fun serve(c: SocketChannel) = try {
         c.use {
@@ -349,6 +346,8 @@ fun SshSection(model: LockModel, bridge: Bridge, agent: SshAgent) {
     Section("SSH keys")
     SwitchRow("Let ssh and git use the SSH keys kept in eusafe", bridge.settings.sshAgent,
         detail = "eusafe signs for them; a key itself never leaves it. This window asks before a program first uses a key, and again after every lock.") { on ->
+        // (a door that cannot ask who connects is not switched on, and the switch stays off: [Peer])
+        if (on) Peer.cannot()?.let { model.fail(it); return@SwitchRow }
         bridge.update { it.copy(sshAgent = on) }
         if (on) runCatching { agent.start() }.onFailure { model.fail("The SSH agent couldn't start: ${it.message ?: it.javaClass.simpleName}.") } else agent.stop()
         // with the switch, eusafe is there from the login on (§14.26); without it, it is not started for nothing

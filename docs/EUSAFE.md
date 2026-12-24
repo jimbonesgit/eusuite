@@ -4423,6 +4423,40 @@ expected:<Open> but was:<Locked>") and passes now.
 now writes every thread of the test's process, with what it was doing, into the test's error output when it runs
 out (`Stuck.kt`), so the next "never: …" explains itself.
 
+**Another "never: open", 2026-12-24, and this time it was the test.** One whole run of `:eusafe-desktop:test` in two
+failed `TravelRoomsFlowTest.whatCouldNotBeSentIsSaidAndNothingIsTakenOffWithoutThePersonsChoice` with "never:
+open" after 20 s in which no thread was at work; given the paragraph above it was not put down to chance. Read
+against the model: no lock is asked on that device in that test, so the numbering of locks, the lock on the page
+that offers an easier way in (§14.35) and the phone's `stillOpen` are not on its path. What is: the test's
+`join` (a second phone of the same person) asked eusync to bring the vault and gave the 24 words at once. A
+phone's eusync runs what it is asked on a queue of its own and answers before it has run; the words were always
+given with nothing of the vault in eusafe's place yet (the test's own count of key ids there was 0 in every run,
+passing or not), and the run usually won the few milliseconds to the model's look at the folder. Lost, the model
+found no vault there, asked eusync, heard that the record holds one, and rightly refused to write a new one
+over it ("eusync hasn't said yet whether your record already holds an eusafe vault…"): a refusal leaves the
+page where it was with nothing running, which is exactly what the 20 s showed.
+**Shown:** with the test phone's eusync slowed by 400 ms and nothing else changed, the old `join` failed with
+the same words in the same place (1 run of 1); with `join` waiting until the vault is in eusafe's place before
+the words are given, it passed (1 of 1). Unslowed, the old `join` did not fail again in 20 runs of the class
+(10 of them beside sixteen busy threads and another test process) nor in 4 whole runs of the module run two at
+a time: 1 failure in 6 whole runs in all. **Fixed in the test, and pinned there:** `join` waits for the vault,
+and the test's second phone now has an eusync that takes 400 ms to start, so the old `join` would fail every
+time; a wait that runs out there says how the device stood at that moment. *Could a person meet it?* Only by
+giving all 24 words before eusync has brought the vault, and then they read that sentence and try again;
+nothing is written. `changeFolder` waits for a vault that eusync says is on its way; `establish` does not.
+Proposed, not built (the model is three helpers' file this week): the same wait there.
+
+**And a second one in the same class, found by those runs** (2 of 30 runs of the class, "eusync carries the
+vault again"): after a Travel stopped half-way the device's record still names eusync, so the test's wait for
+"kept with eusync" was over before eusafe had told eusync to carry the vault again, and the next line looked at
+once. With eusync's answer to that telling slowed by 400 ms the old wait failed (1 run of 1); the wait now also
+waits for eusafe's own asking, and passed slowed (1 of 1), and that failure did not come back in 30 more runs of
+the class, 20 of them beside the busy threads. One of those 20 failed two other lines instead, which no run
+without the made-up load has: a press of "Keep it with eusync" made while eusafe was still at something (the
+model takes no such press, and the page does not offer it then), and a run that eusync was asked for while
+there was no connection and that came to its turn only after the connection was back, so it sent what the test
+says still waits. Both are waited for now (`settled` before the press; `atRest` before the connection returns).
+
 **A second cause, in the tests only, found by the runs that proved the first.** Two of the browser bridge's
 tests look through an answer for a made-up secret made of digits (a card's "737", a PIN's "9731"). An answer
 rightly carries the entries' own names, 32 random letters and digits new in every run, and "737" turns up inside
@@ -4781,8 +4815,14 @@ B18, 5; answered 24 December and built: on by default where nothing reaches eusa
    `<Mod4>`, `<Meta>` and `<Mod1>` were not read as Super and Alt when looking for who has a combination; and
    nothing takes the shortcut out when eusafe is taken off the computer. A package's removal runs as the system
    and cannot safely reach a person's own settings, so Settings says, beside a key that is set, that it stays in
-   the computer's keyboard settings until removed there, and to do that first. What would be proper beyond that:
-   euinstaller's "take off" asking the running eusafe to remove its keys before it goes (not built).
+   the computer's keyboard settings until removed there, and to do that first. What would be proper beyond that
+   is written, not built. The plain form, euinstaller's "take off" running eusafe once to remove its keys before
+   the package goes, is not clean: the key would be gone before the system's password question, and a person who
+   then does not give the password keeps eusafe without its keys while the page says "Nothing was changed". The
+   form proposed: an app that writes into the desktop's own settings (eusafe's two keys, its start at login)
+   notes each thing in a small file of the family's (`~/.local/share/eusuite/leaves/<app>`: the setting's place,
+   one a line), and euinstaller undoes what the file lists AFTER the package is off and only then. Taking eusafe
+   off with `apt` directly is still not covered; Settings goes on saying so.
 10. *Any https page could tell whether eusafe was running*: `isUserVerifyingPlatformAuthenticatorAvailable()`
     asked eusafe. It answers from the browser's own settings again (allowed by eusafe, passkeys on) and eusafe is
     not asked.
@@ -4840,8 +4880,50 @@ the terminal command (§14.27) had never worked outside the tests, which run on 
 SSH agent ask the same question but fall back on the folder's permissions (0700) where it cannot be asked, so
 they worked, with one guard of their two. Now `jdk.net` is in eusafe's packed Java and in the shared one
 (`eusafe-desktop/build.gradle.kts`, `eu-runtime/build.gradle.kts`), so all three ask for real; the door refuses
-to start, and says so in the window, where a Java cannot ask (`SecretDoor.canAskWho`); and the play no longer
+to start, and says so in the window, where a Java cannot ask (`Peer.cannot`, below); and the play no longer
 writes a note: the command's question must come to the front there, or the play fails.
+
+**"Cannot ask" is never "yes" (2026-12-24, the same finding taken to its end).** The fault above is larger than
+the terminal command: in every eusafe installed until then, the browser's bridge and the SSH agent let in
+whoever reached their socket, checked by the folder's permissions alone, and nothing said that the second check
+was not being made. A failure of that kind is now made impossible in four places.
+
+- *One place asks, and no is its answer to anything it cannot ask* (`Peer.kt`): `Peer.own` is false where the
+  question fails, for whatever reason, and all three doors use it. The line "where that cannot be asked, the
+  folder's permissions stand alone" is gone from the bridge and the agent. The bridge's look at its folder's
+  permissions no longer takes "could not be read" for "closed" either.
+- *A door that cannot ask does not start, and says why.* `Peer.cannot` makes the check for real, once: eusafe
+  connects to a socket of its own, and the kernel must say that this is this account. If the part of Java is
+  missing, or the computer names another account, the bridge, the agent and the terminal's door refuse to start
+  with words for the person, the three switches in Settings stay off and say the same, and the window says it at
+  every start: "This eusafe was put together without the part that asks the computer who is connecting to it.
+  Filling in eubrowser, the SSH agent and the terminal command stay off, so that nothing is let in unchecked.
+  Install eusafe again to put this right."
+- *No package without it.* `checkPackedJava` (`eusafe-desktop/build.gradle.kts`) runs before every package of
+  eusafe is made: it reads the modules of the Java that was packed (its `release` file) and what Java's own
+  `jdeps` finds eusafe's compiled classes to use, and fails the build if one is missing (`jdk.net` by name as
+  well). The shared runtime checks itself the same way when it is made, and against every module an app names
+  for its own package (`eu-runtime/build.gradle.kts`); `share.py` already leaves an app on its own Java where
+  the shared one lacks a module it names.
+- *The play*: the terminal command's question must come to the front in the packaged program, which it cannot
+  without the check.
+
+`PeerTest` (4): on the tests' Java the three doors answer this account; with a Java that cannot ask stood in
+(`NoClassDefFoundError`, as the installed one threw), none of the three starts, each says the words above, and
+no socket is there; a computer that names another account starts none; and with the doors running, a connection
+that cannot be asked about, or is another account's, is shut without a byte, by all three.
+
+*The other family programs, looked at for the same silent skip.* None has one, because none asks: eu-desk
+`FamilySocket` (every desktop app's family socket), eumessages' `Web.kt` and eumail's `eumail-family.py` rest
+on the socket folder's 0700 and the socket's 0600 alone, by design, and carry no secret (eusafe's own family
+socket takes "show", "find" and the lock key's word, which open nothing). euoffice's `euoffice-family.py` asks
+the kernel through Python's own socket, not through the shared Java, and answers "bad request" where it cannot.
+`jdeps` over every desktop module's compiled classes (2026-12-24) finds no other use of a part of Java that the
+shared runtime lacks: eusafe's `jdk.net` was the only one. Proposed, not built: the same `checkPackedJava` for
+every desktop app from the root build file, and a peer check in `FamilySocket` as a second guard.
+
+*Someone with the old runtime* (docs/SHARED_RUNTIME.md, "When the list of modules changes"): the eusafe they
+have goes on as it was until eusafe itself is updated; the update brings the new runtime with it.
 
 ### 14.36 A hand-over asks eusync at every step, and its page says when eusync does not carry, 2026-12-23
 

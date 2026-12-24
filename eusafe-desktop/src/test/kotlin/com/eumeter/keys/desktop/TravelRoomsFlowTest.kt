@@ -139,6 +139,8 @@ abstract class TravelRoomsScenarios {
     private fun row(d: Device) = "Sharing through a room is off on this ${d.word}: switch it on again"
 
     protected fun until(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!ok()) { check(System.currentTimeMillis() < end) { stuck("never: $what") }; Thread.sleep(15) } }
+    /** (the words made when the wait runs out, so that they say how things stand THEN) */
+    protected fun until(what: () -> String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!ok()) { check(System.currentTimeMillis() < end) { stuck("never: ${what()}") }; Thread.sleep(15) } }
     protected fun settled(m: LockModel) { Thread.sleep(60); until("settled") { !m.busy } }
 
     /** One device: a real eusafe, and the eusync beside it. [vault]: the person's record; [room]: the shared room's own storage. */
@@ -180,6 +182,8 @@ abstract class TravelRoomsScenarios {
         open fun close() { scope.cancel() }
         /** How eusync stands here, for a failed check's words. */
         open fun eusyncStands(): String = ""
+        /** No run that eusync was asked for here is queued or under way. */
+        open fun atRest(): Boolean = true
 
         // The faults a test sets are set HERE, at the edge, and nowhere inside: the device's own wiring is whole.
         val platform: LockPlatform by lazy { object : LockPlatform by base {
@@ -223,9 +227,13 @@ abstract class TravelRoomsScenarios {
         }
         /** "Keep it with eusync", and the answer: eusafe asks eusync first whether the record already holds a vault, then writes its own there. */
         fun keepWithEusync() {
+            settled(m)      // (pressed while eusafe is still at something, the press does nothing at all)
             m.keepWithEusync()
             val end = System.currentTimeMillis() + 60_000
-            while (!m.withEusync || m.busy) { check(System.currentTimeMillis() < end) { "never: $name: kept with eusync | " + stands() }; Thread.sleep(20) }
+            // (eusafe's own asking of eusync is waited for too, 2026-12-24: where the record already named eusync, as
+            // after a Travel stopped half-way, this wait was over before eusafe had told eusync to carry the vault
+            // again, and whoever looked at once saw eusync still told to leave it)
+            while (m.eusyncChecking || !m.withEusync || m.busy) { check(System.currentTimeMillis() < end) { "never: $name: kept with eusync | " + stands() }; Thread.sleep(20) }
         }
     }
 
@@ -320,8 +328,12 @@ abstract class TravelRoomsScenarios {
             override fun offline(): String? = if (noConnection) "No connection" else null
         }
         val ask = VaultAsk(host)
+        override fun atRest(): Boolean = roomRuns.get() == 0 && vaultRuns.get() == 0
 
+        /** How long a run of the vault takes here before it does anything (ms): a phone whose eusync is slow to start. */
+        @Volatile var eusyncTakes = 0L
         @Synchronized override fun quick() {
+            if (eusyncTakes > 0) Thread.sleep(eusyncTakes)
             val key = SuitePass.stateKey(recordKey); val state = HashMap(saved[key].orEmpty())
             val o = VaultPass.run(host.vault(), kept, vaultLine, state, onCheckpoint = { saved[key] = HashMap(it) })
             saved[key] = state
@@ -369,9 +381,17 @@ abstract class TravelRoomsScenarios {
         until("welcome") { d.m.screen == LockModel.Screen.Welcome }
         d.m.beginRecover()
         runBlocking { d.m.keyIdsIn(LockModel.EUSYNC_REF); d.m.askEusync(carry = true) }
+        // THE VAULT HAS COME BEFORE THE WORDS ARE GIVEN (2026-12-24). A phone's eusync runs what it is asked on a queue
+        // of its own and answers at once: until this date the words were given straight after the asking, and whether
+        // the vault was in eusafe's place by then was a race the run usually won. Lost (once in a whole-module run on
+        // a busy computer, and every time with that run slowed by 400 ms), eusafe found nothing of a vault there,
+        // rightly wrote none over a record that holds one ("eusync hasn't said yet…"), and the test waited 20 s for
+        // a page that was never coming, with nothing to say why.
+        until("the vault has come to ${d.name}") { runBlocking { d.m.keyIdsIn(LockModel.EUSYNC_REF) }?.isNotEmpty() == true }
         val ids = runBlocking { d.m.keyIdsIn(LockModel.EUSYNC_REF) }!!
         d.m.establish(d.m.phraseFor(words, ids)!!.first, LockModel.EUSYNC_REF, LockModel.EUSYNC_LABEL)
-        until("open") { d.m.screen is LockModel.Screen.Quick || d.m.screen == LockModel.Screen.Open }
+        // (what the page said, in the failure's words: a refusal leaves the page where it was, with nothing running)
+        until({ "open: ${d.name} stands at ${d.m.screen::class.simpleName} | " + d.stands() }) { d.m.screen is LockModel.Screen.Quick || d.m.screen == LockModel.Screen.Open }
         (d.m.screen as? LockModel.Screen.Quick)?.let { d.m.skipQuick(it.phrase) }; settled(d.m)
     }
 
@@ -481,6 +501,7 @@ abstract class TravelRoomsScenarios {
         assertFalse("the first page of a travelling eusafe says nothing of it", "hrough a room" in home(a))
 
         // HOME AGAIN: the vault first, as the page says. Then eusafe says, by itself, that sharing through a room is off here.
+        settled(a.m)        // (a press while eusafe is still at something does nothing: see [Device.keepWithEusync])
         a.m.keepWithEusync()
         until("the vault is back") { a.titles() == setOf("Mail", "Border", "Alarm", "Bought on the trip") }
         settled(a.m)
@@ -529,11 +550,15 @@ abstract class TravelRoomsScenarios {
         }
         untouched("offline")
         // no connection at all: eusync starts no run, and says why
-        a.roomOffline = false; a.noConnection = true
+        until("eusync at rest") { a.atRest() }      // (as below: no run asked for while the room was out of reach is still to come)
+        a.noConnection = true; a.roomOffline = false
         assertFalse(s.travel())
         // (said of the room, or of the vault first when eusafe's own look had set a line down for it: either way, why)
         (a.m.travelWaits ?: a.m.notice).orEmpty().let { said -> assertTrue(s.last, "could not send" in said && "(No " in said && "connection)" in said) }
         untouched("no connection")
+        // (the runs eusync was asked for while there was no connection have all come and done nothing, before there
+        // is one again: one still queued then would run after all and send what this test says is still waiting)
+        until("eusync at rest") { a.atRest() }
         a.noConnection = false
         // an eusync that cannot say
         a.oldEusync = true
@@ -554,8 +579,10 @@ abstract class TravelRoomsScenarios {
         assertEquals("Ben does not have it yet, as the page said", "first-code", s.atBen())
 
         // THE RETURN ON ANOTHER DEVICE: a phone new to the vault. It offers the same press, and the line reaches Ben from there.
-        val a2 = made(Phone("ada2", a.vault, a.room))
+        // (its eusync slow to start, as on a busy phone: the words are given only once the vault has come, see [join])
+        val a2 = made(Phone("ada2", a.vault, a.room).also { it.eusyncTakes = 400 })
         join(a2, s.words)
+        a2.eusyncTakes = 0
         until("the vault on the new device") { runBlocking { a2.m.askEusync(carry = true); a2.m.lookForNews() }; s.atAda(a2) == "second-code" }
         assertTrue("people here have a room chosen, and it is off on this device", a2.m.roomsToSwitchOn)
         assertFalse(a2.withDir().exists())
@@ -618,7 +645,7 @@ class TravelRoomsFlowTest : TravelRoomsScenarios() {
         assertEquals("the vault and the rooms: whole", CarryDoor.METHODS, a.hello())
         s.travel().let { assertTrue(s.last, it) }
         assertEquals("away: closed", emptyList<String>(), a.hello())
-        a.m.keepWithEusync(); until("the vault is back") { "Alarm" in a.titles() }; settled(a.m)
+        settled(a.m); a.m.keepWithEusync(); until("the vault is back") { "Alarm" in a.titles() }; settled(a.m)
         assertEquals("the vault again, the rooms kept out until the one press", CarryDoor.METHODS + "carryNot:with/", a.hello())
         repeat(2) { a.people() }
         assertFalse("and eusync wrote no room's name there meanwhile", a.withDir().exists())

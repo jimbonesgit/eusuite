@@ -28,6 +28,22 @@ takes those out of each app's own. What is gathered is `eu-runtime/build.gradle.
 - The archive holds the classes named in `scripts/desktop-runtime/classes.txt`; after a library changes, make the list
   again with `classes.sh` (an old list only means a slower start).
 
+**When the list of modules changes** (2026-12-24: `jdk.net` added, docs/EUSAFE.md §14.35). The runtime's name is made
+from what is in it, so a runtime with one more module is a NEW runtime, and every app built after it names the new one.
+What a person who has the old one gets:
+
+- Nothing changes until an app is updated. The eusafe already installed goes on with the old Java, and so without the
+  check that asks who connects to it (the browser's bridge and the SSH agent on the folder's permissions alone, the
+  terminal command not working), until eusafe itself is updated. The fix arrives with eusafe's update and no sooner.
+- An updated app needs the new runtime: the helper puts the runtime on first, then the app; an app that is open is
+  updated when it is closed, as always, and runs on the old runtime until then.
+- For a while both runtimes are on the computer (about 170 MB more). The old one is taken off by the helper once no
+  installed app names it, none waits that does, and no running program has it open (`sweep_runtimes`).
+- An eusafe built with its own Java inside (not slimmed) carries `jdk.net` in that Java from the same date.
+
+A module an app's own code uses and no list names cannot reach a package any more for eusafe (`checkPackedJava`), and
+the shared runtime checks itself against every app's `modules(...)` when it is made.
+
 **Measured**, all 13 apps as packaged, just started, four at a time (`scripts/desktop-runtime/test.sh`):
 
 | | own copies | shared |
