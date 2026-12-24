@@ -4455,7 +4455,11 @@ the class, 20 of them beside the busy threads. One of those 20 failed two other 
 without the made-up load has: a press of "Keep it with eusync" made while eusafe was still at something (the
 model takes no such press, and the page does not offer it then), and a run that eusync was asked for while
 there was no connection and that came to its turn only after the connection was back, so it sent what the test
-says still waits. Both are waited for now (`settled` before the press; `atRest` before the connection returns).
+says still waits. Both are waited for now (`settled` before the press; `atRest` before the connection returns). With
+all four waits in, at the committed state: 20 runs of the class of 20 beside the busy threads, and 3 whole runs
+of the module of 3 (220 tests each), none failed; and the old `join` against the slow phone fails every time
+with the model's own sentence in its words ("never: open: ada2 stands at Recover | notice=eusync hasn't said
+yet whether your record already holds an eusafe vault…", eusync's answer `stored=true`).
 
 **A second cause, in the tests only, found by the runs that proved the first.** Two of the browser bridge's
 tests look through an answer for a made-up secret made of digits (a card's "737", a PIN's "9731"). An answer
@@ -4912,6 +4916,19 @@ was not being made. A failure of that kind is now made impossible in four places
 (`NoClassDefFoundError`, as the installed one threw), none of the three starts, each says the words above, and
 no socket is there; a computer that names another account starts none; and with the doors running, a connection
 that cannot be asked about, or is another account's, is shut without a byte, by all three.
+
+*Each fix seen to matter (2026-12-24, by taking it out in a throwaway copy and running its test).* The key
+kept on the page that offers an easier way in (`tick`): "timed out waiting for locked by the idle time". The
+words left by a lock there: "the words wiped by the idle time". A way in set from wiped words: "no passphrase
+was set from wiped words". `leavesWords` saying no: fails where the window is closed. A question's yes live at
+once (`askArmed`), and Enter counted at once (`enterCounts`): `theBoxKeepsWhatIsTypedAndAQuestionsYesWaitsAMoment`
+fails for each. The listing's rest: "the next listings bring nothing up expected:<1> but was:<4>". The window
+coming back through Open instead of its own way (eu-desk): "timed out: the window came back its own way".
+`Peer.own` saying yes where it cannot ask, and the bridge starting without the check: three of `PeerTest`'s
+four fail. The package with `jdk.net` left out of eusafe's `modules(...)`: `checkPackedJava` stops it; left out
+of the shared runtime's list: `sharedRuntime` stops. *What these do not reach*: that Main.kt calls
+`leavesWords` when the window closes, that the buttons of a question are drawn with `askArmed`, and that the
+window's own way back locks first, are read in the code and seen in the play only as far as §14.35 says.
 
 *The other family programs, looked at for the same silent skip.* None has one, because none asks: eu-desk
 `FamilySocket` (every desktop app's family socket), eumessages' `Web.kt` and eumail's `eumail-family.py` rest
