@@ -107,6 +107,8 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
     var pressed by remember { mutableStateOf(-1) }
     var menu by remember { mutableStateOf<Pair<Int, Offset>?>(null) }
     var landing by remember { mutableStateOf<Landing?>(null) }
+    // Escape with the menu open closes the menu, not the work behind it
+    LocalBacks.current?.Register(menu != null) { menu = null }
     var corner by remember { mutableStateOf(Offset.Zero) }
     var first by remember { mutableStateOf(true) }
     LaunchedEffect(sort) { if (first) first = false else state.scrollToItem(0) }
@@ -169,8 +171,10 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // the title is what a work is known by: in a narrow table (the work open beside it) the other columns give way to it, each by the same part
-    val fixed = columns.filter { it != Col.TITLE }.sumOf { ((widths[it] ?: 60f) + 7f).toDouble() }.toFloat(); val room = maxWidth.value - 24f
-    val give = if (Col.TITLE !in columns || fixed <= 0f) 1f else ((room - maxOf(200f, room * 0.42f)) / fixed).coerceIn(0.3f, 1f)
+    // (the year and the file's mark are narrow already and keep their width, so "Year" is never cut short)
+    val stiff = columns.filter { it == Col.YEAR || it == Col.FILE }.sumOf { ((widths[it] ?: 60f) + 7f).toDouble() }.toFloat()
+    val fixed = columns.filter { it != Col.TITLE && it != Col.YEAR && it != Col.FILE }.sumOf { ((widths[it] ?: 60f) + 7f).toDouble() }.toFloat(); val room = maxWidth.value - 24f
+    val give = if (Col.TITLE !in columns || fixed <= 0f) 1f else ((room - stiff - maxOf(200f, room * 0.42f)) / fixed).coerceIn(0.3f, 1f)
     // (read as a state by the rows, so a row drawn before the table narrowed never keeps the old widths)
     val giveNow = rememberUpdatedState(give)
     Column(Modifier.fillMaxSize()) {
@@ -178,7 +182,7 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
         LayoutRow(Modifier.fillMaxWidth().height(28.dp).padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             val titleAt = columns.indexOf(Col.TITLE)
             for ((n, x) in columns.withIndex()) {
-                val m = if (x == Col.TITLE) Modifier.weight(1f) else Modifier.width(((widths[x] ?: 60f) * give).dp)
+                val m = if (x == Col.TITLE) Modifier.weight(1f) else Modifier.width(((widths[x] ?: 60f) * (if (x == Col.YEAR || x == Col.FILE) 1f else give)).dp)
                 // a column before the title is dragged at its right edge, one after it at its left
                 if (x != Col.TITLE && n > titleAt && titleAt >= 0) Edge(store, x, widths, -1f)
                 when (x) {
@@ -243,7 +247,7 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
                         .background(if (landing?.onto == i) c.primary.copy(alpha = 0.28f) else if (on) c.secondaryContainer else if (r.id == openId && !selection.active) c.secondaryContainer.copy(alpha = 0.7f) else Color.Transparent)
                         .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         val w = r.work
-                        for (x in columns) Box((if (x == Col.TITLE) Modifier.weight(1f) else Modifier.width(((widths[x] ?: 60f) * giveNow.value).dp + 7.dp)).padding(horizontal = 4.dp), contentAlignment = if (x == Col.FILE) Alignment.Center else Alignment.CenterStart) { when (x) {
+                        for (x in columns) Box((if (x == Col.TITLE) Modifier.weight(1f) else Modifier.width(((widths[x] ?: 60f) * (if (x == Col.YEAR || x == Col.FILE) 1f else giveNow.value)).dp + 7.dp)).padding(horizontal = 4.dp), contentAlignment = if (x == Col.FILE) Alignment.Center else Alignment.CenterStart) { when (x) {
                             Col.AUTHOR -> TableCell(names(w)); Col.YEAR -> TableCell(w.year?.toString() ?: ""); Col.WHERE -> TableCell(w.container.ifEmpty { w.publisher }, quiet = true)
                             Col.TITLE -> LayoutRow(verticalAlignment = Alignment.CenterVertically) { TagDots(store, r); TableCell(w.title.ifEmpty { "(no title)" }) }
                             Col.TYPE -> TableCell(com.eumeter.eureferences.Fields.kind(r.type).label, quiet = true); Col.ADDED -> TableCell(r.item.added.take(10).replace('-', '/'), quiet = true); Col.TAGS -> TableCell(r.about.tags.joinToString(", ") { it.name }, quiet = true)

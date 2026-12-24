@@ -154,25 +154,62 @@ each sits in the text. Tell me the figures, and which books wait for a copy alth
 matching misses I want to see). The helper has never met the real page: if its box says the page is not what it expects,
 press **Copy what I saw** and paste that to me (it holds no title and no word of a book).
 
-## 3. eureferences: your Zotero library, and a PDF opened from it
+## 3. eureferences beside Zotero: your collections, your PDFs, one library on the phone
+
+Rewritten 2026-12-23 after your first try (nothing came in folders, PDFs did not show, the list felt slow). Zotero no
+longer has to be open and no switch has to be ticked in it: eureferences reads Zotero's own folder, and only reads it.
+You keep using Zotero as before; this is the pilot beside it.
 
 **Computer**
-1. Zotero 7 › Settings › Advanced › tick **Allow other applications on this computer to communicate with Zotero**. Leave
-   Zotero open.
-2. eureferences › **Bring in your library** › **Read my Zotero library**. Compare the count with Zotero's.
-3. Browse: the side list (All works, Recently added, your folders as in Zotero), the search box (author, title, words),
-   a work's page with its tags, notes and **Files**.
-4. On a work that has a PDF in Zotero, click the file under **Files**. It opens in the program your computer opens PDFs
-   with (eubrowser's reader, or another you chose), straight from Zotero's own storage. Nothing is copied or changed.
+1. Open eureferences. Nothing else. Because your library already holds works that came from Zotero, it reads Zotero's
+   folder as it opens (a second or two) and says at the bottom: "Zotero was read again: … folders added, … works'
+   folders, tags, notes or files brought up to date". No work should be there twice. (Were the library empty, the
+   first page would say "Your Zotero library is on this computer", name the folder, and offer **Read my Zotero
+   library**; nothing is read before that press.)
+2. Left: your collections as folders, nested as in Zotero and in Zotero's order, a group library as a folder of its
+   own. **In no folder** is Zotero's "Unfiled". At the foot of the list: "Zotero read 2026/12/23 10:42" and **Read
+   again**. The gear › **Include subfolders** is Zotero's "show items from subcollections".
+3. Middle: the works as a table. Click a column heading to sort, drag the edge between two headings to make a column
+   wider, the columns button (right, above the table) to choose them. The paperclip column marks a work that has a
+   file; a faint paperclip is a file Zotero has not downloaded onto this computer.
+4. One click selects a work and shows it on the right, at once. **Double click, or Enter, opens its PDF** in the
+   program your computer opens PDFs with, straight from Zotero's storage; nothing is copied or changed. On the right:
+   **Open the PDF**, **Show in its folder**, and **Open in the browser** as the second way.
+5. Keys: arrows, Page Up/Down, Home/End move; type the first letters of a title to jump there; Shift+arrows or
+   Shift+click select several; Ctrl+A all; Delete asks first; Ctrl+F goes to search; Escape closes the work. The
+   arrows keep moving the list after you pressed a button on the right. A search inside a folder that finds nothing
+   offers **Look in all works**, with how many have it. The right button on a work opens its menu.
+6. Drag and drop: works onto a folder (they are in it too; Shift moves them out of the folder you are in); a folder
+   onto another, or between two, to nest or reorder; a PDF from your file manager onto a work (linked, not moved) or
+   between two works (a new work made from the file); a .bib, .ris or .json file onto the window (brought in); a work
+   out into a text editor or Word (its full entry as the list writes it in the style that is set, as Zotero gives
+   it; Settings › **A work dragged out of the window** makes it the short citation instead); a file on the work's
+   page out into a folder or a mail (the file).
+7. Change something in Zotero (add a paper to a collection, rename a collection), then **Read again**: it is here,
+   and what you arranged in eureferences is as you left it. A field you changed here stays yours even if Zotero
+   changes it too, and Bring in lists each such field.
 
-**Phone** (eureferences cannot read the Zotero app's own storage on a phone, and has no internet, so the library comes as a file)
-1. Computer: eureferences › **Export the library…**, saved somewhere the phone can reach (or sent to the phone).
-2. Phone: open that file with eureferences, or eureferences › **Bring in your library** › **From a file**.
-3. A PDF on the phone: a work's page › **Files** › **Link a file** › pick the PDF on the phone. Tapping it then opens it
-   with the phone's PDF app. (Files linked on the computer are on the computer's disk: the phone says so, and doesn't
-   pretend it can open them.)
+**Phone: the same library, not a second one**
+1. Computer: eureferences › gear › Settings › **Your library** › **The same library on your devices**: on. (Once.)
+2. Phone: open eureferences. With eusync on the phone its first page says **Your library is on your computer: see it
+   here through eusync** › **See my library here**. (Once. If you had brought a file in on the phone before:
+   **Bring in** › **From your computer, through eusync**. The works you already have there are not doubled; it says
+   how many became one.)
+3. eusync brings it at its next round. If the phone still says "Waiting for eusync to bring your library", open eusync
+   on the phone and press its sync once: the phone asking by itself is the part still being repaired.
+4. The folders, tags and notes are the computer's. A work with a PDF says so, with "On your computer"; **Get the PDF**
+   brings that one file (needs Settings › **PDFs for the phone** on the computer), and **Remove from this phone**
+   takes it off again.
+5. At the foot of the folders on both: "Last brought 2026/12/23 10:42" and, when something you changed has not left
+   yet, "2 changes made here have not reached Computer yet". It never says "synced" by itself.
 
-**Check:** both counts, one PDF opened on each, and anything in the browsing that felt wrong or slow.
+**Check, and tell me:**
+- The count of works against Zotero's, and that no work is there twice.
+- Three collections you know well, one of them nested: the same works as in Zotero?
+- Three PDFs opened by double click; one work whose PDF Zotero has not downloaded, and what it says.
+- If Zotero's database is not as eureferences expects, it reads nothing and shows one sentence that starts "Zotero's
+  database is not as eureferences expects" and ends "Please pass this sentence on." Copy it to me.
+- Anything in the table, the keys or the dragging that still feels slow or wrong, and what you did when it did.
 
 ## 4. The Bluetooth link, a first try
 

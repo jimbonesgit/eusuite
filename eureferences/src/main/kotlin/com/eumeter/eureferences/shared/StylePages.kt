@@ -69,6 +69,8 @@ import com.eumeter.look.EuTopBar
 
 /** Opens another page from wherever a style is named. */
 internal val LocalGo = staticCompositionLocalOf<(Page) -> Unit> { {} }
+/** Back, for what opens over a screen and must close first (a menu of the list: Escape closes it, not the work behind it). */
+internal val LocalBacks = staticCompositionLocalOf<Backs?> { null }
 
 /** A citation or an entry with every look its style gives it. */
 internal fun rich(r: Rich): AnnotatedString = buildAnnotatedString {

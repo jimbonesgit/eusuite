@@ -144,7 +144,7 @@ fun ReferencesApp(store: Store, backs: Backs) {
             text = "eureferences has no internet. eusync, which carries your record between your devices, brings “${f.name}” from where your computer put it, and only the PDFs you ask for. For that it is let into the folder where eureferences receives them. You are asked this once.")
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(LocalGo provides { p -> stack.add(p) }) { Box(Modifier.fillMaxSize()) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalGo provides { p -> stack.add(p) }, LocalBacks provides backs) { Box(Modifier.fillMaxSize()) {
         when (val p = stack.lastOrNull()) {
             null, is Page.Work -> LibraryScreen(store, selection, query, { query = it }, (p as? Page.Work)?.id, open = { page ->
                 // one work at a time beside the list: the next takes the place of the last

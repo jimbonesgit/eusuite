@@ -56,7 +56,19 @@
     },
     {
      "title": "Bring it in",
-     "text": "From Zotero with its folders, tags and notes, only reading it; from BibTeX, BibLaTeX, RIS, CSL or Zotero RDF files; or from a list you paste."
+     "text": "On the computer, straight from your Zotero's own folder: collections nested as they are, each work in every collection it is in, group libraries, tags, notes, related works and files. Zotero is only read, never changed. Also from BibTeX, BibLaTeX, RIS, CSL or Zotero RDF files, or from a list you paste."
+    },
+    {
+     "title": "Beside Zotero",
+     "text": "Zotero is read again when eureferences opens, and when you press “Read again”. What changed there comes; what you changed here stays, field by field, and where both changed the same field yours stands and you are told. Nothing comes twice, and a work deleted in Zotero is listed, not removed."
+    },
+    {
+     "title": "Your PDFs, where they are",
+     "text": "A paperclip marks a work that has a file. A double click or Enter opens its PDF in your own PDF program, from where Zotero keeps it; nothing is copied or moved. “Show in its folder” is beside it. A file Zotero has not downloaded to this computer says so."
+    },
+    {
+     "title": "Drag and drop (computer)",
+     "text": "Works onto a folder. A PDF onto a work links it; onto the list it becomes a new work, read from the file alone. A .bib or .ris file brings its works in. A work dragged into a text is its full entry in your style, or the short citation if you set it so; its PDF dragged out is the file."
     },
     {
      "title": "Copy",
@@ -123,7 +135,7 @@
  "custom": [
   {
    "title": "The list",
-   "text": "Which columns and in which order, remembered for each folder. On the phone, how it is sorted."
+   "text": "Which columns, in which order and how wide, remembered for each folder; sorted by any heading. On the phone, how it is sorted."
   },
   {
    "title": "Style",
@@ -181,7 +193,10 @@
   "Citing the published version in a Word document that Zotero keeps live: if that article is not in your Zotero, Zotero in Word will ask about it until you add it there. eureferences never writes to Zotero. Not yet tried with a real Zotero.",
   "Getting a PDF onto the phone and keeping the library the same on your devices are new: tested between programs on one computer, not yet between a real phone and a real computer.",
   "Kept the same on your devices: each device has its own bin, a note with a large picture in it stays on its own device, and what is carried is never made smaller.",
-  "On the phone, your Zotero library comes in as a file you export from Zotero; only the computer can read Zotero itself."
+  "Only the computer reads Zotero itself. The phone sees that library through eusync, or takes a file, which is a copy made once and does not follow later changes.",
+  "Reading Zotero's folder has only been tried on a made-up Zotero, built from what is known of Zotero 6 and 7, never on a real one. If yours is laid out differently it says so in one sentence and changes nothing.",
+  "Nothing you do here goes back to Zotero: a folder you file a work into here, a tag or a correction is in eureferences only.",
+  "Not read from Zotero: its trash, saved searches (they are named, to be made again here), feeds, and drawings made with the pen in its reader."
  ],
  "source": "eureferences-desktop",
  "builton": "",
@@ -232,6 +247,15 @@
    "date": "2026-12-22",
    "items": [
     "A preprint and the article it became are one work now. “Preprints and their published versions”, in the side list, shows what looks like such a pair, with the reasons, and asks: Yes, one work, or Not the same.",
+    "Zotero's collections come over as they are, on the computer: nested, in Zotero's order, a work in every collection it is in, group libraries as folders of their own. Zotero's own folder is read, so Zotero need not be open, and you are shown which folder first.",
+    "A library you brought in before is put right just by opening eureferences: collections, files, tags and notes come onto the works that are there, and nothing is there twice.",
+    "“Read again”, at the foot of the folders, with when Zotero was last read. What you changed here stays; where Zotero changed the same field, yours stands and you are told which.",
+    "PDFs show: a paperclip in the list, and a double click or Enter opens the PDF in your own PDF program, straight from Zotero's folder. “Open the PDF” and “Show in its folder” start a work's page; “Open in the browser” is the second way.",
+    "The list on the computer is a table: one line a work, selected the moment you press, arrows, Page Up and Down, Home and End, type to jump, Ctrl+F to search, Delete asks first. Headings sort, their edges drag wider, nothing slides or fades.",
+    "Drag and drop on the computer: works onto a folder, a PDF onto a work or onto the list, a library file anywhere, a work out into a text as its full entry (or its short citation, by a switch in Settings), a work's PDF out as the file.",
+    "On the phone, an empty eureferences first offers “Your library is on your computer: see it here through eusync”. One press, and it is the one library, both ways. A file is still there, named as what it is: a copy made once.",
+    "A copy already on the phone joins the library instead of doubling it: works both devices have become one, and what only the phone knew of them is kept.",
+    "Every device that carries the library says when something last came and whether what you changed here has reached the others, from what they say, not on its own word.",
     "A pair that says so itself (the article names its preprint, or the preprint its article) is made one at once, with Undo.",
     "Made one, the published version is what your lists show. The preprint is kept inside it, whole, and “Split them again” puts everything back exactly as it was.",
     "A document that cites the preprint is told of the published version, citation by citation, with the reason; pages and words around stay. If both are in the reference list it says so.",

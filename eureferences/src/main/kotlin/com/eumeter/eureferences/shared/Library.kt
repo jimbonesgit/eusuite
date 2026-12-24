@@ -239,7 +239,7 @@ private fun HomeBar(store: Store, open: (Page) -> Unit, ask: (Ask) -> Unit, titl
     EuIconAction(Icons.Outlined.Description, "A Word document", { open(Page.Document) }, tooltip = tip(store))
     EuGearMenu(onOpenSettings = { open(Page.Settings) }) {
         Action("Style: ${store.style.label}…") { open(Page.Styles) }
-        Switch("Folders show what is inside them", store.below) { store.showBelow(it) }
+        Switch("Include subfolders", store.below) { store.showBelow(it) }
         Action("Export the library…", enabled = store.rows.isNotEmpty()) { ask(Ask.Export(null, null)) }
     }
 }

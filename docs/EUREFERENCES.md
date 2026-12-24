@@ -55,7 +55,7 @@ changes only when the code and its test are in.
 | Collections inside collections | yes | Folders in folders, any depth (`Arrangement`, `ArrangementTest`). |
 | An item in several collections | yes | "Also in", ticks in Folders…, drag onto a folder; Shift-drag moves. |
 | The person's own order of collections | yes | Zotero sorts them by name; here they stand as left: drag before / into / after (computer), Move up / down / to (both). |
-| Drag items onto a collection | yes (computer) | The phone has the menu and the selection bar instead. |
+| Drag items onto a collection | yes (computer) | By the system's own drag since 2026-12-23, so the same hold carries works onto a folder and out of the window ("Dragging" below). The phone has the menu and the selection bar instead. |
 | Unfiled items | yes | "In no folder". |
 | Trash, with restore | yes | "Bin": works with their folders, tags, notes; Put back; Empty. A deleted folder is not kept in the bin (its works stay), only the Undo chip brings it back. |
 | Tags on items; automatic tags told apart | yes | Zotero's tags are marked "From Zotero". |
@@ -74,16 +74,16 @@ changes only when the code and its test are in.
 | Notes on an item | yes | Plain text. Zotero's formatted notes come over and are shown as plain text; the formatting is kept only until the note is changed here. |
 | Notes standing alone | yes | A place of their own at the side, "Notes on their own" (2026-12-22): add, change, find by a word, copy, put with a work, and a work's note let stand on its own. Zotero's come over with their folders and tags, shown as words under the note. A note is not listed inside a folder's works and its folders and tags cannot be changed here yet; plain text only. |
 | Attachments: linked files | yes | By path; opened in the person's own program. On the phone a linked PDF is fetched one at a time when asked for ("A PDF on the phone, when asked for" below; eusync's half is not built yet). |
-| Attachments: stored copies, web snapshots, links to pages | partly (computer) | "Bring my PDFs over" copies every linked PDF, Zotero's stored ones included, into eureferences' own folder (2026-12-21). No web snapshots, no links to pages; other kinds of file stay linked where they are. |
+| Attachments: stored copies, web snapshots, links to pages | yes, as Zotero has them (computer, 2026-12-23) | Read from Zotero's own folder ("Zotero's folder" below): a stored file and a snapshot by its place in `storage/<key>/`, a linked file by its path or Zotero's base folder, a link by its address; a file Zotero has not downloaded is listed and said. Opened where they are, never copied by the reading. "Bring my PDFs over" still copies linked PDFs into eureferences' own folder when asked. eureferences makes no snapshots of its own. |
 | Related items | yes | Both ways; come over from Zotero. |
 | Every item type and field | yes | CSL's 45 kinds, every field of each (`Fields`), which is what Zotero's own kinds become; "Extra" lines are read. Zotero-only fields with no CSL name (e.g. "Library catalog" variants) stay in Extra. |
 | Creators of every role, one or two fields | partly | Every CSL role; an organisation as a single name. Typed one a line as "Family, Given", not Zotero's row per creator with a switch. |
-| Sorting, columns chosen per collection | yes (computer) | Seven columns, remembered per folder; the phone has two-line rows and a sort choice. No drag to reorder or resize columns; no secondary sort. |
+| Sorting, columns chosen per collection | yes (computer) | Eight columns (the mark of a file among them), chosen and remembered per folder, sorted by their headings, made wider and narrower by dragging the edge between two headings (2026-12-23); the phone has two-line rows and a sort choice. No drag to reorder columns; no secondary sort. |
 | PDF reader inside the program | yes | "Reading a PDF" below: pages one under another, zoom, find, the file's contents, the page it was left at. No two pages side by side, no rotating, no page thumbnails, no following a link inside the PDF. "Open with my default program" stays beside it. |
 | Highlights, notes, area annotations | partly | Highlights in six colours with a comment, a note at a point, an area; kept in `annotations.json`, never in the PDF. No underline of our own, no ink, no text boxes, no picture of an area, and marks are not written into the PDF for other programs. A highlight is within one page. |
 | Annotations into a note | yes | "Copy the marks into a note": each quotation with its page and comment, as plain text (no link back to the place). |
 | Zotero's own annotations shown | partly | Read from Zotero when it is open (highlight, underline, note, area), shown and never changed; ink is left out. Tested on made-up answers in Zotero's shape, never against a real Zotero. Not carried by a Zotero RDF file. |
-| Retrieve metadata for a PDF | no | |
+| Retrieve metadata for a PDF | partly (computer, 2026-12-23) | A PDF dropped between the works of the list becomes a work by what the file alone says (`FromFile`): the DOI printed on its first two pages, the title and author the file names for itself, the year in its name. Nothing is asked of anybody; "Check online" on that work is the person's next press. |
 | Rename files from metadata | no | |
 | Check a work against the public record, take corrections field by field | yes (computer) | "Check online" below: Crossref, PubMed, or Open Library for a book by its ISBN, asked only when pressed, after showing what is sent. Not on the phone, which has no internet. Never run against the real Crossref. |
 | Add by identifier (DOI, ISBN, PMID) | yes (computer) | A typed DOI (Crossref), PubMed number (PubMed) or ISBN (Open Library): "By its number" on Bring in asks when the button is pressed, shows the work, adds it when told to. No arXiv id (it needs its own record). |
@@ -91,7 +91,7 @@ changes only when the code and its test are in.
 | Import: EndNote XML, MEDLINE/nbib, MODS, MARC, RefWorks, Mendeley/Citavi databases | no | |
 | Export: the same five, and our own file with folders | yes | No Zotero-RDF "with files" bundle, no CSV, no COinS/MODS/TEI/Wikipedia. |
 | Citation styles: any CSL style and language | yes | "The styles" above. |
-| Quick copy | partly | Copy citation / entry / list in the chosen style from the menu and the selection bar, with italics. No keyboard shortcut, no drag into a document, no per-site style. |
+| Quick copy | yes (computer) | Copy citation / entry / list in the chosen style from the menu and the selection bar, with italics; Ctrl+C on the table copies the citation; a work dragged out of the window drops its citation, plain and with italics (2026-12-23). No per-site style. |
 | Sync between the person's devices | yes (2026-12-22) | Not Zotero's servers: eusync carries what each device changed ("The same library on every device" below). Tested between programs on one computer; never on a real phone or a real Drive. |
 | Timeline, reports, feeds, groups | no | Not planned here. |
 
@@ -368,6 +368,223 @@ beside that file, never to the screen. What it measures:
   Kept different on purpose: no PubMed numbers, archive names or access
   dates; British quotation marks in Harvard; species names keep their small
   second word.
+
+### Zotero's folder (2026-12-23)
+
+Jim, 2026-12-23, after opening the release with his own library: "i open it and its just all my references and NONE of
+the organization or folders… every single item is claimed in no folder… its not communicating with zotero well
+clearly. and its not showing that i have pdfs its just offering open in browser for most things". The aim he named the
+same night: pilot eureferences beside Zotero for a while before switching Zotero off, so reading Zotero has to hold.
+
+**Why nothing came.** Until this day there was one way in from Zotero: the local connection above, only while Zotero
+was open with its switch on, only when "Read my Zotero library" was pressed (`Store.fromZotero`). The window of
+2026-12-16 brought works alone (`ZoteroLibrary.open().items()`); folders came with the build of 2026-12-20, and a
+library that already existed was never read again: the program opened straight to its list. Files were kept only when
+the connection's answer gave a `file:` address (`Zotero.kt`, the attachment's `links.enclosure.href`), which was written
+from memory of Zotero's API and never seen to hold on a real Zotero. With no file, "Open in the browser" was the only
+button on a work.
+
+**What is read now** (`eureferences-core` `ZoteroData`, JVM only): Zotero's data folder itself.
+
+- *Which folder.* By rule, in this order (`ZoteroData.places`): the folder Zotero's own settings name (each profile in
+  `~/.zotero/zotero/profiles.ini`, its `prefs.js`: `extensions.zotero.dataDir` when `useDataDir` is set), `~/Zotero`,
+  Flatpak's (`~/.var/app/org.zotero.Zotero/Zotero`, and `…/data/Zotero`), Snap's (`~/snap/zotero-snap/common/Zotero`).
+  A folder is offered only when it holds `zotero.sqlite`. An empty library's first page ("Your Zotero library is on
+  this computer", the folder, how it was found, "Read my Zotero library") and Bring in show the folder and how it was
+  found before anything is read; "Choose another folder…" takes any other (the person points at its `zotero.sqlite`).
+  `baseAttachmentPath` is read from the same `prefs.js` for linked files.
+- *Never written, never blocking.* Zotero keeps its database locked while it runs. `zotero.sqlite` and, when there, its
+  `-journal` and `-wal` are copied into eureferences' own folder (`<data>/zotero-read/zotero-copy/`), the three taken
+  again if any changed size or time while they were copied (three tries), and the copy is what is opened; SQLite rolls
+  a half-written change back in the copy. `PRAGMA quick_check` on the copy; not whole: nothing is read, said, tried
+  again at the next start. The copy is deleted when the reading ends. Nothing in Zotero's folder is opened for
+  writing, no lock is taken in it, no file is made in it (`ZoteroDataTest`: a second connection holds Zotero's
+  exclusive lock with a change half written and a hot journal on disk; the folder's files are the same bytes and times
+  afterwards). The driver is `org.xerial:sqlite-jdbc`, the one eumessages uses.
+- *What comes.* Every library item that is not a note, an attachment or an annotation, as CSL (`ZoteroCsl`: Zotero's
+  type and field names to CSL's, the date's sortable half, creators with their roles, one-field names as an
+  organisation, "Extra" lines). Its collections, every one it is in. Tags, with automatic ones told apart. Child
+  notes as plain text; notes standing alone, with their collections and tags. Related items, both ways. The day
+  Zotero added it and the day it was last changed there (`custom.eureferences.added`, `.modified`). Attachments:
+  a stored file and a snapshot at `storage/<attachment key>/<name>`, a linked file by its path, or under the base
+  folder when its path starts `attachments:`, a link by its address; each is listed whether or not the file is on this
+  computer. An attachment standing alone is a work of kind "document" with its file. Highlights, underlines, notes and
+  areas marked in Zotero's reader. Tag colours. Group libraries: each a top folder of its own, named for the group,
+  with its collections inside and its works in it, after the person's own collections.
+- *What does not, and is said.* The trash (items and collections, counted: "3 items are in Zotero's trash and were
+  left there."). Saved searches (named: they can be made here from the search box). Feeds. "My Publications" as a list.
+  Ink annotations and embedded images. Full-text indexes. Nothing is ever read from zotero.org.
+- *Collections.* A collection is the folder `zotero/<its key>`, so a rename or a move in Zotero is a rename or a move
+  here and not a second folder. New folders stand in Zotero's order (by name, a number by its value, whatever the
+  case); the person's own order of folders is never touched by a later reading. "In no folder" is Zotero's Unfiled.
+  "Include subfolders" (the gear; it was "Folders show what is inside them", too long for the menu) is Zotero's "Show items from subcollections".
+- *When the database is not what the reader expects* (a table or column gone or renamed): nothing is brought in, and
+  one sentence is shown to be passed on: "Zotero's database is not as eureferences expects (the attachments: no such
+  column: linkMode; Zotero's database is in its form 122). Nothing was read and nothing was changed, in Zotero or
+  here. Please pass this sentence on." Tables Zotero has not always had (annotations, deleted collections, the
+  combined type and field tables, relations) are left out with a line and the rest comes.
+
+**Sure, and from memory.** No Zotero database was looked at to write this (Jim's is never opened by a helper or a
+test). The made-up one the tests build (`MadeUpZotero`) and the reader are written from the same memory of Zotero 6
+and 7's `userdata.sql` and `system.sql`, so the tests show that the two agree and that the rules hold on that shape,
+not that the shape is Zotero's.
+- *Held to be sure* (stable since Zotero 5, and what every third-party reader of the file uses): `items(itemID,
+  itemTypeID, dateAdded, dateModified, libraryID, key)`, `itemData` / `itemDataValues` / `fields`, `itemTypes`,
+  `creators(firstName, lastName, fieldMode)` / `itemCreators(orderIndex)` / `creatorTypes`, `collections(collectionName,
+  parentCollectionID, libraryID, key)`, `collectionItems`, `itemNotes(parentItemID, note)`, `itemAttachments(parentItemID,
+  linkMode, contentType, path)` with link modes 0 stored file, 1 stored web page, 2 linked file, 3 link, and `path`
+  as `storage:<name>` or `attachments:<relative>` or a whole path; `tags` / `itemTags(type)` with 0 by hand and 1
+  automatic; `deletedItems`; `libraries(type)`; `groups(groupID, libraryID, name)`; `storage/<key>/`.
+- *From memory, less sure*: `itemAnnotations` (its column names, the numbers of its types 1 highlight, 2 note, 3 area,
+  4 ink, 5 underline, and `position` as JSON with `pageIndex` and `rects`); `itemTypesCombined` and `fieldsCombined`
+  (used when there, for custom types and fields); `deletedCollections` (Zotero 7); `syncedSettings` `tagColors` as a
+  JSON list of name and colour; `itemRelations` with `relationPredicates` and `dc:relation`; `settings` `account`
+  `userID` and `localUserKey`, which make an item's address (`http://zotero.org/users/<userID>/items/<KEY>`, or
+  `users/local/<localUserKey>` with no account; `groups/<groupID>` for a group); how `prefs.js` writes `dataDir`;
+  Flatpak's and Snap's places; the collation Zotero sorts collections by; link mode 4 (an image inside a note).
+- *Not known at all*: what a Zotero newer than 7 changed. The note above under "What a real Zotero answers" says
+  Jim's answered as Zotero 10. If its tables moved, the sentence above is what he sees, and nothing is brought in.
+
+**A library that is already here is put right, not kept as it was** (`Shelf.bringIn` with `Gathered.covers`,
+`ThreeWay`, `ZoteroKnown`; `Store.zoteroStart`).
+
+- *By itself, at the start*, when the library already holds works of Zotero's (their ids are Zotero's addresses, or
+  the folder was read before) and Zotero's database changed since the last reading (its three files' sizes and times):
+  the person chose Zotero as the source once, and this carries that choice on. It is what repairs the library an older
+  build brought in: just by opening the program, collections, files, tags, notes and dates come onto the works that are
+  there. Said by a chip ("Zotero was read again: …"). Settings › Your library › Zotero switches it off. A library with
+  nothing of Zotero's in it reads nothing until "Read my Zotero library" is pressed.
+- *By the button*: "Read again" at the foot of the folders, with the time of the last reading, and "Read Zotero again"
+  on Bring in, which also shows what the reading came to and what was left where it is.
+- *The same work is the same work.* By Zotero's address (the id). A work standing under another id (a citation key,
+  an address from another account, a name made here) is known for Zotero's by, in order: Zotero's address kept with it,
+  the item's key, its DOI, a book's ISBN with the same title and year, then title with year and first name. It keeps
+  the id it has (documents and the other devices know it by that) and carries Zotero's address in
+  `custom.eureferences.zotero`. What Zotero does not have is left alone (`Shelf.notInZotero`). Reading again any
+  number of times adds nothing and changes nothing (`ZoteroDataTest`, `ZoteroWindowTest`: the two files are the same
+  bytes after three more readings).
+- *Field by field, three ways.* What Zotero said at the last reading is kept (`brought.json`, `said`). At the next:
+  a field the person did not change here takes what Zotero says now; a field they changed here stays theirs; where
+  Zotero changed that same field too, theirs still stands and it is said, at every reading for as long as the two
+  differ ("“Tidal memory…”: Pages stays “45-68” as you changed it, Zotero now says “45-70”."). For a library from
+  before Zotero's folder was read, where it is not known what Zotero said last: a work never changed here takes what
+  Zotero says and keeps what only it had; one changed here keeps its fields and gets those it lacks.
+- *Arranging* goes by the rule that was there (`Shelf.placing`): what Zotero says of folders, tags, notes, files and
+  related works is held against what it said last time, so what the person did here (a work put into a folder, a tag
+  taken off, a folder moved, a file linked) stays, and only what changed in Zotero changes here.
+- *Deleted in Zotero* (or put in its trash): the work stays here and is listed under "No longer in Zotero" at the side,
+  which shows only when there are some. Nothing is removed by a reading. Deleted here: it stays out, and "Bring the
+  deleted ones back too" is still there.
+
+**Files** (`Store.mainFile`, `openOwn`, `whyAway`, `lookFiles`). A work with a file has a paperclip in the list (its
+own column, and on the phone's rows); faint when the file is not on this device. A double click or Enter opens the
+work's main file (its first PDF that is here, else its first file) in the person's own program for it, from where it
+is. The work's page starts with "Open the PDF", "Show in its folder" (the desktop's `FileManager1.ShowItems`, else
+the folder) and, as the second way, "Open in the browser". A file that is not there says why and opens nothing: "This
+file has not been downloaded from Zotero's sync onto this computer. In Zotero, open the work's file once (or Sync),
+then read Zotero again here."; a linked file under a base folder that is not set says that; any other says where it
+was linked. Whether files are there is asked of the disk off the window's thread, after the list is up.
+
+**The table** (`shared/Table.kt`, a computer; Jim: "the navigation feels cartoonish or laggy or just not efficient
+snappy smooth the way even zotero is"). Rows of one line and one height (26 dp), one listener for the whole table
+instead of four per row, no ripple and nothing that slides or fades. A press selects on the press and shows the work
+beside the list (from 760 dp of width the work stands beside the list and never takes its place); a double click or
+Enter opens the file; arrows, Page Up/Down, Home/End move; typing goes to the work that starts so, by the column the
+list is sorted by; Shift with the arrows or a click selects a run, Ctrl a click more, Ctrl+A all; Delete asks; Ctrl+C
+copies the citation; Ctrl+F goes to the search field; the right button opens the menu (with "Open the PDF" and "Show
+in its folder" first). Headings sort; the edge between two is dragged to resize, remembered. With the work open beside
+it the other columns give way so the title keeps at least 42% of the table (the year and the file's mark keep their
+width). The right button is taken by the table's own listener: Compose's `awaitFirstDown` hears only the left button
+on a computer, so the menu never opened until the real window was walked; Escape closes the menu before the work
+behind it (`LocalBacks`). The arrows move the list from anywhere in
+the window (after a button of the open work was pressed too: `LibraryScreen` hands them on). A search inside a folder
+that finds nothing says so by the folder's name and offers "Look in all works: 3 have it". Enter on a work with no
+file says "This work has no file. Drop a PDF on it to link one." The phone keeps its pages and two-line rows.
+
+**Measured** (`SpeedTest`, run by name with `EUREFERENCES_SPEED=<file>`; off-screen at 1440×900, a made-up library of
+5,000 works in 300 folders, a quiet machine; before = the tree at 836d34d1 with the same test). A press is timed from
+the event to the picture that shows it.
+
+| | before | after |
+|---|---|---|
+| Opening to the first list | 1036 ms | 642 ms |
+| One notch of the wheel (median; worst) | 15.1 ms; 39 | 10.4 ms; 24 |
+| A press on a work, shown beside the list (median; worst) | 61.0 ms; 231 | 37.7 ms; 91 |
+| Arrow down | did nothing | 26.1 ms, moves and shows the work |
+| A press on a folder, its works listed | 53.1 ms | 36.0 ms |
+| Sorting by a heading | 73.7 ms | 41.7 ms |
+| A letter typed in the search | not comparable (the old harness's letters did not reach the field) | 18.8 ms |
+| Works filed into a folder (the store's whole cost, its worker run inline) | 10.7 ms | 82 ms |
+
+The last one rose because every change now looks twice for preprints and their published versions
+(`Shelf.versionPairs`, about 47 ms each at 5,000 works); in the program that runs off the window's thread, so the
+folder's count changes at once. Reading the made-up Zotero of 5,010 works (4.1 MB): 405 ms; first bringing in 550 ms;
+read again with nothing new 918 ms. In the real window (below) a press showed the work within about 50 to 100 ms once
+warm; the very first press after opening took longer than 150 ms.
+
+**Dragging** (a computer; eu-desk `DragOut`, eu-look `Modifier.dragOut`, `eureferences-desktop/…/shared/Drags.kt`;
+the phone's half does nothing). Everything goes by the system's own drag, so one hold of the mouse serves in the
+window and out of it.
+
+| What is dragged | Where | What happens |
+|---|---|---|
+| Works (one, or all selected) | a folder at the side | They are in it too. With Shift: moved out of the folder that is open. Zotero is not written; the next reading keeps it (the arranging rule above). |
+| Works | another program (a text editor, Word, a mail) | Each work's entry as the list writes it in the style that is set (as Zotero gives it), as plain text and with its italics and hanging lines; with Settings › "Dragged out, a work is its citation in the text" on, the citation, such as (Okafor & Ferreira, 2024). A style with no list gives the citation. |
+| A folder | another folder, or the edge between two | Nested, or put before or after (as before this day; inside the window only). |
+| A file from another program | a work in the table | Linked to that work where it stands; nothing is copied or moved. |
+| A file from another program | between two works, or a folder | A new work made from the file alone (`FromFile`), with the file linked, in that folder. |
+| A .bib, .ris, .json, .rdf file | anywhere in the window | Brought in as a library file; a .csl is a style, a .docx a document. |
+| A file on a work's page | another program | The file itself, as a copy. |
+
+**Seen in the real window** (`eureferences-desktop/tests/window_play.sh`: the built program on an invisible GNOME
+desktop of its own, an empty home in memory, no network, a real pointer and real keys, a made-up Zotero of 5,010
+works, 311 collections and 3,005 stored files; each step judged by what the program wrote, what a stand-in `xdg-open`
+was asked, or what the other window was given). Seen there, 2026-12-24: the first page names Zotero's folder and
+reads it on the press; Enter and a double click open the PDF from `Zotero/storage/<key>/`; the arrows after a button
+was pressed; the right button's menu; a search in a folder offering "Look in all works: 1 has it" and going there; a work dragged into a GTK window (text/plain and text/html, offered as a copy); a work, and four
+selected works, onto a folder, the folder lit and a card at the pointer while held; "Read again" keeping that; a
+folder into a folder; a work's file out as `text/uri-list`; from GNOME's Files a PDF onto a work (linked, the file
+still where it was), a PDF between two works (a new work), a .bib onto the window (brought in); nothing made in
+Zotero's folder. Only by the off-screen tests (`ZoteroWindowTest`, `WindowTest`): Shift moving works out of the open
+folder, a folder dropped on the edge between two, a .csl and a .docx dropped. Never tried: Word or LibreOffice as
+the place a work is dropped (a GTK text target stood in), KDE, a touch screen, and any real Zotero.
+
+**One library on the phone** (Jim, 2026-12-23: "the phone eureferences - should sync thru eusync as an option, not
+just a duplicate separate library… its one library. the phone just can see whats synced even if pdfs live on the
+computer still"). The carrying was there ("The same library on every device" below); what changed:
+
+- *Offered first.* With nothing in it, a phone that has eusync says "Your library is on your computer: see it here
+  through eusync" and "See my library here"; a file is the second way and is named for what it is ("a copy made
+  once"). One press is the whole yes on that device (it also lets eusync into eureferences' folder); the computer has
+  its own one switch. Without eusync the file is the way, with a line that says what eusync would give. A computer's
+  empty page has "My library is on another device: see it here through eusync". Bring in on a phone has the same
+  offer above "From a file".
+- *A copy made before joins, it is not doubled* (`LibrarySync.twins`, now also when a device begins): works both
+  devices hold under two ids are one, by DOI, a book's ISBN, or the same title, year, first name and kind where no DOI
+  or ISBN says otherwise. The one that stays is Zotero's when one of them is. What only the phone knew (a folder, a
+  tag, a note, a field) is on it; where the phone's copy had been changed by hand and a field differs, the field is
+  listed in Settings with "Take the other". Said: "This device now holds the library your other devices carry: 10
+  works came, 1 work of this device was added to it." and "4 works that two devices each had are one now."
+  (`OneLibraryTest`, that exact case, with a copy from a BibTeX file and with one from the computer's own export.)
+- *What is carried of Zotero's.* Collections as folders with their nesting and order, tags, notes, related works,
+  files with where they are, the day Zotero added a work and Zotero's address for it: all were rows already or travel
+  in the work's `custom`. What Zotero said last (`brought.json`) stays on the computer that reads Zotero.
+- *PDFs stay where they are.* The phone shows the paperclip and, on the work, "On your computer, 2.1 MB. Not on this
+  phone." with "Get the PDF" (one file, through eusync, removable; "A PDF on the phone, when asked for" below). A file
+  the computer has not offered yet says what to switch on there.
+- *Said as it is.* At the foot of the folders on every device that carries: "Last brought 2026/12/23 10:42" or
+  "Nothing has come from another device yet"; "2 changes made here have not reached Computer yet", from what the
+  other device's own lines say it has read, never from this device's word. An empty phone that is switched on says
+  "Waiting for eusync to bring your library" and what to do if nothing comes. On the real phone an app's asking eusync
+  did nothing until eusync's own sync was pressed (2026-12-23); that is eusync's and is being repaired there.
+
+**Checked.** `ZoteroDataTest` (core, 11): the folder found by rule; collections nested four deep, in order, a work in
+several, an empty one, a group's, the trashed one left out; every field, tag, note, related work and date; files of
+every link mode, a missing one, a snapshot, a link, a PDF standing alone; a locked database with a change half
+written; the sentence; reading again and again; an old library put right; works under other ids known; three ways;
+5,010 works with 311 collections and 3,008 files. `OneLibraryTest` (core, 3). `ZoteroWindowTest` and `SpeedTest`
+(desktop). **Not checked:** any real Zotero, of any version; Flatpak's or Snap's Zotero; a library on a network
+drive; Zotero's file sync half-way through a download; a group library with files; the real phone.
 
 ### The library of our own (`Shelf`, `Arrangement`)
 

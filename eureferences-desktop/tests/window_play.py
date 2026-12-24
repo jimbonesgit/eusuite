@@ -145,8 +145,9 @@ def walk():
     say(a["works"] == WORKS + 10, "“Read my Zotero library” on the first page brings the works in", "%d works" % a["works"])
     say(len(a["parents"]) >= 300 and sum(1 for v in a["parents"].values() if v) > 100, "the collections are folders, nested", "%d folders, %d inside another" % (len(a["parents"]), sum(1 for v in a["parents"].values() if v)))
     say(a["files"] >= 3000, "the works' files are listed on them", "%d files" % a["files"])
-    T.click(89, 348); time.sleep(2.5); shot("03-library")
+    shot("02b-brought"); T.click(20, 101); time.sleep(2.5); shot("03-library")      # the arrow back, to the library
     # a press selects; Enter and a double click open the PDF with the person's own program (here the stand-in)
+    key("Shift_L")      # (the first key of a keyboard just made is lost by the desktop: one that means nothing goes first)
     T.move(450, 362); time.sleep(.2); T.button(True); time.sleep(.15); T.shot("04-pressed"); T.button(False); time.sleep(.6)
     key("Return"); time.sleep(1); o = [x for x in opened() if x]
     say(len(o) == 1 and "/Zotero/storage/" in o[0] and o[0].endswith(".pdf"), "Enter opens the work's PDF from Zotero's storage", str(o))
@@ -188,10 +189,12 @@ def walk():
     moved = [k for k in a["parents"] if a["parents"][k] != b["parents"].get(k)]
     say(len(moved) == 1, "a folder dragged onto another is inside it", str(moved))
     # the right button: the menu, with the file first
-    right(450, 492); T.shot("17-menu"); key("Escape"); time.sleep(.3)
+    right(450, 492); T.shot("17-menu"); key("Escape"); time.sleep(.5); T.shot("17b-menu-closed")
     # a work's file, out
     T.click(450, 362); time.sleep(.6); n = len(gtk().get("drops") or [])
-    T.drag((930, 833), (1400, 500)); time.sleep(1.5); d = (gtk().get("drops") or [{}])[-1]
+    for y in (866, 833, 800):      # (the file's line stands lower the more folders the work is in)
+        T.drag((930, y), (1400, 500)); time.sleep(1.5); d = (gtk().get("drops") or [{}])[-1]
+        if len(gtk().get("drops") or []) > n and d.get("uris"): break
     say(len(gtk().get("drops") or []) > n and any(u.startswith("file://") and u.endswith(".pdf") for u in d.get("uris") or []), "a work's file dragged out is the file", str(d.get("uris")))
     # in from a file manager: onto a work, between two, a library file
     subprocess.run(["pkill", "-f", "drop_window.py"])
@@ -229,7 +232,7 @@ def main():
             if not line.startswith(("shot(", "time.")): shot("s%02d" % (n + 1))
     elif ASKED.get("walk", True): walk()
     if os.path.isdir(OUT + "/hand"): hand()
-    subprocess.run(["pkill", "-f", "drop_window.py"]); subprocess.run(["pkill", "-f", "eureferences"]); time.sleep(1.5)
+    subprocess.run(["pkill", "-f", "drop_window.py"]); subprocess.run(["pkill", "-f", APP + "/bin/eureferences"])      # (by its whole path: this script has the word in its own); time.sleep(1.5)
     for f in ("last-drags.txt",):
         p = HOME + "/.local/share/eureferences/" + f
         if os.path.exists(p): print(f + ":\n" + open(p).read(), flush=True)
