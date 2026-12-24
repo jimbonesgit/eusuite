@@ -5076,6 +5076,13 @@ reachable at the second host only through the question. *The page that places a 
 "Scanned:" also for a key that came by an `otpauth://` link; it says "Key for: <name>" (or "A key for an
 authenticator code.") for both ways in.
 
+*Seen running and proved, the same day.* The packaged eusafe and eumessages built from this state, with the
+family socket's peer check and the folder check inside, went through the `closes` play in its private desktop
+(`EUT_PLAY=closes eushell/tests/run.sh`, 68 checks, none failed): the second start still reaches the first,
+`--lock`, `--toggle-lock` and the box work as before. In a clean copy of the commit: `:eusafe-desktop:test`
+243 tests and `:eu-desk:test` 152, none failed. Not seen running: the other twelve desktop apps as packages
+(they compile and their packed Java is checked), and any of this on Jim's own session.
+
 ### 14.36 A hand-over asks eusync at every step, and its page says when eusync does not carry, 2026-12-23
 
 **What happened.** Jim, on his phone (the new device) and his computer (the one with the vault), release
