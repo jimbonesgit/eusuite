@@ -5464,9 +5464,22 @@ list; Esc returns to the list as it was; a double click on a row opens the same 
 the bar's arrow goes back, and again to home. From home, one click each opened the gear's menu, the settings, a
 group, Protect, Add and Your other devices. Not seen there: a long list scrolled, an entry opened and the place
 kept on return (the made-up list shows six rows and "Show all", and the play did not open it whole; the off-screen
-test holds the search, the tag and the whole lists, not the scroll in pixels). Seen and left for Jim to say: the
-lists stand by use, the last used first, so opening an entry moves it to the top of its list, and the list he
-returns to is not in the order he left.
+test holds the search, the tag and the whole lists, not the scroll in pixels). Seen there too: the
+lists stand by use, the last used first, so opening an entry moved it to the top of its list, and the list he
+returned to was not in the order he left. *Decided by Jim, 2026-12-24, and built*: the lists stay last used first,
+and the order is taken only when a list is opened afresh, never while he is in it or coming back from an entry
+(`ListMemory.settled`; home takes its order again when come to from a list or a page, not from an entry; a list
+opened from home takes its own; an entry made meanwhile stands first and moves nothing else).
+`ListSearchFlowTest.anEntryOpenedDoesNotMoveInItsListUntilTheListIsOpenedAfresh`, and in the real window the
+play's fifth part: the whole list of 304 open, walked fifty rows down by the arrow keys, a row opened by Enter and
+left by Esc, opened by a click and left by the mouse's back button, opened by a double click and left by Esc, and
+the picture of the list is the same each time (the same rows at the same place, the same row lit). That play
+found two more things on the way, both mended: *the list came back at its top*, because the row lit as the page
+arrives was scrolled to (a row is scrolled to only when the keys move to it now, and the lit row is the list's
+own, `ListMemory.lit`, so back from an entry it is the row that was opened); and *every row moved a line up and
+down* with each click on the page and each return, because the line of keys under the search ("Enter opens ...")
+came and went with the caret (it keeps its place now, unseen while the caret is elsewhere). Not seen there: the
+wheel. The stand-in desktop's pointer has no wheel that a window hears, so the list was scrolled by the keys.
 
 Looked for and not found: a click that needs two tries (nothing lies over the rows; the arriving page takes
 presses from its first frame), an entry page that works on the window's thread (the vault is open in memory;

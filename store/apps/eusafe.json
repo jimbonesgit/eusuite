@@ -324,6 +324,7 @@
     "Search finds an entry when every word you type is somewhere in it: its name, username, website, tags or notes, in any order, with or without capitals and accents. Names that start with what you typed come first. It never looks inside a password, a code or a hidden field.",
     "Enter opens the first result and Esc empties the search. What you look for is also found when it is archived, deleted, or in the other list (Passwords, Other things to keep), and eusafe says where.",
     "Back from an entry, the list is as you left it: the same search, the same place, the long list still open. Before, it started again from the top.",
+    "The lists still put what you used last first, but no row moves while you are in a list or come back from an entry. The new order shows the next time you open the list.",
     "Going back now moves back; it used to come in as if you were going forward. On the computer the mouse's back button goes back, and a double click on a row opens it without pressing anything on the page it opens. Back from Recovery words, opened on home, goes home and not into the settings.",
     "Bringing in from 1Password: an item eusafe cannot read is now named, with why, before you say yes and after. Before, it could be passed over without a word. Items that had a passkey are named too, and so are the ones that arrive archived or in Deleted.",
     "After bringing in, and for every earlier import, What it brought lists each entry by name and where it is now. Bringing the same file in again adds nothing twice.",

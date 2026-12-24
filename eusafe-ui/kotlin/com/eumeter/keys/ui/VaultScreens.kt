@@ -66,6 +66,7 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.onFocusChanged
@@ -356,6 +357,13 @@ fun OpenVault(model: LockModel, lists: ListMemories = remember { ListMemories() 
     /** Settings › Recovery is the settings' own group now: a link to it opens the settings there. */
     // (opened from home's row, Back goes home: it went to the settings' first page, which the person never opened; 2026-12-23)
     val recovery = { settingsPages.go(GROUP_RECOVERY, direct = true); route = Route.Settings }
+    // The order of use is taken again when a list is opened afresh, never on coming back from an entry ([ListMemory.settled]).
+    val cameFrom = remember { arrayOfNulls<Route>(1) }
+    if (cameFrom[0] != route) {
+        if (route == Route.List && cameFrom[0] !is Route.View && cameFrom[0] !is Route.Edit) lists.home.afresh()
+        (route as? Route.Kept)?.let { if (cameFrom[0] == Route.List) lists.of(it).afresh() }     // (a list opened from home is opened afresh, however it was left)
+        cameFrom[0] = route
+    }
     // the page left is gone at once, with what it held; the new one comes in
     com.eumeter.look.EuPageArrive(route, depthOf(route), arrived.modifier()) { when (val r = route) {
         Route.List -> HomeScreen(model, open = { route = Route.View(it) }, add = { route = Route.Edit(null, it) },
@@ -486,8 +494,26 @@ class ListMemory {
     var query by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(""))
     var tag by mutableStateOf<String?>(null)
     var whole by mutableStateOf(emptySet<String>())
+    /** The row the arrow keys are on, and the search it was counted in. */
+    var lit by mutableStateOf(0)
+    var litFor by mutableStateOf("")
     var scroll = androidx.compose.foundation.ScrollState(0); private set
-    fun forget() { query = androidx.compose.ui.text.input.TextFieldValue(""); tag = null; whole = emptySet(); scroll = androidx.compose.foundation.ScrollState(0) }
+    fun forget() { query = androidx.compose.ui.text.input.TextFieldValue(""); tag = null; whole = emptySet(); scroll = androidx.compose.foundation.ScrollState(0); order = null; lit = 0; litFor = "" }
+
+    /**
+     * THE ROWS DO NOT MOVE UNDER THE PERSON (Jim, 2026-12-24). The lists stand last used first, and opening an entry is
+     * a use: back from it, that entry had jumped to the top and every row above its old place had moved down one. The
+     * order is now taken when the list is opened afresh and held while the person is in it or on one of its entries;
+     * the next fresh opening has the new order. An entry that was not there when the order was taken (just made, just
+     * arrived) stands first, in [byUse]'s own order.
+     */
+    private var order: List<String>? = null
+    fun settled(byUse: List<EntryHistory>): List<EntryHistory> {
+        val place = (order ?: byUse.map { it.uid }.also { order = it }).withIndex().associate { (i, uid) -> uid to i }
+        return byUse.sortedBy { place[it.uid] ?: -1 }
+    }
+    /** The list is opened afresh: its order is taken again. What is typed, the tag and the place stay as they are. */
+    fun afresh() { order = null }
     /** What is typed now, as the search takes it. */
     fun type(text: String) { query = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)) }
 }
@@ -624,7 +650,7 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
     // WHAT IS LOOKED FOR (eusafe-core Search): every word typed somewhere in the entry, the best first (the name starts
     // with it, the name holds it, the rest), and among equals the most recently used.
     val found = remember(all, q, tag, r?.recent) {
-        com.eumeter.keys.core.Search.ranked(model.byUse(all.filter { tag == null || tag in it.current.tags }), q) { it.current }
+        com.eumeter.keys.core.Search.ranked(memory.settled(model.byUse(all)).filter { tag == null || tag in it.current.tags }, q) { it.current }
     }
     // BY KIND, in the table's own order (what is reached for most first; never by name), the most recently used first
     // inside. A kind this eusafe does not know (a newer one wrote it) has a list of its own at the end, never among the logins.
@@ -647,7 +673,11 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
     // ---- the keyboard ------------------------------------------------------
     val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var searching by remember { mutableStateOf(false) }
-    var lit by remember(q) { mutableStateOf(0) }
+    // (the row the arrow keys are on is the list's, as its place is: back from an entry it is the row that was opened, not
+    // the first again, 2026-12-24; another search starts at its first result)
+    val lit = if (memory.litFor == q) memory.lit else 0
+    val qNow by androidx.compose.runtime.rememberUpdatedState(q)
+    val light = { n: Int -> memory.litFor = qNow; memory.lit = n }
     // what the keyboard walks: the rows on screen, in their order (a folded list has none)
     val rows = if (front) emptyList() else if (q.isNotEmpty()) results else groups.filter { it.first !in model.foldedKinds }.flatMap { it.third }
     val litUid = if (p.hasKeyboard && searching) rows.getOrNull(lit)?.uid else null
@@ -665,8 +695,8 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
                 // Esc empties the search wherever the keyboard is (a second Esc is then the page's way back)
                 ev.key == Key.Escape && queryNow.isNotEmpty() -> { memory.type(""); true }
                 !searchingNow -> false
-                ev.key == Key.DirectionDown -> { if (litNow < rowsNow.size - 1) lit = litNow + 1; true }
-                ev.key == Key.DirectionUp -> { if (litNow > 0) lit = litNow - 1; true }
+                ev.key == Key.DirectionDown -> { if (litNow < rowsNow.size - 1) light(litNow + 1); true }
+                ev.key == Key.DirectionUp -> { if (litNow > 0) light(litNow - 1); true }
                 (ev.key == Key.Enter || ev.key == Key.NumPadEnter) && row != null -> { open(row.uid); true }
                 ctrl && ev.key == Key.B && row != null && row.user.isNotBlank() -> { model.copy(row.user, sensitive = false, what = "Username copied"); true }
                 // Ctrl+C stays the search box's own while it holds text to copy; on an empty box it is the lit row's password.
@@ -686,7 +716,12 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
     val wanted = model.wanted
     LaunchedEffect(all.isNotEmpty(), wanted) {
         if (all.isEmpty()) { if (wanted == "search") model.wanted = null; return@LaunchedEffect }
-        if (p.hasKeyboard || wanted == "search") { kotlinx.coroutines.delay(50); runCatching { searchFocus.requestFocus() } }
+        if (p.hasKeyboard || wanted == "search") {
+            // (the caret goes to the search and the list stays where it was scrolled to: a field taking the caret asks to be seen)
+            val at = memory.scroll.value
+            kotlinx.coroutines.delay(50); runCatching { searchFocus.requestFocus() }
+            if (at > 0 && wanted != "search") { memory.scroll.scrollTo(at); kotlinx.coroutines.delay(50); if (memory.scroll.value != at) memory.scroll.scrollTo(at) }
+        }
         if (wanted == "search") model.wanted = null
     }
 
@@ -739,7 +774,7 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
                 Spot.Devices -> go(Route.Backup(fromHome = true))
                 Spot.Words -> if (r?.wordsKept == false) go(Route.Words(fromHome = true)) else go(Route.Recovery)
             } }
-            val last = model.byUse(all).take(LAST_USED)
+            val last = memory.settled(model.byUse(all)).take(LAST_USED)
             if (last.isNotEmpty()) {
                 ListHead("Used last")
                 last.forEach { EntryRow(it, model) { open(it.uid) } }
@@ -752,8 +787,11 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
                 if (scan != null) "Scan the QR code a site shows for two-step sign-in, or an authenticator app's export." else "The six digits a site asks for after your password: paste its setup key.",
                 enabled = can) { if (scan != null) scan() else go(Route.Codes) }
         } else {
-            if (p.hasKeyboard && searching) Text("Enter opens · ↑ ↓ choose · Ctrl+B copies the username · Ctrl+Shift+C the password",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // (the line keeps its place while the caret is elsewhere: it came and went with the caret, and every row under it
+            // moved up and down a line with each click on the page and each return to it; seen in the real window, 2026-12-24)
+            if (p.hasKeyboard) Text("Enter opens · ↑ ↓ choose · Ctrl+B copies the username · Ctrl+Shift+C the password",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.alpha(if (searching) 1f else 0f))
             if (q.isEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (showing?.other == true) FilledTonalButton(onClick = { go(Route.Add) }, enabled = can) { IconLabel(Icons.Outlined.Add, "Add something") }
                 else {
@@ -873,7 +911,10 @@ internal fun EntryRow(h: EntryHistory, model: LockModel? = null, lit: Boolean = 
     val c = h.current
     // the row the arrow keys are on is scrolled to (2026-12-23: it could be walked out of sight)
     val view = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    if (lit) LaunchedEffect(Unit) { runCatching { view.bringIntoView() } }
+    // (only when the keys MOVE to it: the row that is lit as the page arrives is the first one, and scrolling to it
+    // put a list the person had scrolled back at its top on every return from an entry; seen in the real window, 2026-12-24)
+    val arriving = remember { booleanArrayOf(true) }
+    LaunchedEffect(lit) { if (lit && !arriving[0]) runCatching { view.bringIntoView() }; arriving[0] = false }
     Row(Modifier.fillMaxWidth().bringIntoViewRequester(view)
         .background(if (lit) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer, EuShapes.Card)
         .clickable(onClick = onClick).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -4,7 +4,7 @@ navigation is not smooth in clicks either"). eusafe as packaged, in an empty hom
 logins (ListSearchFlowTest.aMadeUpVaultOfThreeHundredForThePlay), with real keys and a real mouse: a whole word typed into
 home's search arrives whole, at a person's speed and all in one burst; Enter opens the first result, which is the one whose
 name starts with it; back from the entry the search is as it was and typing goes on; a double click on a row opens it and
-presses nothing on the page it opened. What is copied (a username, never a password) is read back from the play's own clipboard.
+presses nothing on the page it opened; a long list, scrolled, is where it was on the way back from an entry and no row has moved. What is copied (a username, never a password) is read back from the play's own clipboard.
   scripts/gb :eusafe-desktop:packageDeb ; scripts/gb :eusafe-desktop:test --tests "*ListSearchFlowTest*" ; EUT_PLAY=safesearch eushell/tests/run.sh [pictures' folder]
 A file walk.py in the pictures' folder is run after the checks, with everything here in reach: for looking round by hand."""
 import os, sys
@@ -92,6 +92,70 @@ key(ESC); time.sleep(1)
 keys("lumiere cafe"); shot("8-words")
 check("\"lumiere cafe\" finds Café Lumière", username() == "ana@example.org", copied())
 key(ESC); time.sleep(1)
+
+# ── 5 · by mouse: a long list, scrolled, is where it was on the way back from an entry, and no row has moved ──
+# (Jim, 2026-12-24: the lists stand last used first, and the order is taken only when a list is opened afresh.)
+# The pages are told apart, and compared, in the play's own pictures.
+from PIL import Image, ImageChops
+BAR, PAGE = (0, 40, 400, 84), (0, 84, 560, 740)
+
+
+def crop(name, box):
+    x, y = win()["at"][0], win()["at"][1]
+    return Image.open(f"{OUT}/{name}.png").convert("RGB").crop((x + box[0], y + box[1], x + box[2], y + box[3]))
+
+
+def differ(a, b):
+    """The share of pixels that differ between two pictures of one place."""
+    d = ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v > 24 else 0)
+    return sum(1 for v in d.getdata() if v) / (d.size[0] * d.size[1])
+
+
+def look(name, box=BAR): shot(name); return crop(name, box)
+
+
+def point(x, y): shell(f"global.eutMouse.notify_absolute_motion(GLib.get_monotonic_time(), {win()['at'][0] + x}, {win()['at'][1] + y})"); time.sleep(0.6)
+
+
+def button(code):
+    shell("(() => { let t = GLib.get_monotonic_time(); global.eutMouse.notify_button(t, %d, 1); global.eutMouse.notify_button(t + 40000, %d, 0); })()" % (code, code)); time.sleep(1.2)
+
+
+point(282, 400); shell("Main.overview.hide()"); time.sleep(2)     # (a new pointer starts in the corner that opens the overview)
+home = look("10-home")
+tap(282, 290, wait=1.5); listed = look("11-passwords")
+check("one click on Passwords opens the list", differ(home, listed) > 0.01, differ(home, listed))
+tap(70, 710, wait=1.5)                                             # Show all 304
+# (down the list by the arrow keys, which the page follows: this desktop's stand-in pointer has no wheel a window hears)
+key(ord("f"), ctrl=True)
+def down(n):
+    for _ in range(n):
+        for d in (1, 0): shell(f"global.eutKeys.notify_keyval(GLib.get_monotonic_time(), {DOWN}, {d})")
+        time.sleep(0.06)
+    time.sleep(1.0)
+UPPER = (0, 150, 560, 450)                                         # (rows above the lit one, which stands low in the page on the way down)
+down(40); point(282, 300); a = look("12-down-40", UPPER)
+down(10); scrolled = look("12-scrolled", PAGE)
+check("the arrow keys walk down the whole list and the page follows", differ(a, crop("12-scrolled", UPPER)) > 0.005, differ(a, crop("12-scrolled", UPPER)))     # (other rows: only their names differ)
+key(RETURN); time.sleep(1.5); entry = look("13-entry", PAGE)
+check("Enter opens the row the keys are on", differ(listed, crop("13-entry", BAR)) > 0.01)
+key(ESC); time.sleep(1.5); back = look("14-back", PAGE)
+check("back from the entry the long list is at the same place, the same row lit, and no row has moved", differ(scrolled, back) < 0.004, differ(scrolled, back))
+row = None
+for y in (300, 325, 350):
+    tap(282, y, wait=1.5)
+    if differ(listed, look("15-by-mouse")) > 0.01: row = y; break
+check("one click on a row of the scrolled list opens its entry", row is not None, row)
+if row is not None:
+    byMouse = crop("15-by-mouse", PAGE)
+    button(8); point(282, 300); again = look("16-mouse-back", PAGE)
+    check("the mouse's back button goes back, to the same place again", differ(scrolled, again) < 0.004, differ(scrolled, again))
+    tap(282, row, times=2, wait=1.5); twice = look("17-double-click", PAGE)
+    check("a double click on the same row opens the same entry and presses nothing on it", differ(byMouse, twice) < 0.01, differ(byMouse, twice))
+    key(ESC); time.sleep(1.5); point(282, 300); third = look("18-back", PAGE)
+    check("and back, the same place a third time", differ(scrolled, third) < 0.004, differ(scrolled, third))
+tap(30, 62, wait=1.5)
+check("the bar's arrow goes back to home", differ(home, look("19-home")) < 0.01)
 
 walk = f"{OUT}/walk.py"
 if os.path.isfile(walk): exec(open(walk).read())

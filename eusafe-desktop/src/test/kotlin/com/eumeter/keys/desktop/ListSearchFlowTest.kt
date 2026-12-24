@@ -187,6 +187,31 @@ class ListSearchFlowTest {
         } finally { s.close(); m.closeNow() }
     }
 
+    /** Jim, 2026-12-24: the lists stay last used first, but a row never moves while he is in the list or back from an entry. */
+    @Test fun anEntryOpenedDoesNotMoveInItsListUntilTheListIsOpenedAfresh() {
+        val m = opened("order"); val uids = fill(m)
+        val list = com.eumeter.keys.ui.ListMemory()
+        val before = list.settled(m.byUse(m.vault.kept)).map { it.uid }
+        val tenth = before[9]
+        m.used(tenth); waitFor("used") { m.record?.recent?.firstOrNull() == tenth }
+        assertEquals("by use it is first now", tenth, m.byUse(m.vault.kept).first().uid)
+        assertEquals("back from the entry, every row is where it was", before, list.settled(m.byUse(m.vault.kept)).map { it.uid })
+        // one made meanwhile stands first, and nothing else moves
+        val made = runBlocking { m.saveNow(null, EntryDraft(title = "Made just now", user = "jim", password = "made-up-Mj-1")) }!!
+        waitFor("made") { m.vault.kept.any { it.uid == made } }
+        assertEquals(listOf(made) + before, list.settled(m.byUse(m.vault.kept)).map { it.uid })
+        // the list's own Back, and the next opening has the new order
+        list.forget()
+        val after = list.settled(m.byUse(m.vault.kept)).map { it.uid }
+        assertTrue("opened afresh, the last used lead: $tenth, $made", after.take(2).toSet() == setOf(tenth, made))
+        // home takes its order again when come to from a list, not from an entry
+        val home = com.eumeter.keys.ui.ListMemory(); val h = home.settled(m.byUse(m.vault.kept)).map { it.uid }
+        m.used(uids.getValue("cafe")); waitFor("used") { m.record?.recent?.firstOrNull() == uids.getValue("cafe") }
+        assertEquals(h, home.settled(m.byUse(m.vault.kept)).map { it.uid })
+        home.afresh()
+        assertEquals(uids.getValue("cafe"), home.settled(m.byUse(m.vault.kept)).first().uid)
+    }
+
     @Test fun aLetterTypedOverThreeHundredLoginsIsDrawnAtOnce() {
         val m = opened("speed"); fill(m)
         val lists = ListMemories()
