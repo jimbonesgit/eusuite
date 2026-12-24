@@ -2135,11 +2135,7 @@ private fun runApp(args: Array<String>) = application {
         askSync(quick = true)
     }
 
-    fun trayIconName() = when (kind) {
-        TrayKind.SYNCING -> "tray-sync-$syncFrame.png"
-        TrayKind.ERROR -> "tray-error.png"
-        else -> "tray-idle.png"
-    }
+    fun trayIconName() = trayPicture(kind, syncFrame)
     // TWO SPEEDS, because the two intentions are different — the phone's
     // own pair, same names, same meanings: "Quick sync" for "I just wrote
     // something, get it across", "Full check" for "is everything really in
@@ -2176,10 +2172,8 @@ private fun runApp(args: Array<String>) = application {
     val sendClipboard = { com.eumeter.eusync.desktop.nearby.NearbyActions.sendClipboard(); Unit }
     val sendFiles = { com.eumeter.eusync.desktop.nearby.NearbyActions.chooseAndSendFiles(); Unit }
     DeskTray(
-        picture = { trayIconName() },
-        // The SAME words in the tooltip and the menu's first line, from the one state the icon is drawn from.
-        statusLine = trayStatusText(kind, status),
-        nearby = nearbyOn,
+        // The picture, the tooltip and the menu's first line as ONE value, from one reading of the state (DeskTray.kt, TrayFace).
+        face = { trayFace(kind, status, syncFrame, nearbyOn) },
         patience = if ("--hidden" in args) 90_000L else 5_000L,
         onQuickSync = doQuickSync,
         onFullCheck = doFullCheck,

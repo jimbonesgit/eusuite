@@ -42,11 +42,9 @@ import kotlin.math.roundToInt
  * can be later than eusync.
  */
 @Composable
-fun DeskTray(
-    /** The state picture's name ("tray-idle.png"); read again whenever the state it is made of changes. */
-    picture: () -> String,
-    statusLine: String,
-    nearby: Boolean,
+internal fun DeskTray(
+    /** Everything the tray shows, as one value ([trayFace]); read again whenever the state it is made of changes. */
+    face: () -> TrayFace,
     patience: Long,
     onQuickSync: () -> Unit,
     onFullCheck: () -> Unit,
@@ -56,7 +54,7 @@ fun DeskTray(
     onSendFile: () -> Unit,
     onNoTray: (Boolean) -> Unit,
 ) {
-    val now by rememberUpdatedState(picture)
+    val now by rememberUpdatedState(face)
     val quick by rememberUpdatedState(onQuickSync)
     val full by rememberUpdatedState(onFullCheck)
     val toggle by rememberUpdatedState(onToggleWindow)
@@ -70,30 +68,30 @@ fun DeskTray(
         FamilyTray("eusync", "eusync", note = Forensics::note, onState = { s -> SwingUtilities.invokeLater { state = s } })
     }
 
-    DisposableEffect(tray) { onDispose { tray.close() } }
-
-    // ONE LANE, IN ORDER: each picture is handed over before the next is looked at, and
-    // the newest always comes last, so a frame of the animation never stays up at rest.
-    LaunchedEffect(tray) {
-        withContext(Dispatchers.IO) {
-            guarded { TrayPictures.of(now())?.let(tray::setIcon) }
-            guarded { tray.start() }
-        }
-        snapshotFlow { now() }.collect { name ->
-            withContext(Dispatchers.IO) { guarded { TrayPictures.of(name)?.let(tray::setIcon) } }
+    val lane = remember(tray) {
+        TrayLane(tray) { f ->
+            trayMenu(
+                f.statusLine, f.nearby,
+                onQuickSync = { quick() }, onFullCheck = { full() },
+                onSendClipboard = { sendClip() }, onSendFile = { sendFile() },
+                onToggleWindow = { SwingUtilities.invokeLater { toggle() } },
+                onQuit = { SwingUtilities.invokeLater { quit() } },
+            )
         }
     }
 
-    LaunchedEffect(statusLine, nearby) {
-        val menu = trayMenu(
-            statusLine, nearby,
-            onQuickSync = { quick() }, onFullCheck = { full() },
-            onSendClipboard = { sendClip() }, onSendFile = { sendFile() },
-            onToggleWindow = { SwingUtilities.invokeLater { toggle() } },
-            onQuit = { SwingUtilities.invokeLater { quit() } },
-        )
+    DisposableEffect(tray) { onDispose { tray.close() } }
+
+    // ONE LANE, IN ORDER, FOR THE PICTURE AND THE WORDS TOGETHER ([TrayLane]): each face is
+    // handed over whole before the next is looked at, and the newest always comes last. Until
+    // 2026-12-24 the picture went down this lane and the words down another of their own.
+    LaunchedEffect(tray) {
         withContext(Dispatchers.IO) {
-            guarded { tray.setTooltip("eusync: $statusLine"); tray.setMenu(menu) }
+            guarded { lane.show(now()) }
+            guarded { tray.start() }
+        }
+        snapshotFlow { now() }.collect { f ->
+            withContext(Dispatchers.IO) { guarded { lane.show(f) } }
         }
     }
 
@@ -108,6 +106,40 @@ fun DeskTray(
             FamilyTray.State.NO_TRAY -> { delay(patience); told(true) }
             FamilyTray.State.STARTING -> Unit
         }
+    }
+}
+
+/**
+ * EVERYTHING THE TRAY SHOWS, AS ONE VALUE: the picture's name and the words (the tooltip and the menu's first line),
+ * made together from one reading of the state ([trayFace]). Jim's rule: the icon and every status text are one state
+ * and never disagree.
+ */
+internal data class TrayFace(val picture: String, val statusLine: String, val nearby: Boolean = false)
+
+/** The state's picture; [frame] (1..4) counts only while a sync is under way. At rest it is the whole mark, or the X. */
+internal fun trayPicture(kind: TrayKind, frame: Int): String = when (kind) {
+    TrayKind.SYNCING -> "tray-sync-$frame.png"
+    TrayKind.ERROR -> "tray-error.png"
+    TrayKind.IDLE, TrayKind.OFFLINE -> "tray-idle.png"
+}
+
+internal fun trayFace(kind: TrayKind, status: String, frame: Int, nearby: Boolean = false): TrayFace =
+    TrayFace(trayPicture(kind, frame), trayStatusText(kind, status), nearby)
+
+/**
+ * Hands each face to the tray whole: its picture (only when it is another one), its tooltip and its menu, in that
+ * one step, so the tray is never given the words of one state beside the picture of another. What is given last is
+ * what stands: the tray tells the desktop again at rest (eu-desk FamilyTray, `settle`), because Ubuntu's tray only
+ * notes a change that comes while it is still asking about the one before, and that left a frame of the animation
+ * up under "record carried" (Jim, 2026-12-24).
+ */
+internal class TrayLane(private val tray: FamilyTray, private val menu: (TrayFace) -> List<FamilyTray.Item>) {
+    private var picture: String? = null
+
+    @Synchronized fun show(face: TrayFace) {
+        if (face.picture != picture) TrayPictures.of(face.picture)?.let { tray.setIcon(it); picture = face.picture }
+        tray.setTooltip("eusync: ${face.statusLine}")
+        tray.setMenu(menu(face))
     }
 }
 

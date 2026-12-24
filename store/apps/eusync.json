@@ -192,6 +192,7 @@
   {
    "date": "2026-12-23",
    "items": [
+    "On the computer: when a sync ends, the tray icon shows how it ended. It could stay on a half-drawn picture of the plane while the menu already said the record was carried, until the next sync.",
     "Nearby: the phone's sound and calls no longer go to the computer because the two are paired. A switch on the computer's Nearby page, off to start, decides it; the phone's page says where to switch it off on the phone for good.",
     "Nearby on the phone: a page shared to Send to computer is always asked about first, with the address in full, before it opens on the computer. Text and files go as before.",
     "Nearby on the phone: every paired device can be chosen, computers first. Before, a computer that called itself something else never showed.",

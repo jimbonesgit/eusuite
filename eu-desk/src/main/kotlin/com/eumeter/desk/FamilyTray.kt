@@ -34,7 +34,7 @@ import java.io.File
  *    libayatana there is no fallback to clear: the ghost cannot exist;
  *  - the stuck icon: libappindicator raised NewIcon only when the icon's
  *    file NAME changed (eusync's twin-named files). Here every icon set is
- *    told to the desktop;
+ *    told to the desktop, and told AGAIN once things are quiet ([settle]);
  *  - a menu-only item: no Activate, so a click could only ever open the menu.
  *
  * The item is registered with org.kde.StatusNotifierWatcher (GNOME's
@@ -61,6 +61,24 @@ import java.io.File
  * or transparent — white for a dark panel (GNOME's top bar is dark in light
  * and dark styles alike), black where a light panel is found ([PanelTone]).
  *
+ * THE NEWEST STATE IS TOLD AGAIN AT REST ([settle]; Jim, 2026-12-24: eusync's
+ * icon "frozen incomplete while saying sync carried"). Telling the desktop
+ * once is not enough. Ubuntu's AppIndicator extension (appIndicator.js,
+ * _onSignalAsync) notes a NewIcon or NewToolTip and asks for the property
+ * 30 ms later, and until that asking and its 60 ms of batching are over
+ * (about a tenth of a second, more when the shell is busy) a further signal
+ * is only NOTED: nothing is asked for it until some LATER signal comes. So a
+ * change told hard on the heels of another (the finished icon right after
+ * the last frame of an animation, or after a progress line) stayed unseen
+ * until the next change, which at rest is the next sync: an animation frame
+ * under a menu that said "record carried". eusync's old lane waited half a
+ * second before the resting icon and repeated it under a twin name; both
+ * went with the tray library on 2026-12-20, on the belief that every icon
+ * set here reaches the desktop. So: after the last thing told, once the
+ * item has been quiet for each of [settle]'s times, the icon and the tooltip
+ * are told again. The desktop then asks, and gets what is true now. The same
+ * pixels again change nothing that is seen.
+ *
  * Every call is cheap and thread-safe; nothing blocks the caller on the bus.
  * Anything failing means NO_TRAY, never a crash.
  */
@@ -78,6 +96,13 @@ class FamilyTray(
     private val onState: (State) -> Unit = {},
     /** A bus address; null = the session bus (tests give a private one). */
     private val address: String? = null,
+    /**
+     * How long after the LAST thing told the icon and tooltip are told again, in ms: each is counted from that last
+     * telling, and anything told meanwhile starts them over. The first is longer than an animation's beat (eusync's
+     * 350 ms), so nothing is repeated while a picture moves; the second is for a desktop that was busy at the first.
+     * Empty: told once only (a test showing what that leaves behind).
+     */
+    private val settle: List<Long> = SETTLE,
 ) : AutoCloseable {
     enum class State { STARTING, UP, NO_TRAY }
 
@@ -103,6 +128,10 @@ class FamilyTray(
     @Volatile private var closed = false
     private val busName = "org.kde.StatusNotifierItem-${ProcessHandle.current().pid()}-${serial.incrementAndGet()}"
     private val handlers = ArrayList<AutoCloseable>()
+    /** The tellings-again that wait ([settle]); its one thread is made at the first of them. */
+    private val again = java.util.concurrent.ScheduledThreadPoolExecutor(1) { r -> Thread(r, "eu-tray-$id-settle").apply { isDaemon = true } }
+        .apply { removeOnCancelPolicy = true }
+    private var waiting: List<java.util.concurrent.Future<*>> = emptyList()
 
     /** Starts on its own thread and returns at once; [state] follows. */
     fun start(): FamilyTray {
@@ -172,18 +201,38 @@ class FamilyTray(
     // ── what the item shows ────────────────────────────────────────────────
 
     /** The icon: [TrayMark.pixmaps] of the app's mark (or of a state picture). Told to the desktop every time. */
-    fun setIcon(p: List<Pixmap>) { pixmaps = p; signal { SniSignals.NewIcon(ITEM_PATH) } }
+    fun setIcon(p: List<Pixmap>) { pixmaps = p; signal { SniSignals.NewIcon(ITEM_PATH) }; settleSoon() }
 
     /** Text beside the icon (GNOME and the Ayatana hosts show it); [guide] is the widest it gets, so the bar does not shift. */
     fun setLabel(text: String, guide: String = "") {
         if (text == label && guide == labelGuide) return
         label = text; labelGuide = guide
         signal { SniSignals.XAyatanaNewLabel(ITEM_PATH, text, guide) }
+        settleSoon()
     }
 
-    fun setTitle(t: String) { if (t == title) return; title = t; signal { SniSignals.NewTitle(ITEM_PATH) } }
+    fun setTitle(t: String) { if (t == title) return; title = t; signal { SniSignals.NewTitle(ITEM_PATH) }; settleSoon() }
 
-    fun setTooltip(t: String) { if (t == tooltip) return; tooltip = t; signal { SniSignals.NewToolTip(ITEM_PATH) } }
+    fun setTooltip(t: String) { if (t == tooltip) return; tooltip = t; signal { SniSignals.NewToolTip(ITEM_PATH) }; settleSoon() }
+
+    /**
+     * THE LAST STATE ALWAYS WINS (the class's note, [settle]): whatever was told last is told again once the item has
+     * been quiet, so a desktop that only noted it asks now. Anything told meanwhile starts the wait over; what is
+     * told again does not.
+     */
+    private fun settleSoon() {
+        if (settle.isEmpty() || closed) return
+        synchronized(lock) {
+            waiting.forEach { it.cancel(false) }
+            waiting = runCatching { settle.map { ms -> again.schedule({ tellAgain() }, ms, java.util.concurrent.TimeUnit.MILLISECONDS) } }.getOrDefault(emptyList())
+        }
+    }
+
+    private fun tellAgain() {
+        if (closed) return
+        signal { SniSignals.NewIcon(ITEM_PATH) }
+        signal { SniSignals.NewToolTip(ITEM_PATH) }
+    }
 
     /** The whole menu; sent again only when it differs from what is shown. */
     fun setMenu(next: List<Item>) {
@@ -211,6 +260,7 @@ class FamilyTray(
 
     override fun close() {
         closed = true
+        runCatching { again.shutdownNow() }
         val c = conn ?: return
         conn = null
         handlers.forEach { runCatching { it.close() } }
@@ -336,6 +386,8 @@ class FamilyTray(
         const val SNI = "org.kde.StatusNotifierItem"
         const val ITEM_PATH = "/StatusNotifierItem"
         const val MENU_PATH = "/MenuBar"
+        /** [settle] as every program has it. */
+        val SETTLE = listOf(450L, 2_500L)
         private const val NODE_SIG = "(ia{sv}av)"
         private val serial = java.util.concurrent.atomic.AtomicInteger()
     }
