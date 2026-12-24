@@ -2,6 +2,7 @@ package com.eumeter.keys.fill
 
 import com.eumeter.keys.fill.Classifier.Role
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -68,6 +69,38 @@ class LoginRulesTest {
         // …but never a box of another frame
         val q = LoginRules.pick(listOf(LoginRules.Box(null, evil, bank, false), pass(bank, focused = true)), browser = true)
         assertTrue(q.usernames.isEmpty()); assertEquals(listOf(1), q.passwords)
+    }
+
+    /**
+     * docs/EUSAFE.md §14.41, 1: a page shown INSIDE an app that is no browser. Until 2026-12-24 such a screen was "one
+     * place, the app's": no site, not unproven, every box of it, so the app's own login went into whatever page it showed.
+     */
+    @Test fun aPageInsideAnAppIsAClaimAndNeverTheAppsOwnScreen() {
+        val p = LoginRules.pick(listOf(user(evil, focused = true), pass(evil)), browser = false)
+        assertNull("no site is believed", p.site)
+        assertEquals("what the app says is handed on as its claim", evil, p.claimed)
+        assertEquals(listOf(0), p.usernames); assertEquals(listOf(1), p.passwords)
+        // the app's own boxes beside a page it shows: the person is in the app's own, and the page's boxes get nothing
+        val own = LoginRules.pick(listOf(user(null, focused = true), pass(null), pass(evil)), browser = false)
+        assertNull(own.claimed); assertNull(own.site); assertEquals(listOf(1), own.passwords)
+        // ...and in the page's box: the page's alone, as a claim
+        val page = LoginRules.pick(listOf(user(null), pass(null), pass(evil, focused = true)), browser = false)
+        assertEquals(evil, page.claimed); assertEquals(listOf(2), page.passwords); assertTrue(page.usernames.isEmpty())
+        // a frame of another site inside the page an app shows is said as that too
+        assertEquals("evil.example", LoginRules.pick(listOf(pass(bank, top = evil, focused = true)), browser = false).inside)
+        // a browser eusafe believes: unchanged
+        val b = LoginRules.pick(listOf(user(bank, focused = true), pass(bank)), browser = true)
+        assertEquals(bank, b.site); assertNull(b.claimed)
+    }
+
+    /** §14.41, 2: a browser that came with the phone is that browser; one of a browser's name that did not, signed by nobody eusafe knows, is not believed. */
+    @Test fun aBrowserThatCameWithThePhoneIsBelievedAndTheSameNameInstalledLaterIsNot() {
+        val list = emptyList<com.eumeter.keys.core.PasskeyCallers.Browser>(); val own = "11".repeat(32); val some = "22".repeat(32)
+        assertTrue(Browsers.believed(list, own, "com.sec.android.app.sbrowser", some, system = true))
+        assertTrue("whatever Android says of its signer", Browsers.believed(list, own, "com.sec.android.app.sbrowser", null, system = true))
+        assertFalse(Browsers.believed(list, own, "com.sec.android.app.sbrowser", some, system = false))
+        assertFalse("an app of the phone that is no browser by name", Browsers.believed(list, own, "com.madeup.oem.mail", some, system = true))
+        assertFalse("the family's browser is known by eusafe's own certificate only", Browsers.believed(list, own, "com.eumeter.eubrowser", some, system = true))
     }
 
     /** Finding 8c: a browser is believed by its name AND who signed it, never by the name alone. */

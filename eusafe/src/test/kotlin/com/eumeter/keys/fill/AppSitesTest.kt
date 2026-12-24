@@ -20,7 +20,8 @@ class AppSitesTest {
     private val certB = "bb".repeat(32)
     private fun login(uid: String, title: String, vararg urls: String) = EntryHistory(uid, listOf(EntryVersion(JSONObject().put("uid", uid).put("dev", "d").put("seq", 1).put("at", 1)
         .put("kind", "login").put("title", title).put("user", "jim").put("password", "SECRET").put("urls", JSONArray(urls.toList())), "t")))
-    private fun app(pkg: String, label: String, cert: String? = certA, verified: Set<String> = emptySet(), store: Boolean = true, twins: Int = 0) = AppSites.App(pkg, label, cert, verified, store, twins)
+    private fun app(pkg: String, label: String, cert: String? = certA, verified: Set<String> = emptySet(), twins: Int = 0, siteTwins: Int = 0, past: Set<String> = emptySet()) =
+        AppSites.App(pkg, label, cert, verified, "com.android.vending", twins, siteTwins, past)
     private val bank = login("bank", "My bank", "https://www.tidebank.example")
     private val shop = login("shop", "Cornershop", "https://cornershop.example/login")
     private val other = login("other", "Something else", "https://elsewhere.example")
@@ -31,9 +32,22 @@ class AppSitesTest {
         // Android has verified the app for the bank's site; its id and its name say nothing
         val a = app("net.madeup.wallet", "Wallet", verified = setOf("tidebank.example"))
         assertEquals(mapOf("bank" to Why.VERIFIED), whys(a))
-        // a verified subdomain of the login's site counts, another site's does not
-        assertEquals(mapOf("bank" to Why.VERIFIED), whys(app("net.madeup.wallet", "Wallet", verified = setOf("app.tidebank.example"))))
+        // (§14.41, 5a) Android verified a SUBDOMAIN: that says nothing of a login saved for its parent, nor of a sister of it
+        assertEquals(emptyMap<String, Why>(), whys(app("net.madeup.wallet", "Wallet", verified = setOf("app.tidebank.example"))))
+        assertFalse(AppSites.vouches("app.tidebank.example", "tidebank.example"))
+        assertFalse(AppSites.vouches("app.tidebank.example", "pay.tidebank.example"))
+        // the very host, or the parent of the login's host, does
+        assertTrue(AppSites.vouches("tidebank.example", "www.tidebank.example"))
+        assertTrue(AppSites.vouches("tidebank.example", "login.tidebank.example"))
+        assertTrue(AppSites.vouches("*.tidebank.example", "login.tidebank.example"))
+        assertFalse("an ending anyone can register under is nobody's parent", AppSites.vouches("github.io", "someone.github.io"))
         assertEquals(emptyMap<String, Why>(), whys(app("net.madeup.wallet", "Wallet", verified = setOf("tidebank.example.evil.example"))))
+        // the card names the host ANDROID VERIFIED, not whichever address the login lists first
+        val two = login("two", "Two sites", "https://first.example", "https://login.tidebank.example")
+        val s = AppSites.suggest(app("net.madeup.wallet", "Wallet", verified = setOf("tidebank.example")), listOf(two)).single()
+        assertEquals(Why.VERIFIED, s.why); assertEquals("tidebank.example", s.site)
+        assertTrue("tidebank.example" in AppSites.words(s.why, s.site) && "first.example" !in AppSites.words(s.why, s.site))
+        assertTrue(AppSites.strong(Why.VERIFIED)); assertFalse(AppSites.strong(Why.PACKAGE) || AppSites.strong(Why.NAME) || AppSites.strong(Why.BARE))
         // strongest first when several logins are suggested
         val both = AppSites.suggest(app("example.cornershop.app", "Wallet", verified = setOf("tidebank.example")), logins)
         assertEquals(listOf(Why.VERIFIED, Why.PACKAGE), both.map { it.why })
@@ -46,6 +60,8 @@ class AppSitesTest {
         assertEquals(mapOf("shop" to Why.PACKAGE), whys(app("example.cornershop.android", "Shopping")))
         // the id of another site's suggests nothing here
         assertEquals(emptyMap<String, Why>(), whys(app("example.cornershopp.android", "Shopping")))
+        // (§14.41, 5c) another installed app's id reads as the same site (the real one beside a sideloaded example.cornershop.anything): the id says nothing
+        assertEquals(emptyMap<String, Why>(), whys(app("example.cornershop.android", "Shopping", siteTwins = 1)))
     }
 
     @Test fun theNameIsTheWeakestAndNeverBetweenTwoAppsOfOneName() {
@@ -59,6 +75,10 @@ class AppSitesTest {
         assertEquals(emptyMap<String, Why>(), whys(app("net.madeup.one", "Cornershop", twins = 1)))
         // ...but stronger evidence still counts for the one that has it
         assertEquals(mapOf("shop" to Why.PACKAGE), whys(app("example.cornershop.app", "Cornershop", twins = 1)))
+        // (§14.41, 5e/5b) the card names the app as a name, with its id and its installer's ID (an installer's own name is its to choose)
+        val words = AppSites.appWords(AppSites.App("net.madeup.lookalike", "google.com", certA, emptySet(), "net.madeup.installer"))
+        assertEquals("The app: named \"google.com\", id net.madeup.lookalike, put on by net.madeup.installer.", words)
+        assertTrue("no installer named" in AppSites.appWords(AppSites.App("net.madeup.one", "One", certA, emptySet(), null)))
     }
 
     @Test fun aLookAlikeNameIsNotTheName() {
@@ -79,26 +99,42 @@ class AppSitesTest {
         val kept = login("kept", "Kept", "https://kept.example", AppSites.link("net.madeup.one", certA))
         assertEquals("androidapp://net.madeup.one#$certA", AppSites.link("net.madeup.one", certA.uppercase()))
         assertEquals(listOf("kept"), AppSites.remembered(a, listOf(kept, bank)).map { it.uid })
-        // signed by somebody else since: no longer a plain match, and nothing suggests it either (nothing else points to it)
+        // signed by somebody else since: no longer the app's own, and nothing suggests it either (nothing else points to it)
         val resigned = app("net.madeup.one", "One", cert = certB)
         assertTrue(AppSites.remembered(resigned, listOf(kept)).isEmpty())
         assertTrue(AppSites.suggest(resigned, listOf(kept)).isEmpty())
-        // Android does not tell who signed it: never a plain match
+        // ...but an app that moved to a new key by Android's own rotation is still that app
+        assertEquals(listOf("kept"), AppSites.remembered(app("net.madeup.one", "One", cert = certB, past = setOf(certA)), listOf(kept)).map { it.uid })
+        // Android does not tell who signed it: never the app's own
         assertTrue(AppSites.remembered(app("net.madeup.one", "One", cert = null), listOf(kept)).isEmpty())
+        assertNull(AppSites.place("net.madeup.one", null))
         // another app with the same signer is not that app
         assertTrue(AppSites.remembered(app("net.madeup.two", "One"), listOf(kept)).isEmpty())
+        // (§14.41, 5b) however it was installed: the certificate is the app, an installer's name is nothing
+        assertEquals(listOf("kept"), AppSites.remembered(AppSites.App("net.madeup.one", "One", certA, emptySet(), null), listOf(kept)).map { it.uid })
     }
 
-    @Test fun anAppFromOutsideAStoreIsAskedEachTime() {
-        val kept = login("kept", "Kept", "https://kept.example", AppSites.link("net.madeup.one", certA))
-        val byHand = app("net.madeup.one", "One", store = false)
-        assertTrue("not a plain match", AppSites.remembered(byHand, listOf(kept)).isEmpty())
-        assertEquals("offered as a suggestion, so the card asks again", listOf(Why.REMEMBERED), AppSites.suggest(byHand, listOf(kept)).map { it.why })
-        assertTrue(AppSites.fromStore("com.android.vending"))
-        assertTrue(AppSites.fromStore("com.eumeter.euinstaller"))
-        assertFalse(AppSites.fromStore(null))
-        assertFalse(AppSites.fromStore("com.android.shell"))
-        assertFalse(AppSites.fromStore("com.google.android.packageinstaller"))
+    /** §14.41, 6: "androidapp://<id>" with no signer matched any app of that id, and was still being written. Now it is a reason to ask, once. */
+    @Test fun theIdAloneIsNeverTheAppsOwnOnlyAReasonToAsk() {
+        val old = login("old", "Old", "https://old.example", "androidapp://net.madeup.one")
+        val a = app("net.madeup.one", "One")
+        assertTrue("not the app's own", AppSites.remembered(a, listOf(old)).isEmpty())
+        val s = AppSites.suggest(a, listOf(old)).single()
+        assertEquals(Why.BARE, s.why); assertFalse(AppSites.strong(s.why))
+        // an app of that id signed by anybody is asked about just the same: the id proves nothing
+        assertEquals(listOf(Why.BARE), AppSites.suggest(app("net.madeup.one", "One", cert = certB), listOf(old)).map { it.why })
+        // remembered now: the line with the signer, and the bare one gone
+        val urls = AppSites.remember(old.current.urls, "net.madeup.one", certA)
+        assertEquals(listOf("https://old.example", "androidapp://net.madeup.one#$certA"), urls)
+        val now = login("old", "Old", *urls.toTypedArray())
+        assertEquals(listOf("old"), AppSites.remembered(a, listOf(now)).map { it.uid })
+        assertTrue(AppSites.remembered(app("net.madeup.one", "One", cert = certB), listOf(now)).isEmpty())
+        assertTrue("and no longer a reason to ask anybody", AppSites.suggest(app("net.madeup.one", "One", cert = certB), listOf(now)).isEmpty())
+        // eusafe-core, asked with the id and its signer, matches that line and no other
+        assertTrue(com.eumeter.keys.core.Matching.matchesUrl(urls.last(), null, AppSites.place("net.madeup.one", certA)))
+        assertFalse(com.eumeter.keys.core.Matching.matchesUrl(urls.last(), null, AppSites.place("net.madeup.one", certB)))
+        assertFalse(com.eumeter.keys.core.Matching.matchesUrl("androidapp://net.madeup.one", null, AppSites.place("net.madeup.one", certA)))
+        assertEquals("net.madeup.one", com.eumeter.keys.core.Matching.label(null, AppSites.place("net.madeup.one", certA)))
     }
 
     @Test fun aLoginWithNoSiteIsSuggestedOnlyByItsTitle() {

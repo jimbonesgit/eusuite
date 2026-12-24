@@ -330,13 +330,21 @@ object Made {
      * site and name there; were it matched like the person's own, "Update …?" would write the password they
      * typed where that member reads it.
      */
-    fun onSubmit(state: VaultState, webDomain: String?, packageName: String?, user: String, password: String): Submit {
+    /**
+     * [exact]: only a login saved for exactly this host is UPDATED by a sign-in ([Matching.exact]); one saved for its
+     * parent or a subdomain is known where it is the same, and otherwise the sign-in is a new login. The phone asks
+     * so (2026-12-24, docs/EUSAFE.md §14.41): a page at evil.example.com took "Update the password?" for example.com's.
+     */
+    fun onSubmit(state: VaultState, webDomain: String?, packageName: String?, user: String, password: String, exact: Boolean = false): Submit {
         val all = state.logins.filter { Matching.matches(it.current, webDomain, packageName) }
-        val logins = all.filter { it.share == null }
+        val near = all.filter { it.share == null }
+        val logins = if (exact) near.filter { Matching.exact(it.current, webDomain) } else near
         val shared = all.filter { it.share != null && it.current.user == user }
         val held = held(state, webDomain, packageName).firstOrNull { h -> h.versions.any { !it.deleted && it.password == password } }
         val same = logins.firstOrNull { it.current.user == user }
         if (same != null) return if (same.current.password == password) Submit.Known else Submit.Update(same, held)
+        // (the very login, kept for the site's parent or a subdomain: known, and nothing is written)
+        if (near.any { it.current.user == user && it.current.password == password }) return Submit.Known
         if (shared.any { it.current.password == password }) return Submit.Known
         if (held != null) {
             // a change-password form has no username box: the one login this site has is the one being changed

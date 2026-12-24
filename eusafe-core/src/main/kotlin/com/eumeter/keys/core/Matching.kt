@@ -35,6 +35,17 @@ object Matching {
         return url.trim().equals(appRef(pkg), ignoreCase = true)
     }
 
+    /**
+     * Saved for EXACTLY this host ("www." aside), not for its parent or a subdomain of it: what may be filled with no
+     * further tap, and the only login a sign-in may update (2026-12-24, docs/EUSAFE.md §14.41: a page at
+     * evil.example.com is of example.com's "site", and must neither get example.com's login at the unlock nor
+     * rewrite its password). An app ([webDomain] null) is matched by one exact line anyway.
+     */
+    fun exact(entry: EntryVersion, webDomain: String?): Boolean {
+        val host = webDomain?.let { Import.hostOf(it) }?.lowercase()?.removePrefix("www.") ?: return webDomain.isNullOrBlank()
+        return entry.urls.any { u -> Import.hostOf(u)?.lowercase()?.removePrefix("www.") == host && matchesUrl(u, webDomain, null) }
+    }
+
     /** "https" or "http" when the address says so (a page's address does; a bare host does not); null otherwise. */
     fun schemeOf(address: String): String? = address.trim().lowercase().let { a ->
         when { a.startsWith("https://") || a.startsWith("wss://") -> "https"; a.startsWith("http://") || a.startsWith("ws://") -> "http"; else -> null }
@@ -82,5 +93,5 @@ object Matching {
 
     /** What to show the person as "where this is": the page's host, or the app. */
     fun label(webDomain: String?, packageName: String?): String =
-        webDomain?.let { Import.hostOf(it) } ?: packageName.orEmpty()
+        webDomain?.let { Import.hostOf(it) } ?: packageName.orEmpty().substringBefore('#')   // (the phone names an app by its id and its signer, "id#certificate": the id is what is shown)
 }

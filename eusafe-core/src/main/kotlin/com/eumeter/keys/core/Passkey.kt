@@ -163,6 +163,56 @@ object Passkeys {
      * is not that.
      */
     const val UV_FRESH_MS = 120_000L
+    /**
+     * The same on the phone: ONE MINUTE (2026-12-24, docs/EUSAFE.md §14.42). The proof there is a finger on the
+     * reader, a second's work, so it need not be stretched as a typed passphrase is; and a minute is exactly how
+     * long the phone keeps the vault it opened for a sign-in while the person picks the passkey in Android's list
+     * (PasskeyHold): shorter, and the unlock that opened the list would be asked for again at the pick, twice
+     * within seconds; longer serves nothing, because no passkey request on the phone ever reaches a vault that was
+     * opened for anything else.
+     */
+    const val UV_FRESH_PHONE_MS = 60_000L
+
+    /**
+     * WHAT THE SITE SAID OF THE CHECK (WebAuthn §5.4.4, §5.5), as one of three words: "required", "discouraged",
+     * and "preferred" for that word, for nothing said and for any word eusafe does not know (the standard's own
+     * reading). The computer's bridge and the phone's sheet both read it here.
+     */
+    fun uvWord(said: Any?): String = when (said) { "required" -> "required"; "discouraged" -> "discouraged"; else -> "preferred" }
+
+    /** What eusafe must have from the person before it answers a passkey request. */
+    enum class UvNeed {
+        /** Nothing more: the site discourages the check, or eusafe checked the person a moment ago. */
+        NONE,
+        /** The proof (the unlock, again). Without it nothing is made and nothing is signed. */
+        PROOF,
+        /** The proof; or, by the person's own choice, said in words, a sign-in that tells the site "not checked". */
+        PROOF_OR_WITHOUT,
+    }
+
+    /**
+     * THE ONE RULE OF THE CHECK, for the computer and the phone (docs/EUSAFE.md §14.37): the proof is needed
+     * whenever the site requires OR prefers it and eusafe has not just checked the person ([proved], which is only
+     * ever LockModel.provedWithin). [madeVerified]: for a sign-in, whether the passkey was made checked; null for
+     * a making. A making never goes on without the proof. A sign-in may, by the person's choice, only where the
+     * site merely prefers the check AND the passkey was made unchecked (so the site took it that way already).
+     */
+    fun uvNeed(word: String, proved: Boolean, madeVerified: Boolean?): UvNeed = when {
+        uvWord(word) == "discouraged" || proved -> UvNeed.NONE
+        madeVerified == false && uvWord(word) == "preferred" -> UvNeed.PROOF_OR_WITHOUT
+        else -> UvNeed.PROOF
+    }
+
+    /**
+     * Whether the request may be answered now. [without]: the person chose "Sign in without the check" in eusafe's
+     * own sheet. The UV bit of what is then signed is [proved] and nothing else: never this answer, the site's word
+     * or the asking app's.
+     */
+    fun uvMay(word: String, proved: Boolean, madeVerified: Boolean?, without: Boolean): Boolean = when (uvNeed(word, proved, madeVerified)) {
+        UvNeed.NONE -> true
+        UvNeed.PROOF -> false
+        UvNeed.PROOF_OR_WITHOUT -> without
+    }
     /** "Last used" is written to the vault at most once in this long for one passkey: a line per sign-in would grow the vault for nothing. */
     const val USED_STEP_MS = 24L * 3600 * 1000
 

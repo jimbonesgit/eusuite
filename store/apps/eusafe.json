@@ -68,6 +68,10 @@
      "text": "On the computer eusafe's icon sits in the tray and shows whether it is locked. Its menu unlocks with a small box for your passphrase, or locks at once, without opening the window."
     },
     {
+     "title": "A tile to lock on the phone",
+     "text": "Lock eusafe in the phone's quick settings shows Unlocked or Locked. A tap locks; unlocking stays in the app."
+    },
+    {
      "title": "Quick find on the computer",
      "text": "One key from any program opens a small window: type a few letters, press Enter, and the password is copied. The copy is cleared after the time you set."
     },
@@ -214,6 +218,10 @@
    {
     "name": "Fingerprint or face",
     "why": "To open the vault, if you choose that."
+   },
+   {
+    "name": "Hide other apps' windows over eusafe",
+    "why": "Phone, Android 12 or newer: while eusafe is on the screen, no bubble or floating button of another app is drawn over it. Granted at install, never asked of you, and it lets eusafe see or reach nothing."
    }
   ],
   "account": "None.",
@@ -223,11 +231,12 @@
   "No outside expert has reviewed its security yet.",
   "Filling on the phone failed on a real phone on 23 December. It is rebuilt and has been seen working on an emulator only, in an app and in Chrome; not yet in eubrowser, on a real phone, with a fingerprint or with Samsung's keyboard.",
   "On a Samsung phone, Samsung Pass may offer beside eusafe until it is switched off in the phone's settings (Passwords, passkeys and autofill).",
+  "If a fill prompt says another app is drawing over the screen, close chat bubbles and floating buttons. Whether something of Samsung's own sets that off has not been tried.",
   "Where the phone is short of memory and closes eusafe between two boxes, the second box asks you to unlock again.",
   "Passkeys have not been tried on a real phone.",
   "On the computer passkeys work in eubrowser only.",
   "A site's own list of passkeys under its username field does not show eusafe's yet; its sign in with a passkey button does.",
-  "On the phone a passkey can still be made unchecked where a site only prefers the check; the computer no longer does that.",
+  "On the phone, passkeys checked the computer's way, the tile to lock and the hiding of other apps' windows are new on 24 December and have not been tried on a real phone.",
   "Sharing and importing are new and little tried. Keep your old password manager until you have checked what came over.",
   "If you stop sharing an entry, the other person may still remember or have copied what they saw. Change that password.",
   "Authy, Microsoft Authenticator and Duo cannot write their codes to a file, so those codes cannot be brought over; set each one up again from the site.",
@@ -283,6 +292,15 @@
     "The line under a login box is now readable on a light and on a dark phone, and can show in the keyboard's strip where the keyboard asks for it.",
     "An app with no login of its own is offered the login of the site it plainly belongs to, marked suggested for this app. It is never filled by itself: eusafe first shows the app's real name, its id and where it was installed from.",
     "Fill and remember this app keeps the app with the login, by its id and its signer. Not for this app stops the suggestion.",
+    "A page opened inside another app, such as a link in a mail or chat app, no longer gets that app's own login. eusafe says it cannot check which page it is, names the app and the page it claims, and asks before any login goes in.",
+    "A browser that came with the phone, Samsung Internet on a Samsung, is filled page by page like Chrome. In another browser eusafe does not know by its signature, every fill is asked about and a new login asks you to check the site's address.",
+    "eusafe locks when the phone's screen goes off. The half minute it stays open for filling is counted by the clock, also while the phone sleeps.",
+    "The unlock and fill prompts take no tap while another app draws over the screen, and say so.",
+    "A login saved for an app is kept with who signed the app. One saved earlier for the app's id alone is asked about once.",
+    "After a sign-in, Update the password is offered only for the login of exactly that address. Otherwise it is saved as a new login.",
+    "On the phone, while eusafe is on the screen nothing of another app can be drawn over it (Android 12 and later). This uses one more permission, granted at install, that lets eusafe see or reach nothing.",
+    "Passkeys on the phone are checked as on the computer: where a site requires or prefers the check, eusafe asks for your unlock again if the last one is more than a minute old, and makes no passkey without it.",
+    "A quick-settings tile, Lock eusafe, shows whether eusafe is unlocked. A tap locks it; a tap while locked opens eusafe to unlock.",
     "Getting in on a new device without the 24 words now goes through by itself. Before, each step waited until you pressed Quick sync in eusync. If eusync on a device does not answer or has not finished, the page now says so and what to press. Not yet tried on a real phone.",
     "A password you change is now sent to your other devices at once, and what they changed is fetched when you unlock eusafe. Before, each waited for eusync's next sync, or for Quick sync pressed on both. It needs eusync running with your record; without it nothing is asked and nothing is shown.",
     "On the computer, eusafe's icon is in the tray for as long as eusafe runs, and shows whether it is locked: the padlock closed is locked, and unlocked its arc of dots swings open to the side. Its menu says which in words.",

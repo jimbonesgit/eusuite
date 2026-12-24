@@ -2719,6 +2719,20 @@ class LockModel(
     }
 
     /**
+     * Open, AND not out of sight for longer than its grace by the clock: for whoever is served from an open vault
+     * without bringing its window back (the phone's fill in other apps). [isOpen] alone says what the timer has got
+     * round to, and a sleeping phone runs no timers: a vault left open with seconds of its half minute to go was
+     * still "open" hours later, for whoever woke the phone (2026-12-24, docs/EUSAFE.md §14.41). Past the grace, or
+     * with a clock that went back, it locks here and now. It starts nothing over: only [shown] ends an absence.
+     */
+    fun stillOpen(): Boolean {
+        if (!isOpen) return false
+        val at = hiddenAt ?: return true
+        if ((clock() - at).let { it > graceMs || it < 0 }) { lock(AWAY); return false }
+        return true
+    }
+
+    /**
      * The window is gone but the app lives on (the phone's Back key ends the
      * screen, not the process). An open vault stays open for its grace — the
      * timer [hidden] started keeps running — so coming straight back needs no

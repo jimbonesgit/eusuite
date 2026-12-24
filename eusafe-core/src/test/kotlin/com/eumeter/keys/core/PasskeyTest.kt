@@ -519,3 +519,68 @@ class PasskeyWireTest {
         assertNull(PasskeyCallers.appOrigin("ab")); assertNull(Passkeys.origin(PasskeyCallers.appOrigin("ab".repeat(32))!!))
     }
 }
+
+/**
+ * The check of the person ("user verification"), as ONE rule for the computer and the phone (docs/EUSAFE.md §14.37,
+ * §14.42). Until 2026-12-24 the phone read only "required", and went on unchecked with everything else.
+ */
+class PasskeyCheckRuleTest {
+    private val ch = Passkeys.b64(ByteArray(32) { it.toByte() })
+    private fun create(sel: String, ext: String = "") =
+        """{"rp":{"id":"example.com","name":"Example"},"user":{"id":"AQID","name":"anna","displayName":"Anna"},"challenge":"$ch","pubKeyCredParams":[{"type":"public-key","alg":-7}]$sel$ext}"""
+
+    @Test fun theSitesWordIsOneOfThreeAndNothingSaidIsPreferred() {
+        assertEquals("required", Passkeys.uvWord("required")); assertEquals("discouraged", Passkeys.uvWord("discouraged"))
+        for (other in listOf<Any?>("preferred", null, "", "REQUIRED", "nonsense", 5, true, org.json.JSONObject.NULL)) assertEquals("$other", "preferred", Passkeys.uvWord(other))
+        // the phone's requests carry the word, not a yes or no (they carried only "required": preferred read as "no check")
+        assertEquals("preferred", PasskeyWire.readCreate(create(""))!!.uv)
+        assertEquals("preferred", PasskeyWire.readCreate(create(""","authenticatorSelection":{"userVerification":"preferred"}"""))!!.uv)
+        assertEquals("preferred", PasskeyWire.readCreate(create(""","authenticatorSelection":{"userVerification":7}"""))!!.uv)
+        assertEquals("required", PasskeyWire.readCreate(create(""","authenticatorSelection":{"userVerification":"required"}"""))!!.uv)
+        assertEquals("discouraged", PasskeyWire.readCreate(create(""","authenticatorSelection":{"userVerification":"discouraged"}"""))!!.uv)
+        assertEquals("preferred", PasskeyWire.readGet("""{"challenge":"$ch","rpId":"example.com"}""")!!.uv)
+        assertEquals("preferred", PasskeyWire.readGet("""{"challenge":"$ch","rpId":"example.com","userVerification":"whatever"}""")!!.uv)
+        assertEquals("required", PasskeyWire.readGet("""{"challenge":"$ch","rpId":"example.com","userVerification":"required"}""")!!.uv)
+        assertEquals("discouraged", PasskeyWire.readGet("""{"challenge":"$ch","rpId":"example.com","userVerification":"discouraged"}""")!!.uv)
+    }
+
+    @Test fun aMakingNeverGoesOnWithoutTheProofAndASignInOnlyByChoiceForAPasskeyMadeUnchecked() {
+        // a making (madeVerified = null)
+        for (word in listOf("required", "preferred", "anything")) {
+            assertEquals(word, Passkeys.UvNeed.PROOF, Passkeys.uvNeed(word, proved = false, madeVerified = null))
+            assertFalse(word, Passkeys.uvMay(word, proved = false, madeVerified = null, without = false))
+            assertFalse("a yes with no proof behind it makes nothing: $word", Passkeys.uvMay(word, proved = false, madeVerified = null, without = true))
+            assertTrue(word, Passkeys.uvMay(word, proved = true, madeVerified = null, without = false))
+        }
+        assertEquals(Passkeys.UvNeed.NONE, Passkeys.uvNeed("discouraged", proved = false, madeVerified = null))
+        // a sign-in
+        assertEquals(Passkeys.UvNeed.PROOF, Passkeys.uvNeed("required", false, madeVerified = false))
+        assertEquals(Passkeys.UvNeed.PROOF, Passkeys.uvNeed("required", false, madeVerified = true))
+        assertEquals("a passkey made checked is never offered the way round", Passkeys.UvNeed.PROOF, Passkeys.uvNeed("preferred", false, madeVerified = true))
+        assertEquals(Passkeys.UvNeed.PROOF_OR_WITHOUT, Passkeys.uvNeed("preferred", false, madeVerified = false))
+        assertEquals(Passkeys.UvNeed.NONE, Passkeys.uvNeed("preferred", true, madeVerified = false))
+        assertFalse(Passkeys.uvMay("preferred", false, madeVerified = false, without = false))
+        assertTrue(Passkeys.uvMay("preferred", false, madeVerified = false, without = true))
+        assertFalse("required is never signed unchecked, whatever was chosen", Passkeys.uvMay("required", false, madeVerified = false, without = true))
+        assertFalse(Passkeys.uvMay("preferred", false, madeVerified = true, without = true))
+        // the phone's proof counts for less long than the computer's, and for as long as its one-minute hold
+        assertTrue(Passkeys.UV_FRESH_PHONE_MS in 1..Passkeys.UV_FRESH_MS); assertEquals(60_000L, Passkeys.UV_FRESH_PHONE_MS)
+    }
+
+    @Test fun aMakingIsToldBackOnlyWhatItAskedAndWhatEusafeCannotKeepIsNotMade() {
+        val m = Passkeys.make("example.com", "Example", byteArrayOf(1, 2, 3), "anna", "Anna", true, true, 5, Hard.Seeded(3))
+        val cd = Passkeys.clientData(Passkeys.TYPE_CREATE, ByteArray(32), "https://example.com")
+        fun results(c: PasskeyWire.Create) = JSONObject(PasskeyWire.registration(m, cd, c.asked)).getJSONObject("clientExtensionResults")
+        val plain = PasskeyWire.readCreate(create(""))!!
+        assertEquals("nothing asked, nothing said (it said credProps unasked)", 0, results(plain).length()); assertFalse(plain.asked.cannot)
+        val all = PasskeyWire.readCreate(create("", ""","extensions":{"credProps":true,"prf":{},"largeBlob":{"support":"preferred"}}"""))!!
+        val x = results(all)
+        assertTrue(x.getJSONObject("credProps").getBoolean("rk")); assertFalse(x.getJSONObject("prf").getBoolean("enabled")); assertFalse(x.getJSONObject("largeBlob").getBoolean("supported"))
+        assertFalse(all.asked.cannot)
+        assertEquals(0, results(PasskeyWire.readCreate(create("", ""","extensions":{"credProps":false,"largeBlob":"x","prf":null}"""))!!).length())
+        assertTrue(PasskeyWire.readCreate(create("", ""","extensions":{"largeBlob":{"support":"required"}}"""))!!.asked.cannot)
+        assertTrue(PasskeyWire.readCreate(create("", ""","extensions":{"credentialProtectionPolicy":"userVerificationRequired","enforceCredentialProtectionPolicy":true}"""))!!.asked.cannot)
+        assertFalse(PasskeyWire.readCreate(create("", ""","extensions":{"credentialProtectionPolicy":"userVerificationRequired"}"""))!!.asked.cannot)
+        assertFalse(PasskeyWire.readCreate(create("", ""","extensions":{"credentialProtectionPolicy":"userVerificationOptional","enforceCredentialProtectionPolicy":true}"""))!!.asked.cannot)
+    }
+}

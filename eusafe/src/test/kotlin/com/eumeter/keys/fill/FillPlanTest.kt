@@ -79,41 +79,70 @@ class FillPlanTest {
         for (f in listOf(FillPlan.Facts(true, false, false, false), FillPlan.Facts(false, true, false, false), FillPlan.Facts(false, false, true, false), FillPlan.Facts(false, false, false, true))) {
             val o = FillPlan.offers(true, f, listOf(one, two), emptyList())
             assertEquals("no login's own line where the sheet must ask first", listOf(Kind.SHEET), o.map { it.kind })
-            assertEquals(After.SHEET, FillPlan.after(true, f, 1, 0))
+            assertEquals(After.SHEET, FillPlan.after(true, f, 1, 0, exact = true))
         }
         assertEquals("eusafe: fill, or suggest a password", FillPlan.offers(true, FillPlan.Facts(true, false, false, false), listOf(one), emptyList()).single().title)
     }
 
     @Test fun onlyAnUnlockMadeForThisFillFillsByItself() {
-        assertEquals(After.FILL_ONE, FillPlan.after(unlockedHere = true, plain, matching = 1, suggested = 0))
+        assertEquals(After.FILL_ONE, FillPlan.after(unlockedHere = true, plain, matching = 1, suggested = 0, exact = true))
         // eusafe was open already: the lines are shown, the tap on one fills
-        assertEquals(After.LIST, FillPlan.after(unlockedHere = false, plain, matching = 1, suggested = 0))
-        assertEquals(After.LIST, FillPlan.after(true, plain, 2, 0))
+        assertEquals(After.LIST, FillPlan.after(unlockedHere = false, plain, matching = 1, suggested = 0, exact = true))
+        assertEquals(After.LIST, FillPlan.after(true, plain, 2, 0, exact = true))
         // a suggestion is never filled by an unlock: its line, then its card
-        assertEquals(After.LIST, FillPlan.after(true, plain, 0, 1))
+        assertEquals(After.LIST, FillPlan.after(true, plain, 0, 1, exact = false))
         // nothing for the place: eusafe's sheet, with the search
-        assertEquals(After.SHEET, FillPlan.after(true, plain, 0, 0))
+        assertEquals(After.SHEET, FillPlan.after(true, plain, 0, 0, exact = false))
+    }
+
+    /** docs/EUSAFE.md §14.41, 7a: a page at evil.example.com is of example.com's "site"; its one login is listed there, never filled by the unlock. */
+    @Test fun theUnlockFillsOnlyALoginOfExactlyThisHost() {
+        val parent = login("p", "Example", "me")   // saved for https://made.example
+        assertTrue(com.eumeter.keys.core.Matching.matches(parent.current, "https://evil.made.example", null))
+        assertFalse(com.eumeter.keys.core.Matching.exact(parent.current, "https://evil.made.example"))
+        assertTrue(com.eumeter.keys.core.Matching.exact(parent.current, "https://www.made.example"))
+        assertEquals(After.LIST, FillPlan.after(unlockedHere = true, plain, matching = 1, suggested = 0, exact = false))
+    }
+
+    /** §14.41, 5e: an app is named as an app, with its id; a name that reads as a site is still shown as a name. */
+    @Test fun theWordsForThePlaceNeverLetAnAppsNameReadAsASite() {
+        assertEquals("tidebank.example", FillPlan.whereWords("https://tidebank.example", "com.android.chrome", null, false, false, null))
+        val app = FillPlan.whereWords(null, "net.madeup.lookalike", "google.com", false, false, null)
+        assertEquals("the app \"google.com\" (net.madeup.lookalike)", app)
+        val inApp = FillPlan.whereWords(null, "net.madeup.mail", "Mail", true, false, "https://evil.example")
+        assertTrue(inApp, inApp.startsWith("a page inside the app \"Mail\" (net.madeup.mail)") && inApp.endsWith("says the page is evil.example"))
+        val named = FillPlan.whereWords(null, "com.brave.browser", "Brave", true, true, null)
+        assertTrue(named, named.startsWith("a page in the browser \"Brave\" (com.brave.browser)") && "says" !in named)
     }
 
     @Test fun aSealIsOverEveryPartAndNoTwoSetsOfPartsMakeOneText() {
         val key = ByteArray(32) { it.toByte() }
-        val a = FillSeal.mac(key, FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "", 1000L))
+        val a = FillSeal.mac(key, FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "", 1000L, 3))
         // the same parts: the same seal; any one part changed: another
-        assertTrue(a.contentEquals(FillSeal.mac(key, FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "", 1000L))))
+        assertTrue(a.contentEquals(FillSeal.mac(key, FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "", 1000L, 3))))
         for (other in listOf(
-            FillSeal.text(8, 1, "unlock", "net.madeup.cornershop", "", 1000L), FillSeal.text(7, 2, "unlock", "net.madeup.cornershop", "", 1000L),
-            FillSeal.text(7, 1, "fill", "net.madeup.cornershop", "", 1000L), FillSeal.text(7, 1, "unlock", "net.madeup.other", "", 1000L),
-            FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "tidebank.example", 1000L),
+            FillSeal.text(8, 1, "unlock", "net.madeup.cornershop", "", 1000L, 3), FillSeal.text(7, 2, "unlock", "net.madeup.cornershop", "", 1000L, 3),
+            FillSeal.text(7, 1, "fill", "net.madeup.cornershop", "", 1000L, 3), FillSeal.text(7, 1, "unlock", "net.madeup.other", "", 1000L, 3),
+            FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "tidebank.example", 1000L, 3),
         )) assertFalse(a.contentEquals(FillSeal.mac(key, other)))
         // parts that run together are not one text: an app id that ends as a site begins
-        assertFalse(FillSeal.text(1, 1, "unlock", "a.b", "c", 1000L) == FillSeal.text(1, 1, "unlock", "a.", "bc", 1000L))
-        assertFalse(FillSeal.text(1, 11, "unlock", "a", "", 1000L) == FillSeal.text(11, 1, "unlock", "a", "", 1000L))
+        assertFalse(FillSeal.text(1, 1, "unlock", "a.b", "c", 1000L, 3) == FillSeal.text(1, 1, "unlock", "a.", "bc", 1000L, 3))
+        assertFalse(FillSeal.text(1, 11, "unlock", "a", "", 1000L, 3) == FillSeal.text(11, 1, "unlock", "a", "", 1000L, 3))
         // made at another time: another seal; and a line is good for ten minutes, never from a clock ahead
-        assertFalse(a.contentEquals(FillSeal.mac(key, FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "", 1001L))))
-        assertTrue(FillSeal.fresh(1000L, 1000L + FillSeal.LIVES_MS))
-        assertFalse(FillSeal.fresh(1000L, 1001L + FillSeal.LIVES_MS))
-        assertFalse(FillSeal.fresh(2000L, 1000L))
+        assertFalse(a.contentEquals(FillSeal.mac(key, FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "", 1001L, 3))))
+        assertTrue(FillSeal.fresh(1000L, 1000L + FillSeal.LIVES_MS, 3, 3))
+        assertFalse(FillSeal.fresh(1000L, 1001L + FillSeal.LIVES_MS, 3, 3))
+        assertFalse(FillSeal.fresh(2000L, 1000L, 3, 3))
+        // (§14.41, 7c) the phone started again since: its clock began again, and a line from before counts for nothing
+        assertFalse(FillSeal.fresh(1000L, 1500L, 3, 4))
+        assertFalse(a.contentEquals(FillSeal.mac(key, FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "", 1000L, 4))))
+        // a page an app only claims is never the same place as that page in a browser eusafe believes
+        val believed = Form(emptyList(), emptyList(), "https://tidebank.example", "net.madeup.x")
+        val claimed = Form(emptyList(), emptyList(), null, "net.madeup.x", unproven = true, claimed = "https://tidebank.example")
+        assertFalse(FillSeal.place(believed) == FillSeal.place(claimed))
+        assertTrue(FillSeal.Who("net.madeup.x", FillSeal.place(claimed)).isFor(claimed))
+        assertFalse(FillSeal.Who("net.madeup.x", FillSeal.place(claimed)).isFor(believed))
         // another key (another phone, or none of eusafe's): another seal
-        assertFalse(a.contentEquals(FillSeal.mac(ByteArray(32) { 1 }, FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "", 1000L))))
+        assertFalse(a.contentEquals(FillSeal.mac(ByteArray(32) { 1 }, FillSeal.text(7, 1, "unlock", "net.madeup.cornershop", "", 1000L, 3))))
     }
 }

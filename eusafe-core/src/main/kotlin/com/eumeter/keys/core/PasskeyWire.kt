@@ -15,8 +15,32 @@ object PasskeyWire {
     private const val MAX_IDS = 256
 
     class Create(val rpId: String, val rpName: String, val userHandle: ByteArray, val userName: String, val displayName: String, val challenge: ByteArray,
-        val algs: List<Int>, val exclude: List<String>, val uvRequired: Boolean)
-    class Get(val rpId: String, val challenge: ByteArray, val allow: List<String>, val uvRequired: Boolean)
+        val algs: List<Int>, val exclude: List<String>,
+        /** What the site said of the check, as [Passkeys.uvWord]: "required", "discouraged", else "preferred" (also for nothing said). */
+        val uv: String,
+        /** What the request asked to be told back ([Asked]). */
+        val asked: Asked = Asked()) {
+        val uvRequired: Boolean get() = uv == "required"
+    }
+    class Get(val rpId: String, val challenge: ByteArray, val allow: List<String>, val uv: String) {
+        val uvRequired: Boolean get() = uv == "required"
+    }
+
+    /**
+     * The extensions a making asked about (WebAuthn §10.1), answered as the computer answers them (docs/EUSAFE.md
+     * §14.37): [credProps] only when asked; [prf] asked: "not done", said; [largeBlob] preferred: "not supported",
+     * said. [cannot]: the site REQUIRES something eusafe could not keep (a large blob, or an enforced protection
+     * level above the plain one): eusafe makes nothing rather than a passkey that breaks the promise.
+     */
+    class Asked(val credProps: Boolean = false, val prf: Boolean = false, val largeBlob: Boolean = false, val cannot: Boolean = false)
+
+    private fun asked(o: JSONObject): Asked {
+        val x = o.optJSONObject("extensions") ?: return Asked()
+        val blob = x.optJSONObject("largeBlob")?.s("support")
+        val protect = x.s("credentialProtectionPolicy")
+        val enforced = x.opt("enforceCredentialProtectionPolicy") == true && protect.isNotEmpty() && protect != "userVerificationOptional"
+        return Asked(credProps = x.opt("credProps") == true, prf = x.optJSONObject("prf") != null, largeBlob = blob == "preferred", cannot = blob == "required" || enforced)
+    }
 
     private fun obj(text: String): JSONObject? = if (text.length > MAX_JSON) null else runCatching { JSONObject(text) }.getOrNull()
     private fun JSONObject.s(name: String): String = (opt(name) as? String).orEmpty()
@@ -34,22 +58,27 @@ object PasskeyWire {
         val algs = o.optJSONArray("pubKeyCredParams")?.let { a -> (0 until minOf(a.length(), 64)).mapNotNull { a.optJSONObject(it) }
             .filter { it.s("type") == "public-key" }.mapNotNull { (it.opt("alg") as? Number)?.toInt() } }.orEmpty()
         return Create(rpId, Passkeys.clean(rp.s("name")), handle, Passkeys.clean(user.s("name")), Passkeys.clean(user.s("displayName")), challenge(o) ?: return null, algs,
-            ids(o.optJSONArray("excludeCredentials")), o.optJSONObject("authenticatorSelection")?.s("userVerification") == "required")
+            ids(o.optJSONArray("excludeCredentials")), Passkeys.uvWord(o.optJSONObject("authenticatorSelection")?.opt("userVerification")), asked(o))
     }
 
     /** A request to sign in with a passkey; null when it does not read. A request with no site id is not answered: a provider is not told the page. */
     fun readGet(text: String): Get? {
         val o = obj(text) ?: return null
         val rpId = o.s("rpId").takeIf { Passkeys.isRpId(it) } ?: return null
-        return Get(rpId, challenge(o) ?: return null, ids(o.optJSONArray("allowCredentials")), o.s("userVerification") == "required")
+        return Get(rpId, challenge(o) ?: return null, ids(o.optJSONArray("allowCredentials")), Passkeys.uvWord(o.opt("userVerification")))
     }
 
     /** RegistrationResponseJSON for a passkey just made. [clientData]: the client data eusafe wrote, or a browser's stand-in (it then puts its own). */
-    fun registration(m: Passkeys.Made, clientData: ByteArray): String = JSONObject()
+    fun registration(m: Passkeys.Made, clientData: ByteArray, asked: Asked = Asked()): String = JSONObject()
         .put("id", m.passkey.id).put("rawId", m.passkey.id).put("type", "public-key").put("authenticatorAttachment", "platform")
         .put("response", JSONObject().put("clientDataJSON", Passkeys.b64(clientData)).put("attestationObject", Passkeys.b64(m.attestationObject))
             .put("authenticatorData", Passkeys.b64(m.authData)).put("publicKey", Passkeys.b64(m.spki)).put("publicKeyAlgorithm", Passkeys.ES256).put("transports", JSONArray(listOf("internal"))))
-        .put("clientExtensionResults", JSONObject().put("credProps", JSONObject().put("rk", true))).toString()
+        .put("clientExtensionResults", JSONObject().also { x ->
+            // (told only what was asked: every passkey eusafe makes is found by a sign-in that names no account; the other two are not done, and said)
+            if (asked.credProps) x.put("credProps", JSONObject().put("rk", true))
+            if (asked.prf) x.put("prf", JSONObject().put("enabled", false))
+            if (asked.largeBlob) x.put("largeBlob", JSONObject().put("supported", false))
+        }).toString()
 
     /** AuthenticationResponseJSON for a sign-in. */
     fun authentication(p: Passkey, s: Passkeys.Signed, clientData: ByteArray): String = JSONObject()

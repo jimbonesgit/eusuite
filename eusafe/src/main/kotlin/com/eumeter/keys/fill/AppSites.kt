@@ -12,40 +12,63 @@ import com.eumeter.keys.core.Psl
  *
  * An app with no login of its own in the vault used to get nothing but the search. Now the logins of a site the app
  * plainly belongs to are OFFERED, after the unlock like every other, as suggestions: marked as such, never filled by
- * themselves, and the tap on one leads to a card that names the app as Android knows it (its name, its id, where it
- * was installed from) before anything goes in. The rules, on plain values, strongest evidence first:
+ * themselves, and the tap on one leads to a card that names the app as Android knows it (its name, its id, what
+ * installed it) before anything goes in. The rules, on plain values, strongest evidence first:
  *
  *  1. [Why.VERIFIED]: Android itself has verified that the app may open that site's links (Digital Asset Links, read
- *     from what the phone already holds; eusafe asks nobody). A site vouching for the app.
- *  2. [Why.PACKAGE]: the app's id, read backwards, is the site's registrable domain (com.example.app, example.com).
- *     Anyone can choose an id: a hint.
- *  3. [Why.NAME]: the app's name is the site's name or the login's title, letter for letter (case and spaces
+ *     from what the phone already holds; eusafe asks nobody). A site vouching for the app. Only for the very host
+ *     Android verified, or a login saved for a subdomain of it: the card names the host that was verified, never
+ *     another address of the login.
+ *  2. [Why.BARE]: the login carries the app's id with no signer, "androidapp://<id>" (written until 2026-12-24, or
+ *     brought in from another password manager). An id proves nothing: asked once, then kept with the signer.
+ *  3. [Why.PACKAGE]: the app's id, read backwards, is the site's registrable domain (com.example.app, example.com).
+ *     Anyone can choose an id: a hint, and never where another installed app's id reads as the same site.
+ *  4. [Why.NAME]: the app's name is the site's name or the login's title, letter for letter (case and spaces
  *     aside). The weakest: never where another installed app carries the same name.
  *
  * A REMEMBERED APP is a line on the login, "androidapp://<id>#<SHA-256 of the app's signing certificate>": the id
- * AND who signed it. It counts as a plain match only for the app of that id signed by that certificate and
- * installed from a store; signed by another, or installed from outside a store, it is a suggestion again and the
- * card asks again.
+ * AND who signed it. It is the app's own login for the app of that id signed by that certificate, however it was
+ * installed: Android takes an update to an app only from its signer, so the certificate is the app. (Until
+ * 2026-12-24 it also had to come "from a store", and every installer but three counted as one: a rule that could be
+ * met by any app that installs others, and that added nothing the certificate does not say. docs/EUSAFE.md §14.41.)
  */
 object AppSites {
-    enum class Why { REMEMBERED, VERIFIED, PACKAGE, NAME }
+    enum class Why { VERIFIED, BARE, PACKAGE, NAME }
 
     /**
      * The asking app, as Android says it. [cert]: hex SHA-256 of its one signing certificate (null: not told, or
-     * several signers). [verified]: the hosts Android has verified it for. [store]: installed by a store and not by
-     * hand ([fromStore]). [twins]: other installed apps that carry the same name.
+     * several signers). [verified]: the hosts Android has verified it for. [installer]: the id of the app that put
+     * it on (null: none named). [twins]: other installed apps that carry the same name; [siteTwins]: other installed
+     * apps whose id reads as the same site.
      */
-    class App(val pkg: String, val label: String, val cert: String?, val verified: Set<String>, val store: Boolean, val twins: Int = 0, val installer: String? = null)
+    class App(val pkg: String, val label: String, val cert: String?, val verified: Set<String>, val installer: String? = null, val twins: Int = 0, val siteTwins: Int = 0,
+        /** Certificates the app was signed with before and has moved on from by Android's own key rotation: an app remembered under one of them is still that app. */
+        val past: Set<String> = emptySet())
 
+    /** [site]: the host the reason is about (the one Android verified, the one the id or the name reads as), or the login's first where the reason names none. */
     class Suggestion(val login: EntryHistory, val why: Why, val site: String)
 
     /** The line a remembered app is kept as. */
     fun link(pkg: String, cert: String) = Matching.appRef(pkg) + "#" + cert.lowercase()
 
-    private fun linked(login: EntryHistory, app: App): Boolean = app.cert != null && login.current.urls.any { it.trim().equals(link(app.pkg, app.cert), ignoreCase = true) }
+    /**
+     * The app as eusafe-core's rules take an app ("packageName"): its id WITH its signer, so that what core matches,
+     * holds and saves for an app is for that signer's app and no other of the id. Null where Android does not say
+     * who signed it: such an app is matched by nothing.
+     */
+    fun place(pkg: String, cert: String?): String? = cert?.let { pkg + "#" + it.lowercase() }
 
-    /** The logins that remember this very app (its id and its signer), where the app came from a store: plain matches. */
-    fun remembered(app: App, logins: List<EntryHistory>): List<EntryHistory> = if (!app.store) emptyList() else logins.filter { linked(it, app) }
+    private fun isApp(url: String) = url.trim().startsWith(Matching.APP_SCHEME, true)
+    fun linked(login: EntryHistory, app: App): Boolean = app.cert != null && (setOf(app.cert) + app.past).any { c -> login.current.urls.any { it.trim().equals(link(app.pkg, c), ignoreCase = true) } }
+    /** The id alone, no signer: never a match, a reason to ask ([Why.BARE]). */
+    fun bare(login: EntryHistory, pkg: String): Boolean = login.current.urls.any { it.trim().equals(Matching.appRef(pkg), ignoreCase = true) }
+
+    /** The logins that remember this very app (its id and its signer): the app's own. The person's own before a shared one. */
+    fun remembered(app: App, logins: List<EntryHistory>): List<EntryHistory> = logins.filter { linked(it, app) }.sortedBy { if (it.share == null) 0 else 1 }
+
+    /** What a login's lines become when the app is remembered: the line with the signer, and the bare one of that id gone. */
+    fun remember(urls: List<String>, pkg: String, cert: String): List<String> =
+        (urls.filterNot { it.trim().equals(Matching.appRef(pkg), ignoreCase = true) } + link(pkg, cert)).distinctBy { it.trim().lowercase() }
 
     /** Letters and figures only, in lower case: "My Bank" and "mybank" are one name; "examp1e" and "example" are two, and so are look-alike letters of another alphabet. */
     fun plain(name: String): String = name.lowercase().filter { it.isLetterOrDigit() }
@@ -63,6 +86,12 @@ object AppSites {
 
     private fun registrable(host: String): String? = runCatching { Psl.registrable(host.lowercase().removePrefix("www.")) }.getOrNull()
 
+    /** Android verified the app for [verified]: that vouches for a login saved for that very host, or for a subdomain of it (never for its parent, nor a sister). */
+    fun vouches(verified: String, host: String): Boolean {
+        val v = verified.lowercase().removePrefix("*.").removePrefix("www."); val h = host.lowercase().removePrefix("www.")
+        return h == v || (h.endsWith(".$v") && Matching.sameSite(v, h))
+    }
+
     /**
      * What to offer [app], which has no login of its own among [logins] (the vault's logins, most recently used
      * first). [declined]: uids the person said are not for this app. One suggestion per login, by its strongest
@@ -73,35 +102,38 @@ object AppSites {
         val name = plain(app.label)
         val out = ArrayList<Suggestion>()
         for (login in logins) {
-            if (login.uid in declined) continue
-            val hosts = login.current.urls.mapNotNull { u -> if (u.trim().startsWith(Matching.APP_SCHEME, true)) null else Import.hostOf(u) }
-            val site = hosts.firstOrNull().orEmpty()
-            val why = when {
-                // remembered, but the app is not from a store: asked again, each time
-                linked(login, app) -> Why.REMEMBERED
-                hosts.any { h -> app.verified.any { v -> Matching.sameSite(v, h) } } -> Why.VERIFIED
-                bySite != null && hosts.any { registrable(it) == bySite } -> Why.PACKAGE
-                name.length >= 3 && app.twins == 0 && (hosts.any { h -> registrable(h)?.let { r -> plain(r.substringBefore('.')) == name || plain(r) == name } == true } ||
-                    plain(login.current.title) == name) -> Why.NAME
-                else -> null
-            } ?: continue
-            out += Suggestion(login, why, site)
+            if (login.uid in declined || linked(login, app)) continue
+            val hosts = login.current.urls.mapNotNull { u -> if (isApp(u)) null else Import.hostOf(u) }
+            val first = hosts.firstOrNull().orEmpty()
+            val vouched = app.verified.firstOrNull { v -> hosts.any { vouches(v, it) } }?.lowercase()?.removePrefix("*.")
+            val byId = if (bySite != null && app.siteTwins == 0) hosts.firstOrNull { registrable(it) == bySite } else null
+            val byName = if (name.length >= 3 && app.twins == 0) hosts.firstOrNull { h -> registrable(h)?.let { r -> plain(r.substringBefore('.')) == name || plain(r) == name } == true } else null
+            out += when {
+                vouched != null -> Suggestion(login, Why.VERIFIED, vouched)
+                bare(login, app.pkg) -> Suggestion(login, Why.BARE, first)
+                byId != null -> Suggestion(login, Why.PACKAGE, bySite!!)
+                byName != null -> Suggestion(login, Why.NAME, byName)
+                name.length >= 3 && app.twins == 0 && plain(login.current.title) == name -> Suggestion(login, Why.NAME, first)
+                else -> continue
+            }
         }
         return out.sortedBy { it.why.ordinal }
     }
 
-    /** An installer that is a store: anything but none, Android's own "install this file" screens and the developer's cable. */
-    fun fromStore(installer: String?): Boolean = !installer.isNullOrBlank() && installer !in BY_HAND && !installer.endsWith(".packageinstaller")
-    private val BY_HAND = setOf("com.android.shell", "com.google.android.packageinstaller", "com.android.packageinstaller", "com.samsung.android.packageinstaller", "com.miui.packageinstaller")
+    /** Only what Android itself checked is said without a warning. */
+    fun strong(why: Why) = why == Why.VERIFIED
 
     /** The words for why a login is suggested, said on the card. */
-    fun words(why: Why, site: String, app: App): String = when (why) {
-        Why.REMEMBERED -> if (!app.store) "You said before that this app may have this login. The app was not installed from a store, so eusafe asks each time."
-            else "You said before that this app may have this login."
-        Why.VERIFIED -> "Android has checked that this app belongs to $site."
+    fun words(why: Why, site: String): String = when (why) {
+        Why.VERIFIED -> "Android has checked with $site that this app may open its links: the site vouches for the app."
+        Why.BARE -> "This login was saved for an app with this id, before eusafe kept who signed the app. An id proves nothing: check it is the app you installed. Remembered now, it is kept with the app's signer."
         Why.PACKAGE -> "The app's id reads as $site. Anyone can choose an id: check it is the app you installed."
         Why.NAME -> "The app's name is the same as this login's. A name proves nothing: check it is the app you installed."
     }
+
+    /** How the card names the app: its name, as a NAME (a name can be anything, a site's address too), its id, and what put it on, by id (an installer's own name is its to choose). */
+    fun appWords(app: App): String =
+        "The app: named \"${app.label.ifBlank { "(no name)" }}\", id ${app.pkg}, " + (app.installer?.takeIf { it.isNotBlank() }?.let { "put on by $it" } ?: "no installer named (put on by hand, or with the phone)") + "."
 }
 
 /** What Android says of the asking app, read for [AppSites]. Nothing here asks a network. */
@@ -111,10 +143,10 @@ object Apps {
         val pm = context.packageManager
         val info = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: return null
         val label = pm.getApplicationLabel(info).toString()
-        val cert = runCatching {
-            pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.takeIf { !it.hasMultipleSigners() }
-                ?.apkContentsSigners?.singleOrNull()?.let { s -> java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) } }
-        }.getOrNull()
+        fun sha(s: android.content.pm.Signature) = java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+        val signing = runCatching { pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.takeIf { !it.hasMultipleSigners() } }.getOrNull()
+        val cert = runCatching { signing?.apkContentsSigners?.singleOrNull()?.let(::sha) }.getOrNull()
+        val past = runCatching { signing?.signingCertificateHistory?.map(::sha)?.toSet().orEmpty() - setOfNotNull(cert) }.getOrDefault(emptySet())
         val verified = if (android.os.Build.VERSION.SDK_INT < 31) emptySet() else runCatching {
             context.getSystemService(android.content.pm.verify.domain.DomainVerificationManager::class.java)
                 ?.getDomainVerificationUserState(pkg)?.hostToStateMap
@@ -123,13 +155,14 @@ object Apps {
         val installer = runCatching { pm.getInstallSourceInfo(pkg).installingPackageName }.getOrNull()
         val plain = AppSites.plain(label)
         // the other apps a person can open that carry the same name (the apps eusafe may see: the manifest's <queries>)
-        val same = if (!twins) 0 else runCatching {
-            pm.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER), 0)
+        // ...and the ones whose id reads as the same site (com.example.app beside com.example.other)
+        val site = AppSites.siteOf(pkg)
+        val same = if (!twins) 0 to 0 else runCatching {
+            val others = pm.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER), 0)
                 .map { it.activityInfo.applicationInfo }.filter { it.packageName != pkg }.distinctBy { it.packageName }
-                .count { AppSites.plain(pm.getApplicationLabel(it).toString()) == plain }
-        }.getOrDefault(0)
-        val by = installer?.let { i -> runCatching { pm.getApplicationLabel(pm.getApplicationInfo(i, 0)).toString() }.getOrNull() ?: i }
-        return AppSites.App(pkg, label, cert, verified, AppSites.fromStore(installer), same, by)
+            others.count { AppSites.plain(pm.getApplicationLabel(it).toString()) == plain } to (if (site == null) 0 else others.count { AppSites.siteOf(it.packageName) == site })
+        }.getOrDefault(0 to 0)
+        return AppSites.App(pkg, label, cert, verified, installer, same.first, same.second, if (cert == null) emptySet() else past)
     }
 
     /** "Not for this app": kept on this phone only, as the app's id and the login's own number (nothing of the login itself). */

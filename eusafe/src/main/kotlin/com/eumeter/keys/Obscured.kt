@@ -1,0 +1,53 @@
+package com.eumeter.keys
+
+import android.app.Activity
+import android.view.MotionEvent
+
+/**
+ * A TAP THAT CAME THROUGH, OR BESIDE, ANOTHER APP'S WINDOW IS NOT TAKEN (2026-12-24, docs/EUSAFE.md §14.41).
+ *
+ * An app allowed to draw over others can lay a window over eusafe: over a button, to have a tap meant for itself
+ * land on "Fill anyway"; or over the words only, leaving the button bare, so the person reads the other app's
+ * words and presses eusafe's button. Android marks a touch for both cases. Until this date eusafe looked at the
+ * first only, on one view of the fill prompt, and its questions were separate dialog windows that looked at neither.
+ *
+ *  - [COVERED]: another app's window is over the very point touched. Dropped on every screen of eusafe.
+ *  - [BESIDE]: another app's window is somewhere over eusafe's window. Dropped on the prompts that come up over
+ *    other apps and end in something going out (filling, a passkey): there the words decide, and they must be
+ *    eusafe's. On eusafe's own screen it is let through: a chat bubble at the screen's edge would otherwise shut
+ *    the whole app, and nothing there goes out to another app at a tap.
+ *
+ * Android's own windows and accessibility services are not "another app" to this mark. What is dropped is said, so
+ * a dead button is never a riddle.
+ *
+ * AND OTHER APPS' WINDOWS ARE HIDDEN OUTRIGHT while a screen of eusafe is in front ([hide]; Android 12 and later).
+ * That takes the permission HIDE_OVERLAY_WINDOWS, which eusafe holds since 2026-12-24 by Jim's word that day ("yes
+ * to … the permission"; it had been asked of him, docs/FOR_JIM_DECISIONS.md B21.8): granted at install, never asked
+ * of the person, and it gives eusafe sight of nothing and reach into nothing. The dropping of touches above stays,
+ * for Android 11 and for whatever a phone's maker lets through.
+ */
+object Obscured {
+    const val COVERED = MotionEvent.FLAG_WINDOW_IS_OBSCURED
+    const val BESIDE = MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED
+
+    /** Whether a touch with these [flags] is dropped; [prompt]: on a prompt over another app. */
+    fun drops(flags: Int, prompt: Boolean): Boolean = flags and COVERED != 0 || (prompt && flags and BESIDE != 0)
+
+    /** While this activity's window is in front, Android shows no other app's window over the screen (Android 12+; before that, the dropped touches alone). */
+    fun hide(activity: Activity) {
+        if (android.os.Build.VERSION.SDK_INT >= 31) runCatching { activity.window.setHideOverlayWindows(true) }
+    }
+
+    private var saidAt = 0L
+
+    /** True where [ev] is dropped: the activity's dispatchTouchEvent then takes it and passes nothing on. */
+    fun drop(activity: Activity, ev: MotionEvent, prompt: Boolean): Boolean {
+        if (!drops(ev.flags, prompt)) return false
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && now - saidAt > 4_000) {
+            saidAt = now
+            android.widget.Toast.makeText(activity, "Another app is drawing over the screen (a bubble, a floating button, a filter). eusafe takes no tap while it does: close it and try again.", android.widget.Toast.LENGTH_LONG).show()
+        }
+        return true
+    }
+}

@@ -893,7 +893,7 @@ class Bridge(
      * site requires OR prefers it; only "discouraged" skips it. THE FLAG ITSELF IS NEVER SET FROM THIS WORD: only
      * from [LockModel.provedWithin].
      */
-    private fun uvWanted(req: JSONObject): String = when (req.opt("uv")) { "required" -> "required"; "discouraged" -> "discouraged"; else -> "preferred" }
+    private fun uvWanted(req: JSONObject): String = Passkeys.uvWord(req.opt("uv"))   // (one reading for the computer and the phone: eusafe-core)
 
     /**
      * When the person ANSWERED NO to a passkey question: a page cannot keep the question coming. Counted for the

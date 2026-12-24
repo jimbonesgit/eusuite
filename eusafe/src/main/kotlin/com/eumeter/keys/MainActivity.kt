@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        Obscured.hide(this)
         com.eumeter.look.euBarsAtStart(this)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         // this app's theme: dark unless the person chose light or the phone's (eu-look EuTheme, eu-seam ThemePref)
@@ -99,6 +100,8 @@ class MainActivity : ComponentActivity() {
 
     // (eusafe's own screen is up: what a fill in another app had opened is locked; fill/FillOpen)
     override fun onStart() { super.onStart(); com.eumeter.keys.fill.FillOpen.close(); model.shown() }
+    // (a tap that came through another app's window is not taken: [Obscured])
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean = if (Obscured.drop(this, ev, prompt = false)) true else super.dispatchTouchEvent(ev)
 
     override fun onStop() { if (Held.isShowing(this)) model.hidden(); super.onStop() }
 
@@ -129,7 +132,8 @@ object Held {
     fun attach(activity: MainActivity): LockModel {
         val p = platform ?: AndroidPlatform(activity.applicationContext).also { platform = it }
         p.activity = activity
-        val m = model ?: LockModel(p, MainScope(), clock = SystemClock::elapsedRealtime).also { model = it; it.start()
+        ScreenOff.watch(activity.applicationContext)
+        val m = model ?: LockModel(p, MainScope(), clock = SystemClock::elapsedRealtime).also { model = it; Vaults.add(it); it.start()
             // the known-breach check's errands to eusync: nothing is asked unless the person switched the check on
             it.launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { p.breachLoop(it) } }
         }
@@ -141,11 +145,38 @@ object Held {
     fun isShowing(activity: MainActivity): Boolean = platform?.activity === activity
 
     /** The vault of eusafe's own screen while it is open (within its own grace): a fill in another app is served from it ([com.eumeter.keys.fill.FillOpen]). */
-    fun open(): LockModel? = model?.takeIf { it.isOpen }
+    fun open(): LockModel? = model?.takeIf { it.stillOpen() }
 
     fun detach(activity: MainActivity) {
         if (!isShowing(activity)) return   // a newer screen has taken over
         platform?.activity = null
         model?.windowGone()
+    }
+}
+
+/**
+ * THE SCREEN GOING OFF LOCKS EUSAFE (2026-12-24, docs/EUSAFE.md §14.41): its own screen's vault and the one opened
+ * for filling. A phone asleep runs no timers, so "half a minute out of sight" was counted only while it was awake;
+ * the clock is now asked whenever an open vault is to be used ([LockModel.stillOpen]), and this is the plain rule
+ * beside it: nobody is reading a screen that is off. Android tells a running app without any permission; heard
+ * once per process, and only while the process lives (a process that is gone holds no key).
+ */
+object ScreenOff {
+    private var watching = false
+
+    @Synchronized fun watch(context: android.content.Context) {
+        if (watching) return
+        val heard = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, i: android.content.Intent?) {
+                if (i?.action != android.content.Intent.ACTION_SCREEN_OFF) return
+                Vaults.lockAll("Locked because the phone's screen went off.")
+                com.eumeter.keys.passkey.PasskeyHold.screenOff()
+            }
+        }
+        val filter = android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF)
+        // (only Android itself sends this; eusafe's receiver is not for other apps)
+        if (android.os.Build.VERSION.SDK_INT >= 33) context.registerReceiver(heard, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
+        else context.registerReceiver(heard, filter)
+        watching = true
     }
 }

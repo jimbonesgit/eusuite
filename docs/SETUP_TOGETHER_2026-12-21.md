@@ -103,6 +103,11 @@ tell which of the two filled:
    eusafe says about the app, then **Fill this once**. Tell me what you see at each step, and whether Samsung
    Pass or the keyboard puts anything of its own in the way (Settings, General management, Passwords, passkeys
    and autofill: eusafe preferred, Samsung Pass off).
+   Three things from 24 December to look for. A login box on a page opened INSIDE another app (a link in a mail
+   or chat app) gives no login at a tap: eusafe's sheet says it cannot check which page it is, names the app and
+   the page, and asks before anything goes in; that is meant. If a prompt says "Another app is drawing over the
+   screen", close chat bubbles and floating buttons, and tell me if nothing of yours was open. And eusafe is
+   locked whenever the phone's screen has been off.
    In eubrowser, Settings, Passwords should say **Save and fill passwords in eubrowser itself** is off because
    eusafe fills; if it names passwords eubrowser still keeps, **Export for eusafe** brings them over.
 3. **Both ways:** change one password on the computer (an entry you can safely test with, or a new entry "Test", user

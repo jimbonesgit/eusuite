@@ -86,13 +86,74 @@ object FillPlan {
      * login of the place go in without another tap: the unlock was the tap. An eusafe that was open already never
      * fills by itself: the lines are shown, and the tap on one fills.
      */
-    fun after(unlockedHere: Boolean, f: Facts, matching: Int, suggested: Int): After = when {
+    /**
+     * [exact]: that one login is saved for exactly this host, or is the app's own ([Matching.exact]). One saved for
+     * the site's parent or for a subdomain of it is listed, and goes in at the tap on it: a page at
+     * evil.example.com must not get example.com's login by the unlock alone (2026-12-24, docs/EUSAFE.md §14.41).
+     */
+    fun after(unlockedHere: Boolean, f: Facts, matching: Int, suggested: Int, exact: Boolean): After = when {
         wantsSheet(f) -> After.SHEET
         matching == 0 && suggested == 0 -> After.SHEET
-        unlockedHere && matching == 1 -> After.FILL_ONE
+        unlockedHere && matching == 1 && exact -> After.FILL_ONE
         else -> After.LIST
     }
+
+    /**
+     * What the unlock card and the sheet call the place. A page a browser eusafe believes shows: its host. An app:
+     * "the app" with its name in quotes AND its id, because a name can be anything, a site's address too. A page
+     * inside an app, or in a browser eusafe does not know: said as that, with the page only as what the app says.
+     */
+    fun whereWords(webDomain: String?, pkg: String, label: String?, unproven: Boolean, named: Boolean, claimed: String?): String {
+        val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }
+        if (host != null && !unproven) return host
+        val app = "the app \"${label?.takeIf { it.isNotBlank() } ?: "(no name)"}\" ($pkg)"
+        if (!unproven) return app
+        val says = claimed?.let { com.eumeter.keys.core.Import.hostOf(it) }
+        return (if (named) "a page in the browser " + app.removePrefix("the app ") else "a page inside $app") + (if (says != null) ", which says the page is $says" else "")
+    }
 }
+
+/**
+ * A PAGE THAT EUSAFE CANNOT VOUCH FOR (2026-12-24, docs/EUSAFE.md §14.41): a page shown inside an app that is no
+ * browser (a link opened in a mail or chat app's own web view), or in a browser eusafe knows neither by its signing
+ * certificate nor as part of the phone ([Browsers]). The app says which page it is; nothing proves it. Until this
+ * date the first was matched by the app's id, so the app's own login went into whatever page the app showed, at the
+ * unlock; and the second was one "place" for every site, logins saved and remembered under the browser's id.
+ *
+ * The rules, on plain values:
+ *  - no line that fills and no fill at the unlock: always eusafe's sheet, which names the app and the page it claims;
+ *  - nothing is matched, saved, held or remembered by the app's id;
+ *  - [own], filled at the tap with no further question: only in an app (never a browser by name), only a login that
+ *    remembers this very app by its signer AND carries a web address of the page it claims;
+ *  - [claims]: the other logins saved for the page it claims, shown as that, each asked about before it goes in;
+ *  - every other login, by the search, asked about likewise.
+ */
+object Unproven {
+    private fun web(h: EntryHistory, claimed: String?): Boolean =
+        claimed != null && h.current.urls.any { u -> !u.trim().startsWith(Matching.APP_SCHEME, true) && Matching.matchesUrl(u, claimed, null) }
+
+    class Lists(val own: List<EntryHistory>, val claims: List<EntryHistory>, val others: List<EntryHistory>)
+
+    fun lists(logins: List<EntryHistory>, claimed: String?, named: Boolean, app: AppSites.App?): Lists {
+        val own = if (named || app == null) emptyList() else logins.filter { web(it, claimed) && AppSites.linked(it, app) }
+        val claims = logins.filter { web(it, claimed) && it !in own }.sortedBy { if (Matching.exact(it.current, claimed)) 0 else 1 }
+        return Lists(own, claims, logins.filter { it !in own && it !in claims })
+    }
+
+    /**
+     * The address a login typed into such a page is saved for: what the person confirmed or typed, as a site's
+     * address ("https://host", or http where they wrote http). Null where it names no host: then nothing is saved,
+     * and never the app's id in its place.
+     */
+    fun address(typed: String): String? {
+        val t = typed.trim()
+        if (t.isEmpty() || t.startsWith(Matching.APP_SCHEME, true) || t.any { it.isWhitespace() }) return null
+        val host = com.eumeter.keys.core.Import.hostOf(t)?.takeIf { '.' in it } ?: return null
+        return (if (Matching.schemeOf(t) == "http") "http" else "https") + "://" + host
+    }
+}
+
+
 
 /** What the service remembers of one request: [FillStash]. */
 class Asked(val form: Form, val inline: List<InlinePresentationSpec>, val app: AppSites.App?) {
@@ -103,13 +164,23 @@ class Asked(val form: Form, val inline: List<InlinePresentationSpec>, val app: A
 object FillOffers {
     fun facts(form: Form) = FillPlan.Facts(form.fresh.isNotEmpty(), form.hasForms && form.passwords.isEmpty(), form.inside != null, form.unproven)
 
-    /** The place's own logins: by its page or app id ([Matching]), and the ones that remember this very app ([AppSites.remembered]). */
+    /**
+     * The place's own logins, the only ones a line may fill. A page in a browser eusafe believes: by the page
+     * ([Matching]; never the browser's id). An app's own screen: the logins that remember this very app, its id AND
+     * its signer ([AppSites.remembered]); the id alone matches nothing (2026-12-24: it did, also for a line written
+     * by "Save" and by "Offer it here from now on"). A page eusafe cannot vouch for ([Unproven]): none.
+     */
     fun matching(asked: Asked, vault: VaultState): List<EntryHistory> {
         val form = asked.form
-        val own = Matching.split(vault, form.webDomain, form.packageName).first
-        val remembered = if (form.webDomain == null && !form.unproven) asked.app?.let { AppSites.remembered(it, vault.logins) }.orEmpty() else emptyList()
-        return (own + remembered).distinctBy { it.uid }
+        return when {
+            form.unproven -> emptyList()
+            form.webDomain != null -> Matching.split(vault, form.webDomain, null).first
+            else -> asked.app?.let { AppSites.remembered(it, vault.logins) }.orEmpty()
+        }
     }
+
+    /** That login is the place's by an exact line: [FillPlan.after]. */
+    fun exact(asked: Asked, h: EntryHistory): Boolean = Matching.exact(h.current, asked.form.webDomain)
 
     /** For an app with no login of its own: the logins of the site it plainly belongs to. Never in a browser. */
     fun suggested(context: Context, asked: Asked, vault: VaultState, order: (List<EntryHistory>) -> List<EntryHistory>): List<AppSites.Suggestion> {
@@ -255,19 +326,31 @@ object FillSeal {
     const val EXTRA_SITE = "eulock.site"
     const val EXTRA_SEAL = "eulock.seal"
     const val EXTRA_AT = "eulock.at"
+    const val EXTRA_BOOT = "eulock.boot"
     /** A line counts for ten minutes, as a kept request does ([FillStash]): an app that keeps the intent cannot use it later. */
     const val LIVES_MS = 10 * 60_000L
 
+    /**
+     * The place a screen is, as one text: a page a believed browser shows ("w" and its address), a page an app only
+     * claims ("c" and the claim), or an app's own screen (""). A claimed page is never the same place as a believed one.
+     */
+    fun place(form: Form): String = form.webDomain?.let { "w$it" } ?: form.claimed?.let { "c$it" } ?: ""
+
     class Who(val pkg: String, val site: String) {
-        fun isFor(form: Form) = form.packageName == pkg && form.webDomain.orEmpty() == site
+        fun isFor(form: Form) = form.packageName == pkg && place(form) == site
     }
 
     /** Every part with its length before it: no two different sets of parts make one text. */
-    fun text(token: Int, index: Int, mode: String, pkg: String, site: String, at: Long): String =
-        listOf(token.toString(), index.toString(), mode, pkg, site, at.toString()).joinToString("") { "${it.length}:$it" }
+    fun text(token: Int, index: Int, mode: String, pkg: String, site: String, at: Long, boot: Int): String =
+        listOf(token.toString(), index.toString(), mode, pkg, site, at.toString(), boot.toString()).joinToString("") { "${it.length}:$it" }
 
-    /** Made at [at], read at [now]: not older than [LIVES_MS], and not from a clock ahead of this one. */
-    fun fresh(at: Long, now: Long) = at <= now && now - at <= LIVES_MS
+    /**
+     * Made at [at], read at [now], both on the clock that only goes forward since the phone started and that no
+     * setting moves (time asleep included); [boot] and [bootNow]: which start of the phone that was. Not older than
+     * [LIVES_MS], not from ahead, and never from another start of the phone (where the clock began again).
+     * Until 2026-12-24 it was the settable clock: set back, a kept line lived on.
+     */
+    fun fresh(at: Long, now: Long, boot: Int, bootNow: Int) = boot == bootNow && at <= now && now - at <= LIVES_MS
 
     fun mac(key: ByteArray, text: String): ByteArray =
         javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256")) }.doFinal(text.toByteArray())
@@ -280,10 +363,13 @@ object FillSeal {
         return made
     }
 
+    /** How many times this phone has started (Android counts); where it does not say, 0 every time, and the clock alone decides. */
+    private fun boot(context: Context): Int = runCatching { android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT) }.getOrDefault(0)
+
     fun put(context: Context, intent: Intent, token: Int, index: Int, mode: String, form: Form) {
-        val site = form.webDomain.orEmpty(); val at = System.currentTimeMillis()
-        intent.putExtra(EXTRA_PKG, form.packageName).putExtra(EXTRA_SITE, site).putExtra(EXTRA_AT, at)
-            .putExtra(EXTRA_SEAL, mac(key(context), text(token, index, mode, form.packageName, site, at)))
+        val site = place(form); val at = android.os.SystemClock.elapsedRealtime(); val boot = boot(context)
+        intent.putExtra(EXTRA_PKG, form.packageName).putExtra(EXTRA_SITE, site).putExtra(EXTRA_AT, at).putExtra(EXTRA_BOOT, boot)
+            .putExtra(EXTRA_SEAL, mac(key(context), text(token, index, mode, form.packageName, site, at, boot)))
     }
 
     /** Who the line was made for; null where the seal is not eusafe's over exactly what the intent says, or the line is past its time. */
@@ -291,9 +377,9 @@ object FillSeal {
         val pkg = intent.getStringExtra(EXTRA_PKG) ?: return null
         val site = intent.getStringExtra(EXTRA_SITE) ?: return null
         val seal = intent.getByteArrayExtra(EXTRA_SEAL) ?: return null
-        val at = intent.getLongExtra(EXTRA_AT, 0)
+        val at = intent.getLongExtra(EXTRA_AT, -1); val boot = intent.getIntExtra(EXTRA_BOOT, -1)
         val want = mac(key(context), text(intent.getIntExtra(FillActivity.EXTRA_FILL_TOKEN, -1), intent.getIntExtra(FillActivity.EXTRA_OFFER, -1),
-            intent.getStringExtra(FillActivity.EXTRA_MODE).orEmpty(), pkg, site, at))
-        return if (java.security.MessageDigest.isEqual(want, seal) && fresh(at, System.currentTimeMillis())) Who(pkg, site) else null
+            intent.getStringExtra(FillActivity.EXTRA_MODE).orEmpty(), pkg, site, at, boot))
+        return if (java.security.MessageDigest.isEqual(want, seal) && fresh(at, android.os.SystemClock.elapsedRealtime(), boot, boot(context))) Who(pkg, site) else null
     }
 }

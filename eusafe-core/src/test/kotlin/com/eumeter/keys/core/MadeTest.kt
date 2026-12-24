@@ -247,6 +247,28 @@ class MadeTest {
         assertEquals("", s.state.entry(hand)!!.current.user)
     }
 
+    /** docs/EUSAFE.md §14.41: a sign-in at a subdomain never rewrites the parent's login (nor the other way round) where the caller asks for the exact host. */
+    @Test fun aSignInUpdatesOnlyTheLoginOfExactlyThatHost() {
+        val s = session()
+        val uid = s.save(null, EntryDraft(title = "Example", user = "me", password = "real-pw", urls = listOf("https://example.com")))
+        // as it was, and still is for a caller that does not ask: one "site", so it reads as a change of password
+        assertTrue(Made.onSubmit(s.state, "https://evil.example.com", null, "me", "typed-there") is Made.Submit.Update)
+        // exact: a new login, and the parent's is left alone
+        assertEquals(Made.Submit.New, Made.onSubmit(s.state, "https://evil.example.com", null, "me", "typed-there", exact = true))
+        assertEquals("real-pw", s.state.entry(uid)!!.current.password)
+        // the very host (www. aside) is updated as ever
+        for (at in listOf("https://example.com/login", "https://www.example.com"))
+            assertEquals(uid, (Made.onSubmit(s.state, at, null, "me", "changed", exact = true) as Made.Submit.Update).login.uid)
+        // the same login typed at a subdomain is known: nothing to ask, nothing written
+        assertEquals(Made.Submit.Known, Made.onSubmit(s.state, "https://login.example.com", null, "me", "real-pw", exact = true))
+        // a change-password form with no username box: only the exact host's one login is "the one being changed"
+        Made.hold(s, "https://evil.example.com", null, "made-9999")
+        assertTrue(Made.onSubmit(s.state, "https://evil.example.com", null, "", "made-9999", exact = true) is Made.Submit.FromHeld)
+        assertTrue(Matching.exact(s.state.entry(uid)!!.current, "https://www.example.com/x"))
+        assertFalse(Matching.exact(s.state.entry(uid)!!.current, "https://a.example.com"))
+        assertFalse("https is not offered on http, exact or not", Matching.exact(s.state.entry(uid)!!.current, "http://example.com"))
+    }
+
     @Test fun signingInWithTheHeldPasswordMakesItTheLoginAndNoDuplicate() {
         val s = session()
         val uid = Made.hold(s, site, null, "one-1111")!!

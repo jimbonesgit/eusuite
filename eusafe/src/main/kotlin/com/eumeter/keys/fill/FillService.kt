@@ -39,9 +39,10 @@ class FillService : AutofillService() {
         // decides by is read from them. They carry two numbers; what the numbers stand for is kept here
         // ([FillStash]), as a sign-in waiting to be saved always was ([SaveStash]).
         val inline = request.inlineSuggestionsRequest?.let { r -> r.inlinePresentationSpecs.take(r.maxSuggestionCount.coerceAtLeast(1)) }.orEmpty()
-        // (what Android says of the asking app, for an app with no login of its own: never asked for a page in a browser)
+        // (what Android says of the asking app: who signed it, for the logins that remember it, and its name for the
+        // words; never asked for a page in a browser eusafe believes)
         val model = FillOpen.open()
-        val app = if (form.webDomain == null && !form.unproven) runCatching { Apps.read(this, form.packageName, twins = model != null) }.getOrNull() else null
+        val app = if (form.webDomain == null) runCatching { Apps.read(this, form.packageName, twins = model != null) }.getOrNull() else null
         val asked = Asked(form, inline, app)
         asked.offers = FillOffers.offers(this, asked, model?.vault) { model?.byUse(it) ?: it }
         callback.onSuccess(FillOffers.response(this, asked, FillStash.put(asked), asked.offers, model?.vault))
@@ -64,7 +65,11 @@ class FillService : AutofillService() {
         } else null
         if (password.isEmpty() && typed == null) return callback.onFailure(null)
         // Kept in memory in this process only — never put in an intent the system holds.
-        val token = SaveStash.put(SaveStash.Pending(form.webDomain, form.packageName, user, password, typed))
+        // (an app's own screen is saved for the app AND its signer; a page eusafe cannot vouch for, never for the app: [Unproven])
+        val app = if (form.webDomain == null) runCatching { Apps.read(this, form.packageName, twins = false) }.getOrNull() else null
+        val token = SaveStash.put(SaveStash.Pending(form.webDomain, form.packageName, user, password, typed,
+            place = if (form.webDomain == null && !form.unproven) AppSites.place(form.packageName, app?.cert) else null, label = app?.label,
+            unproven = form.unproven, named = form.named, claimed = form.claimed))
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ SaveStash.purge() }, SaveStash.KEPT_MS + 1_000)
         val intent = Intent(this, FillActivity::class.java)
             .putExtra(FillActivity.EXTRA_MODE, FillActivity.MODE_SAVE)
@@ -90,7 +95,7 @@ object FillStash {
     private var next = 1 + java.security.SecureRandom().nextInt(1 shl 24)
 
     @Synchronized fun put(asked: Asked): Int {
-        val now = System.currentTimeMillis()
+        val now = android.os.SystemClock.elapsedRealtime()   // (the clock no setting moves)
         kept.entries.removeAll { now - it.value.at > 10 * 60_000 }
         while (kept.size >= 16) kept.remove(kept.keys.first())
         val token = next++
@@ -98,7 +103,7 @@ object FillStash {
         return token
     }
 
-    @Synchronized fun get(token: Int): Asked? = kept[token]?.takeIf { System.currentTimeMillis() - it.at <= 10 * 60_000 }?.asked
+    @Synchronized fun get(token: Int): Asked? = kept[token]?.takeIf { android.os.SystemClock.elapsedRealtime() - it.at in 0..10 * 60_000 }?.asked
 }
 
 /**
@@ -121,8 +126,9 @@ object FillOpen {
     fun attach(activity: androidx.activity.ComponentActivity): com.eumeter.keys.ui.LockModel {
         val p = platform ?: com.eumeter.keys.AndroidPlatform(activity.applicationContext).also { platform = it }
         p.activity = activity
+        com.eumeter.keys.ScreenOff.watch(activity.applicationContext)
         val m = model ?: com.eumeter.keys.ui.LockModel(p, kotlinx.coroutines.MainScope(), clock = android.os.SystemClock::elapsedRealtime, offersQuick = false)
-            .also { model = it; it.start() }
+            .also { model = it; com.eumeter.keys.Vaults.add(it); it.start() }
         // What didn't happen (a chooser that won't open) is said on the sheet, and stays until put away.
         p.problem = { m.fail(it) }
         return m
@@ -130,8 +136,13 @@ object FillOpen {
 
     fun detach(activity: androidx.activity.ComponentActivity) { if (platform?.activity === activity) platform?.activity = null }
 
-    /** A vault that is open right now and may be offered from: the fill prompt's own, else eusafe's own screen's. Main thread. */
-    fun open(): com.eumeter.keys.ui.LockModel? = model?.takeIf { it.isOpen } ?: com.eumeter.keys.Held.open()
+    /**
+     * A vault that is open right now and may be offered from: the fill prompt's own, else eusafe's own screen's. Main thread.
+     * ASKED OF THE CLOCK, NOT OF THE TIMER ([LockModel.stillOpen]; 2026-12-24, docs/EUSAFE.md §14.41): a sleeping
+     * phone runs no timers, so the half minute could still be "running" hours later, and whoever woke the phone had
+     * the rest of it in any login box.
+     */
+    fun open(): com.eumeter.keys.ui.LockModel? = model?.takeIf { it.stillOpen() } ?: com.eumeter.keys.Held.open()
 
     /** eusafe's own screen came up: what was opened for filling is locked. */
     fun close() { model?.takeIf { it.isOpen }?.lock() }
@@ -143,7 +154,13 @@ object SaveStash {
     /** A card or an address typed into a form, by field name ([Forms]); a card's security code among them until the person says whether to keep it. */
     class Typed(val kind: String, val values: Map<String, String>)
 
-    class Pending(val webDomain: String?, val packageName: String, val user: String, val password: String, val typed: Typed? = null) {
+    /**
+     * [place]: an app's own screen, as the app's id with its signer ([AppSites.place]; null for a page, and where
+     * Android does not say who signed the app). [unproven], [named], [claimed]: as [Form]'s; then nothing is saved
+     * for the app, and the site's address is the person's to confirm.
+     */
+    class Pending(val webDomain: String?, val packageName: String, val user: String, val password: String, val typed: Typed? = null,
+        val place: String? = null, val label: String? = null, val unproven: Boolean = false, val named: Boolean = false, val claimed: String? = null) {
         val at = System.currentTimeMillis()
     }
 

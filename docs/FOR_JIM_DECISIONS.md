@@ -183,7 +183,9 @@ switch yourself, which is never overridden. One new question since, 6 below. As 
    time, and by "Lock now" in home's gear menu; it has no notification and no quick-settings tile. Do you want a
    quick-settings tile "Lock eusafe" (it shows locked or unlocked and a tap locks; unlocking stays in the app,
    with the fingerprint)? It adds no permission and no notification. I recommend yes, as a small next piece;
-   nothing was built on the phone today.
+   nothing was built on the phone today. Built on 24 December after your yes: the tile "Lock eusafe" is in the
+   phone's quick-settings list to drag in. It says Unlocked or Locked, a tap locks, and a tap while locked opens
+   eusafe at its lock (docs/EUSAFE.md §14.42).
 4. Built since, by your word that what needs you must come to the front: eubrowser, ssh and the terminal command,
    finding eusafe locked, bring the small unlock box, and each question (allow a browser, a passkey, an SSH key,
    a secret for a command, a fill that asks) comes in a small window of its own over what you were in, with the
@@ -256,8 +258,11 @@ As they were asked:
 5. Passkeys in a page's own autofill list (the kind that appears in the username field) are not eusafe's yet:
    the site's "sign in with a passkey" button is. Build it next? I recommend yes, after the phone.
 
-**B21. Filling on the phone** (23 December, rebuilt after it failed on your phone; docs/EUSAFE.md §14.39; say
-"fine" or name the number):
+**B21. Filling on the phone** (23 December, rebuilt after it failed on your phone; docs/EUSAFE.md §14.39).
+**1 to 6 answered 24 December: "all recs good".** 1: as built, off only while eusafe is the phone's autofill
+service. 2: yes, Firefox's own cards and addresses in eubrowser go off the same way; to be built. 3: yes, eusafe
+may see which apps can be opened. 4: yes, 30 seconds. 5: yes, and built (below). 6: nothing to decide. 7 to 10
+came after that answer and are still yours to correct. As they were asked:
 1. eubrowser's own passwords (Firefox's) are off on the phone only while eusafe is the phone's autofill service,
    and a switch on eubrowser's Passwords page turns them either way for good. You said they should be off "when
    eusafe for passwords is set up", so that is what is built. Should they be off for everybody always, also for
@@ -273,12 +278,42 @@ As they were asked:
 4. An unlock made for a fill keeps eusafe open for filling for 30 seconds after the prompt has gone (the same
    half minute as leaving eusafe's own screen), so the password page after a user name page asks nothing more.
    1Password keeps it for minutes. Should it be longer, or follow "Lock by itself after"? I recommend 30 seconds.
-5. A login that an older build remembered for an app holds the app's id only, without who signed it. It still
-   counts for that app. Should those be asked about once more, so that each is rebound to the app's signer? I
-   recommend yes at the next fill in that app; not built.
+5. Built on 24 December, as recommended: a login saved for an app's id alone, without who signed the app, no
+   longer counts for that app by itself. At the next fill there it is shown as a suggestion with the reason, and
+   "Fill and remember this app" keeps it with the app's signer from then on. Say if you would rather it stayed
+   as it was.
 6. On your Samsung, Samsung Pass may show beside eusafe. To take it out: Settings, General management, Passwords,
    passkeys and autofill: choose eusafe as the preferred service and switch Samsung Pass off under additional
    services. Tell me if anything of Samsung's still shows in a login box after that.
+
+7. A second hostile reading of the phone's filling found real holes (docs/EUSAFE.md §14.41); they are closed.
+   Two of the fixes change what you see, so they are yours to correct. First: eusafe now locks when the phone's
+   screen goes off, its own screen too. Until now, screen off and on again within half a minute left it open. Is
+   that right for you, or should eusafe's own screen keep its half minute across a screen that went off? I
+   recommend as built: nobody reads a screen that is off, and the finger opens it again.
+8. Second: the unlock and fill prompts now take no tap while another app draws anything over the screen (a chat
+   bubble, a floating button, a screen filter), and say so. That closes a real trick, covering eusafe's warning
+   and leaving its button bare. I could not try it on One UI: if something of Samsung's own (an edge panel's
+   handle) counts as another app there, the prompt will say "Another app is drawing over the screen" until that is
+   closed. Tell me if you see that line with nothing of yours open. The stronger way, hiding other apps' windows
+   while a screen of eusafe is up, needs an Android permission (granted at install, never asked of you, gives
+   eusafe sight of nothing). Answered 24 December ("all recs good, yes to … the permission") and built the same
+   day: eusafe now holds that permission, and on Android 12 and later nothing of another app is drawn
+   over eusafe at all (docs/EUSAFE.md §14.42).
+9. Samsung Internet on your phone is now believed as a browser because it came with the phone (nobody can install
+   another app under the id of one the phone came with), so eusafe matches page by page there as in Chrome. A
+   browser installed later that is neither Chrome nor Firefox nor eubrowser (Brave, Edge, Vivaldi, DuckDuckGo)
+   stays "eusafe cannot check which page asks": every fill there is asked about and a saved login asks you to
+   check the site's address. To believe those too, eusafe needs their signing certificates, which Google
+   publishes in one list. Reading that list once means this computer contacts gstatic.com once (not the phone,
+   not eusafe). Should I fetch it and add the browsers you name? I recommend yes for the ones you use, and no
+   guessing otherwise. Which do you use on the phone besides eubrowser?
+10. Passkeys on the phone now follow the computer's rules (docs/EUSAFE.md §14.42): the check is asked where a
+   site requires or prefers it, no passkey is made without it, and "Sign in without the check" is only for a
+   passkey made unchecked before. On the computer a proof counts for two minutes (your yes to B20.4). On the
+   phone I built one minute: the proof there is your finger, so it need not be stretched, and a minute is how
+   long the phone keeps eusafe open while you pick the passkey in Android's list, so you are not asked twice in
+   a row. Shorter would ask twice at every sign-in; longer serves nothing. Is one minute right? I recommend yes.
 
 B15 (sharing) and B17 (the fresh reader's attack) asked nothing more: they are in [the updates](FOR_JIM_UPDATES.md).
 

@@ -193,7 +193,12 @@ object FormRules {
  *    with its scheme, and which boxes ask for a new password is judged among its boxes alone;
  *  - where that place is a frame of ANOTHER site than the page around it (by the Public Suffix List eusafe
  *    carries), the sheet is told so ([Picked.inside]) and asks before any fill;
- *  - an app that is not a browser eusafe knows is one place whatever it claims.
+ *  - an app that is not a browser eusafe knows is never believed about a page, and until 2026-12-24 it was "one
+ *    place whatever it claims": every box of the screen, matched by the app's id. So a page shown INSIDE an app (a
+ *    link opened in a mail or chat app's own web view) got the app's own login, and a browser eusafe does not know
+ *    was one place for every site (docs/EUSAFE.md §14.41). Now its boxes are told apart by page and frame all the
+ *    same, and the page it names is handed on as a CLAIM ([Picked.claimed]): such a screen never gets a line that
+ *    fills, is never matched by the app's id, and the sheet names the claimed page before anything goes in.
  */
 object LoginRules {
     /**
@@ -204,10 +209,11 @@ object LoginRules {
     class Box(val role: Classifier.Role?, val origin: String?, val top: String?, val focused: Boolean, val pw: Classifier.Pw = Classifier.Pw(null, ""), val other: Boolean = false)
 
     /** Positions in the list given to [pick]. [site]: the page or frame the boxes are of; [inside]: the host of the page around it, when that is another site. */
-    class Picked(val usernames: List<Int>, val passwords: List<Int>, val fresh: List<Int>, val site: String?, val inside: String?)
+    /** [claimed]: the same from an app that is no browser eusafe believes: what it SAYS, never matched as if it were so. */
+    class Picked(val usernames: List<Int>, val passwords: List<Int>, val fresh: List<Int>, val site: String?, val inside: String?, val claimed: String? = null)
 
     fun pick(boxes: List<Box>, browser: Boolean): Picked {
-        fun place(i: Int) = if (browser) boxes[i].origin else null
+        fun place(i: Int) = boxes[i].origin
         val focus = boxes.indices.firstOrNull { boxes[it].focused }
         val places = boxes.indices.filter { boxes[it].role != null }.map(::place).distinct()
         val at: String? = when {
@@ -221,8 +227,8 @@ object LoginRules {
         var usernames = here.filter { boxes[it].role == Classifier.Role.USERNAME }
         // A password box with no recognised username: the text box just before it, in the same place, is the username.
         if (usernames.isEmpty() && pws.isNotEmpty()) here.lastOrNull { it < pws.first() && boxes[it].role == null && !boxes[it].other }?.let { usernames = listOf(it) }
-        val top = if (browser) here.firstNotNullOfOrNull { boxes[it].top } else null
-        return Picked(usernames, pws, fresh, at, around(at, top))
+        val top = here.firstNotNullOfOrNull { boxes[it].top }
+        return Picked(usernames, pws, fresh, if (browser) at else null, around(at, top), if (browser) null else at)
     }
 
     /** The host of the page [top] around the frame [at], when that is another site; null when it is the same one, or there is none. */
@@ -283,7 +289,7 @@ object ScreenRules {
         val none = FormRules.Picked(emptyList(), emptyList())
         return when {
             login.passwords.isEmpty() -> Picked(login, forms, names)
-            inCard -> Picked(LoginRules.Picked(emptyList(), emptyList(), emptyList(), login.site, login.inside), FormRules.Picked(emptyList(), forms.card, forms.place, forms.inside), names)
+            inCard -> Picked(LoginRules.Picked(emptyList(), emptyList(), emptyList(), login.site, login.inside, login.claimed), FormRules.Picked(emptyList(), forms.card, forms.place, forms.inside), names)
             else -> Picked(login, none, names)
         }
     }
@@ -306,8 +312,16 @@ class Form(
     val card: List<FormBox> = emptyList(),
     /** The login boxes are in a frame of [webDomain] that sits in a page of ANOTHER site: that page's host ([LoginRules.Picked.inside]). */
     val inside: String? = null,
-    /** The app is a browser by its name, but not one eusafe knows by its signing certificate ([Browsers]): the page it names is not believed. */
+    /**
+     * The app is not a browser eusafe believes ([Browsers]) and yet shows a page, or is a browser by its name: the page
+     * it names is not believed, and the app's id says nothing about which site asks. No line that fills, no match by
+     * the app's id, nothing saved or remembered under it ([Unproven]).
+     */
     val unproven: Boolean = false,
+    /** What such an app says the page or frame of the login boxes is (scheme and host); null where it names none. Shown as its claim. */
+    val claimed: String? = null,
+    /** A browser by its name alone ([Browsers.named]), not believed. */
+    val named: Boolean = false,
     /** The identity's and card's boxes are of THIS page or frame, as the app says it (scheme and host), and the page around it is [formInside]'s when that is another site. Believed only where [webDomain] is. */
     val formPlace: String? = null,
     val formInside: String? = null,
@@ -351,13 +365,15 @@ object FormParser {
         }
         // Which boxes, of which page or frame, for which site: [ScreenRules] (one place, never every frame's boxes together).
         // A page's address is believed only from a browser: any app can CLAIM a web domain in its view tree, and a
-        // bank's login must never be offered to an app pretending to be the bank's page. Others are matched by their app id.
+        // bank's login must never be offered to an app pretending to be the bank's page. An app's OWN screen (no page
+        // named around the box the person is in) is matched by the app and who signed it; an app that shows a page is
+        // neither: [Form.unproven].
         val p = ScreenRules.pick(found.map { it.raw }, browser, named)
         val fresh = p.login.fresh.map { found[it] }
         fun boxes(at: List<Int>) = at.map { i -> FormBox(found[i].id, p.names[i]!!, found[i].max, !found[i].raw.text, found[i].lines) }
         return Form(p.login.usernames.map { found[it].id }, p.login.passwords.map { found[it].id }, if (browser) p.login.site else null, pkg,
             fresh.map { it.id }, fresh.firstOrNull()?.rules ?: com.eumeter.keys.core.SiteRules(), boxes(p.forms.identity), boxes(p.forms.card),
-            inside = if (browser) p.login.inside else null, unproven = !browser && named, formPlace = p.forms.place, formInside = p.forms.inside,
+            inside = p.login.inside, unproven = !browser && (named || p.login.claimed != null), claimed = p.login.claimed, named = !browser && named, formPlace = p.forms.place, formInside = p.forms.inside,
             inView = found.indices.filter { found[it].raw.seen && p.names[it] != null }.associate { found[it].id to p.names[it]!! }, focused = found.any { it.raw.focused })
     }
 
@@ -433,7 +449,12 @@ object FormParser {
  */
 object Browsers {
     /** Whether [pkg], signed with [cert] (hex SHA-256; null: Android did not say), is a browser of [list] or the family's own, signed as eusafe is ([own]). */
-    fun believed(list: List<com.eumeter.keys.core.PasskeyCallers.Browser>, own: String?, pkg: String, cert: String?): Boolean {
+    fun believed(list: List<com.eumeter.keys.core.PasskeyCallers.Browser>, own: String?, pkg: String, cert: String?, system: Boolean = false): Boolean {
+        // A BROWSER THAT CAME WITH THE PHONE (2026-12-24, docs/EUSAFE.md §14.41): an app of a browser's name that is part of
+        // the phone's own system image is that browser. Nobody can install another app under the id of one the phone
+        // came with (Android takes an update to it only from the same signer), so here the name is proof, with no
+        // certificate to carry: eusafe has none for Samsung Internet that it could check, and guesses none.
+        if (system && named(pkg) && pkg != com.eumeter.keys.core.PasskeyCallers.FAMILY_BROWSER) return true
         val c = com.eumeter.keys.core.PasskeyCallers.hex(cert ?: return false) ?: return false
         // (the family's browser is never taken from the list: it is the app of that name signed with eusafe's own certificate)
         if (pkg == com.eumeter.keys.core.PasskeyCallers.FAMILY_BROWSER) return own != null && com.eumeter.keys.core.PasskeyCallers.hex(own) == c
@@ -448,7 +469,8 @@ object Browsers {
                 ?.apkContentsSigners?.singleOrNull()?.let { s -> java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) } }
         }.getOrNull()
         val list = com.eumeter.keys.core.PasskeyCallers.browsers(runCatching { context.assets.open("passkey_browsers.json").bufferedReader().use { it.readText() } }.getOrDefault("{}"))
-        return believed(list, cert(context.packageName), pkg, cert(pkg))
+        val system = runCatching { pm.getApplicationInfo(pkg, 0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 }.getOrDefault(false)
+        return believed(list, cert(context.packageName), pkg, cert(pkg), system)
     }
 
     /** A browser by its name alone: for the words only, never for trust. */

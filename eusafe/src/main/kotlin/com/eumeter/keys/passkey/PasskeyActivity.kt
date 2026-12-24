@@ -16,6 +16,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -80,12 +81,26 @@ import java.security.MessageDigest
  * eusafe's own rule; any other app is an app, and what the site's server is told is that app's own certificate,
  * written into the signed client data by eusafe. "User verified" is said because eusafe itself has just checked the
  * person, and only then ([LockModel.provedWithin]).
+ *
+ * THE CHECK OF THE PERSON, BY THE COMPUTER'S RULES (2026-12-24, docs/EUSAFE.md §14.37 and §14.42; the rule itself is
+ * eusafe-core's [Passkeys.uvNeed], one for both). Until this date the phone read only "required": at a site that
+ * prefers the check (most do, and nothing said means that too) a passkey was made and signed "not checked" whenever
+ * the unlock was no longer fresh, without a word. Now, where the site requires or prefers the check and eusafe has
+ * not checked the person within [Passkeys.UV_FRESH_PHONE_MS], eusafe locks and asks for the unlock again: that
+ * unlock IS the proof. Without it nothing is made, and nothing is signed, but for one way round, by the person's own
+ * choice in this sheet: a sign-in where the site only prefers the check and the passkey was made unchecked.
  */
 @RequiresApi(34)
 class PasskeyActivity : ComponentActivity() {
     private var scope: CoroutineScope = MainScope()
     private lateinit var model: LockModel
     private var handedOn = false
+    /** The person chose "Sign in without the check" here, for this one sign-in. */
+    private var without by mutableStateOf(false)
+    /** "Make the passkey" was pressed and the proof was asked for: the making goes on by itself once it is given. */
+    private var makeAfterProof by mutableStateOf(false)
+    /** How many times the proof was asked for in this sheet: an unlock that would not count as one must not turn in a ring. */
+    private var proofsAsked = 0
 
     /** Who asks, settled: [origin] is what the signed client data says; [web] the page, for a browser; [hash] a browser's own client data hash. */
     private class Asker(val pkg: String, val cert: String, val label: String, val origin: String, val web: Passkeys.Origin?, val hash: ByteArray?)
@@ -99,8 +114,10 @@ class PasskeyActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        com.eumeter.keys.Obscured.hide(this)
         com.eumeter.look.euBarsAtStart(this)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
+        com.eumeter.keys.ScreenOff.watch(applicationContext)
         val held = if (intent.action == ACTION_GET) PasskeyHold.take() else null
         if (held != null) { scope.cancel(); scope = held.scope; model = held.model }
         else {
@@ -108,6 +125,7 @@ class PasskeyActivity : ComponentActivity() {
             model = LockModel(platform, scope, clock = SystemClock::elapsedRealtime, offersQuick = false).also { it.start() }
             platform.problem = { model.fail(it) }
         }
+        com.eumeter.keys.Vaults.add(model)
         val errand = runCatching { read() }.getOrElse { Errand.Refused("eusafe could not read what was asked.") }
         com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         setContent {
@@ -142,6 +160,11 @@ class PasskeyActivity : ComponentActivity() {
         }
     }
 
+    // A PROMPT NOBODY CAN DRAW OVER (2026-12-24, docs/EUSAFE.md §14.41): a tap that came through another app's window, or
+    // while one lies anywhere over this prompt, is not taken ([com.eumeter.keys.Obscured]). Until this date nothing here looked.
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean =
+        if (com.eumeter.keys.Obscured.drop(this, ev, prompt = true)) true else super.dispatchTouchEvent(ev)
+
     override fun onDestroy() {
         if (!handedOn) { model.closeNow(); scope.cancel() }
         super.onDestroy()
@@ -174,6 +197,8 @@ class PasskeyActivity : ComponentActivity() {
                 val call = req.callingRequest as? CreatePublicKeyCredentialRequest ?: return Errand.Refused("This is not a request for a passkey.")
                 val create = PasskeyWire.readCreate(call.requestJson) ?: return Errand.Refused("eusafe could not read the request for a passkey.")
                 if (Passkeys.OFFERED.none { it in create.algs }) return Errand.Refused("This site asks for a kind of passkey eusafe does not make.")
+                // (a promise eusafe could not keep is not made: a required large blob, an enforced protection level; as on the computer)
+                if (create.asked.cannot) return Errand.Refused("This site requires something of a passkey that eusafe does not do. Nothing was made.")
                 return when (val a = asker(req.callingAppInfo, create.rpId, call.clientDataHash)) { is String -> Errand.Refused(a); else -> Errand.Making(create, a as Asker) }
             }
         }
@@ -252,6 +277,23 @@ class PasskeyActivity : ComponentActivity() {
         val h = remember(model.vault) { held(e) }
         if (h == null) { Page("eusafe", onBack = { cancel(e) }) { Hint("That passkey is no longer in eusafe."); FilledTonalButton(onClick = { cancel(e) }) { Label("Close") } }; return }
         val a = e.asker
+        // THE CHECK FIRST (the rule: eusafe-core Passkeys.uvNeed). The proof is the unlock, asked for again.
+        when (Passkeys.uvNeed(e.get.uv, model.provedWithin(Passkeys.UV_FRESH_PHONE_MS), h.passkey.madeVerified)) {
+            Passkeys.UvNeed.NONE -> {}
+            Passkeys.UvNeed.PROOF -> { LaunchedEffect(Unit) { prove(e, "${e.get.rpId} asks eusafe to check it is you. Unlock again to sign in.") }; return }
+            Passkeys.UvNeed.PROOF_OR_WITHOUT -> if (!without) {
+                Page("Sign in to ${e.get.rpId}?", onBack = { cancel(e) }) {
+                    Hint("${e.get.rpId} would like eusafe to check it is you before it signs in" + (h.passkey.account.takeIf { it.isNotBlank() }?.let { " as $it" } ?: "") + ".")
+                    FilledTonalButton(onClick = { prove(e, "Unlock again to sign in to ${e.get.rpId}.") }, modifier = Modifier.fillMaxWidth()) { Label("Check it is me") }
+                    Hint("This passkey was made without that check, so the site may take it without one. It will then ask for your password as well.")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { without = true }) { Label("Sign in without the check") }
+                        TextButton(onClick = { cancel(e) }) { Label("Not now") }
+                    }
+                }
+                return
+            }
+        }
         if (a.web != null || h.passkey.allows(a.pkg, a.cert)) { LaunchedEffect(Unit) { sign(e, h.passkey, h.entry.uid, allowApp = false) }; return }
         Page("Sign in to ${e.get.rpId}?", onBack = { cancel(e) }) {
             Hint("The app \"${a.label}\" (${a.pkg}) asks to sign in to ${e.get.rpId} as ${h.passkey.account.ifBlank { "you" }} with the passkey eusafe keeps.")
@@ -266,10 +308,12 @@ class PasskeyActivity : ComponentActivity() {
 
     private fun sign(e: Errand.Signing, p: Passkey, uid: String, allowApp: Boolean) {
         val a = e.asker
-        val uv = model.provedWithin(Passkeys.UV_FRESH_MS)
+        // (the bit is the truth and from one place; the rule is asked again here, at the signing itself: the minute may have run out on the page before)
+        val uv = model.provedWithin(Passkeys.UV_FRESH_PHONE_MS)
+        if (!Passkeys.uvMay(e.get.uv, uv, p.madeVerified, without)) { prove(e, "${e.get.rpId} asks eusafe to check it is you. Unlock again to sign in."); return }
         val client = Passkeys.clientData(Passkeys.TYPE_GET, e.get.challenge, a.origin, androidPackage = if (a.web == null) a.pkg else null)
         val signed = Passkeys.sign(p, a.hash ?: Passkeys.sha256(client), uv, model.keptInAFolder)
-        if (signed == null || (e.get.uvRequired && !uv)) { cancel(e); return }
+        if (signed == null) { cancel(e); return }
         // "last used", and the app the person has just allowed, are written first (this sheet closing locks the vault); a vault
         // that cannot be written (a newer eusafe's) still signs
         model.change(then = {
@@ -282,6 +326,8 @@ class PasskeyActivity : ComponentActivity() {
         val c = e.create; val a = e.asker
         val home = remember(model.vault) { model.openState()?.let { Passkeys.home(it, c.rpId, c.userName) } }
         var working by remember { mutableStateOf(false) }
+        // (the yes was given before the proof was asked for: with the proof, the making goes on)
+        if (makeAfterProof && !working && model.provedWithin(Passkeys.UV_FRESH_PHONE_MS)) LaunchedEffect(Unit) { makeAfterProof = false; working = true; make(e) }
         Page("Make a passkey for ${c.rpId}?", onBack = { cancel(e) }) {
             Hint((if (a.web != null) "${a.label} asks eusafe" else "The app \"${a.label}\" (${a.pkg}) asks eusafe") + " to make a passkey" +
                 (c.userName.ifBlank { c.displayName }.takeIf { it.isNotBlank() }?.let { " for $it" } ?: "") + " at ${c.rpId}. From then on you sign in there with eusafe instead of typing a password.")
@@ -297,8 +343,10 @@ class PasskeyActivity : ComponentActivity() {
 
     private fun make(e: Errand.Making) {
         val c = e.create; val a = e.asker
-        val uv = model.provedWithin(Passkeys.UV_FRESH_MS)
-        if (c.uvRequired && !uv) { cancel(e); return }
+        // A MAKING WITHOUT THE PROOF MAKES NOTHING: where the site requires or prefers the check and the unlock is no
+        // longer fresh, the unlock is asked for again; leaving that makes nothing, and the site is told "cancelled".
+        val uv = model.provedWithin(Passkeys.UV_FRESH_PHONE_MS)
+        if (!Passkeys.uvMay(c.uv, uv, null, without = false)) { makeAfterProof = true; prove(e, "${c.rpId} asks eusafe to check it is you. Unlock again to make the passkey."); return }
         var made: Passkeys.Made? = null
         var there = false
         model.change(then = {
@@ -308,7 +356,7 @@ class PasskeyActivity : ComponentActivity() {
                 else CreateCredentialCancellationException())
             else {
                 val client = Passkeys.clientData(Passkeys.TYPE_CREATE, c.challenge, a.origin, androidPackage = if (a.web == null) a.pkg else null)
-                PendingIntentHandler.setCreateCredentialResponse(i, CreatePublicKeyCredentialResponse(PasskeyWire.registration(m, client)))
+                PendingIntentHandler.setCreateCredentialResponse(i, CreatePublicKeyCredentialResponse(PasskeyWire.registration(m, client, c.asked)))
             }
             done(i)
         }) { s ->
@@ -321,7 +369,18 @@ class PasskeyActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * The proof asked for: eusafe locks, saying why, and its own unlock (finger, PIN, passphrase) is the proof. After
+     * it this sheet is where it was. Asked for more than [MAX_PROOFS] times here, the request is given up: an
+     * unlock that would not count as a proof must not turn in a ring.
+     */
+    private fun prove(e: Errand, why: String) {
+        if (++proofsAsked > MAX_PROOFS) { cancel(e); return }
+        model.lock(why)
+    }
+
     companion object {
+        const val MAX_PROOFS = 3
         const val ACTION_LIST = "com.eumeter.keys.passkey.LIST"
         const val ACTION_GET = "com.eumeter.keys.passkey.GET"
         const val ACTION_CREATE = "com.eumeter.keys.passkey.CREATE"
@@ -355,6 +414,9 @@ internal object PasskeyHold {
         if (SystemClock.elapsedRealtime() - h.at > HOLD_MS || h.model.openState() == null) { close(h); return null }
         return h
     }
+
+    /** The phone's screen went off: the held vault is nobody's any more. */
+    fun screenOff() = main.post { drop() }
 
     private fun drop() { held?.let(::close); held = null }
     private fun close(h: Held) { runCatching { h.model.closeNow() }; runCatching { h.scope.cancel() } }

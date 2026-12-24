@@ -182,6 +182,36 @@ class DoorTest {
         assertEquals(LockModel.Screen.Open, m.screen)
     }
 
+    /**
+     * docs/EUSAFE.md §14.41, 3: a phone asleep runs no timers. A vault left open with its half minute running was
+     * still "open" hours later, for a fill in whatever app woke the phone. Whoever is served from an open vault
+     * without bringing its window back asks [LockModel.stillOpen], which asks the clock.
+     */
+    @Test fun aVaultOutOfSightIsAskedOfTheClockAndNotOfATimerThatNeverRan() {
+        val gate = Gate()
+        val now = AtomicLong(1_000_000)
+        val m = opened(home("asleep"), now::get, scope = scope(gate))
+        assertTrue("in sight: open, whatever the clock", m.stillOpen())
+        gate.settle(); gate.held = true                    // from here no timer of the model gets a turn: the phone sleeps
+        m.hidden()
+        now.addAndGet(5_000)
+        assertTrue("five seconds out of sight: within the grace", m.stillOpen())
+        now.addAndGet(3 * 3_600_000L)                      // three hours asleep
+        assertTrue("what the old question answered: the timer has not run, so it still reads as open", m.isOpen)
+        assertFalse("asked of the clock, it is not", m.stillOpen())
+        assertEquals("and it is locked by the asking, not later", LockModel.Screen.Locked, m.screen)
+        assertFalse(m.stillOpen())
+        gate.release()
+        waitFor("keys gone") { m.openState() == null }
+        // exactly the grace is still within it (as coming back at that moment is); a clock that went back is not
+        m.shown(); assertTrue(tryPass(m, PASS))
+        m.hidden(); now.addAndGet(LockModel.HIDDEN_GRACE_MS); assertTrue(m.stillOpen())
+        now.addAndGet(-LockModel.HIDDEN_GRACE_MS - 1_000); assertFalse(m.stillOpen())
+        // asking starts nothing over: only coming back into sight ends an absence
+        m.shown(); assertTrue(tryPass(m, PASS))
+        m.hidden(); now.addAndGet(20_000); assertTrue(m.stillOpen()); now.addAndGet(20_000); assertFalse(m.stillOpen())
+    }
+
     // ── the whole computer's use (docs/EUSAFE.md §14.16) ─────────────────────────────────────────────
 
     @Test fun theComputersOwnUseKeepsItOpenAndItSaysWhyItLocks() {
