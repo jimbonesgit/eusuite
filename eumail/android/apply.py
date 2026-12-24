@@ -819,7 +819,7 @@ def main(src):
     #      PATCH, one line: an account's unread figure also leaves out a folder that is spam by its NAME (upstream
     #      leaves out only the folders the account's settings name). LAYER-ONLY: the rules (plain Kotlin, tests/
     #      aside_test.sh), the colours a new account takes and the list its settings offer (`account_colors`, the
-    #      theme library's, overridden by name from the app module), and the one-time move of an amber-like colour
+    #      theme library's, overridden by name from the app module), and the move, once per account, of an amber-like colour
     #      (called from EumailDeleteSnackbar.attach, a layer file).
     overlay("mail/common/src/main/java/com/fsck/k9/mail/EumailAsideCore.kt", source=os.path.join(layer, "kotlin", "EumailAsideCore.kt"))
     overlay("mail/common/src/main/java/com/fsck/k9/mail/EumailAccountColours.kt", source=os.path.join(layer, "kotlin", "EumailAccountColours.kt"))

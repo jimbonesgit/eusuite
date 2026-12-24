@@ -2288,7 +2288,8 @@ Outbox's icon in Local Folders is the quiet tone too (`--folder-color-outbox`).
 - **Colour.** Upstream's sixteen account colours began with amber, orange, deep orange and red, and a new account
   took a least-used one at random. `account_colors` is now the family's eight (`EumailAccountColours.PALETTE`, one
   middle tone each because the phone keeps one number per account: 3 : 1 or more on both grounds), for new accounts
-  and for the list offered in an account's settings. **An install that already has accounts:** once, an account
+  and for the list offered in an account's settings. **An account that is already there, or is brought in later
+  from a settings file:** once for that account (§24.8), an account
   wearing exactly one of upstream's three amber-like colours (`#FFB300`, `#FB8C00`, `#F4511E`) takes the least used
   of the eight; every other colour stays. A person who picked one of those three by hand cannot be told from one who
   was given it, so that one moves too, this once; what is picked afterwards is never touched.
@@ -2314,8 +2315,8 @@ Outbox's icon in Local Folders is the quiet tone too (`--folder-color-outbox`).
   the Unified Account 4.
 
 **Not tried:** Jim's own eumail, accounts or screen (headless only, made-up accounts); a real Gmail account (§24.7's
-is Gmail-shaped, on a stand-in that is not Gmail); a real phone; on the emulator, a second start (that the move
-happens only once), a colour chosen after the move, the notification's figure, the widget.
+is Gmail-shaped, on a stand-in that is not Gmail); a real phone; on the emulator, a colour chosen after the move,
+the notification's figure, the widget (a second start is in §24.8).
 
 ### 24.7 A first-time person's walk with five accounts (`tests/home_walk_test.py`)
 
@@ -2382,5 +2383,14 @@ drawn #46617B on the dark ground). What was chosen is never rewritten: the accou
 - **Tested:** `home_rules_test.mjs` (92 checks) and `aside_test.sh` (28) hold the same nine colours to the same drawn
   values; `home_test.py` chooses #123456 on a copy of the engine: the icon and the bar are the lighter colour,
   Thunderbird still holds #123456, a colour that can be seen (#4A90D9) is drawn untouched, reset gives the given one.
+- **Seen on the emulator** (2026/12/24, the same made-up accounts and stand-in server as §24.6): Lantern workshop's
+  #123456 is a slate blue that can be seen, in the drawer's ring and on the chip of each of its mails in the Unified
+  Inbox; Orchard's teal is untouched. Stopped and started again, nothing moves a second time.
+- **Found there and mended: the move was once per install, so an account brought in LATER wearing upstream's orange
+  stayed orange.** A third account imported from Settings in #FB8C00 kept it, restart or not. The move is now once
+  per ACCOUNT (the accounts already looked at are kept by their ids, `colours-seen`), and it is looked at each time
+  the mail screen comes forward and not only when it is made. Seen: back from Settings after the import, with no
+  restart, the third account wears the second of the eight (#4A7DD6) and the other two are as they were.
 - **Not done:** upstream's newer mail list (Compose, behind its own switch) and the colour Android itself puts on a
-  notification still take the colour as chosen.
+  notification still take the colour as chosen. **Not tried:** a real phone; the light theme on the phone; an
+  account whose amber-like colour was picked again by hand after its move (the settings' list no longer offers one).
