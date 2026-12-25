@@ -167,7 +167,8 @@ class LeftoversTest {
         assertFalse("the list is closed and the page is shown", has("Find its place"))
         // and from the PDF's own list, a row that stands nowhere offers the same
         store.write(Annotation(uid = "k2", book = id, kind = Kind.HIGHLIGHT, anchor = null, placement = Placement.UNPLACED, quote = "Preface", colour = "yellow", source = "kindle-clippings")); pump(30)
-        // (a click lets go of the highlight just placed; another shows the bar)
+        // (the highlight just placed has its own bar on its page, at the foot: Escape lets go of it; then a click shows the bar)
+        assertTrue("the highlight just placed has its bar", has("Remove")); key(Key.Escape); pump(20)
         var tries = 0; while (!has("Highlights") && tries++ < 4) click(w / 2f, h * 0.92f)
         until("the bar") { has("Highlights") }
         press("Highlights"); until("its list, with the one that has no place") { has("Not found on this PDF's pages") && has("Find its place") }

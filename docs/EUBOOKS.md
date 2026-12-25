@@ -304,6 +304,27 @@ The old switch (`printed.<book>`) is no longer read.
   The shelf's "Making N books ready" no longer counts PDFs: they open at once. Their flowing text is still made
   quietly behind the shelf, because the shelf's title, authors and cover and the placing of Kindle highlights are read
   from it; making it only when "Read as flowing text" is first asked for was not sound without moving those (`PdfWalkTest`).
+- **After the second hostile walk (2026-12-24, the findings marked P)**, each built on the one piece any book uses, none
+  written twice: a removed highlight says "Highlight removed" with Undo for nine seconds, on the page and in the list
+  (5); the sides of the page are `zoneBack` and `ZONE_NEXT` of Reader.kt and are handed to the page turner, so a
+  mouse's click there turns at once and two quick ones turn two pages (7; the next page's side was a fifth of the
+  width in a PDF and two fifths in a book); a note typed is kept by Escape, Back or a press beside its box, which say
+  "Note kept.", and only Cancel lets it go, and a highlight made to carry a note is made when the note is kept, not
+  before (3); words chosen over highlights become one with them (core `Highlights.join`, asked with the highlights as
+  they lie on the page, wherever they were made), and Remove takes exact twins from before with it (13); the Go to
+  box and the note's box keep what is typed before they have the keys (`typedAtOnce`, 17); while "Back to p." is on
+  the page Escape and Back take it, it goes with the first page turned or after eight seconds, the place stays at the
+  head of Contents ("Where you were: p. 12") until used, and a page still turning is turned before a jump, so Home
+  straight after a turn offers the page turned to (4). Two more of the same sweep: the list of highlights reads where
+  each one lies while the sheet is composed and hands the list plain values (a worker's finds since were not seen
+  inside the list), and nothing a worker finds is written by the worker; the page asks for the keys until it is seen
+  to have them. Look up hands its word over through `handOver` alone, which asks first (1); the bar stays while the way
+  back or an Undo stands over it; the places found are a press away ("Place 3 of 41", F3 and Shift+F3, Find opens where
+  it was left, 18), and a page turned puts them away; a jump inside the pages already shown offers no way back; while
+  "This is the last page" stands for its moment in the chip's place, Escape still goes back (a book too); a highlight
+  pressed in the list has its bar on its page (the page's change had closed it). Every sheet of a book or a PDF
+  (`ListSheet`) answers the list keys and shows a scrollbar on a computer. The PDF library is no longer told "from page 0" (it warned at every PDF opened). (`PdfWalkTwoTest`,
+  `PdfPagesTest.thePdfLibraryIsAskedForAPageAsItExpects`.)
 - **An EPUB with fixed pages** (`rendition:layout` pre-paginated): shown as pages when each page is one picture (comics);
   otherwise its words and pictures are shown in order and a line says so (`FixedPagesNote`). CBZ, CB7, CBT: pages as
   pictures, as before. CBR and DjVu are not opened and say so.

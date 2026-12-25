@@ -797,7 +797,8 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             // (in a book read from the right the chip is its mirror: its words at the right, its cross at the left)
             val wayBack = cameFrom?.takeIf { backOffered && active == null && selection == null && removed.isEmpty() && limit == null }
             // while it is offered, Back (Escape) is the way back and not the way out of the book
-            host.Back(wayBack != null && jumped) { wayBack?.let { (c, o) -> jump(c, o, keep = false) } }
+            // (also while another chip stands in its place for a moment; words chosen, or a highlight's bar, are let go of first)
+            host.Back(backOffered && cameFrom != null && jumped && active == null && selection == null) { cameFrom?.let { (c, o) -> jump(c, o, keep = false) } }
             wayBack?.let { (c, o) ->
                 androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else LocalLayoutDirection.current) {
                 com.eumeter.look.EuChip(ob.percent(c, o).let { if (it > 0) "Back to $it%" else "Back to the beginning" }, onDismiss = { backOffered = false }, onText = { jump(c, o, keep = false) },
@@ -1198,7 +1199,7 @@ internal fun FindSheet(finder: com.eumeter.eubooks.core.BookFind, words: String,
     var field by remember { mutableStateOf(fieldOf(words)) }
     if (field.text != words) field = fieldOf(words)
     val empty = remember { words.isEmpty() }
-    ListSheet(title, onClose, state = list, top = {
+    ListSheet(title, onClose, state = list, keys = false, top = {
         if (above != null) SelectionContainer { Text(above, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 6, overflow = TextOverflow.Ellipsis) }
         OutlinedTextField(field, { field = it; if (it.text != words) onWords(it.text) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
             .typedAtOnce(wanted = empty) { e -> field = field.typed(e); onWords(field.text) }, singleLine = true,
@@ -1361,14 +1362,21 @@ private fun ViewSheet(wide: Boolean, onClose: () -> Unit, content: @Composable a
 
 @Composable
 internal fun ListSheet(title: String, onClose: () -> Unit, top: @Composable () -> Unit = {}, bar: (@Composable () -> Unit)? = null, foot: @Composable () -> Unit = {},
-                      state: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(), content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
-    LocalHost.current.Back(true, onClose)
+                      state: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
+                      /** The list itself has the keys (Contents, the highlights, View, Keys); false where a field of the sheet is typed in (Find), which still gets Page Down and the rest. */
+                      keys: Boolean = true, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    val host = LocalHost.current
+    host.Back(true, onClose)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box {
-            Column {
+            // every sheet of a book or a PDF answers the keys as the shelf does, and shows where one is in it (Keys.kt, eu-look's scrollbar)
+            Column(Modifier.listKeys(state, free = true, typing = keys, toStart = { state.scrollToItem(0) }, toEnd = { state.scrollToItem((state.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) }, onFind = {}, onType = {})) {
                 if (bar != null) bar() else com.eumeter.look.EuTopBar(title, onBack = onClose)
                 top()
-                LazyColumn(Modifier.fillMaxSize(), state = state, content = content)
+                Box(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize(), state = state, content = content)
+                    host.Scrollbar(state, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+                }
             }
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) { foot() }
         }

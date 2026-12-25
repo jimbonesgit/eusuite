@@ -89,7 +89,10 @@ class PdfWalkTest {
         press("Note"); until("the note's dialog, with the words it is about") { has("Keep") && words().any { it.first.startsWith("“") } }
         key(Key.Escape); pump(30)
         assertFalse(has("Keep")); assertTrue("a note given up leaves no highlight: ${store.notes(id())}", store.notes(id()).isEmpty())
+        // the words stay chosen (nothing is lost by giving a note up); Escape lets go of them, and the book is still open
+        assertTrue(has("Look up")); key(Key.Escape); pump(20)
         assertTrue(inTheBook())
+        pump(200)
         // and kept, it is a highlight with its note
         clicks(2, 420f, 300f); until("chosen again") { has("Highlight") }
         press("Note"); until("the dialog") { has("Keep") }

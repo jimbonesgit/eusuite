@@ -333,6 +333,8 @@ internal class PdfHands(
     val limit: (Dir) -> Unit,
     /** The pointer stirred (a mouse moved without a button down). */
     val stir: (Offset) -> Unit,
+    /** Whether a click at a point turns the page (its sides) or not (its middle): any book's rule, handed to the turner. */
+    val zone: (Offset) -> Boolean = { false },
 )
 
 /**
@@ -426,7 +428,7 @@ internal fun PdfSurface(state: PdfViewState, style: TurnStyle, paper: PdfPaper, 
                 onTap = { p, _ -> h.tap(p) },
                 onPress = { p -> h.press(p) }, onPressMove = { p -> h.pressMove(p) }, onPressEnd = { h.pressEnd() },
                 modifier = Modifier.fillMaxSize(),
-                onLimit = { d -> h.limit(d) }, onWords = { p -> h.words(p) }, onDouble = { p -> h.double(p) })
+                onLimit = { d -> h.limit(d) }, onWords = { p -> h.words(p) }, onDouble = { p -> h.double(p) }, onZone = { p -> h.zone(p) })
         } else {
             Canvas(Modifier.fillMaxSize().pointerInput(Unit) {
                 var lastUp = 0L; var lastAt = Offset.Zero

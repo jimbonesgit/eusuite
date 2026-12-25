@@ -154,7 +154,7 @@ class PdfSceneTest {
                 val word = picture("pdf-04-a-double-click-chooses-a-word")
                 assertTrue("still fitted", lum(word, 12, 400) < 40)
                 assertTrue("no row written by a double click", File(data, "notes").listFiles().orEmpty().isEmpty())
-                click(700f, 700f); pump(10)      // let go of the word
+                click(500f, 700f); pump(10)      // let go of the word (in the page's middle: its sides turn it)
 
                 // a click on words does nothing but show or hide the bar: no highlight is ever made by it
                 click(400f, 200f); click(400f, 200f)
