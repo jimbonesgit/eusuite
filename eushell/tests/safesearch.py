@@ -70,7 +70,7 @@ if not check("the made-up vault is built (scripts/gb :eusafe-desktop:test --test
 shell("Main.overview.hide()"); time.sleep(2)
 os.makedirs(f"{HOME}/.config", exist_ok=True); os.makedirs(f"{HOME}/.local/share", exist_ok=True)
 subprocess.run(["cp", "-r", f"{VAULT}/.config/eusafe", f"{HOME}/.config/eusafe"]); subprocess.run(["cp", "-r", f"{VAULT}/.local/share/eusafe", f"{HOME}/.local/share/eusafe"])
-p = subprocess.Popen(["/opt/eusafe/bin/eusafe"], stdout=open(f"{OUT}/eusafe.log", "a"), stderr=subprocess.STDOUT, start_new_session=True)
+p = subprocess.Popen([f"{OPT}/eusafe/bin/eusafe"], stdout=open(f"{OUT}/eusafe.log", "a"), stderr=subprocess.STDOUT, start_new_session=True)
 check("eusafe opens its window", until(win, 40), windows())
 time.sleep(4); front(); keys(PASS); key(RETURN); time.sleep(6); shot("1-home")
 
@@ -160,6 +160,6 @@ check("the bar's arrow goes back to home", differ(home, look("19-home")) < 0.01)
 walk = f"{OUT}/walk.py"
 if os.path.isfile(walk): exec(open(walk).read())
 shot("9-end")
-subprocess.run(["pkill", "-f", "^/opt/eusafe/"]); time.sleep(1)
+subprocess.run(["pkill", "-f", f"^{OPT}/eusafe/"]); time.sleep(1)
 print("\n" + ("ALL AS IT SHOULD BE" if not bad else f"{bad} WRONG"), flush=True)
 sys.exit(1 if bad else 0)

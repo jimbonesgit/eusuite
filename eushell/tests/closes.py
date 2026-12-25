@@ -38,7 +38,7 @@ def press(app, line):
 
 menus = {}
 seen = lambda app: [w for w in windows() if w["app"] == app and w["seen"]]
-running = lambda app: subprocess.run(["pgrep", "-f", f"^/opt/{app}/"], capture_output=True, text=True).stdout.split()
+running = lambda app: subprocess.run(["pgrep", "-f", f"^{OPT}/{app}/"], capture_output=True, text=True).stdout.split()
 
 
 def close(app):
@@ -48,7 +48,7 @@ def close(app):
 
 
 def start(app, *args):
-    return subprocess.Popen([f"/opt/{app}/bin/{app}", *args], stdout=open(f"{OUT}/{app}.log", "a"), stderr=subprocess.STDOUT, start_new_session=True)
+    return subprocess.Popen([f"{OPT}/{app}/bin/{app}", *args], stdout=open(f"{OUT}/{app}.log", "a"), stderr=subprocess.STDOUT, start_new_session=True)
 
 
 def ended(p, app, seconds=20):
@@ -224,14 +224,14 @@ press("eusafe", "Lock now")
 check("Lock now locks at once: the icon says locked and its picture is the locked one again", until(lambda: said() == "locked" and picture() == lockedPicture, 15), said())
 check("its menu says locked again, and there is no window", menu() == LOCKED and not seen("eusafe"), windows())
 # the key's command
-r = subprocess.run(["/opt/eusafe/bin/eusafe", "--toggle-lock"], capture_output=True, text=True, timeout=30)
+r = subprocess.run([f"{OPT}/eusafe/bin/eusafe", "--toggle-lock"], capture_output=True, text=True, timeout=30)
 check("--toggle-lock, locked: it asks for the passphrase in the box", "asks for the passphrase" in r.stdout and until(box, 15), r.stdout + r.stderr)
 a = ask("eusafe", op="toggle-lock", passphrase=PASS, secret=PASS, unlock=True)
 time.sleep(2)
 check("the right passphrase sent WITH the word opens nothing: only typing into the box does", a.get("did") == "asks for the passphrase" and said() == "locked" and sorted(a) == ["did", "ok"], a)
 typed(PASS)
 if not check("typed into the box, it unlocks", until(lambda: said() == "unlocked", 30) and until(lambda: not box(), 10), said()): shot("7-box-second-wrong")
-r = subprocess.run(["/opt/eusafe/bin/eusafe", "--toggle-lock"], capture_output=True, text=True, timeout=30)
+r = subprocess.run([f"{OPT}/eusafe/bin/eusafe", "--toggle-lock"], capture_output=True, text=True, timeout=30)
 check("--toggle-lock, unlocked: it locks, and no box", "eusafe: locked" in r.stdout and until(lambda: said() == "locked", 15) and not box(), r.stdout + r.stderr)
 press("eusafe", "Open eusafe")
 check("Open eusafe brings the window (its locked page)", until(lambda: titled("eusafe"), 15), windows())
@@ -266,7 +266,7 @@ def bring(app):
 
 def get():
     """The terminal command asking for the made-up entry's password, as a program other than eusafe's window."""
-    return subprocess.Popen(["/opt/eusafe/bin/eusafe", "--get", "Made-up Bank"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    return subprocess.Popen([f"{OPT}/eusafe/bin/eusafe", "--get", "Made-up Bank"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
 
 def answer(g):

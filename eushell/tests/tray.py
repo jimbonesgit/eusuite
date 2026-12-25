@@ -24,7 +24,7 @@ seen = lambda: [w for w in windows() if w["app"] == "eusync" and w["seen"]]
 
 shell("Main.overview.hide()"); time.sleep(2)
 began = time.time()
-p = subprocess.Popen(["/opt/eusync/bin/eusync", "--hidden"], stdout=open(f"{OUT}/eusync.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
+p = subprocess.Popen([f"{OPT}/eusync/bin/eusync", "--hidden"], stdout=open(f"{OUT}/eusync.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
 time.sleep(15)
 check("started at login with no tray yet, eusync shows no window", p.poll() is None and not seen(), windows())
 shell(f"Main.extensionManager.enableExtension('{EXT}')")

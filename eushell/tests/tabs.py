@@ -3,6 +3,10 @@ import json, os, socket, subprocess, sys, time, zipfile
 
 RUN, HOME, OUT = os.environ["XDG_RUNTIME_DIR"], os.environ["HOME"], "/tmp/out"
 assert os.listdir(HOME) and not os.path.exists(HOME + "/eumeter"), "this home must be the empty one"
+# WHERE THE PROGRAMS STAND IN HERE, AND NEVER /opt (2026-12-25): the computer sees this desktop's programs in its own
+# process list, and its updater (eu-apply-updates) takes any program under /opt/<app>/ for the installed app, running. A
+# play held back a real update for as long as it ran.
+OPT = "/tmp/opt"
 bad = 0
 
 
@@ -36,7 +40,7 @@ def windows():
     got = shell("global.get_window_actors().map(a => { const w = a.meta_window, r = w.get_frame_rect(); return {pid: w.get_pid(), title: w.get_title(), seen: a.visible && !w.minimized, at: [r.x, r.y, r.width, r.height]}; })") or []
     for w in got:
         try:
-            w["app"] = os.readlink(f"/proc/{w['pid']}/exe").split("/")[2].replace("coda-qt", "euoffice")
+            w["app"] = os.readlink(f"/proc/{w['pid']}/exe").split("/opt/")[1].split("/")[0].replace("coda-qt", "euoffice")
         except (OSError, IndexError):
             w["app"] = "?"
     return got
@@ -62,13 +66,13 @@ def inside(host, page):
 
 
 def start(app, *args):
-    subprocess.Popen([f"/opt/{app}/bin/{app}", *args], stdout=open(f"{OUT}/{app}.log", "w"), stderr=subprocess.STDOUT)
+    subprocess.Popen([f"{OPT}/{app}/bin/{app}", *args], stdout=open(f"{OUT}/{app}.log", "w"), stderr=subprocess.STDOUT)
     return until(lambda: ask(app, op="hello").get("ok"), 40)
 
 
 def dump(app):
     """What its threads are doing and what it wrote down, beside the pictures: a page that never came up is usually a busy window thread."""
-    for pid in subprocess.run(["pgrep", "-f", f"^/opt/{app}/bin/{app}"], capture_output=True, text=True).stdout.split():
+    for pid in subprocess.run(["pgrep", "-f", f"^{OPT}/{app}/bin/{app}"], capture_output=True, text=True).stdout.split():
         open(f"{OUT}/{app}-threads.txt", "wb").write(subprocess.run(["jstack", pid], capture_output=True).stdout)
     subprocess.run(f"find ~ -name '*.log' -path '*{app}*' -exec cp -t {OUT} {{}} +", shell=True)
 
@@ -121,7 +125,7 @@ if check("euoffice names its document", docs, tab("euoffice", "list")):
     time.sleep(8); t = docs[0]["tab"]
     check("euoffice gives it to euhome", tab("euoffice", "give", tab=t, host="euhome").get("ok"))
     check("it is laid over euhome's page", until(lambda: laid("euoffice", "euhome")), windows()); time.sleep(2); shot("3-euoffice-in-euhome")
-    subprocess.run(["pkill", "-f", "/opt/euhome/lib|/opt/euhome/bin/euhome"])
+    subprocess.run(["pkill", "-f", f"{OPT}/euhome/lib|{OPT}/euhome/bin/euhome"])
     check("euhome killed: the document is in euoffice's own window again", until(lambda: any(w["app"] == "euoffice" and w["seen"] and w["title"].startswith("Report.docx") and " · " not in w["title"] for w in windows()), 40), windows()); shot("4-home-again")
     check("still the same tab", any(x["tab"] == t and not x["host"] for x in tab("euoffice", "list").get("tabs", [])))
     check("eumeter's tab is home too", until(lambda: any(w["app"] == "eumeter" and w["seen"] for w in windows()) and not any(x.get("host") for x in tab("eumeter", "list").get("tabs", [])), 30), windows())

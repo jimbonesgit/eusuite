@@ -7,7 +7,7 @@ import struct, subprocess, zlib
 
 
 def start(app, *args):
-    subprocess.Popen([f"/opt/{app}/bin/{app}", *args], stdout=open(f"{OUT}/{app}.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
+    subprocess.Popen([f"{OPT}/{app}/bin/{app}", *args], stdout=open(f"{OUT}/{app}.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
 
 
 def pixels(name):

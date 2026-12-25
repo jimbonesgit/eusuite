@@ -6,6 +6,9 @@
 #   EUT_PLAY=closes: closing a window closes the app, closes.py, after scripts/gb :eumessages-desktop:packageDeb, :eusafe-desktop:packageDeb and, for its made-up vault, :eusafe-desktop:test --tests "*SafeTrayTest*")
 # The home folder in there is EMPTY and in memory (nothing of the person's is seen, eumeter's record least of all), there
 # is no network, and it all ends with the command.
+# NOT IN /opt (2026-12-25): the computer's updater takes every program under /opt/<app>/ for the installed app, running,
+# and sees the ones in here too; they stand in /tmp/opt (tabs.py OPT), and eushell in here is told so. The computer's own
+# /opt and what its updater keeps are out of sight.
 # Its programs are its own too (--unshare-pid, 2026-12-22): tabs.py ends "euhome" by name, and without this the name
 # was looked for among the computer's own programs, where the person's running euhome has the same one.
 set -euo pipefail
@@ -20,17 +23,20 @@ if [ -z "${EUT_IN:-}" ]; then
   [ "${EUT_PLAY:-}" = closes ] && which="eumessages:eumessages-desktop eusafe:eusafe-desktop"
   # (EUT_PLAY=safesearch, safesearch.py: eusafe's list, search and pages in the real window, docs/EUSAFE.md §14.40)
   [ "${EUT_PLAY:-}" = safesearch ] && which="eusafe:eusafe-desktop"
+  # (EUT_APPS="eutime:eutime-desktop …": other programs than the play's own)
+  [ -n "${EUT_APPS:-}" ] && which="$EUT_APPS"
   apps=(); for a in $which; do
     # (EUT_DEBS: a folder of packages kept from before a change, to see the same play over what was there before it)
     n="${a%%:*}"; deb="$(ls -t "${EUT_DEBS:-$REPO/${a#*:}/build/compose/binaries/main/deb}/${n}"_*.deb 2>/dev/null | head -1)"
     [ -n "$deb" ] || { echo "$n is not built: see the top of this file" >&2; exit 1; }
     dpkg-deb -x "$deb" "$IN"
-    apps+=(--ro-bind "$IN/opt/$n" "/opt/$n"); done
+    apps+=(--ro-bind "$IN/opt/$n" "/tmp/opt/$n"); done
+  o="$REPO/euoffice/desktop/out/stage/opt/euoffice"; [ -d "$o" ] && apps+=(--ro-bind "$o" /tmp/opt/euoffice)
   # (/var/lib/dpkg is emptied in there: an app's launcher asks dpkg where its Java is, and dpkg knows only what is installed)
   env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 EUT_IN=1 ${EUT_ONE:+EUT_ONE="$EUT_ONE"} ${EUT_PLAY:+EUT_PLAY="$EUT_PLAY"} USER="$USER" HOME="$HOME" \
     unshare --user --map-current-user --keep-caps --net \
-    sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --unshare-pid --die-with-parent --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" --tmpfs /run/dbus --tmpfs /run/systemd --tmpfs /var/lib/dpkg \
-      --ro-bind "$REPO" "$REPO" --bind "$OUT" /tmp/out "${apps[@]}" --ro-bind "$REPO/euoffice/desktop/out/stage/opt/euoffice" /opt/euoffice \
+    sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --unshare-pid --die-with-parent --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" --tmpfs /run/dbus --tmpfs /run/systemd --tmpfs /var/lib/dpkg --tmpfs /opt $([ -d /var/lib/eu-updates ] && echo --tmpfs /var/lib/eu-updates) \
+      --ro-bind "$REPO" "$REPO" --bind "$OUT" /tmp/out "${apps[@]}" \
       --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --chdir / dbus-run-session -- "$HERE/run.sh"; exit
 fi
 chmod 700 "$XDG_RUNTIME_DIR"
@@ -38,6 +44,8 @@ chmod 700 "$XDG_RUNTIME_DIR"
 dbus-daemon --session --fork --nopidfile --address=unix:path=/run/dbus/system_bus_socket >/dev/null 2>&1
 ext="$HOME/.local/share/gnome-shell/extensions/eushell@eumeter.com"; mkdir -p "$ext" "$HOME/.config/glib-2.0/settings"
 cp "$REPO/eushell/eushell@eumeter.com/"* "$ext/"
+sed -i -e 's|`/opt/|`/tmp/opt/|g' -e "s|'/opt/|'/tmp/opt/|g" -e 's|\^\\/opt|^\\/tmp\\/opt|g' "$ext/extension.js"
+grep -q '/tmp/opt/' "$ext/extension.js"
 printf "[org/gnome/shell]\nenabled-extensions=['eushell@eumeter.com']\ndisable-user-extensions=false\nwelcome-dialog-last-shown-version='99'\n" > "$HOME/.config/glib-2.0/settings/keyfile"
 export GSETTINGS_BACKEND=keyfile XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME
 gnome-shell --headless --wayland --unsafe-mode --virtual-monitor 1600x1000 --wayland-display eu-t > /tmp/out/shell.log 2>&1 &
