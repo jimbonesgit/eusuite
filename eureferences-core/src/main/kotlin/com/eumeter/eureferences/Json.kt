@@ -6,36 +6,63 @@ package com.eumeter.eureferences
  * org.json and the JVM's differ, and the check must run from the jar alone).
  */
 object Json {
-    class Bad(message: String) : Exception(message)
+    /** What cannot be read, in words, with the [line] of the text it was found at (0 when there is none to name). */
+    open class Bad(message: String, val line: Int = 0) : Exception(message)
+    /** How deep lists and entries may stand inside one another: far more than any library has, far less than the stack holds. */
+    const val DEEPEST = 200
 
     fun parse(text: String): Any? {
         val p = Reader(text)
         p.space()
         val v = p.value()
         p.space()
-        if (p.i < text.length) throw Bad("text after the end of the JSON at ${p.i}")
+        if (p.i < text.length) p.bad("there is more text after the end of the JSON", p.i)
         return v
+    }
+
+    /**
+     * A list whose text is broken or cut off somewhere: the whole entries that stand before that, and what is wrong where
+     * the reading stopped. Null when the text is not a list at all (it does not begin with "[").
+     */
+    fun listBefore(text: String): Pair<List<Any?>, Bad>? {
+        val p = Reader(text); p.space()
+        if (p.i >= text.length || text[p.i] != '[') return null
+        p.i++; val out = ArrayList<Any?>()
+        try {
+            p.space(); if (p.i < text.length && text[p.i] == ']') return null
+            while (true) {
+                p.space(); out += p.value(); p.space()
+                if (p.i >= text.length) p.bad("the list is never closed with ]", text.length)
+                when (text[p.i++]) { ',' -> {}; ']' -> return null; else -> p.bad("a , or ] is missing", p.i - 1) }
+            }
+        } catch (e: Bad) { return out to e }
     }
 
     private class Reader(val s: String) {
         var i = 0
+        private var depth = 0
+        /** Where it went wrong, as a line of the file: a person finds a line, never a count of letters. */
+        fun bad(what: String, at: Int): Nothing { val p = at.coerceIn(0, s.length); var line = 1; for (k in 0 until p) if (s[k] == '\n') line++; throw Bad("line $line: $what", line) }
         fun space() { while (i < s.length && (s[i].isWhitespace() || s[i] == '\uFEFF')) i++ }
 
         fun value(): Any? {
-            if (i >= s.length) throw Bad("JSON ends early")
+            if (i >= s.length) bad("the JSON ends before it is whole", s.length)
             return when (val c = s[i]) {
-                '{' -> obj()
-                '[' -> arr()
+                '{' -> deeper { obj() }
+                '[' -> deeper { arr() }
                 '"' -> str()
                 't' -> word("true", true)
                 'f' -> word("false", false)
                 'n' -> word("null", null)
-                else -> if (c == '-' || c.isDigit()) num() else throw Bad("unexpected '$c' at $i")
+                else -> if (c == '-' || c.isDigit()) num() else bad("“$c” where a value should begin", i)
             }
         }
 
+        // (a file of two hundred thousand "[" ended the program with a stack overflow: said instead, long before that)
+        private inline fun <T> deeper(read: () -> T): T { if (++depth > DEEPEST) bad("lists inside lists more than $DEEPEST deep: this is not a library", i); try { return read() } finally { depth-- } }
+
         private fun word(w: String, v: Any?): Any? {
-            if (!s.startsWith(w, i)) throw Bad("unexpected text at $i")
+            if (!s.startsWith(w, i)) bad("a word that is not JSON", i)
             i += w.length
             return v
         }
@@ -43,24 +70,24 @@ object Json {
         private fun num(): Double {
             val from = i
             while (i < s.length && (s[i].isDigit() || s[i] in "+-.eE")) i++
-            return s.substring(from, i).toDoubleOrNull() ?: throw Bad("bad number at $from")
+            return s.substring(from, i).toDoubleOrNull() ?: bad("a number that cannot be read", from)
         }
 
         private fun str(): String {
             val sb = StringBuilder()
             i++
             while (true) {
-                if (i >= s.length) throw Bad("string never closed")
+                if (i >= s.length) bad("a text in quotes is never closed", s.length)
                 val c = s[i++]
                 when (c) {
                     '"' -> return sb.toString()
                     '\\' -> {
-                        if (i >= s.length) throw Bad("string never closed")
+                        if (i >= s.length) bad("a text in quotes is never closed", s.length)
                         when (val e = s[i++]) {
                             'n' -> sb.append('\n'); 't' -> sb.append('\t'); 'r' -> sb.append('\r'); 'b' -> sb.append('\b'); 'f' -> sb.append('\u000C')
                             'u' -> {
-                                if (i + 4 > s.length) throw Bad("bad \\u escape")
-                                sb.append(s.substring(i, i + 4).toIntOrNull(16)?.toChar() ?: throw Bad("bad \\u escape"))
+                                if (i + 4 > s.length) bad("a \\u that is not four hex digits", i)
+                                sb.append(s.substring(i, i + 4).toIntOrNull(16)?.toChar() ?: bad("a \\u that is not four hex digits", i))
                                 i += 4
                             }
                             else -> sb.append(e)
@@ -78,8 +105,8 @@ object Json {
             if (i < s.length && s[i] == ']') { i++; return out }
             while (true) {
                 space(); out += value(); space()
-                if (i >= s.length) throw Bad("array never closed")
-                when (s[i++]) { ',' -> {}; ']' -> return out; else -> throw Bad("expected , or ] at ${i - 1}") }
+                if (i >= s.length) bad("a list is never closed with ]", s.length)
+                when (s[i++]) { ',' -> {}; ']' -> return out; else -> bad("a , or ] is missing", i - 1) }
             }
         }
 
@@ -90,14 +117,14 @@ object Json {
             if (i < s.length && s[i] == '}') { i++; return out }
             while (true) {
                 space()
-                if (i >= s.length || s[i] != '"') throw Bad("expected a name at $i")
+                if (i >= s.length || s[i] != '"') bad("a name in quotes is missing", i)
                 val k = str()
                 space()
-                if (i >= s.length || s[i] != ':') throw Bad("expected : at $i")
+                if (i >= s.length || s[i] != ':') bad("a : is missing after a name", i)
                 i++
                 space(); out[k] = value(); space()
-                if (i >= s.length) throw Bad("object never closed")
-                when (s[i++]) { ',' -> {}; '}' -> return out; else -> throw Bad("expected , or } at ${i - 1}") }
+                if (i >= s.length) bad("an entry is never closed with }", s.length)
+                when (s[i++]) { ',' -> {}; '}' -> return out; else -> bad("a , or } is missing", i - 1) }
             }
         }
     }

@@ -24,7 +24,7 @@ object ZoteroRdf {
     private fun lit(n: XmlTree.Node?): String = n?.let { x -> (if (x.children.isEmpty()) x.text else x.children.firstNotNullOfOrNull { c -> c.child("rdf:value")?.text } ?: "").trim() } ?: ""
 
     fun read(text: String, beside: String = ""): Gathered {
-        val root = try { XmlTree.parse(text) } catch (e: XmlTree.Bad) { throw Json.Bad(e.message ?: "it is not XML") }
+        val root = XmlTree.parse(text)     // (what is not XML is said by [Shelf.gathered] as an RDF export that cannot be read, with its line)
         if (root.local != "RDF") throw Json.Bad("it is not a Zotero RDF file")
         val about = HashMap<String, XmlTree.Node>(); for (n in root.children) (n["rdf:about"] ?: n["rdf:ID"]?.let { "#$it" })?.let { about[it] = n }
         val works = ArrayList<Gathered.One>(); val folders = ArrayList<XmlTree.Node>(); val isPart = HashSet<String>(); var lone = 0

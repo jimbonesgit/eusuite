@@ -109,7 +109,7 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                 if (people.isNotEmpty()) SelectionContainer { Text(if (everyone || people.size <= 6) people.joinToString("; ") else people.take(5).joinToString("; ") + "; and ${people.size - 5} more", style = MaterialTheme.typography.bodyMedium) }
                 if (people.size > 6) TextButton({ everyone = !everyone }, Modifier.height(30.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { EuLabel(if (everyone) "Fewer" else "All ${people.size} authors") }
                 val when2 = listOf(w.year?.toString().orEmpty(), w.container.ifEmpty { w.publisher }, listOf(Fields.show("volume", r.item.csl["volume"]), Fields.show("issue", r.item.csl["issue"]).let { if (it.isBlank()) "" else "($it)" }).joinToString("").trim(), Fields.show("page", r.item.csl["page"])).filter { it.isNotBlank() }
-                if (when2.isNotEmpty()) SelectionContainer { Text(when2.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+                if (when2.isNotEmpty()) SelectionContainer { Text(when2.dotted(), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
                 val says = remember(r) { Fields.show("abstract", r.item.csl["abstract"]).trim() }
                 var whole by remember(r.id) { mutableStateOf(false) }
                 if (says.isNotEmpty()) { SelectionContainer { Text(says, style = MaterialTheme.typography.bodyMedium, maxLines = if (whole) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis) }
@@ -135,6 +135,13 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                     if (web) { if (main != null) TextButton({ store.side.open(address) }) { EuLabel("Open in the browser") } else FilledTonalButton({ store.side.open(address) }) { EuLabel("Open in the browser") } }
                 }
                 if (why != null) SelectionContainer { Quiet(why) }
+                // a file that would not open in the reader: said here, on the work, with the two things that can be done
+                store.readFailed?.takeIf { it.id == r.id }?.let { x ->
+                    Column(Modifier.fillMaxWidth().background(c.surfaceVariant, EuShapes.Card).padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 2.dp).testTag("read-failed")) {
+                        SelectionContainer { Text("“${x.file.name}” could not be opened here. ${x.why}", style = MaterialTheme.typography.bodyMedium, color = c.error) }
+                        FlowRow { TextButton({ store.openOwn(x.file) }) { EuLabel("Open outside") }; TextButton({ store.findFile(r.id, x.file) }) { EuLabel("Find the file") }; TextButton({ store.readFailed = null }) { EuLabel("Close") } }
+                    }
+                }
                 VersionsPart(store, r, open)
                 // no longer in Zotero: said on the work itself, with the two things that can be done
                 if (r.id in store.gone) Column(Modifier.fillMaxWidth().background(c.surfaceVariant, EuShapes.Card).padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 2.dp)) {
@@ -160,7 +167,7 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                 for (n in r.about.notes) Column(Modifier.fillMaxWidth().background(c.surfaceVariant, EuShapes.Card).padding(start = 12.dp, top = 8.dp, bottom = 4.dp, end = 4.dp)) {
                     SelectionContainer { Text(n.text, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium) }
                     LayoutRow(verticalAlignment = Alignment.CenterVertically) {
-                        Quiet(listOf(if (n.from.isNotEmpty()) "From Zotero" else "", n.changed.take(10).replace('-', '/')).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f))
+                        Quiet(listOf(if (n.from.isNotEmpty()) "From Zotero" else "", n.changed.take(10).replace('-', '/')).filter { it.isNotEmpty() }.dotted(), Modifier.weight(1f))
                         Box { var more by remember { mutableStateOf(false) }
                             EuIconAction(EuIcons.More, "More about this note", { more = true }, Modifier.size(32.dp), tooltip = tip(store))
                             EuMenu(more, { more = false }) { EuMenuItem(text = { EuLabel("Let it stand on its own") }, onClick = { more = false; store.freeNote(r.id, n.id) }) } }
@@ -211,7 +218,7 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
 
                 Part("Related works") { TextButton({ relating = true }) { EuLabel("Add") } }
                 for (id in r.about.related) store.row(id)?.let { o -> LayoutRow(Modifier.fillMaxWidth().clickable { open(Page.Work(id)) }, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(vertical = 4.dp)) { Text(o.work.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis); Quiet(listOf(names(o.work), o.work.year?.toString() ?: "").filter { it.isNotEmpty() }.joinToString(" · ")) }
+                    Column(Modifier.weight(1f).padding(vertical = 4.dp)) { Text(o.work.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis); Quiet(listOf(names(o.work), o.work.year?.toString() ?: "").filter { it.isNotEmpty() }.dotted()) }
                     EuIconAction(EuIcons.Close, "No longer related", { store.unrelate(r.id, id) }, tooltip = tip(store))
                 } }
 
@@ -258,7 +265,7 @@ internal fun WorkPick(store: Store, title: String, not: Set<String>, close: () -
         if (w.isEmpty()) hits.take(60) else { val whole = w.joinToString(" ")
             hits.sortedBy { r -> when { r.titled.startsWith(whole) -> 0; w.all { " ${r.titled}".contains(" $it") } -> 1; w.all { r.titled.contains(it) } -> 2; w.all { " ${r.who}".contains(" $it") } -> 3; else -> 4 } }.take(60) } }
     FindField(q, { q = it }, "Any word of it", first = true, onEnter = { l.firstOrNull()?.let { if (q.isNotBlank()) pick(it.id) } })
-    LazyColumn(Modifier.heightIn(max = 360.dp)) { items(l, key = { it.id }) { o -> Column(Modifier.fillMaxWidth().clickable { pick(o.id) }.padding(vertical = 6.dp)) { Text(o.work.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis); Quiet(listOf(names(o.work), o.work.year?.toString() ?: "").filter { it.isNotEmpty() }.joinToString(" · ")) } } }
+    QuietSelects(false) { LazyColumn(Modifier.heightIn(max = 360.dp)) { items(l, key = { it.id }) { o -> Column(Modifier.fillMaxWidth().clickable { pick(o.id) }.padding(vertical = 6.dp)) { Text(o.work.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis); Quiet(listOf(names(o.work), o.work.year?.toString() ?: "").filter { it.isNotEmpty() }.dotted()) } } } }
 }
 
 // ── typed by hand, or changed ────────────────────────────────────────────

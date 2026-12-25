@@ -240,6 +240,10 @@ internal fun LibraryScreen(store: Store, selection: EuSelection<String>, query: 
     LaunchedEffect(store.droppedNew) { store.droppedNew?.let { store.droppedNew = null; open(Page.Work(it)) } }
     // back from the reader or another page with a work open (a computer): the list has the keyboard again, so Enter and the arrows go on from that work
     LaunchedEffect(Unit) { if (!store.side.phone && openId != null) { androidx.compose.runtime.withFrameNanos { }; runCatching { keys.requestFocus() } } }
+    // at the start (a computer): the list of works has the keyboard as soon as there is one, so the arrows, Enter and typing for a
+    // work mean something before anything was pressed (the fourth walk: nothing had it, and Tab began in the side list)
+    LaunchedEffect(store.ready, store.rows.isNotEmpty()) { if (!store.side.phone && openId == null && store.ready && store.rows.isNotEmpty()) for (i in 0 until 30) { androidx.compose.runtime.withFrameNanos { }; if (runCatching { keys.requestFocus() }.isSuccess) break } }
+    LaunchedEffect(store.searchAsked) { if (store.searchAsked > 0) runCatching { search.requestFocus() } }
     BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }
         .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.isCtrlPressed && e.key == Key.F) { runCatching { search.requestFocus() }; true } else false }
         .onKeyEvent { e -> if (e.type == KeyEventType.KeyDown && (e.key == Key.DirectionDown || e.key == Key.DirectionUp || e.key == Key.PageDown || e.key == Key.PageUp) && listKeys.value?.invoke(e) == true) { runCatching { keys.requestFocus() }; true } else false }) {
@@ -323,7 +327,7 @@ private fun SeveralPane(store: Store, selection: EuSelection<String>, modifier: 
     Column(modifier) {
         EuTopBar("${ids.size} works selected", null) { EuIconAction(EuIcons.Close, "Clear the selection", { selection.clear() }, tooltip = tip(store)) }
         Sheet(8) {
-            for (r in rows.take(12)) Text(listOf(names(r.work), r.work.year?.toString().orEmpty(), r.work.title).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            for (r in rows.take(12)) Text(listOf(names(r.work), r.work.year?.toString().orEmpty(), r.work.title).filter { it.isNotEmpty() }.dotted(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (rows.size > 12) Quiet("and ${rows.size - 12} more")
             HorizontalDivider()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -636,8 +640,9 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
             } else HomeBar(store, open, ask, if (narrow || place != Place.All) store.heading(place).ifEmpty { "All works" } else "eureferences", onBack)
             store.damaged?.let { SelectionContainer { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } }
             Now(store, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            if (place == Place.Bin) { BinList(store); return@Column }
-            if (place == Place.Notes) { NotesList(store, query, onQuery); return@Column }
+            // (the quiet lines of these lists can be selected and copied, each by itself ([Quiet]); their titles are, each in its own)
+            if (place == Place.Bin) { QuietSelects(true) { Column(Modifier.fillMaxSize()) { BinList(store) } }; return@Column }
+            if (place == Place.Notes) { QuietSelects(true) { Column(Modifier.fillMaxSize()) { NotesList(store, query, onQuery) } }; return@Column }
             // (every work deleted: they are in the bin, and the page says so and how to get them back; it is not the first day again)
             if (store.ready && store.rows.isEmpty() && store.damaged == null) { if (store.bin.isNotEmpty()) AllBinned(store, open) else Empty(store, open); return@Column }
             if (store.rows.isEmpty()) return@Column
@@ -676,7 +681,7 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
             // a folder's own folders, where the tree is not beside the list: at the top of its page
             val inner = if (narrow && from != null && from.find == null) store.arrangement.inside(from.id) else emptyList()
             when {
-                place == Place.Doubles -> DoublesList(store, open)
+                place == Place.Doubles -> QuietSelects(true) { Column(Modifier.fillMaxSize()) { DoublesList(store, open) } }
                 narrow && inner.isNotEmpty() && query.isBlank() && store.tags.isEmpty() -> Rows(store, shown, selection, openId, open, ask, drag, null, sort.value, inner, { sort.set(it) })
                 shown.isEmpty() && place != Place.All && query.isNotBlank() -> Column(Modifier.padding(16.dp)) {
                     // looked for in one folder and not found: the way to the whole library is offered at once, with how many it has
@@ -784,7 +789,7 @@ private fun Rows(store: Store, shown: List<Row>, selection: EuSelection<String>,
                             val w = r.work
                             if (columns == null) {
                                 Text(w.title.ifEmpty { "(no title)" }, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium.byContent(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                LayoutRow(verticalAlignment = Alignment.CenterVertically) { Dots(store, r); Quiet(listOf(names(w), w.year?.toString() ?: "no date", w.container).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f, fill = false)); if (r.about.files.isNotEmpty()) { Spacer(Modifier.width(6.dp)); FileMark(store, r) } }
+                                LayoutRow(verticalAlignment = Alignment.CenterVertically) { Dots(store, r); Quiet(listOf(names(w), w.year?.toString() ?: "no date", w.container).filter { it.isNotEmpty() }.dotted(), Modifier.weight(1f, fill = false)); if (r.about.files.isNotEmpty()) { Spacer(Modifier.width(6.dp)); FileMark(store, r) } }
                             } else LayoutRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 for (x in columns) Box(cell(x)) { when (x) {
                                     Col.AUTHOR -> Cell(names(w)); Col.YEAR -> Cell(w.year?.toString() ?: ""); Col.WHERE -> Cell(w.container.ifEmpty { w.publisher }, quiet = true)
@@ -895,7 +900,7 @@ private fun NotesList(store: Store, query: String, onQuery: (String) -> Unit) {
             items(shown, key = { it.note.id }) { l -> val n = l.note
                 Column(Modifier.fillMaxWidth().background(c.surfaceVariant, EuShapes.Card).padding(start = 12.dp, top = 8.dp, bottom = 4.dp, end = 4.dp)) {
                     SelectionContainer { Text(n.text, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium) }
-                    val where = listOf(if (n.from.startsWith("zotero/") || n.from.startsWith("rdf/")) "From Zotero" else "", n.changed.take(10).replace('-', '/'), l.folders.mapNotNull { f -> a.path(f).takeIf { it.isNotEmpty() }?.joinToString(" / ") }.joinToString(", "), l.tags.joinToString(", ")).filter { it.isNotEmpty() }.joinToString(" · ")
+                    val where = listOf(if (n.from.startsWith("zotero/") || n.from.startsWith("rdf/")) "From Zotero" else "", n.changed.take(10).replace('-', '/'), l.folders.mapNotNull { f -> a.path(f).takeIf { it.isNotEmpty() }?.joinToString(" / ") }.joinToString(", "), l.tags.joinToString(", ")).filter { it.isNotEmpty() }.dotted()
                     if (where.isNotEmpty()) SelectionContainer { Quiet(where, Modifier.padding(top = 4.dp, end = 8.dp)) }
                     LayoutRow(verticalAlignment = Alignment.CenterVertically) {
                         Spacer(Modifier.weight(1f))
@@ -928,7 +933,7 @@ private fun BinList(store: Store) {
             items(shown, key = { it.item.id }) { b ->
                 LayoutRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) { SelectionContainer { Text(b.item.work.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                        Quiet(listOf(names(b.item.work), b.item.work.year?.toString() ?: "", if (b.item.id in store.arrangement.same) "merged into another" else "", if (b.at.length >= 10) "deleted ${b.at.take(10).replace('-', '/')}" else "").filter { it.isNotEmpty() }.joinToString(" · ")) }
+                        Quiet(listOf(names(b.item.work), b.item.work.year?.toString() ?: "", if (b.item.id in store.arrangement.same) "merged into another" else "", if (b.at.length >= 10) "deleted ${b.at.take(10).replace('-', '/')}" else "").filter { it.isNotEmpty() }.dotted()) }
                     TextButton({ store.restore(setOf(b.item.id)) }, enabled = store.busy == null) { EuLabel("Put back") }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -951,8 +956,8 @@ private fun DoublesList(store: Store, open: (Page) -> Unit) {
             items(groups, key = { it[0].id }) { g ->
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(vertical = 6.dp)) {
                     for (r in g) LayoutRow(Modifier.fillMaxWidth().clickable { open(Page.Work(r.id)) }.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) { Text(r.work.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Quiet(listOf(names(r.work), r.work.year?.toString() ?: "no date", r.work.container, "${r.item.csl.size - 2} fields", r.item.added.take(10).replace('-', '/')).filter { it.isNotEmpty() }.joinToString(" · ")) }
+                        Column(Modifier.weight(1f)) { SelectionContainer { Text(r.work.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                            Quiet(listOf(names(r.work), r.work.year?.toString() ?: "no date", r.work.container, "${r.item.csl.size - 2} fields", r.item.added.take(10).replace('-', '/')).filter { it.isNotEmpty() }.dotted()) }
                         TextButton({ store.merge(r.id, g.map { it.id }.toSet() - r.id) }, enabled = store.busy == null) { EuLabel("Keep this one") }
                     }
                 }

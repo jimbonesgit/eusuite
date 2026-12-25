@@ -29,9 +29,22 @@ object FileText {
         if (has(0xEF, 0xBB, 0xBF)) return Read(String(bytes, 3, bytes.size - 3, Charsets.UTF_8))
         if (has(0xFF, 0xFE)) return Read(String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE))
         if (has(0xFE, 0xFF)) return Read(String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE))
-        if (bytes.take(4096).count { it.toInt() == 0 } > 0) throw NotText("“$name” is not a text file (it may be a document, a picture or an archive). A library is a .bib, .ris, .json or .rdf file.")
+        // UTF-16 without its mark (Windows' "Unicode" saving of some programs): every other byte of plain letters is 0
+        val head = minOf(bytes.size, 4096) and 1.inv(); var even = 0; var odd = 0; for (i in 0 until head) if (bytes[i].toInt() == 0) { if (i and 1 == 0) even++ else odd++ }
+        if (head >= 8 && odd > head / 4 && even < head / 40) return Read(String(bytes, Charsets.UTF_16LE), "“$name” is written in UTF-16 without the mark that says so: it was read as UTF-16 (little-endian), by the look of it.")
+        if (head >= 8 && even > head / 4 && odd < head / 40) return Read(String(bytes, Charsets.UTF_16BE), "“$name” is written in UTF-16 without the mark that says so: it was read as UTF-16 (big-endian), by the look of it.")
+        if (bytes.take(4096).count { it.toInt() == 0 } > 0) throw NotText("“$name” is not a text file (it may be a document, a picture or an archive). A library is a .bib, .ris, .json or .rdf file, or an export of EndNote's (.enw, .xml) or PubMed's (.nbib).")
         strict(bytes, Charsets.UTF_8)?.let { return Read(it) }
-        // not UTF-8: the Windows writing of Western Europe, and where a byte has no letter there, Latin-1, which has one for every byte
+        // not UTF-8, and its letters above the plain ones stand in runs, as whole words do: Cyrillic, in Windows' writing of it or
+        // in KOI8-R (which has the small letters where Windows has the capitals). An accent in a Western name stands alone.
+        var high = 0; var inRuns = 0; var upper = 0; var run = 0
+        fun close() { if (run >= 3) inRuns += run; run = 0 }
+        for (b in bytes) { val v = b.toInt() and 0xFF; if (v >= 0xC0) { high++; run++; if (v >= 0xE0) upper++ } else close() }; close()
+        if (high >= 6 && inRuns * 10 >= high * 6) {
+            val koi = upper * 2 < high; val set = if (koi) "KOI8-R" else "windows-1251"
+            runCatching { String(bytes, charset(set)) }.getOrNull()?.let { return Read(it, "“$name” is not written in UTF-8: it was read as ${if (koi) "KOI8-R" else "Windows-1251"} (Cyrillic), by the look of its letters. If names look wrong, save it as UTF-8 and bring it in again.") }
+        }
+        // else the Windows writing of Western Europe, and where a byte has no letter there, Latin-1, which has one for every byte
         val text = strict(bytes, charset("windows-1252")) ?: String(bytes, Charsets.ISO_8859_1)
         return Read(text, "“$name” is not written in UTF-8: it was read as Windows-1252 (Western European), as older programs on Windows write. If names with accents look wrong, save it as UTF-8 and bring it in again.")
     }

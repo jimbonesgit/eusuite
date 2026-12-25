@@ -62,9 +62,23 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isCtrlPressed as ctrlHeld
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -89,6 +103,8 @@ import com.eumeter.look.EuOutlinedTextField
 import com.eumeter.look.EuTopBar
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.scrollBy
 import kotlin.math.abs
 
 /**
@@ -143,6 +159,56 @@ class Reading internal constructor(private val store: Store, val id: String, val
     fun zoomBy(f: Float) { zoom = (zoom * f).coerceIn(0.5f, 5f) }
     fun fit() { zoom = 1f }
 
+    // ── the keyboard ─────────────────────────────────────────────────────
+
+    /** The row that finds is open; [findAsked] counts each asking, so the keyboard goes to its field again. */
+    var findOpen by mutableStateOf(false); private set
+    var findAsked by mutableStateOf(0); private set
+    fun find(open: Boolean) { findOpen = open; if (open) findAsked++ else search("") }
+    /** "Go to a page" is asked. */
+    var goOpen by mutableStateOf(false)
+    /** Whether [typed] names a page of this file, counted from 1: the button and Enter ask the same. */
+    fun pageTyped(typed: String): Int? = typed.toIntOrNull()?.takeIf { it in 1..count }
+    /** Set by the pages while they show: moves them by parts of what is seen, down and across. */
+    internal var scroller: ((down: Float, across: Float) -> Unit)? = null
+    /** The field that finds is being typed in: Space and the letters are its own. */
+    internal var typing = false
+    /**
+     * THE READER'S KEYS, as every reader of pages has them (and as eubooks' PDF reader does, eubooks/…/shared/PdfReader.kt):
+     * Page Down, Space and the arrows move the pages, Home and End are the first and last page, Ctrl+F finds, Ctrl+G asks
+     * for a page, Ctrl with + - 0 is the size. Heard from the pages, which have the keyboard when the file opens, and
+     * from the window when nothing has it ([windowKey]). A field being typed in answers its own keys first.
+     */
+    fun key(e: KeyEvent): Boolean {
+        if (e.type != KeyEventType.KeyDown || e.isAltPressed || editing != null || goOpen) return false
+        val ctrl = e.isCtrlPressed || e.isMetaPressed
+        if (ctrl) return when (e.key) {
+            Key.F -> { find(true); true }
+            Key.G -> { goOpen = true; true }
+            Key.Equals, Key.Plus, Key.NumPadAdd -> { zoomBy(1.25f); true }
+            Key.Minus, Key.NumPadSubtract -> { zoomBy(1 / 1.25f); true }
+            Key.Zero, Key.NumPad0 -> { fit(); true }
+            Key.MoveHome -> { go(0); true }
+            Key.MoveEnd -> { go(count - 1); true }
+            else -> false
+        }
+        val s = scroller
+        if (typing) return when (e.key) { Key.PageDown -> { s?.invoke(0.9f, 0f); true }; Key.PageUp -> { s?.invoke(-0.9f, 0f); true }; else -> false }
+        return when (e.key) {
+            Key.PageDown -> { s?.invoke(0.9f, 0f); true }
+            Key.PageUp -> { s?.invoke(-0.9f, 0f); true }
+            Key.Spacebar -> { s?.invoke(if (e.isShiftPressed) -0.9f else 0.9f, 0f); true }
+            Key.DirectionDown -> { s?.invoke(0.12f, 0f); true }
+            Key.DirectionUp -> { s?.invoke(-0.12f, 0f); true }
+            // sideways: across a page that is wider than the room, else the page before and the next
+            Key.DirectionRight -> { if (zoom > 1f) s?.invoke(0f, 0.2f) else go(page + 1); true }
+            Key.DirectionLeft -> { if (zoom > 1f) s?.invoke(0f, -0.2f) else go(page - 1); true }
+            Key.MoveHome -> { go(0); true }
+            Key.MoveEnd -> { go(count - 1); true }
+            else -> false
+        }
+    }
+
     /** Page [i] is on the screen [px] wide: it is drawn that wide, and its letters read, unless that was done. */
     fun want(i: Int, px: Int) {
         val w = px.coerceIn(200, if (store.side.phone) 2400 else 3200)
@@ -190,17 +256,21 @@ class Reading internal constructor(private val store: Store, val id: String, val
         val now = store.stamp()
         return Mark(generateSequence { "m-" + java.util.UUID.randomUUID().toString().take(8) }.first { i -> marks.none { it.id == i } }, kind, p, rects, text, comment, colour, now, now, label(p))
     }
+    private fun gone(m: Mark) { marks = marks.filter { it.id != m.id }; store.dropMark(id, key, m.id); if (editing?.id == m.id) editing = null }
     private fun put(m: Mark) { marks = (if (marks.any { it.id == m.id }) marks.map { if (it.id == m.id) m else it } else marks + m).sortedWith(compareBy({ it.page }, { it.boxes(shapes[it.page]?.second ?: 0f).firstOrNull()?.get(1) ?: 0f })); store.keepMark(id, key, m) }
 
     /** What is selected becomes a highlight; [then] gets it (to write about it at once). */
     fun highlight(colour: String = lastColour, then: (Mark) -> Unit = {}) {
         val s = selection ?: return; if (s.boxes.isEmpty()) return
         lastColour = colour; val m = fresh("highlight", s.page, s.boxes, s.text, colour); put(m); selection = null; then(m)
+        // (no word for it: the highlight is there to be seen; the keyboard's Undo takes it off again)
+        store.chips.keep("The highlight on page ${label(m)}") { gone(m) }
     }
     var lastColour by mutableStateOf(store.kept("read.colour").ifEmpty { Mark.YELLOW }); private set
-    fun area(p: Int, x: Float, y: Float, w: Float, h: Float) { tool = Tool.SELECT; if (w < 6 || h < 6) return; val m = fresh("area", p, listOf(listOf(x, y, w, h)), "", lastColour); put(m); editing = m }
-    fun noteAt(p: Int, x: Float, y: Float) { tool = Tool.SELECT; val m = fresh("note", p, listOf(listOf(x - 7, y - 7, 14f, 14f)), "", lastColour); put(m); editing = m }
-    fun change(m: Mark, comment: String, colour: String) { if (m.theirs) return; if (colour != m.colour) lastColour = colour; put(m.copy(comment = comment.trim(), colour = colour, changed = store.stamp())) }
+    fun area(p: Int, x: Float, y: Float, w: Float, h: Float) { tool = Tool.SELECT; if (w < 6 || h < 6) return; val m = fresh("area", p, listOf(listOf(x, y, w, h)), "", lastColour); put(m); editing = m; store.chips.keep("The area marked on page ${label(m)}") { gone(m) } }
+    fun noteAt(p: Int, x: Float, y: Float) { tool = Tool.SELECT; val m = fresh("note", p, listOf(listOf(x - 7, y - 7, 14f, 14f)), "", lastColour); put(m); editing = m; store.chips.keep("The note put on page ${label(m)}") { gone(m) } }
+    fun change(m: Mark, comment: String, colour: String) { if (m.theirs) return; if (colour != m.colour) lastColour = colour; if (comment.trim() == m.comment && colour == m.colour) return
+        put(m.copy(comment = comment.trim(), colour = colour, changed = store.stamp())); store.chips.keep("The change to the mark on page ${label(m)}") { put(m) } }
     fun delete(m: Mark) {
         if (m.theirs) return
         marks = marks.filter { it.id != m.id }; store.dropMark(id, key, m.id)
@@ -225,20 +295,24 @@ class Reading internal constructor(private val store: Store, val id: String, val
     fun search(q: String) {
         query = q.trim(); val turn = ++finding; hits = emptyList(); hitAt = -1
         if (query.isEmpty()) { searching = false; return }
-        searching = true; step(turn, 0, query, ArrayList())
+        searching = true; letters = 0; step(turn, 0, query, ArrayList())
     }
+    /** The file was read through and has no letters at all: a scan, pictures of pages. */
+    var wordless by mutableStateOf(false); private set
+    @Volatile private var letters = 0L
     private fun step(turn: Int, p: Int, q: String, found: ArrayList<Hit>): Unit = aside.execute {
         if (closed || turn != finding) return@execute
         val end = minOf(count, p + 4)
         for (i in p until end) {
             val t = runCatching { source.page(i) }.getOrNull()?.let { x -> PageText(x.width, x.height, x.glyphs.map { Letter(it.text, it.x, it.y, it.w, it.size) }) } ?: continue
+            letters += t.letters.size
             for (h in t.find(q)) found += Hit(i, t.boxes(h.first, h.second), t.around(h))
         }
         val now = ArrayList(found)
         ui.execute {
             if (turn != finding) return@execute
             hits = now
-            if (end < count) step(turn, end, q, found) else { searching = false; if (now.isNotEmpty()) show(now.indexOfFirst { it.page >= page }.coerceAtLeast(0)) }
+            if (end < count) step(turn, end, q, found) else { searching = false; wordless = letters == 0L; if (now.isNotEmpty()) show(now.indexOfFirst { it.page >= page }.coerceAtLeast(0)) }
         }
     }
     fun show(i: Int) { if (hits.isEmpty()) return; hitAt = ((i % hits.size) + hits.size) % hits.size; val h = hits[hitAt]; go(h.page, (h.boxes.firstOrNull()?.get(1) ?: 0f)) }
@@ -255,15 +329,21 @@ class Reading internal constructor(private val store: Store, val id: String, val
 @Composable
 internal fun ReaderScreen(store: Store, p: Page.Read, back: () -> Unit) {
     val r = store.reading
-    var finding by remember { mutableStateOf(false) }; var panel by remember { mutableStateOf(false) }; var goTo by remember { mutableStateOf(false) }; var more by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize()) {
+    var panel by remember { mutableStateOf(false) }; var more by remember { mutableStateOf(false) }
+    val finding = r?.findOpen == true; val goTo = r?.goOpen == true
+    // Escape: the field that finds is emptied first (its own), then the row is closed, and only then the reader is left
+    if (finding) { val backs = LocalBacks.current; if (com.eumeter.look.EuDesk.active || backs == null) com.eumeter.look.EuClosesOnBack { r?.find(false) } else backs.Register(true) { r?.find(false) } }
+    Column(Modifier.fillMaxSize().onKeyEvent { e -> r?.key(e) == true }) {
         EuTopBar(r?.linked?.name ?: "Reading", back) {
             if (r != null) {
                 // (where the reading stands is no news: the text's own tone, as every figure that only says where one is)
-                TextButton({ goTo = true }, contentPadding = PaddingValues(horizontal = 8.dp), colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) { EuLabel("${r.page + 1} of ${r.count}") }
-                EuIconAction(EuIcons.Search, "Find in this file", { finding = !finding; if (!finding) r.search("") }, tooltip = tip(store))
+                TextButton({ r.goOpen = true }, contentPadding = PaddingValues(horizontal = 8.dp), colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) { EuLabel("${r.page + 1} of ${r.count}") }
+                EuIconAction(EuIcons.Search, "Find in this file", { r.find(!finding) }, tooltip = tip(store))
                 EuIconAction(Icons.Outlined.FormatListBulleted, "Contents and marks", { panel = !panel }, tooltip = tip(store))
-                if (!store.side.phone) { EuIconAction(Icons.Outlined.Remove, "Smaller", { r.zoomBy(1 / 1.25f) }, tooltip = tip(store)); EuIconAction(EuIcons.Add, "Larger", { r.zoomBy(1.25f) }, tooltip = tip(store)) }
+                if (!store.side.phone) { EuIconAction(Icons.Outlined.Remove, "Smaller", { r.zoomBy(1 / 1.25f) }, tooltip = tip(store))
+                    // (the size it is at, where it is changed; pressed, the width is fitted again)
+                    if (r.zoom != 1f) TextButton({ r.fit() }, contentPadding = PaddingValues(horizontal = 4.dp), colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) { EuLabel("${(r.zoom * 100).toInt()}%") }
+                    EuIconAction(EuIcons.Add, "Larger", { r.zoomBy(1.25f) }, tooltip = tip(store)) }
                 Box {
                     EuIconAction(EuIcons.More, "More", { more = true }, tooltip = tip(store))
                     EuMenu(more, { more = false }) {
@@ -274,7 +354,7 @@ internal fun ReaderScreen(store: Store, p: Page.Read, back: () -> Unit) {
                         HorizontalDivider()
                         if (store.side.phone) { m("Larger") { r.zoomBy(1.25f) }; m("Smaller") { r.zoomBy(1 / 1.25f) } }
                         m("Fit the width") { r.fit() }
-                        m("Go to a page…") { goTo = true }
+                        m("Go to a page…") { r.goOpen = true }
                         HorizontalDivider()
                         m("Open with my default program") { if (!store.side.openFile(r.linked.path)) store.chips.say("It is not there any more: ${r.linked.path}") }
                     }
@@ -283,7 +363,7 @@ internal fun ReaderScreen(store: Store, p: Page.Read, back: () -> Unit) {
         }
         Now(store, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         if (r == null) return@Column
-        if (finding) FindRow(store, r) { finding = false; r.search("") }
+        if (finding) FindRow(store, r) { r.find(false) }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val narrow = maxWidth < 720.dp
             if (panel && narrow) Panel(store, r, Modifier.fillMaxSize()) { panel = false }
@@ -296,8 +376,9 @@ internal fun ReaderScreen(store: Store, p: Page.Read, back: () -> Unit) {
     }
     r?.editing?.let { m -> MarkAsk(store, r, m) }
     if (goTo && r != null) {
-        var n by remember { mutableStateOf("") }; val go = { n.toIntOrNull()?.let { r.go(it - 1) }; goTo = false }
-        Small("Go to a page", "Go", go, { goTo = false }, enabled = n.toIntOrNull()?.let { it in 1..r.count } == true) { Line(n, { x -> n = x.filter { it.isDigit() }.take(6) }, "Page, 1 to ${r.count}", go); Quiet("Counted from the first page of the file.") }
+        // (the button and Enter ask the same: a number that is no page of the file goes nowhere, and the ask stays)
+        var n by remember { mutableStateOf("") }; val go = { r.pageTyped(n)?.let { r.go(it - 1); r.goOpen = false }; Unit }
+        Small("Go to a page", "Go", go, { r.goOpen = false }, enabled = r.pageTyped(n) != null) { Line(n, { x -> n = x.filter { it.isDigit() }.take(6) }, "Page, 1 to ${r.count}", go); Quiet(if (n.isNotEmpty() && r.pageTyped(n) == null) (if (r.count == 1) "This file has 1 page." else "This file has ${r.count} pages.") else "Counted from the first page of the file.") }
     }
 }
 
@@ -310,9 +391,12 @@ private fun FindRow(store: Store, r: Reading, close: () -> Unit) {
     LayoutRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         // found as it is typed, a moment after the last letter (Jim, 2026-12-25); Enter is the next one, as the arrow beside it
         LaunchedEffect(q) { if (q.trim() != r.query) { kotlinx.coroutines.delay(FIND_PAUSE); r.search(q) } }
-        FindField(q, { q = it }, "Find in this file", Modifier.weight(1f).testTag("line"), first = true, onEnter = { if (q.trim() != r.query) r.search(q) else if (r.hits.isNotEmpty()) r.show(r.hitAt + 1) })
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(r.findAsked) { runCatching { focus.requestFocus() } }
+        androidx.compose.runtime.DisposableEffect(r) { onDispose { r.typing = false } }
+        FindField(q, { q = it }, "Find in this file", Modifier.weight(1f).focusRequester(focus).onFocusChanged { r.typing = it.hasFocus }.testTag("line"), first = false, onEnter = { if (q.trim() != r.query) r.search(q) else if (r.hits.isNotEmpty()) r.show(r.hitAt + 1) })
         Spacer(Modifier.width(8.dp))
-        Quiet(when { r.searching -> "Looking… ${r.hits.size}"; r.query.isEmpty() -> ""; r.hits.isEmpty() -> "Not in this file"; else -> "${r.hitAt + 1} of ${r.hits.size}" })
+        Quiet(when { r.searching -> "Looking… ${r.hits.size}"; r.query.isEmpty() -> ""; r.hits.isEmpty() -> if (r.wordless) "A scanned file has no words to find" else "Not in this file"; else -> "${r.hitAt + 1} of ${r.hits.size}" })
         EuIconAction(EuIcons.Previous, "The one before", { r.show(r.hitAt - 1) }, enabled = r.hits.isNotEmpty(), tooltip = tip(store))
         EuIconAction(EuIcons.Next, "The next", { if (q.trim() != r.query) r.search(q) else r.show(r.hitAt + 1) }, tooltip = tip(store))
         EuIconAction(EuIcons.Close, "Stop finding", close, tooltip = tip(store))
@@ -325,20 +409,29 @@ private fun FindRow(store: Store, r: Reading, close: () -> Unit) {
 private fun Pages(store: Store, r: Reading, modifier: Modifier) {
     val state = rememberLazyListState(r.page); val density = LocalDensity.current; val across = rememberScrollState()
     LaunchedEffect(state) { snapshotFlow { state.firstVisibleItemIndex }.collect { r.at(it) } }
-    BoxWithConstraints(modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
+    // The pages have the keyboard when the file opens, after a press on them, and again when the row that finds closes.
+    val focus = remember { FocusRequester() }; val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(r, r.findOpen) { if (!r.findOpen) for (i in 0 until 60) { if (runCatching { focus.requestFocus() }.isSuccess) break; androidx.compose.runtime.withFrameNanos { } } }
+    androidx.compose.runtime.DisposableEffect(r) {
+        r.scroller = { down, over -> scope.launch { if (down != 0f) state.scrollBy(down * state.layoutInfo.viewportSize.height); if (over != 0f) across.scrollBy(over * across.viewportSize) } }
+        onDispose { r.scroller = null } }
+    BoxWithConstraints(modifier.background(MaterialTheme.colorScheme.surfaceVariant).focusRequester(focus).focusable()
+        .pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); if (e.type == PointerEventType.Press) runCatching { focus.requestFocus() } } } }) {
         val view = constraints.maxWidth; val w = (view * r.zoom).toInt().coerceAtLeast(100)
         LaunchedEffect(r.jump) { r.jump?.let { j -> val k = r.shapes[j.page]?.let { w / it.first } ?: (w / 595f); state.scrollToItem(j.page, (j.y * k - 60 * density.density).toInt().coerceAtLeast(0)); r.jump = null } }
         Box(Modifier.fillMaxSize().horizontalScroll(across, enabled = r.zoom > 1f)
             // two fingers, or the wheel with Ctrl held: larger and smaller
             .pointerInput(r) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 do { val e = awaitPointerEvent(PointerEventPass.Initial); if (e.changes.count { it.pressed } >= 2) { val z = e.calculateZoom(); if (z != 1f) r.zoomBy(z); e.changes.forEach { it.consume() } } } while (e.changes.any { it.pressed }) } }
-            .pointerInput(r) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); if (e.type == PointerEventType.Scroll && e.keyboardModifiers.isCtrlPressed) { val d = e.changes.firstOrNull()?.scrollDelta?.y ?: 0f; if (d != 0f) r.zoomBy(if (d < 0) 1.1f else 1 / 1.1f); e.changes.forEach { it.consume() } } } } },
+            .pointerInput(r) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); if (e.type == PointerEventType.Scroll && e.keyboardModifiers.ctrlHeld) { val d = e.changes.firstOrNull()?.scrollDelta?.y ?: 0f; if (d != 0f) r.zoomBy(if (d < 0) 1.1f else 1 / 1.1f); e.changes.forEach { it.consume() } } } } },
             contentAlignment = Alignment.TopCenter) {
             LazyColumn(Modifier.width(with(density) { w.toDp() }).fillMaxHeight().testTag("pages"), state, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                 items(r.count, key = { it }) { i -> PageBox(store, r, i, w) }
             }
         }
         SideBar(state)
+        // (a page wider than the room: the bar that says where across it one is, and moves it)
+        if (r.zoom > 1f) AcrossBar(across)
     }
 }
 
@@ -447,11 +540,13 @@ private fun Panel(store: Store, r: Reading, modifier: Modifier, onPick: (() -> U
         HorizontalDivider()
         val state = rememberLazyListState()
         Box(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(vertical = 6.dp)) {
+            // (a heading, a mark's words, what was found: selected and copied as everything shown; a press on a row still goes there)
+            QuietSelects(true) { LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(vertical = 6.dp)) {
                 when (tab) {
                     0 -> { if (r.outline.isEmpty()) item { Quiet("This file has no table of contents of its own.", Modifier.padding(16.dp)) }
                         itemsIndexed(r.outline) { _, o -> LayoutRow(Modifier.fillMaxWidth().clickable { go(o.page, o.y ?: 0f) }.heightIn(min = if (store.side.phone) 44.dp else 30.dp).padding(start = (16 + 14 * o.depth).dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(o.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis); Quiet(r.label(o.page).ifEmpty { "${o.page + 1}" }) } } }
+                            // (whole, however long: a heading cut at two lines could not be told from the next one of the same beginning)
+                            SelectionContainer(Modifier.weight(1f)) { Text(o.title, Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium) }; Spacer(Modifier.width(8.dp)); Quiet(r.label(o.page).ifEmpty { "${o.page + 1}" }) } } }
                     1 -> { if (r.marks.isEmpty()) item { Quiet(if (store.side.phone) "Nothing is marked yet. Hold a word and drag to select, then Highlight." else "Nothing is marked yet. Drag over words to select them, then Highlight.", Modifier.padding(16.dp)) }
                         else item { TextButton({ r.marksToNote() }, Modifier.padding(horizontal = 8.dp)) { EuLabel("Copy them into a note") } }
                         items(r.marks, key = { it.id }) { m -> LayoutRow(Modifier.fillMaxWidth().clickable { go(m.page, m.boxes(r.shapes[m.page]?.second ?: 842f).firstOrNull()?.get(1) ?: 0f) }.padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -459,15 +554,15 @@ private fun Panel(store: Store, r: Reading, modifier: Modifier, onPick: (() -> U
                             Column(Modifier.weight(1f)) {
                                 if (m.text.isNotBlank()) Text("“${m.text}”", style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
                                 if (m.comment.isNotBlank()) Text(m.comment, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                                Quiet(listOf(when (m.kind) { "area" -> "Area"; "note" -> "Note"; "underline" -> "Underlined"; else -> "" }, "page ${r.label(m).ifEmpty { "${m.page + 1}" }}", if (m.theirs) "from Zotero" else "").filter { it.isNotEmpty() }.joinToString(" · "))
+                                Quiet(listOf(when (m.kind) { "area" -> "Area"; "note" -> "Note"; "underline" -> "Underlined"; else -> "" }, "page ${r.label(m).ifEmpty { "${m.page + 1}" }}", if (m.theirs) "from Zotero" else "").filter { it.isNotEmpty() }.dotted())
                             }
                             EuIconAction(EuIcons.Edit, if (m.theirs) "Read it" else "Change it", { r.editing = m }, Modifier.size(32.dp))
                         } } }
-                    else -> { if (r.hits.isEmpty()) item { Quiet(if (r.searching) "Looking…" else if (r.query.isEmpty()) "Press the magnifier above, type, and Enter." else "“${r.query}” is not in this file. A scanned file has no words to find.", Modifier.padding(16.dp)) }
+                    else -> { if (r.hits.isEmpty()) item { Quiet(if (r.searching) "Looking…" else if (r.query.isEmpty()) "Press the magnifier above, or Ctrl+F, and type: what is found is listed here as you type." else if (r.wordless) "This file has no words to find: it is a scan, pictures of its pages." else "“${r.query}” is not in this file.", Modifier.padding(16.dp)) }
                         itemsIndexed(r.hits) { n, h -> Column(Modifier.fillMaxWidth().background(if (n == r.hitAt) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent).clickable { r.show(n); onPick?.invoke() }.padding(horizontal = 16.dp, vertical = 6.dp)) {
                             Text(h.around, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis); Quiet("page ${r.label(h.page).ifEmpty { "${h.page + 1}" }}") } } }
                 }
-            }
+            } }
             SideBar(state)
         }
     }

@@ -223,11 +223,11 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
             // Zotero writes the list anew from what is cited: an entry nobody cites would vanish, so then the list stays plain
             val orphans = meant.report.entries.filter { e -> meant.libraryWork(e).let { w -> (w == null || w !in cited) && known.none { Works.same(e.work, it) } } }
             val first = meant.report.entries.first(); val last = meant.report.entries.last()
-            if (orphans.isNotEmpty()) left += "The reference list stays plain text: a live list holds only what is cited, and ${orphans.size} of its ${meant.report.entries.size} entries ${if (orphans.size == 1) "is" else "are"} not tied to a live citation (${orphans.take(3).joinToString("; ") { it.work.label() }}${if (orphans.size > 3) "; …" else ""})"
+            if (orphans.isNotEmpty()) left += "The reference list stays plain text: a live list holds only what is cited, and ${orphans.size} of its ${meant.report.entries.size.let { if (it == 1) "1 entry" else "$it entries" }} ${if (orphans.size == 1) "is" else "are"} not tied to a live citation (${orphans.take(3).joinToString("; ") { it.work.label() }}${if (orphans.size > 3) "; …" else ""})"
             else {
                 val a = body.paragraphs.firstOrNull { it.to >= first.start && it.from <= first.start }; val b = body.paragraphs.lastOrNull { it.from <= last.start && it.to >= last.start }
                 if (a != null && b != null && body.fields.none { it.start in a.from..b.to }) {
-                    cuts += Xml.Cut(a.bodyFrom, a.bodyFrom, begin("", LiveField.bibliographyCode())); cuts += Xml.Cut(b.closeAt, b.closeAt, end("")); done += "the reference list made live (${meant.report.entries.size} entries)"
+                    cuts += Xml.Cut(a.bodyFrom, a.bodyFrom, begin("", LiveField.bibliographyCode())); cuts += Xml.Cut(b.closeAt, b.closeAt, end("")); done += "the reference list made live (${meant.report.entries.size.let { if (it == 1) "1 entry" else "$it entries" }})"
                 }
             }
         } else if (section == null && count > 0) left += "There is no reference list: in Word, Zotero's Add/Edit Bibliography puts one where the cursor is"

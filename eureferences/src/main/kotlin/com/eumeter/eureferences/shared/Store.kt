@@ -180,8 +180,8 @@ enum class Col(val label: String, val sort: SortBy) { AUTHOR("Creator", SortBy.A
 enum class SortBy { ADDED, YEAR, AUTHOR, TITLE, WHERE, TYPE, FILE, MODIFIED, PUBLISHER, DOI, NOTES }
 
 /** What a press on one of the document's buttons came to. */
-class DocResult(val done: List<String>, val left: List<String>, val file: File?, /** Where it went, in words. */ val where: String? = null) {
-    internal fun said(w: String) = DocResult(done, left, file, w)
+class DocResult(val done: List<String>, val left: List<String>, val file: File?, /** Where it went, in words. */ val where: String? = null, /** How many live citations the new document has. */ val live: Int = 0) {
+    internal fun said(w: String) = DocResult(done, left, file, w, live)
 }
 
 /** A Word document as it stands open on the document page. */
@@ -272,17 +272,20 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         }
     }
     fun addStyle() = side.pickFiles("Choose citation styles (.csl)", true) { l -> if (l.isNotEmpty()) addStyles(l) }
-    fun addStyles(files: List<File>) = styleWork("Reading the style…", { files.map { f -> styleFiles.add(f.readText(), f.nameWithoutExtension).also { styles.forget() } } }) { l -> chips.say(if (l.size == 1) "“${l[0].title}” added" else "${l.size} styles added"); l.firstOrNull()?.let { takeStyle(it.id) } }
+    fun addStyles(files: List<File>) { val was = style.id; styleWork("Reading the style…", { files.map { f -> styleFiles.add(f.readText(), f.nameWithoutExtension).also { styles.forget() } } }) { l ->
+        // (what was added can be taken away again by the same word, and the style that was chosen before is chosen again)
+        if (l.isNotEmpty()) chips.offer(if (l.size == 1) "“${l[0].title}” added" else "${l.size} styles added") { styleWork("Taking ${if (l.size == 1) "it" else "them"} away…", { for (x in l) styleFiles.remove(x.id); styles.forget() }) { recentStyles = recentStyles - l.map { it.id }.toSet(); if (style.id in l.map { it.id }) takeStyle(was) } }
+        l.firstOrNull()?.let { takeStyle(it.id) } } }
     /** Styles of the person's own Zotero, from its data folder ([folder]): read, never changed. */
     fun stylesFromZotero(folder: File = File(home(), "Zotero/styles")) {
         if (!folder.isDirectory) { problem = "Zotero's styles were not found in ${folder.path}. If Zotero keeps its data elsewhere, use “From a file” and choose them there."; return }
         styleWork("Reading Zotero's styles…", { styleFiles.addAll(folder).also { styles.forget() } }) { (n, bad) -> chips.say(if (n == 0) "Nothing new there" else "$n styles added"); if (bad.isNotEmpty()) problem = "Not taken: ${bad.take(3).joinToString("; ")}${if (bad.size > 3) "; and ${bad.size - 3} more" else ""}" }
     }
-    fun removeStyle(s: StyleAbout) = styleWork("Deleting…", { styleFiles.remove(s.id).also { styles.forget() } }) { was ->
+    fun removeStyle(s: StyleAbout) { val stacked = !chips.taking; styleWork("Deleting…", { styleFiles.remove(s.id).also { styles.forget() } }) { was ->
         if (style.id == s.id) takeStyle("apa")
         recentStyles = recentStyles - s.id
-        if (was != null) chips.offer("“${s.title}” deleted", "Undo") { styleWork("Putting it back…", { if (s.where == "mine") styleFiles.keepMine(s.id, was) else styleFiles.add(was, s.id); styles.forget() }) {} }
-    }
+        if (was != null) chips.offer("“${s.title}” deleted", "Undo", stacked) { styleWork("Putting it back…", { if (s.where == "mine") styleFiles.keepMine(s.id, was) else styleFiles.add(was, s.id); styles.forget() }) {} }
+    } }
     /** Keeps a style made here under [title]; a new one gets a file of its own. */
     fun keepStyle(id: String?, title: String, edit: StyleEdit, then: () -> Unit) {
         val to = id ?: StyleEdit.slug(title).let { s -> generateSequence(1) { it + 1 }.map { if (it == 1) s else "$s-$it" }.first { n -> styles.text(n) == null } }
@@ -437,8 +440,12 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 val s = shelf
                 if (s == null) ui.execute { problem = damaged ?: "The library is not open." } else body(s)
             } catch (e: ZoteroUnavailable) { ui.execute { problem = e.message } }
-            catch (e: WordFile.NotWord) { ui.execute { problem = "That is not a Word document this program can read: ${e.message}" } }
+            catch (e: WordFile.NotWord) { ui.execute { problem = (e.message ?: "this is not a Word document (.docx)").replaceFirstChar { it.uppercase() }.removeSuffix(".") + ". Nothing was changed." } }
+            catch (e: Shelf.Unread) { ui.execute { problem = "The file ${e.message?.removePrefix("it ")}. Nothing was changed." } }
             catch (e: Json.Bad) { ui.execute { problem = "The file could not be read (${e.message}). Nothing was changed." } }
+            // (the limits are looked at before a file is read ([mostBytes]); what still does not fit is said as that, never as a fault of the program's)
+            catch (e: OutOfMemoryError) { System.gc(); ui.execute { problem = "That is more than eureferences can hold at once here (it can use ${megabytes(Runtime.getRuntime().maxMemory())} of memory). Nothing was changed. A library file is read up to ${megabytes(mostBytes())} at a time: bring it in in parts." } }
+            catch (e: StackOverflowError) { ui.execute { problem = "The file is nested deeper than any library is (lists inside lists, thousands deep), and was not read. Nothing was changed." } }
             catch (e: java.io.IOException) { ui.execute { problem = "That did not work: ${e.message ?: "the file could not be read or written"}. Nothing was changed." } }
             // anything not foreseen is said too: a button that does nothing is the worst answer
             catch (e: Throwable) { ui.execute { problem = "Something went wrong in eureferences itself (${e.javaClass.simpleName}${e.message?.let { m -> ": $m" }.orEmpty()})." } }
@@ -629,7 +636,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** Opens a work's linked PDF on the reading page. */
     fun read(id: String, f: Linked) {
         val opener = side.pdf ?: return
-        closeReading(); busy = "Opening ${f.name}…"; problem = null; readAsked++
+        closeReading(); busy = "Opening ${f.name}…"; problem = null; readFailed = null; readAsked++
         val aside = side.worker("pdf")
         aside.execute {
             try {
@@ -646,10 +653,23 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 ui.execute { busy = null; reading = Reading(this, id, linked, source, aside, ui) }
             } catch (e: Throwable) {
                 // the family's reader says "eubooks opens it once…": here it is this program that would
-                ui.execute { busy = null; problem = (e.message ?: "This file could not be opened.").replace("eubooks", "eureferences") }
+                // Said ON THE WORK, where the person stood, with the two things that can be done about it; the reading page is left
+                // (the fourth walk: an empty page headed "Reading" with a line of red, and the way out to be found).
+                val why = when (e) { is OutOfMemoryError -> "This file is too large to be drawn here."; else -> (e.message ?: "This file could not be opened.").replace("eubooks", "eureferences") }
+                ui.execute { busy = null; readFailed = ReadFailed(id, f, why)
+                    chips.offer("“${f.name}” could not be opened here: ${why.removeSuffix(".")}", "Find the file", stacked = false) { findFile(id, f) } }
                 (aside as? java.util.concurrent.ExecutorService)?.shutdown()
             }
         }
+    }
+    /** A file of a work that could not be opened in the reader, and why; shown on the work until it opens or is let go. */
+    class ReadFailed(val id: String, val file: Linked, val why: String)
+    var readFailed by mutableStateOf<ReadFailed?>(null)
+    /** The person shows where a work's file is now: the link follows it (what is marked in it follows by the file's content), with a way back. */
+    fun findFile(id: String, f: Linked) = side.linkFile("Where is “${f.name}” now?") { path, name ->
+        if (readFailed?.let { it.id == id && it.file.path == f.path } == true) readFailed = null
+        arrange("“$name” is the work's file now") { a -> val x = a.of(id); a.with(id, x.copy(files = x.files.map { if (it.path == f.path) Linked(path, name) else it })) }
+        if (lending) lendNow()
     }
     fun closeReading() { reading?.close(); reading = null }
     internal fun marks(id: String, key: String, then: (List<Mark>) -> Unit) = work.execute { val l = shelf?.marks?.of(id, key).orEmpty(); ui.execute { then(l) } }
@@ -723,39 +743,73 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
 
     /** A folder of ours everything brought in is put into as well; "" for none. */
     var into by mutableStateOf("")
-    private fun take(s: Shelf, from: Gathered, again: Boolean = false, /** Said where the person is, with the way back beside it, instead of on the page "Bring in". */ here: Boolean = false, /** Why there was nothing to read in it, where that is known. */ why: String? = null) {
+    private fun take(s: Shelf, from: Gathered, again: Boolean = false, /** Said where the person is, with the way back beside it, instead of on the page "Bring in". */ here: Boolean = false, /** Why there was nothing to read in it, where that is known. */ why: String? = null, /** The person has seen what was guessed and said yes. */ sure: Boolean = false) {
+        // Works GUESSED from lines that do not say what they are (a pasted list, a .txt) are shown first, each as it was read, and kept
+        // only when the person says so: a shopping list with a year in it is never a work unseen.
+        if (from.guessed && from.works.isNotEmpty() && !sure) { ui.execute { busy = null; brought = null; guess = Guess(from, from.works.map { o -> com.eumeter.eureferences.CslJson.sourced(listOf(o.csl)).first().first }); if (here) importAsked++ }; return }
         lastBrought = from
         val b = s.bringIn(from, now(), again, into.takeIf { s.arrangement.folder(it) != null }.orEmpty()); if (why != null) b.why = why
-        show { brought = b; if (here) { val w = b.words().removeSuffix("."); if (b.change != null) chips.offer(w, "Take it back") { unbring() } else chips.say(w) } }
+        val c = b.change
+        show { brought = b; val w = b.words().removeSuffix(".")
+            if (here) { if (c != null) chips.offer(w, "Take it back") { unbring(c) } else chips.say(w) }
+            // (on the page "Bring in" the words stand on the page with "Take all of it back"; the keyboard's Undo takes it back all the same)
+            else if (c != null) chips.keep("Brought in: $w") { unbring(c) } }
     }
-    /** Takes the last bringing in back, whole. */
-    fun unbring() { val c = brought?.change ?: return; brought = null; run("Taking it back…") { s -> val back = s.undo(c); show { chips.offer("Taken back. The library is as it was.", "Bring it back") { run("Bringing it back…") { it.undo(back); show() } } } } }
-    /** The keyboard's Undo (Ctrl+Z): the last thing done that has a way back is taken back, whether its chip is still shown or not. */
-    fun undoLast(): Boolean = busy == null && chips.takeLast()
+    /** What was read by guess and waits for the person's word ([take]); null when nothing does. */
+    class Guess internal constructor(internal val from: Gathered, /** Each line as it was read. */ val works: List<Work>)
+    var guess by mutableStateOf<Guess?>(null); private set
+    /** The guessed works are kept ([yes]), or let go. */
+    fun guessed(yes: Boolean) { val g = guess ?: return; guess = null; if (yes) run("Keeping them…") { s -> take(s, g.from, sure = true) } }
+    /** Takes a bringing in back, whole: the last one, or [c]. */
+    fun unbring(c: Shelf.Change? = brought?.change) { if (c == null) return; if (brought?.change === c) brought = null
+        // (asked for by its button, the taking back is an act of the person's and has its own way back in the row of them;
+        // run by the keyboard's Undo it has not, or the next Ctrl+Z would bring back what this one took)
+        val stacked = !chips.taking
+        run("Taking it back…") { s -> val back = s.undo(c); show { chips.offer("Taken back. The library is as it was.", "Bring it back", stacked = stacked) { run("Bringing it back…") { it.undo(back); show() } } } } }
+    /**
+     * The keyboard's Undo (Ctrl+Z): the last thing done is taken back and said, and pressed again, the one before it, act by
+     * act (each has its way back whether its chip is still shown or not). True when the key was this one's to answer.
+     */
+    fun undoLast(): Boolean {
+        if (busy != null) return false
+        val n = chips.takeBack()
+        chips.say(if (n == null) "There is nothing to take back." else "Taken back: " + n.text.removeSuffix("."))
+        return true
+    }
+    /** The keyboard asks for the chip's way back (F6): counted, and the window puts the keyboard there. */
+    var chipAsked by mutableStateOf(0); private set
+    /** The keyboard asks for the library's search field (Ctrl+F): counted, and the list puts the keyboard there. */
+    var searchAsked by mutableStateOf(0); private set
+    fun toSearch() { searchAsked++ }
+    /** The page "Bring in" comes forward (a phone: what a file handed over came to is said there). */
+    fun toBringIn() { importAsked++ }
+    fun toChip(): Boolean { if (chips.notes.none { it.run != null }) return false; chipAsked++; return true }
 
     fun fromZotero() { brought = null; run("Reading your Zotero library…") { s -> take(s, ZoteroLibrary.gather(zotero) { n -> ui.execute { if (busy != null) busy = "Reading your Zotero library… $n" } }) } }
 
     fun fromFiles(files: List<File>, here: Boolean = false) {
         if (files.isEmpty()) return
-        brought = null
+        brought = null; guess = null
+        // too large for the memory this runs in: said at once, with both sizes, before anything is read (the fourth walk: a minute of
+        // "Reading…" and then "Something went wrong in eureferences itself")
+        files.firstOrNull { it.length() > mostBytes() }?.let { f -> problem = tooLarge(f.name, f.length()); if (!here) importAsked++; return }
         run(if (files.size == 1) "Reading ${files[0].name}…" else "Reading ${files.size} files…") { s ->
             var why: String? = null
             val all = files.map { f ->
-                if (f.length() > 200L * 1024 * 1024) throw java.io.IOException("${f.name} is too large to be a library")
                 // (a file is text in whatever it was written in: UTF-8, else as Windows wrote it and said; what is no text at all is said, and nothing is changed)
                 val read = try { com.eumeter.eureferences.FileText.read(f) } catch (e: com.eumeter.eureferences.FileText.NotText) { if (files.size > 1) throw e; why = e.message + " Nothing was changed."; return@map Gathered(emptyList(), emptyList()) }
                 val text = read.text
                 // (rubbish, a file cut off, a JSON that is no library: what it is said to be, and where the reading stopped)
-                val g = try { Shelf.gathered(f.name, text, side.beside(f)) } catch (e: Json.Bad) { if (files.size > 1) throw e; why = "“${f.name}” does not read as JSON (${e.message}). Nothing was changed."; Gathered(emptyList(), emptyList()) }
+                val g = try { Shelf.gathered(f.name, text, side.beside(f)) } catch (e: Shelf.Unread) { if (files.size > 1) throw Shelf.Unread(e.kind, "“${f.name}”: ${e.why}"); why = "“${f.name}” does not read as ${e.kind} (${e.why}). Nothing was changed."; Gathered(emptyList(), emptyList()) }
                 if (g.works.isEmpty() && g.loose.isEmpty() && why == null) why = Shelf.whyNothing(f.name, text)
                 // (with several files, each thing said names its file)
-                val said = listOfNotNull(read.said); if (files.size == 1) g.with(said) else Gathered(g.works, g.folders, g.whole, (g.left + said).map { if (it.startsWith("“")) it else "${f.name}: $it" }, g.colours, g.loose, g.looseWhole, g.versions, g.apart, g.covers, g.unread)
+                val said = listOfNotNull(read.said); if (files.size == 1) g.with(said) else Gathered(g.works, g.folders, g.whole, (g.left + said).map { if (it.startsWith("“")) it else "${f.name}: $it" }, g.colours, g.loose, g.looseWhole, g.versions, g.apart, g.covers, g.unread, g.guessed)
             }
-            take(s, why = why.takeIf { all.all { it.works.isEmpty() } }, from = all.singleOrNull() ?: Gathered(all.flatMap { it.works }, all.flatMap { it.folders }.distinctBy { it.key }, left = all.flatMap { it.left }, colours = all.fold(emptyMap()) { m, g -> m + g.colours }, loose = all.flatMap { it.loose }, unread = all.sumOf { it.unread }), here = here)
+            take(s, why = why.takeIf { all.all { it.works.isEmpty() } }, from = all.singleOrNull() ?: Gathered(all.flatMap { it.works }, all.flatMap { it.folders }.distinctBy { it.key }, left = all.flatMap { it.left }, colours = all.fold(emptyMap()) { m, g -> m + g.colours }, loose = all.flatMap { it.loose }, unread = all.sumOf { it.unread }, guessed = all.any { it.guessed }), here = here)
         }
     }
 
-    fun fromText(text: String) { if (text.isNotBlank()) { brought = null; run("Reading…") { s -> val g = Shelf.gathered("", text); take(s, g, why = if (g.works.isEmpty() && g.loose.isEmpty()) Shelf.whyNothing("", text) else null) } } }
+    fun fromText(text: String) { if (text.isNotBlank()) { brought = null; guess = null; run("Reading…") { s -> val g = Shelf.gathered("", text); take(s, g, why = if (g.works.isEmpty() && g.loose.isEmpty()) Shelf.whyNothing("", text) else null) } } }
 
     /** Words shared from another app (a reference, BibTeX): brought in, on the page that says what came of it. */
     fun sharedText(text: String) { importAsked++; fromText(text) }
@@ -774,6 +828,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         // (a work that was here and is changed: the change can be taken back, as everything else that is done to the library)
         run("Keeping it…") { s -> val i = s.keepCsl(id, csl, now(), About(folders = listOfNotNull(here))); val c = s.keptChange
             show { done(i.id); if (id != null && c != null && !c.nothing) chips.offer("Changes kept") { run("Putting back…") { it.undo(c); show() } }
+                // (a new one: no word is needed, the work stands open; the keyboard's Undo takes it away again)
+                if (id == null && c != null && !c.nothing) chips.keep("The work that was added") { run("Putting back…") { it.undo(c); show() } }
                 // (a new one typed while a folder is open is filed there: said, with the way out of the folder, since nothing on the form says so)
                 if (id == null && here != null) arrangement.folder(here)?.let { f -> chips.offer("Added, and filed in “${f.name}”, the folder that is open", "Not in this folder") { unfile(setOf(i.id), here) } } } }
     }
@@ -789,10 +845,10 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     }
 
     /** [act] on the library, shown, with a chip that says [said] and takes it back. */
-    private fun act(busy: String, said: String?, then: () -> Unit = {}, act: (Shelf) -> Shelf.Change) = run(busy) { s ->
+    private fun act(busy: String, said: String?, then: () -> Unit = {}, /** What the keyboard's Undo says it took back, for a change that has no word on screen. */ unsaid: String = "The last change", act: (Shelf) -> Shelf.Change) { val stacked = !chips.taking; run(busy) { s ->
         val c = act(s)
-        show { then(); if (said != null && !c.nothing) chips.offer(said) { run("Putting back…") { it.undo(c); show() } } }
-    }
+        show { then(); if (!c.nothing) { val back = { run("Putting back…") { it.undo(c); show() } }; if (said != null) chips.offer(said, stacked = stacked, undo = back) else if (stacked) chips.keep(unsaid, back) } }
+    } }
     private fun n(ids: Collection<String>) = if (ids.size == 1) "1 work" else "${ids.size} works"
 
     fun remove(ids: Set<String>) = act("Deleting…", if (ids.size == 1) "Moved to the bin" else "${ids.size} works moved to the bin") { it.remove(ids, now()) }
@@ -885,12 +941,14 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     fun found(q: String): List<Row> { val w = Placed.split(q); return if (w.isEmpty()) rows else rows.filter { it.placed.says(w) } }
 
     /** What changes the arrangement alone is shown at once and written after. */
-    private fun arrange(said: String?, change: (Arrangement) -> Arrangement) = act("Keeping it…", said) { it.arrange(change) }
+    private fun arrange(said: String?, unsaid: String = "The last change", change: (Arrangement) -> Arrangement) = act("Keeping it…", said, unsaid = unsaid) { it.arrange(change) }
     fun newFolder(name: String, parent: String, find: Find? = null, works: Set<String> = emptySet(), then: (String) -> Unit = {}) = run("Keeping it…") { s ->
-        val (f, c) = s.newFolder(name, parent, find); if (works.isNotEmpty()) s.arrange { a -> a.each(works) { it.copy(folders = it.folders + f.id) } }
+        val (f, c) = s.newFolder(name, parent, find); val filed = if (works.isNotEmpty()) s.arrange { a -> a.each(works) { it.copy(folders = it.folders + f.id) } } else null
         // (it is where the person now is: opened to, picked and in view in the side list, with the way back beside the word that says so.
         // Made for works out of the Folders dialog, the person stays with those works, and the folder is only opened to.)
-        show { if (works.isEmpty()) { showFolder(f.id); chips.offer(if (find != null) "Saved search “${f.name}” made" else "Folder “${f.name}” made") { run("Putting back…") { it.undo(c); show { if ((place as? Place.In)?.folder == f.id) place = Place.All } } } } else reveal(f.id); then(f.id) }
+        show { if (works.isEmpty()) { showFolder(f.id); chips.offer(if (find != null) "Saved search “${f.name}” made" else "Folder “${f.name}” made") { run("Putting back…") { it.undo(c); show { if ((place as? Place.In)?.folder == f.id) place = Place.All } } } }
+            // (made for works: the folder and the filing are one act, with one way back)
+            else { reveal(f.id); chips.offer("Folder “${f.name}” made, with ${n(works)} in it") { run("Putting back…") { filed?.let { x -> it.undo(x) }; it.undo(c); show() } } }; then(f.id) }
     }
     /** What to say of a name that a folder beside it has already (in [parent], but for [except]); null when none has. Two of one name are allowed: said, not refused. */
     fun sameName(name: String, parent: String, except: String?): String? { val n = Names.fold(name.trim()); if (n.isEmpty()) return null
@@ -911,7 +969,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     var recentFolders by mutableStateOf(Json.text(kept["recent-folders"]).split(' ').filter { it.isNotEmpty() }); private set
     private fun usedFolder(id: String) { recentFolders = (listOf(id) + recentFolders).distinct().take(6); keepPref("recent-folders", recentFolders.joinToString(" ")) }
     fun unfile(ids: Set<String>, from: String) = arrange("${n(ids)} out of “${arrangement.folder(from)?.name}”") { a -> a.each(ids) { it.copy(folders = it.folders - from) } }
-    fun tag(ids: Set<String>, name: String) { val t = name.trim(); if (t.isNotEmpty()) arrange(if (ids.size > 1) "${n(ids)} tagged “$t”" else null) { a -> a.each(ids) { if (it.tagged(t)) it else it.copy(tags = it.tags + Tag(t)) } } }
+    fun tag(ids: Set<String>, name: String) { val t = name.trim(); if (t.isNotEmpty()) arrange(if (ids.size > 1) "${n(ids)} tagged “$t”" else null, unsaid = "The tag “$t”") { a -> a.each(ids) { if (it.tagged(t)) it else it.copy(tags = it.tags + Tag(t)) } } }
     fun untag(ids: Set<String>, name: String) = arrange("“$name” taken off ${n(ids)}") { a -> a.each(ids) { x -> x.copy(tags = x.tags.filter { it.name != name }) } }
     /** A tag named anew everywhere; an empty [new] takes it away everywhere. */
     fun retag(old: String, new: String) { val t = new.trim(); if (t != old) { tags = tags - old; arrange(if (t.isEmpty()) "“$old” deleted from every work" else "“$old” is “$t” now") { it.retagged(old, t) } } }
@@ -1119,7 +1177,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         run(what) { s ->
             val c = change(s, d.word)
             if (c.done.isEmpty()) { ui.execute { docResult = DocResult(emptyList(), c.left, null) }; return@run }
-            val bytes = c.file.bytes()
+            val bytes = c.file.bytes(); val live = c.file.citations.count { it.live != null }
             val free = generateSequence(1) { it + 1 }.map { File(d.file.absoluteFile.parentFile, d.file.nameWithoutExtension + " " + suffix + (if (it == 1) "" else " $it") + ".docx") }.first { !it.exists() }
             ui.execute {
                 side.saveFile("Save the new document", free) { picked ->
@@ -1129,7 +1187,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                     when {
                         to.canonicalFile == d.file.canonicalFile -> problem = "That is the document itself. Choose another name: it is never written over."
                         to != picked && to.exists() -> problem = "${to.name} is there already; choose another name. Nothing was written."
-                        else -> run("Writing ${to.name}…") { SafeFile.write(to, bytes); ui.execute { docResult = DocResult(c.done, c.left, to); side.written(to) { w -> docResult = docResult?.takeIf { it.file == to }?.said(w) ?: docResult } } }
+                        else -> run("Writing ${to.name}…") { SafeFile.write(to, bytes); ui.execute { docResult = DocResult(c.done, c.left, to, live = live); side.written(to) { w -> docResult = docResult?.takeIf { it.file == to }?.said(w) ?: docResult } } }
                     }
                 }
             }
@@ -1144,15 +1202,25 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** Files dropped on the window, or named when it was started: a Word document to its page, a citation style to the styles, anything else into the library. */
     fun handed(files: List<File>, /** Dropped on the list: the person stays where they are, and what came is said there. */ here: Boolean = false) {
         val (styles, rest) = files.filter { it.isFile }.partition { it.extension.lowercase() == "csl" }
-        val (word, other) = rest.partition { it.extension.lowercase() == "docx" }
+        val (word, others) = rest.partition { it.extension.lowercase() == "docx" }
+        // what is not a library file (a PDF, a picture) becomes a work with the file linked to it, as when it is dropped on the list
+        val (other, plain) = others.partition(::libraryFile)
         if (styles.isNotEmpty()) { stylesAsked++; addStyles(styles) }
         word.firstOrNull()?.let(::openDoc)
         if (other.isNotEmpty()) { if (!here) importAsked++; fromFiles(other, here) }
+        if (plain.isNotEmpty()) makeNew(plain, null)
+        // what was handed over and not taken is said, never passed over
+        val folders = files.filter { it.isDirectory }; val gone = files.filter { !it.exists() }
+        val left = listOfNotNull(
+            if (word.size > 1) "One document is looked at at a time: “${word[0].name}” is open, and ${if (word.size == 2) "“${word[1].name}” was" else "the other ${word.size - 1} were"} not opened" else null,
+            if (folders.isNotEmpty()) (if (folders.size == 1) "“${folders[0].name}” is a folder" else "${folders.size} of them are folders") + ": a folder is not read, the files in it are, when they are handed over themselves" else null,
+            if (gone.isNotEmpty()) (if (gone.size == 1) "“${gone[0].name}” is" else "${gone.size} files are") + " not there" else null)
+        if (left.isNotEmpty()) chips.say(left.joinToString(". ") + ".")
     }
 
     // ── files dropped on the list ────────────────────────────────────────
 
-    private fun libraryFile(f: File) = f.extension.lowercase() in setOf("bib", "bibtex", "ris", "json", "rdf", "csl", "docx", "enw", "nbib", "txt")
+    private fun libraryFile(f: File) = f.extension.lowercase() in setOf("bib", "bibtex", "ris", "json", "rdf", "csl", "docx", "enw", "nbib", "txt", "xml")
     /** Files dropped on a work: each is linked to it where it stands; nothing is copied or moved. A library file among them is brought in as one. */
     fun dropOn(id: String, files: List<File>) {
         val (lib, plain) = files.filter { it.isFile }.partition(::libraryFile)
@@ -1169,20 +1237,37 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     fun dropNew(files: List<File>, folder: String?) {
         val (lib, plain) = files.filter { it.isFile }.partition(::libraryFile)
         if (lib.isNotEmpty()) handed(lib, here = true)
-        if (plain.isEmpty()) return
+        if (plain.isNotEmpty()) makeNew(plain, folder)
+    }
+    private fun makeNew(plain: List<File>, folder: String?) {
+        val stacked = !chips.taking
         val into = folder?.takeIf { f -> arrangement.folder(f).let { it != null && it.find == null } }
         run(if (plain.size == 1) "Reading ${plain[0].name}…" else "Reading ${plain.size} files…") { s ->
-            val made = ArrayList<String>()
+            val made = ArrayList<String>(); val changes = ArrayList<Shelf.Change>()
             for (f in plain) {
                 val pdf = if (f.extension.equals("pdf", true)) runCatching { side.pdf?.open(f) }.getOrNull() else null
                 val csl = try { FromFile.csl(f.name, pdf?.title.orEmpty(), pdf?.author.orEmpty(), pdf?.let { p -> runCatching { (0 until minOf(2, p.pageCount)).joinToString(" ") { i -> p.page(i).glyphs.joinToString("") { it.text } } }.getOrDefault("") }.orEmpty()) } finally { runCatching { pdf?.close() } }
                 val i = s.keepCsl(null, csl, now(), About(folders = listOfNotNull(into), files = listOf(Linked(f.absolutePath, f.name))))
-                made += i.id
+                made += i.id; s.keptChange?.let { changes += it }
             }
-            show { lookFiles(); chips.say((if (made.size == 1) "1 new work" else "${made.size} new works") + " from ${if (made.size == 1) "the file" else "the files"}, by what ${if (made.size == 1) "it says" else "they say"} of ${if (made.size == 1) "itself" else "themselves"}. Check ${if (made.size == 1) "it" else "them"}: a file often knows little.")
+            // (with its way back: the works go again, the files stay where they are)
+            show { lookFiles(); chips.offer(stacked = stacked, undo = { run("Putting back…") { for (c in changes.asReversed()) it.undo(c); show { lookFiles() } } }, text = (if (made.size == 1) "1 new work" else "${made.size} new works") + " from ${if (made.size == 1) "the file" else "the files"}, by what ${if (made.size == 1) "it says" else "they say"} of ${if (made.size == 1) "itself" else "themselves"}. Check ${if (made.size == 1) "it" else "them"}: a file often knows little.")
                 made.singleOrNull()?.let { droppedNew = it } }
         }
     }
+    /**
+     * The largest library file read at once, for the memory this runs in. Measured (HeapProbeTest, a program of its own at
+     * the desktop's -Xmx384m, SpeedTest's "a file of the size the program says it reads"): with a library of 4,000 open, a
+     * .bib of one twentieth of the memory (19 MB, 80,000 entries) did not fit, and one of a forty-eighth (8 MB, 35,000
+     * entries) comes in whole, as a CSL-JSON file of that size does. So a forty-eighth of the memory there is. This is the
+     * size of ONE file: a library that has itself grown past some 35,000 works at that memory says so in plain words when
+     * the next file no longer fits ([run]), and nothing is changed.
+     */
+    fun mostBytes(): Long = most ?: (Runtime.getRuntime().maxMemory() / 48).coerceIn(2L * 1024 * 1024, 200L * 1024 * 1024)
+    /** For a test: the limit as if the program ran in less memory. */
+    internal var most: Long? = null
+    internal fun megabytes(n: Long): String = if (n < 10L * 1024 * 1024) "%.1f MB".format(java.util.Locale.ROOT, n / 1048576.0) else "${n / 1048576} MB"
+    internal fun tooLarge(name: String, size: Long) = "“$name” is too large: ${megabytes(size)}, and this reads a library file of up to ${megabytes(mostBytes())} at a time here. Nothing was changed. Export it in parts (a folder or a year at a time) and bring them in one after another: what is the same in two of them is added once."
     /** The work the last drop made, for the window to open; taken once. */
     var droppedNew by mutableStateOf<String?>(null)
 

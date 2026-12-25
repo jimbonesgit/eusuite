@@ -43,7 +43,12 @@ fun EuMenu(
         EuOpenMenus.add(close)
         onDispose { EuOpenMenus.remove(close) }
     }
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest, modifier = modifier, offset = offset, content = content)
+    // (a menu's rows are pressed, never selected: inside a page whose words can be selected, a row took the press for the
+    // beginning of a selection and chose nothing; eureferences, 2026-12-25)
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest, modifier = modifier, offset = offset) {
+        val rows = this
+        androidx.compose.foundation.text.selection.DisableSelection { rows.content() }
+    }
 }
 
 /**

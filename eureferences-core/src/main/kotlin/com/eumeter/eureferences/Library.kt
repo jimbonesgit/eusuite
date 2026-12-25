@@ -136,7 +136,8 @@ object BibTex {
     /** How many entries of [text] could not be read, by the line each begins at. */
     fun unreadLines(text: String): List<Int> = ArrayList<Int>().also { entries(text, it) }
 
-    private val START = Regex("""(?m)^[ \t]*@[A-Za-z]+\s*[{(]""")
+    // (the option and not "(?m)" in the pattern: JavaScript, which the add-ons run these rules in, refuses that)
+    private val START = Regex("""^[ \t]*@[A-Za-z]+\s*[{(]""", RegexOption.MULTILINE)
     /**
      * [bad] gets the line each entry begins at that could not be read: one whose brace never closes, or closes only by
      * swallowing the entries after it (a } missing inside it). Reading goes on at the next line that begins an entry, so one

@@ -103,8 +103,8 @@ class ReaderTest {
 
     @Test fun `a file that is gone, or is no PDF, is said plainly, and a phone's width reads the same file`() {
         val (st, f) = library(File(tmp.root, "d2"))
-        val gone = st.rows[0].about.files[0].copy(path = File(tmp.root, "nowhere.pdf").path); st.read(st.rows[0].id, gone); assertNull(st.reading); assertTrue(st.problem, st.problem!!.startsWith("It is not there any more"))
-        val broken = File(tmp.root, "broken.pdf").apply { writeText("not a pdf at all") }; st.read(st.rows[0].id, gone.copy(path = broken.path)); assertNull(st.reading); assertEquals("This PDF is damaged and can't be opened.", st.problem)
+        val gone = st.rows[0].about.files[0].copy(path = File(tmp.root, "nowhere.pdf").path); st.read(st.rows[0].id, gone); assertNull(st.reading); assertTrue(st.readFailed?.why, st.readFailed!!.why.startsWith("It is not there any more"))
+        val broken = File(tmp.root, "broken.pdf").apply { writeText("not a pdf at all") }; st.read(st.rows[0].id, gone.copy(path = broken.path)); assertNull(st.reading); assertEquals("This PDF is damaged and can't be opened.", st.readFailed!!.why)
         val phone = object : Side by side { override val phone = true; override val pdf get() = com.eumeter.eubooks.desktop.DeskPdf }
         val (p, _) = library(File(tmp.root, "d3"), phone)
         Screen(p, 400, 820, 2f).use {

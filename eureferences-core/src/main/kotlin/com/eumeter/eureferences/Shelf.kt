@@ -57,6 +57,8 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         var why: String = ""
         /** Entries of the file that could not be read at all; each stands in [left] with its line. */
         var unread: Int = 0
+        /** Of [added]: works whose citation key another, unlike work here has already. Both are kept (a key is not a work). */
+        var beside: Int = 0
         /** Whether this reading found anything at all that is different from the last: a change here, or a work that left or came back there. */
         val news: Boolean get() = change != null || added > 0 || worksGone > 0 || worksBack > 0
         fun words(): String {
@@ -67,7 +69,7 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
                 n(foldersKept, "folder no longer in Zotero, kept here because it is not empty", "folders no longer in Zotero, kept here because they are not empty"),
                 n(worksGone, "work no longer in Zotero", "works no longer in Zotero"), n(worksBack, "work back in Zotero", "works back in Zotero"), n(notes, "note of its own brought in", "notes of their own brought in"), n(updated, "updated", "updated"), n(same, "already here, unchanged", "already here, unchanged"),
                 n(rearranged, "work's folders, tags, notes or files brought up to date", "works' folders, tags, notes or files brought up to date"),
-                n(keptYours, "kept as you changed it", "kept as you changed them"), n(twice, "appeared more than once in the file", "appeared more than once in the file"), n(alreadyHere, "the same as a work you have", "the same as works you have"),
+                n(keptYours, "kept as you changed it", "kept as you changed them"), n(beside, "of them kept beside another work that has the same citation key", "of them kept beside other works that have the same citation keys"), n(twice, "appeared more than once in the file", "appeared more than once in the file"), n(alreadyHere, "the same as a work you have", "the same as works you have"),
                 n(removedBefore, "left out because you deleted it here", "left out because you deleted them here"), n(notWorks, "note or file that is not a work", "notes or files that are not works"),
                 n(unread, "entry could not be read", "entries could not be read"),
             )
@@ -234,6 +236,7 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         fun index(i: Item) { if (i.work.doi.isNotEmpty()) byDoi[normalDoi(i.work.doi)] = i; byTitle.getOrPut(Names.fold(i.work.title)) { ArrayList() } += i }
         items.values.forEach(::index)
         val ours = HashMap<String, String>(); val placed = ArrayList<Pair<String, Gathered.One>>(); val fresh = HashSet<String>()
+        /* the ids this file's entries were taken as, and the works kept beside another of the same key */ val met = HashSet<String>(); var beside = 0; val besideT = ArrayList<String>()
         // Zotero's own folder, read whole: a work here that is Zotero's is known for it, and each is taken field by field
         val zotero = from.covers.isNotEmpty(); val said = if (zotero) LinkedHashMap(heard.said) else null; var adopted = 0; val yours = ArrayList<String>(); val claimed = HashSet<String>()
         val coming = if (zotero) from.works.mapTo(HashSet()) { Json.text(it.csl["id"]) } else emptySet<String>()
@@ -247,11 +250,28 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
             if (w.title.isEmpty() && w.authors.isEmpty() && "title" !in raw) { none++; continue }
             var id = Json.text(raw["id"]).takeIf { it.isNotEmpty() && !Regex("""\d+|work-\d+""").matches(it) } ?: ("eureferences/" + ZoteroAddress.made(w))
             fun at(x: String) { if (one.key.isNotEmpty()) ours[one.key] = x; placed += x to one }
+            // A CITATION KEY IS NOT A WORK (the fourth walk: a second person's .bib whose keys met the first's replaced those works,
+            // and said "2 updated"). A name that is an address (Zotero's, ours) is the work; a key from a file is the work only while
+            // what stands under it here is plainly that work ([like]). Else the one coming is another work: it is kept beside, under
+            // the key and a number, where the same file brought in again finds it, and a newer export of it still brings it up to date.
+            var twinInFile = false
+            if (!zotero && !address(id)) {
+                val key = id; var n = 1
+                while (true) {
+                    val to = arranged.same[id]?.takeIf { it in items }; val o = items[id] ?: to?.let { items[it] } ?: bin[id]?.item?.takeIf { id in removed }
+                    if (o == null) break
+                    // the very same entry a second time in the one file: taken once, and said as that
+                    if (id in met) { if (entry(o.csl) == entry(raw)) break; twinInFile = true }
+                    else if (like(o, w)) break
+                    n++; id = "$key/$n"
+                }
+                if (id != key) { if ("citation-key" !in raw) raw = raw + ("citation-key" to key); if (id !in items) { beside++; besideT += "$key: " + w.label() } }
+            }
             val merged = arranged.same[id]
             if (merged != null && merged in items) { here++; at(merged); continue }
             var old = items[id]
-            // the same work a second time in the one file: taken once, and said as that, not as a work the person had
-            if (old != null && id in fresh && !zotero) { twice++; at(id); continue }
+            if (old != null && id in met && !zotero) { twice++; at(id); continue }
+            if (!zotero) met += id
             // a work Zotero had, lost and has again (out of its trash): said, and no longer the person's alone
             if (again2 && old != null && id !in heard.said && ZoteroKnown.address(old) != null) { backT += label(old); if (id in mine) mine = mine - id }
             if (known != null && old != null) claimed += id
@@ -271,19 +291,22 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
                 at(id); continue
             }
             if (old != null) {
-                val next = raw + ("id" to id) + ("custom" to custom(raw, old.added, false))
+                // (what the file called it stays with it ([came]); a work that came before that was kept is not "updated" for it alone)
+                val next = raw + ("id" to id) + ("custom" to custom(raw, old.added, false, came(old)))
                 when {
                     old.edited -> kept++
                     Json.line(next) == Json.line(old.csl) -> sameIds += id
-                    else -> { index(put(next)); updated++ }
+                    else -> { index(put(raw + ("id" to id) + ("custom" to custom(raw, old.added, false, cameMark(w))))); updated++ }
                 }
                 at(id); continue
             }
             if (id in removed && !again) { gone++; continue }
-            val twin = (if (w.doi.isNotEmpty()) byDoi[normalDoi(w.doi)] else null)
+            val twin = if (twinInFile) null else (if (w.doi.isNotEmpty()) byDoi[normalDoi(w.doi)] else null)
                 ?: byTitle[Names.fold(w.title)]?.firstOrNull { w.title.isNotEmpty() && it.work.year == w.year && it.work.kind() == w.kind() && Works.same(it.work, w, 0.95) }
-            if (twin != null) { if (twin.id in fresh) twice++ else here++; at(twin.id); continue }
-            index(put(raw + ("id" to id) + ("custom" to custom(raw, now, false)))); if (id in removed) removed = removed - id; bin.remove(id); added++; fresh += id; at(id)
+            // a twin INSIDE the file under another key is a duplicate to look at (Duplicates lists the two), never a silent drop;
+            // only the very same entry again is taken once
+            if (twin != null && (zotero || twin.id !in fresh || entry(twin.csl) == entry(raw))) { if (twin.id in fresh) twice++ else here++; at(twin.id); continue }
+            index(put(raw + ("id" to id) + ("custom" to custom(raw, now, false, if (zotero) "" else cameMark(w))))); if (id in removed) removed = removed - id; bin.remove(id); added++; fresh += id; at(id)
             said?.put(id, raw - "custom"); if (again2) addedT += label(items.getValue(id))
         }
         // what Zotero no longer has is no longer said by it: such a work stays here, and is listed ([goneFromZotero])
@@ -295,7 +318,7 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         same = (sameIds - p.movedIds).size
         val details = ArrayList<String>()
         fun some(what: String, l: List<String>) { for (x in l.take(200)) details += "$what: $x"; if (l.size > 200) details += "$what: and ${l.size - 200} more" }
-        details += p.details; some("No longer in Zotero", goneT); some("Back in Zotero", backT); some("Added", addedT); some("Changed in Zotero", updatedT)
+        details += p.details; some("Kept beside another work that has the same citation key", besideT); some("No longer in Zotero", goneT); some("Back in Zotero", backT); some("Added", addedT); some("Changed in Zotero", updatedT)
         if (again2) some("Folders, tags, notes or files brought up to date", p.movedIds.mapNotNull { (if (changed) items[it] else this.items[it])?.let(::label) })
         // what that place marked in its files, as it stands there now
         // (Zotero's own are shown and replaced whole; the person's own from another device are merged in, mark by mark)
@@ -313,7 +336,7 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
             if (said != null && (said != heard.said || mine != heard.mine || !heard.read)) AllHeard(p.heard.works, p.heard.folders, p.heard.loose, said, mine, true) else p.heard)
         // (a work that only left Zotero changes nothing that is shown here but the list of those; it is said all the same)
         return Brought(added, updated, same, kept, here, gone, none, p.made, p.moved, from.left, c.takeIf { !it.nothing }, p.notes, adopted, yours,
-            p.renamed, p.reparented, p.goneFolders, p.keptFolders, goneT.size, backT.size, details, twice).also { it.unread = from.unread }
+            p.renamed, p.reparented, p.goneFolders, p.keptFolders, goneT.size, backT.size, details, twice).also { it.unread = from.unread; it.beside = beside }
     }
 
     private class Placing(val arranged: Arrangement, val made: Int, val moved: Int, val heard: AllHeard, val notes: Int, val movedIds: Set<String> = emptySet(),
@@ -417,11 +440,50 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
             if (h.folders.isNotEmpty()) o["folders"] = h.folders; if (h.tags.isNotEmpty()) o["tags"] = h.tags; if (h.notes.isNotEmpty()) o["notes"] = h.notes; if (h.files.isNotEmpty()) o["files"] = h.files; if (h.related.isNotEmpty()) o["related"] = h.related } })))
     }
 
-    private fun custom(raw: Map<String, Any?>, added: String, edited: Boolean): Map<String, Any?> {
+    /** An id that is an address, of Zotero's or of ours: it names one work for good, where a citation key from a file does not. */
+    private fun address(id: String) = id.startsWith("eureferences/") || "://" in id
+    /** An entry as a file gave it, without what only names it here. */
+    private fun entry(csl: Map<String, Any?>) = Json.line(csl - "id" - "custom" - "citation-key")
+    /** What a file called a work when it came, in six letters: by it the same file brought in again knows the work it gave, whatever was changed here since. */
+    private fun cameMark(w: Work) = mark(Names.fold(w.title))
+    private fun came(i: Item) = Json.text(Json.obj(Json.obj(i.csl["custom"])?.get(OURS))?.get("came"))
+    /**
+     * Whether [o], which stands here under the key [w] comes with, is plainly the work [w]: what the file called it then, the
+     * same DOI, or the same title (a typing mistake put right, a subtitle added) by the same first name. Two works that only
+     * share a key (smith2020 in two people's files) are not.
+     */
+    private fun like(o: Item, w: Work): Boolean {
+        val came = came(o)
+        if (came.isNotEmpty() && came == cameMark(w)) return true
+        if (o.work.doi.isNotEmpty() && w.doi.isNotEmpty()) return normalDoi(o.work.doi) == normalDoi(w.doi)
+        // changed here, before what a file called a work was kept with it: it is taken for the work it was
+        if (o.edited && came.isEmpty()) return true
+        val fa = o.work.authors.firstOrNull()?.family; val fb = w.authors.firstOrNull()?.family
+        val who = fa == null || fb == null || Names.sameFamily(fa, fb)
+        val a = Names.fold(o.work.title); val b = Names.fold(w.title)
+        if (a.isEmpty() || b.isEmpty()) return a == b && who && (o.work.year == null || w.year == null || o.work.year == w.year)
+        if (!who) return false
+        if (a == b || Names.titleSimilarity(o.work.title, w.title) >= 0.8) return true
+        val (small, big) = if (a.length <= b.length) a to b else b to a
+        if (small.length >= 12 && big.startsWith(small)) return true
+        // a title put right (a letter, a word's ending): nearly every letter is where it was
+        return small.length >= 12 && big.length <= 400 && edits(small, big, big.length / 10) <= big.length / 10
+    }
+    /** How many letters must change to make [a] into [b], counted up to [most] (more than that: most + 1). */
+    private fun edits(a: String, b: String, most: Int): Int {
+        if (kotlin.math.abs(a.length - b.length) > most) return most + 1
+        var row = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) { val next = IntArray(b.length + 1); next[0] = i; var least = i
+            for (j in 1..b.length) { next[j] = minOf(row[j] + 1, next[j - 1] + 1, row[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1); if (next[j] < least) least = next[j] }
+            if (least > most) return most + 1; row = next }
+        return row[b.length]
+    }
+
+    private fun custom(raw: Map<String, Any?>, added: String, edited: Boolean, came: String = ""): Map<String, Any?> {
         val old = Json.obj(raw["custom"])?.let { LiveField.strings(it) } ?: emptyMap()
         // what Zotero says of it stays with it: the day it was added there (the earlier day stands), the day it was changed there, its address in Zotero
         val theirs = Json.obj(old[OURS]); val day = Json.text(theirs?.get("added")).takeIf { it.isNotEmpty() && (added.isEmpty() || it < added) } ?: added
-        return old + (OURS to (linkedMapOf<String, Any?>("added" to day).also { if (edited) it["edited"] = true; for (k in ThreeWay.MARKS) theirs?.get(k)?.let { v -> it[k] = v } }))
+        return old + (OURS to (linkedMapOf<String, Any?>("added" to day).also { if (edited) it["edited"] = true; (came.ifEmpty { Json.text(theirs?.get("came")) }).let { c -> if (c.isNotEmpty()) it["came"] = c }; for (k in ThreeWay.MARKS) theirs?.get(k)?.let { v -> it[k] = v } }))
     }
 
     /**
@@ -610,6 +672,9 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         return when (how) { Out.RDF -> ZoteroRdf.write(items, a); Out.RIS -> RisFull.write(items, a); Out.BIBTEX -> BibLatex.write(items, a, old = true); else -> BibLatex.write(items, a) }
     }
 
+    /** A file that set out to be [kind] and cannot be read as that: [why], with the line where one can be named. */
+    class Unread(val kind: String, val why: String) : Json.Bad("it does not read as $kind ($why)")
+
     companion object {
         private const val OURS = Carried.OURS
 
@@ -624,12 +689,14 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         fun gathered(name: String, text: String, beside: String = ""): Gathered {
             val start = text.removePrefix("\uFEFF").trimStart()
             val lower = name.lowercase()
-            if (lower.endsWith(".rdf") || (start.startsWith("<") && "<rdf:RDF" in start.take(3000))) return ZoteroRdf.read(text, beside)
-            if (lower.endsWith(".json") || (start.startsWith("[") && start.endsWithJson()) || start.startsWith("{")) {
-                val all = CslJson.items(text); val works = all.mapNotNull { Json.obj(it) }; val not = all.size - works.size
-                return Carried.read(works.map { LiveField.strings(it) }).let { g -> if (not == 0) g else g.with(listOf(if (not == 1) "1 entry of the list is not a work (a work stands in { }): it could not be read." else "$not entries of the list are not works (a work stands in { }): they could not be read."), not) }
-            }
+            // (each kind of file says what it is when it cannot be read: an RDF export is never told it "does not read as JSON")
+            fun <T> kind(what: String, read: () -> T): T = try { read() } catch (e: XmlTree.Bad) { throw Unread(what, e.message ?: "it is not XML") } catch (e: Unread) { throw e } catch (e: Json.Bad) { throw Unread(what, e.message ?: "it cannot be read") }
+            if (lower.endsWith(".rdf") || (start.startsWith("<") && "<rdf:RDF" in start.take(3000))) return kind("a Zotero RDF export") { ZoteroRdf.read(text, beside) }
+            if (lower.endsWith(".xml") || EndNote.looksXml(start)) return kind("an EndNote XML export") { EndNote.xml(text) }
+            if (lower.endsWith(".json") || (start.startsWith("[") && start.endsWithJson()) || start.startsWith("{")) return kind("JSON") { json(text) }
             if (lower.endsWith(".bib") || lower.endsWith(".bibtex") || Regex("""(?m)^\s*@\w+\s*[{(]""").containsMatchIn(text)) return BibTex.gathered(text, beside)
+            if (lower.endsWith(".enw") || EndNote.looksTagged(text)) return EndNote.tagged(text)
+            if (lower.endsWith(".nbib") || Medline.looks(text)) return Medline.read(text)
             val works = when {
                 lower.endsWith(".ris") || Regex("""(?m)^TY\s\s?-""").containsMatchIn(text) -> return Ris.gathered(text)
                 else -> start.lines().map { it.trim() }.filter { it.length > 20 }.map { RefList.parse(it).work }
@@ -638,7 +705,32 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
             // a work that came without a key gets its name from what it is, never from its place in the file
             return Gathered(read.map { w -> Gathered.One(CslJson.item(w).let { if (w.key.isEmpty()) it - "id" else it }) },
                 left = if (not == 0 || read.isEmpty()) emptyList() else listOf(if (not == 1) "1 line was not recognised as a reference (a reference has a name or a year, and a title) and was left out." else "$not lines were not recognised as references (a reference has a name or a year, and a title) and were left out."),
-                unread = if (read.isEmpty()) 0 else not)
+                unread = if (read.isEmpty()) 0 else not, guessed = true)
+        }
+
+        /**
+         * CSL-JSON, as other programs really write it. A name or a date given as plain words is read ([CslLoose]); what is in the
+         * list and is no work is called that and left out; and a file that is cut off or broken somewhere gives the whole
+         * entries before that place, with the line where the reading stopped.
+         */
+        private fun json(text: String): Gathered {
+            var cut: String? = null
+            val all: List<*> = try { CslJson.items(text) } catch (e: Json.Bad) {
+                val (whole, bad) = Json.listBefore(text) ?: throw e
+                if (whole.none { Json.obj(it) != null }) throw e
+                cut = "The file cannot be read from ${bad.message?.substringBefore(':') ?: "some line"} on (${bad.message?.substringAfter(": ")}): it may be cut off there. ${if (whole.size == 1) "The 1 whole entry" else "The ${whole.size} whole entries"} before that ${if (whole.size == 1) "was" else "were"} read; what comes after was not."
+                whole
+            }
+            val objects = all.mapNotNull { Json.obj(it) }.map { LiveField.strings(it) }; val not = all.size - objects.size
+            val works = objects.filter(CslLoose::isWork).map(CslLoose::normal); val empty = objects.size - works.size
+            val said = ArrayList<String>()
+            if (not > 0) said += if (not == 1) "1 entry of the list is not a work (a work stands in { }): it could not be read." else "$not entries of the list are not works (a work stands in { }): they could not be read."
+            if (empty > 0) said += if (empty == 1) "1 entry has neither a title nor an author: it is not a work, and was left out." else "$empty entries have neither a title nor an author: they are not works, and were left out."
+            val odd = works.count { it["title"].let { t -> t != null && t !is String } }
+            if (odd > 0) said += if (odd == 1) "1 work's title is not written as text (a number, or a list): it was taken as it reads." else "$odd works' titles are not written as text (a number, or a list): they were taken as they read."
+            cut?.let { said += it }
+            val g = Carried.read(works)
+            return if (said.isEmpty()) g else g.with(said, not + empty + if (cut != null) 1 else 0)
         }
         /**
          * Why [gathered] found no work in a file or in pasted text, in a sentence for the person; null where there is nothing more to
@@ -661,6 +753,9 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
                 return "$what reads as BibTeX, but no entry in it has a title."
             }
             if (lower.endsWith(".ris")) return "$what does not read as RIS: no line begins with “TY  -”."
+            if (lower.endsWith(".enw")) return "$what does not read as an EndNote export: no line begins a work with “%0”."
+            if (lower.endsWith(".nbib")) return "$what does not read as a PubMed export: no line begins a work with “PMID-”."
+            if (lower.endsWith(".xml") || EndNote.looksXml(start)) return "$what does not read as an EndNote XML export: no work was found in it."
             if (lower.endsWith(".rdf") || start.startsWith("<")) return "$what does not read as a Zotero RDF export: no work was found in it."
             return "No reference was recognised in ${if (name.isEmpty()) "it" else what}: a list of references is read one to a line, each with a name or a year and a title."
         }

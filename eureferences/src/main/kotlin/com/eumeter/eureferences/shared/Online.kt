@@ -72,7 +72,7 @@ internal fun OnlineScreen(store: Store, ids: List<String>, back: () -> Unit) {
                 val res = store.checked[row.id]
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SelectionContainer { Text(row.work.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.bodyMedium) }
-                    Quiet(listOf(names(row.work), row.work.year?.toString() ?: "no date").filter { it.isNotEmpty() }.joinToString(" · "))
+                    Quiet(listOf(names(row.work), row.work.year?.toString() ?: "no date").filter { it.isNotEmpty() }.dotted())
                     val record = res?.record
                     when {
                         res == null -> Quiet(if (store.checking != null) "Waiting its turn." else "Not asked.")

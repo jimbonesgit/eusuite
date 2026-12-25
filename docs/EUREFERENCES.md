@@ -818,6 +818,128 @@ does. On the test's own thread the two met now and then: a press was lost in thr
 thread held what the other waited for and `SpeedTest` stood still for forty minutes. That was the harness's, not the
 program's: in the program everything is on the window's thread already.
 
+### The fifth look: what a fourth reader found, and the real window (2026-12-25)
+
+A fourth fresh reader went over the committed window (5,010 made-up works in 311 folders, a computer and a phone's
+screens). What the walks before had mended held; he found sixteen more. All are mended, each as its class, and held
+by `WalkFourCoreTest` (core), `FourthWalkTest` and two more measures in `SpeedTest` (desktop). The real window, owed
+from the round before, was run this time: what was SEEN in it is at the end.
+
+- **A citation key is not a work** (`Shelf.bringIn`). A second person's file whose keys met the first's replaced
+  those works and said "2 updated". Now a name that is an address (Zotero's, ours) is the work; a key from a file is
+  the work only while what stands under it here is plainly that work (`like`: what the file called it when it came,
+  kept with the work as six letters, `custom.eureferences.came`; else the same DOI; else the same title, a letter put
+  right or a subtitle added, by the same first name). Anything else is another work and is kept beside, under the key
+  and a number (`smith2020/2`), where the same file brought in again finds it. So a newer export of the same works
+  still updates and adds nothing twice, in every format; Zotero's own re-read goes by Zotero's addresses and never
+  by a key. Bring in says "2 of them kept beside other works that have the same citation keys" and names them. A
+  twin under another key INSIDE one file is kept and stands in Duplicates; only the very same entry again is taken
+  once ("appeared more than once in the file").
+- **EndNote and PubMed files are read by readers of their own** (`Tagged.kt`, core, by rule): EndNote's tagged export
+  (`.enw`, `%0 … %A …`), EndNote's XML (`<xml><records>`), PubMed's `.nbib` (`PMID- … AU - …`), each judged by what
+  the file holds and not by its name alone. A text that is none of the kinds is no longer made into works unseen:
+  Bring in shows what was read "by guess", line by line, with "Add these N works" and "Add nothing" (`Gathered.guessed`,
+  `Store.guess`). A file that is of a kind by its name or its first lines and does not read as it says so ("The file does not read as
+  EndNote XML (…). Nothing was changed.", `Shelf.Unread`), nothing added.
+- **Undo is a stack** (`EuChips`, eu-look: `keep`, `takeBack`, an `offer` that may stand on it). Each Ctrl+Z takes
+  back one act, newest first, and says which ("Taken back: Moved to the bin"); with nothing left it says "There is
+  nothing to take back." On it: a delete, a merge, a move, a drop, a tag on one work, a note, a highlight or an area
+  marked in the reader, "New folder with them" (one act: the folder and what was put in it), a work typed in or made
+  from a dropped file, a file brought in, a style added or removed, "Put all N back". Ctrl+Z and F6 are the WINDOW's
+  keys (`windowKey`, `Window(onKeyEvent)`): heard whatever has the keyboard, or nothing. A field being typed in
+  keeps its own Ctrl+Z.
+- **The PDF reader has its keys** (`Reading.key`): Page Down/Up and Space (Shift+Space back) by nine tenths of a
+  page, the arrows (Left and Right the page before and after; across the page when it is wider than the room), Home
+  and End, Ctrl+F (the keyboard in the find field), Ctrl+G (a page), Ctrl with + - 0. The pages have the keyboard
+  when the file opens, after a press on them, and when the find row closes. Escape empties the find field, then
+  closes the row, and only then leaves the reader. The size is a figure ("125%") that a press sets back; a page wider
+  than the room has a bar across (`AcrossBar`). Go and Enter agree ("This file has 6 pages."). Contents headings are
+  shown whole. A file of pictures says "A scanned file has no words to find" in the row itself.
+  eubooks' PDF reader (`eubooks/…/shared/PdfReader.kt`, `Keys.kt`) has the same keys by code of its own; the two
+  should share one small map of keys to acts later (in eu-look or a module both compile), not now: eubooks' files
+  were another's unfinished work this round.
+- **Too large and too deep are said at once**, with both sizes: "“big.bib” is too large: 50 MB, and this reads a
+  library file of up to 8.0 MB at a time here. Nothing was changed. Export it in parts…" (`Store.mostBytes`, a
+  forty-eighth of the memory the program runs in, measured in a program of its own at `-Xmx384m`: an 8 MB .bib of
+  35,000 entries and an 8 MB CSL-JSON of 34,000 each come in whole into a library of 4,000, in 4.4 s and 2.4 s; with
+  the limit lifted for the trial, 12, 16 and 24 MB did not). The phone asks the file's size before it
+  copies it into its cache and counts while copying. JSON nested deeper than 200 is refused by the reader in words
+  (`Json.DEEPEST`), and an OutOfMemoryError or StackOverflowError that still happens is said as what it is. NOT done:
+  reading a large file as a stream; the limit is what is true without it.
+- **Fields are no longer dropped without a word** (CSL-JSON, RIS, RDF): an author given as one string and a date
+  given as a string are read (`CslLoose`); what in a list is no work is called what it is; a file cut off offers the
+  whole entries before the cut and says where ("The file cannot be read from line 41 on (…): it may be cut off there.
+  The 12 whole entries before it…"); RDF's messages say
+  RDF; a RIS record with no title is said; UTF-16 without its mark, Windows-1251 and KOI8-R are read and said
+  (`FileText`).
+- **A PDF that cannot be opened is said on the work**, where the person stood (`Store.readFailed`), with "Open
+  outside", "Find the file" and "Close". A PDF named at start or handed to the window makes a work of it as a drop
+  does, with Undo (`Store.handed` → `makeNew`); several .docx and folders handed over are said, not passed over.
+- **Numbers beside right-to-left words** stay in their order on the work's page (`dotted()`: each part its own
+  direction only when a part is right-to-left).
+- **The keyboard's road.** The table has the keyboard at the start; a column's heading is no Tab stop; Ctrl+F is the
+  search from anywhere in the library. An ask has the keyboard while it is open: on Delete in the Delete ask (the bin
+  and Undo are behind it: Enter loses nothing), on the button that changes nothing in any ask that loses something
+  for good (`LocalEuAskFirst`, eu-look).
+- **Enter chooses a single match** in the folder chooser as in the tag chooser; both show their bar; a saved search
+  named as another is said before it is saved.
+- **Word**: "1 entry"; the count after making live is the new document's; the message is said once.
+- **Everything shown can be selected**: the quiet lines of every page and ask, the bin, Duplicates (titles too), the
+  notes, the reader's contents. Each quiet line is selectable BY ITSELF (`Quiet`, `LocalQuietSelects`: on on a page
+  and in an ask, off inside a row or card that is pressed as a whole), never the page as one selection around its
+  buttons: tried that way first, the second of two quick presses on a button was taken for a double click on its
+  word and did nothing (seen in `SpeedTest`'s table, where every second press on "Tags…" was lost; held now by two
+  quick presses on a folder's row in `FourthWalkTest`). A menu's rows are pressed and never selected (`EuMenu`,
+  eu-look: a row of a menu opened from inside selectable words lost its press). The long dash in the style option
+  "a line ———" is what the style prints, and stays.
+- **The add-ons read BibTeX again.** The round before wrote a pattern as `(?m)…`, which JavaScript refuses, so the
+  rules compiled for Word and Google Docs failed on the first .bib; the add-ons' checks were not run that round. It
+  is the option now (`RegexOption.MULTILINE`), and `eureferences/addins/tests/run.sh` is all passed (rules 1297,
+  panes 51, static 36).
+- **The phone takes what file managers hand over**: a second VIEW filter for `content:` addresses given as
+  text/plain, octet-stream or XML by the file's name (.bib .bibtex .ris .rdf .enw .nbib), judged by what the file
+  holds after opening. No permission added.
+
+**Why the walk's times and `SpeedTest`'s disagreed.** The walk pressed on the tests' stage at the program's memory
+while other builds had the machine, and timed until the words stood there; `SpeedTest` ran in the test's own larger
+memory and timed two pictures. `SpeedTest` now does as the walk did (`AtProgramHeap`: a Java of its own with the
+program's `-Xmx384m` and collector, a made-up Zotero of 5,010 works in 311 folders, each press timed from the press
+until what it asks for is on the screen, five times, the median of the last three). Alone on the machine:
+
+| Press (5,010 works) | The walk | Now, at the program's memory |
+|---|---|---|
+| Sort by Title; Creator; Year | 105-111 ms | 67; 52; 50 ms |
+| A work's folders "Change" | 232 ms | 75 ms |
+| On a work: Add a tag; Add a note | 194; 182 ms | 62; 61 ms |
+| New saved search; a letter in it | 231 ms | 67; 27 ms |
+| Bring in; Back from it | 129 ms (Back) | 20; 63 ms |
+| Quick settings | 131 ms | 57 ms |
+| Twenty selected: Tags…; Folders…; Delete… | 138; 194; 211 ms | 62; 66; 60 ms |
+| Delete of all 5,010 | 360 ms | 106 ms |
+| "Put all 5010 back" | 1,451 ms | 667 ms |
+| The side list, every folder open, the wheel | 25 ms a frame | 14.5 ms a frame (worst 18) |
+
+"Put all 5010 back" and the delete of every work are over a tenth of a second and are said as they run; every other
+press is under it.
+
+**In the real window** (the packaged program on the private desktop, a throwaway home, the made-up Zotero of 5,010;
+`window_play.sh` with steps by hand; times by the program itself, from the event to the second picture after it):
+with nothing pressed since the start, Down opened the first work, Delete asked, Enter deleted it (5,010 to 5,009),
+Ctrl+Z put it back and the chip said "Taken back: Moved to the bin"; F6 and Enter pressed a chip's Undo. Tab from the
+list goes to the open work's buttons, Shift+Tab twice reaches the search; no heading is a stop. Sorting 16-59 ms,
+Recently added 15-89, All works 17-67, Change 69-74, Add a tag 60-72, Add a note 60-66, New saved search 69-81,
+Quick settings 56-67, Bring in 33-45, the Delete ask 59-63; all 5,010 deleted by Enter, and "Put all 5010 back" was
+0.72 s until the file was written, with its Undo chip. In the reader: Enter opened the PDF, Page Down moved it,
+Ctrl+= twice showed "156%" and the bar across, Right moved across, Ctrl+0 fitted it, Ctrl+F and typing found the
+word (1 of 1), Escape emptied the field, Escape again closed the row with the reader still open, Ctrl+G with a
+number past the end kept the ask. In the folder chooser "zebra" and Enter ticked the one match. NOT seen there:
+right-to-left titles (this made-up Zotero has none in view; they are held on the stage), a chooser's bar (one row),
+keys over several pages (its PDFs have one page; held on the stage with six), a broken PDF on the work (stage).
+The same steps were run again on the program as committed (after the quiet lines became selectable one by one):
+the same answers at each step, every press timed between 16 and 93 ms but the very first arrow after the start
+(199 ms, the first work drawn beside the list), "Put all 5010 back" 0.71 s, and Ctrl+G past the end says "This file
+has 1 page."
+
 ### The library of our own (`Shelf`, `Arrangement`)
 
 `library.json` in one folder: CSL-JSON, each item whole as it came, our own

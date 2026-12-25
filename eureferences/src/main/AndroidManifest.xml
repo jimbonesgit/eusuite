@@ -35,6 +35,47 @@
                 <data android:mimeType="application/x-research-info-systems" />
                 <data android:mimeType="application/json" />
                 <data android:mimeType="text/json" />
+                <data android:mimeType="application/rdf+xml" />
+                <data android:mimeType="application/x-endnote-refer" />
+            </intent-filter>
+            <!-- the same files as file managers really hand them over: a .bib, .ris or .rdf called plain text or "some
+                 bytes", known by the END OF ITS NAME where the address carries the name (pathSuffix from Android 12, the
+                 patterns before it; a name with dots in it needs one pattern per dot). Where the address carries no name,
+                 Share still brings it. What it is, is judged by what is in it once it is open; one that is no library is
+                 said to be none and nothing is changed. Still no permission: the app that shows the file hands it over. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="text/xml" />
+                <data android:mimeType="application/xml" />
+                <data android:pathSuffix=".bib" />
+                <data android:pathPattern=".*\\.bib" />
+                <data android:pathPattern=".*\\..*\\.bib" />
+                <data android:pathPattern=".*\\..*\\..*\\.bib" />
+                <data android:pathSuffix=".bibtex" />
+                <data android:pathPattern=".*\\.bibtex" />
+                <data android:pathPattern=".*\\..*\\.bibtex" />
+                <data android:pathPattern=".*\\..*\\..*\\.bibtex" />
+                <data android:pathSuffix=".ris" />
+                <data android:pathPattern=".*\\.ris" />
+                <data android:pathPattern=".*\\..*\\.ris" />
+                <data android:pathPattern=".*\\..*\\..*\\.ris" />
+                <data android:pathSuffix=".rdf" />
+                <data android:pathPattern=".*\\.rdf" />
+                <data android:pathPattern=".*\\..*\\.rdf" />
+                <data android:pathPattern=".*\\..*\\..*\\.rdf" />
+                <data android:pathSuffix=".enw" />
+                <data android:pathPattern=".*\\.enw" />
+                <data android:pathPattern=".*\\..*\\.enw" />
+                <data android:pathPattern=".*\\..*\\..*\\.enw" />
+                <data android:pathSuffix=".nbib" />
+                <data android:pathPattern=".*\\.nbib" />
+                <data android:pathPattern=".*\\..*\\.nbib" />
+                <data android:pathPattern=".*\\..*\\..*\\.nbib" />
             </intent-filter>
             <!-- shared here: a reference as words, a library file, a Word document to check -->
             <intent-filter>

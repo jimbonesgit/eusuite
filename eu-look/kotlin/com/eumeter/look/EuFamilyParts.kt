@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -283,6 +284,13 @@ fun EuNavRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
 }
 
 /**
+ * Which button of an ask ([EuConfirm]) has the keyboard when it opens, for a window used with one: true the confirming
+ * one (Enter does it: only where the act can be taken back), false the one that changes nothing, null neither (as on a
+ * phone, and as it was). With it the keyboard is IN the ask, so a key never goes to what stands behind it.
+ */
+val LocalEuAskFirst = androidx.compose.runtime.staticCompositionLocalOf<Boolean?> { null }
+
+/**
  * The ask before something happens: the action on the right, Cancel on its
  * left, both plain text buttons. A [destructive] action's word is in the
  * error colour (eumeter's "Delete"). [other]: a second, harsher way to do it
@@ -302,16 +310,20 @@ fun EuConfirm(
     onOther: () -> Unit = {},
 ) {
     EuClosesOnBack(onDismiss)
+    // where a window says so ([LocalEuAskFirst]) one of the two buttons has the keyboard when the ask opens
+    val first = LocalEuAskFirst.current; val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (first != null) androidx.compose.runtime.LaunchedEffect(Unit) { for (i in 0 until 20) { if (runCatching { focus.requestFocus() }.isSuccess) break; androidx.compose.runtime.withFrameNanos { } } }
+    fun androidx.compose.ui.Modifier.has(it: Boolean) = if (first == it) focusRequester(focus) else this
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         // a long ask (a list of what goes) scrolls: an AlertDialog's text slot doesn't by itself
         text = text?.let { { Text(it, modifier = androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) } },
         confirmButton = {
-            TextButton(onClick = onConfirm) { EuLabel(confirm, color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified) }
+            TextButton(onClick = onConfirm, modifier = androidx.compose.ui.Modifier.has(true)) { EuLabel(confirm, color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { EuLabel(dismiss) }
+            TextButton(onClick = onDismiss, modifier = androidx.compose.ui.Modifier.has(false)) { EuLabel(dismiss) }
             if (other != null) TextButton(onClick = onOther) { EuLabel(other, color = MaterialTheme.colorScheme.error) }
         },
     )

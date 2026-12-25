@@ -58,6 +58,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
@@ -116,7 +117,12 @@ sealed interface Page {
 
 /** EUREFERENCES, every screen, on a computer and a phone alike. Back is the device's (Escape, Android's Back), handed in as [backs]. */
 @Composable
-fun ReferencesApp(store: Store, backs: Backs) {
+fun ReferencesApp(store: Store, backs: Backs) =
+    // an ask has the keyboard while it is open (a computer): on the button that changes nothing, but where the act has its Undo ([Asks])
+    androidx.compose.runtime.CompositionLocalProvider(com.eumeter.look.LocalEuAskFirst provides (if (store.side.phone) null else false)) { ReferencesWindow(store, backs) }
+
+@Composable
+private fun ReferencesWindow(store: Store, backs: Backs) {
     val stack = remember { mutableStateListOf<Page>() }
     val settings = rememberEuSettingsState()
     val selection = rememberEuSelection<String>()
@@ -130,7 +136,7 @@ fun ReferencesApp(store: Store, backs: Backs) {
     fun back() {
         val top = stack.lastOrNull() ?: return
         if (top == Page.Settings && settings.back()) return
-        val go = { dirty[0] = false; stack.removeAt(stack.lastIndex); if (top == Page.Document) store.closeDoc(); if (top is Page.Read) { store.closeReading(); store.problem = null }; if (top is Page.Online) store.stopOnline(); if (top == Page.Published) store.stopLook(); if (top == Page.BringIn) { store.brought = null; store.problem = null } }
+        val go = { dirty[0] = false; stack.removeAt(stack.lastIndex); if (top == Page.Document) store.closeDoc(); if (top is Page.Read) { store.closeReading(); store.problem = null }; if (top is Page.Online) store.stopOnline(); if (top == Page.Published) store.stopLook(); if (top == Page.BringIn) { store.brought = null; store.problem = null; store.guessed(false) } }
         if ((top is Page.Edit || top is Page.OwnStyle) && dirty[0]) leave = go else go()
     }
     backs.Register(stack.isNotEmpty() || selection.active || query.isNotEmpty() || store.tags.isNotEmpty() || narrow && listOpen) {
@@ -160,10 +166,14 @@ fun ReferencesApp(store: Store, backs: Backs) {
     }
 
     androidx.compose.runtime.CompositionLocalProvider(LocalGo provides { p -> stack.add(p) }, LocalBacks provides backs) { Box(Modifier.fillMaxSize()
-        // Ctrl+Z: the last thing done that has a way back is taken back (a field that is being typed in keeps its own Ctrl+Z: it answers first)
-        // F6: the keyboard goes to the chip's way back ("Undo", "Take it back") while one is shown, where Enter presses it
-        .onKeyEvent { e -> if (e.type != KeyEventType.KeyDown) false else if (e.isCtrlPressed && !e.isShiftPressed && e.key == Key.Z) store.undoLast()
-            else if (e.key == Key.F6 && store.chips.notes.any { it.run != null }) { runCatching { chipFocus.requestFocus() }; true } else false }) {
+        // (the window's keys, [windowKey], for a host that has no window to hear them: a phone with a keyboard)
+        .onKeyEvent { e -> windowKey(store, e) }) {
+        LaunchedEffect(store.chipAsked) { if (store.chipAsked > 0) runCatching { chipFocus.requestFocus() } }
+        // what went wrong while the list is what shows (a file dropped on it that is too large, or cannot be read): said where the
+        // person is, as a word at the foot, since the list has no line of its own for it and it would otherwise be said nowhere
+        LaunchedEffect(store.problem, stack.lastOrNull()) { val p = store.problem; if (p != null && stack.lastOrNull().let { it == null || it is Page.Work }) { store.chips.say(p); store.problem = null } }
+        // a file that would not open: the reading page is left for where the person stood, and the work says why
+        LaunchedEffect(store.readFailed) { if (store.readFailed != null && stack.lastOrNull() is Page.Read) back() }
         when (val p = stack.lastOrNull()) {
             null, is Page.Work -> LibraryScreen(store, selection, query, { query = it }, (p as? Page.Work)?.id, open = { page ->
                 // one work at a time beside the list: the next takes the place of the last
@@ -187,18 +197,47 @@ fun ReferencesApp(store: Store, backs: Backs) {
     leave?.let { go -> EuConfirm(if (stack.lastOrNull() is Page.OwnStyle) "Leave without saving this style?" else "Leave without keeping what you typed?", "Leave", onConfirm = { leave = null; go() }, onDismiss = { leave = null }, destructive = true, dismiss = "Stay") }
 }
 
+/**
+ * THE WINDOW'S KEYS, heard wherever the keyboard is and where it is nowhere (the desktop's window hands every key that
+ * nothing inside took to this; the fourth walk: both were dead after any act that left nothing with the keyboard).
+ * Ctrl+Z: the last thing done is taken back and said, act by act (a field that is being typed in keeps its own Ctrl+Z:
+ * it answers first). F6: the keyboard goes to the chip's way back ("Undo", "Take it back") while one is shown, where
+ * Enter presses it.
+ */
+fun windowKey(store: Store, e: androidx.compose.ui.input.key.KeyEvent): Boolean =
+    if (e.type != KeyEventType.KeyDown) false
+    else if (e.isCtrlPressed && !e.isShiftPressed && !e.isAltPressed && e.key == Key.Z) store.undoLast()
+    else if (e.key == Key.F6) store.toChip()
+    // Ctrl+F: the search of the library, from anywhere in it (in the reader it finds in the file, below)
+    else if (e.isCtrlPressed && !e.isShiftPressed && !e.isAltPressed && e.key == Key.F && store.reading == null) { store.toSearch(); true }
+    // (a file open in the reader, and nothing has the keyboard: the reader's keys all the same)
+    else store.reading?.key(e) == true
+
 /** An icon's word on a rest of the mouse; on a phone, on a hold. */
 internal fun tip(store: Store): com.eumeter.look.EuTooltip = if (store.side.phone) { label, content -> com.eumeter.look.EuTooltipBox(label, mouse = false, content = content) } else EuMouseTooltip
 
 @Composable
-internal fun Quiet(text: String, modifier: Modifier = Modifier, centred: Boolean = false) = Text(text, modifier, textAlign = if (centred) androidx.compose.ui.text.style.TextAlign.Center else null, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun Quiet(text: String, modifier: Modifier = Modifier, centred: Boolean = false) {
+    // (on a page and in an ask a quiet line can be selected and copied by itself ([LocalQuietSelects]). Each line its own, and
+    // never the whole page around its buttons: inside one selection of a page, the second of two quick presses on a button
+    // was taken for a double click on its word, and did nothing; seen in SpeedTest, 2026-12-25)
+    if (LocalQuietSelects.current) SelectionContainer(modifier) { QuietWords(text, if (centred) Modifier.fillMaxWidth() else Modifier, centred) } else QuietWords(text, modifier, centred)
+}
+@Composable
+private fun QuietWords(text: String, modifier: Modifier, centred: Boolean) = Text(text, modifier, textAlign = if (centred) androidx.compose.ui.text.style.TextAlign.Center else null, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+/** Whether a [Quiet] line is selectable by itself: on a page ([Sheet]) and in an ask, not inside a thing that is pressed as a whole. */
+internal val LocalQuietSelects = androidx.compose.runtime.compositionLocalOf { false }
+/** [content] with its quiet lines selectable (a page, an ask, a list that is read) or not (a row or card pressed as a whole). */
+@Composable
+internal fun QuietSelects(yes: Boolean, content: @Composable () -> Unit) = androidx.compose.runtime.CompositionLocalProvider(LocalQuietSelects provides yes, content = content)
 
 /** A page read from top to bottom: one column of a width that reads well, scrolling, with the bar at the window's edge. */
 @Composable
 internal fun Sheet(gap: Int, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().verticalScroll(scroll)) { Column(Modifier.padding(16.dp).widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap.dp), content = content) }
+        // (the quiet lines of a page can be selected and copied, each by itself: [Quiet])
+        Box(Modifier.fillMaxSize().verticalScroll(scroll)) { QuietSelects(true) { Column(Modifier.padding(16.dp).widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap.dp), content = content) } }
         SideBar(scroll)
     }
 }
@@ -232,6 +271,20 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
         EuTopBar("Bring in", back)
         Sheet(12) {
             Now(store)
+            // What was GUESSED from lines that do not say what they are: shown as it was read, and kept only on the person's word.
+            store.guess?.let { g ->
+                val n = g.works.size
+                SelectionContainer { Text("This does not say what it is, so each line was read as one work, by guess. Nothing is added yet: look at what was read.", style = MaterialTheme.typography.bodyLarge) }
+                SelectionContainer { Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for (w in g.works.take(40)) Quiet(listOf(w.authors.firstOrNull()?.family?.takeIf { it.isNotEmpty() } ?: "no author", w.year?.toString() ?: "no year", w.title.ifEmpty { "no title" }.take(120)).dotted())
+                    if (n > 40) Quiet("And ${n - 40} more.")
+                } }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton({ store.guessed(true) }, enabled = store.busy == null) { EuLabel(if (n == 1) "Add this 1 work" else "Add these $n works") }
+                    TextButton({ store.guessed(false) }) { EuLabel("Add nothing") }
+                }
+                HorizontalDivider()
+            }
             store.brought?.let { b ->
                 SelectionContainer { Text(b.words(), style = MaterialTheme.typography.bodyLarge) }
                 // what changed, thing by thing: which folder, which work
@@ -363,6 +416,8 @@ private fun DocumentScreen(store: Store, back: () -> Unit) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(if (r.file == null) "There was nothing to change, and nothing was written." else r.done.joinToString("; ").replaceFirstChar { it.uppercase() } + ".", style = MaterialTheme.typography.bodyLarge)
                         r.file?.let { Quiet(r.where ?: if (store.side.phone) "Written. Choose where to save it." else "Written to ${it.path}") }
+                        // (the new document's own count, beside the one below, which is of the document that was opened and is as it was)
+                        r.file?.let { Quiet("The new document has ${if (r.live == 1) "1 live citation" else "${r.live} live citations"}.") }
                         if (r.left.isNotEmpty()) { Text("Left as they were:", style = MaterialTheme.typography.bodyMedium); for (l in r.left) Quiet(l) }
                     }
                 }
@@ -372,6 +427,7 @@ private fun DocumentScreen(store: Store, back: () -> Unit) {
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     fun n(k: Int, one: String, many: String) = "$k ${if (k == 1) one else many}"
+                    if (store.docResult?.file != null) Quiet("“${d.file.name}”, the document you opened, is as it was:")
                     Text("${n(d.typed, "citation", "citations")} in the text, ${n(d.live, "live citation", "live citations")}, ${n(d.report.entries.size, "entry", "entries")} in the reference list.", style = MaterialTheme.typography.bodyMedium)
                     if (d.style.isNotEmpty()) Quiet("Its style: ${d.style}. It carries ${n(d.carried, "work", "works")} inside it.")
                     if (d.foreign > 0) Quiet("${n(d.foreign, "field is", "fields are")} another program's and cannot be read here.")

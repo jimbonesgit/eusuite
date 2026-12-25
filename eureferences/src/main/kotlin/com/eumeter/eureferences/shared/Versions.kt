@@ -58,7 +58,7 @@ internal fun versionLine(r: Row): String {
 private fun VersionRow(r: Row, label: String, open: (Page) -> Unit) = Column(Modifier.fillMaxWidth().clickable { open(Page.Work(r.id)) }.padding(vertical = 3.dp)) {
     Quiet(label)
     Text(r.work.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.bodyMedium)
-    Quiet(listOf(names(r.work), versionLine(r), r.work.doi).filter { it.isNotEmpty() }.joinToString(" · "))
+    Quiet(listOf(names(r.work), versionLine(r), r.work.doi).filter { it.isNotEmpty() }.dotted())
 }
 
 /** The list behind "Preprints and their published versions": what is asked about first, then what a record found, then what is one work already. */
@@ -218,7 +218,7 @@ internal fun PublishedScreen(store: Store, open: (Page) -> Unit, back: () -> Uni
                 val a = store.looked[l.row.id]; val failed = store.lookFailed[l.row.id]
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SelectionContainer { Text(l.row.work.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.bodyMedium) }
-                    Quiet(listOf(names(l.row.work), versionLine(l.row)).filter { it.isNotEmpty() }.joinToString(" · "))
+                    Quiet(listOf(names(l.row.work), versionLine(l.row)).filter { it.isNotEmpty() }.dotted())
                     when {
                         failed != null -> SelectionContainer { Text(failed, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                         a == null -> Quiet(if (store.looking != null) "Waiting its turn." else "Not asked.")

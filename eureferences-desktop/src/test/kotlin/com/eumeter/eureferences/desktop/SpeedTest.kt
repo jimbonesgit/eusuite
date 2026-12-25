@@ -96,6 +96,31 @@ class SpeedTest {
         }
     }
 
+    /**
+     * THE FOURTH WALK'S TABLE AT THE PROGRAM'S OWN MEMORY (2026-12-25: its presses were 105 to 232 ms where the test below
+     * said 40 to 94). The two disagreed because this file measured in Gradle's memory, a fixed two frames after a press, on
+     * a library read from a .bib; the walk pressed at -Xmx384m on a library read from a made-up Zotero of 5,000, until what
+     * was asked for stood there. [AtProgramHeap] does as the walk did; every press it times must be under a tenth of a
+     * second (the two acts on all 5,000 at once are printed, and held under a second).
+     */
+    @Test fun `the fourth walk's table at the program's own memory, five thousand works from Zotero, every press under a tenth of a second`() {
+        val lines = AtProgramHeap.run("speed", tmp.root); for (l in lines) println(l)
+        System.getenv("EUREFERENCES_SPEED")?.takeIf { it.startsWith("/") }?.let { File("$it.fourth").writeText(lines.joinToString("\n") + "\n") }
+        val ms = Regex("""SPEED (.+?)\s+(\d+) ms""")
+        val slow = lines.mapNotNull { ms.find(it) }.filter { m -> val what = m.groupValues[1].trim(); val t = m.groupValues[2].toInt(); if (what.startsWith("Delete of all") || what.startsWith("Put all")) t >= 1000 else t >= 100 }.map { it.value }
+        assertTrue("each of these took too long: $slow\n${lines.joinToString("\n")}", slow.isEmpty())
+    }
+
+    /** The largest library file the program says it reads ([Store.mostBytes]) does come in at the program's own memory, as .bib and as CSL-JSON, into a library of thousands. */
+    @Test fun `a file of the size the program says it reads comes in whole at the program's own memory`() {
+        val lines = ArrayList(AtProgramHeap.run("limit", tmp.root)); for (l in lines) println(l)
+        // (asked for by name: how much more would still come in, a size at a time, each in a program of its own)
+        if (System.getenv("EUREFERENCES_SPEED") != null) for (div in listOf(32, 24, 16)) { val root = File(tmp.root, "sweep$div").apply { mkdirs() }
+            lines += "SWEEP 1/$div of 384 MB: " + runCatching { AtProgramHeap.run("limit", root, "384m", (384L * 1024 * 1024 / div).toString()).filter { it.contains("works in") }.joinToString("; ") }.getOrElse { "did NOT come in (${it.message?.lineSequence()?.firstOrNull { l -> l.contains("did not come in") || l.contains("OutOfMemory") }?.take(160)})" } }
+        System.getenv("EUREFERENCES_SPEED")?.takeIf { it.startsWith("/") }?.let { File("$it.limit").writeText(lines.joinToString("\n") + "\n") }
+        assertTrue(lines.toString(), lines.any { it.startsWith("LIMIT opened again") })
+    }
+
     /** A made-up library as the third walk's: [n] works, each with four of [tags] tags. */
     private fun tagged(n: Int, tags: Int) = (0 until n).joinToString("\n") { i ->
         "@article{w$i, author = {${families[i % families.size]}, A. and ${families[(i * 13 + 5) % families.size]}, B.}, title = {${adj[i % adj.size]} ${nouns[(i / 7) % nouns.size]} of the ${nouns[(i * 3) % nouns.size]}, part $i}, " +

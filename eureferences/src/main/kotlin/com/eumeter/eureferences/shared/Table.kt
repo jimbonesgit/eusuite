@@ -253,7 +253,8 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
         LayoutRow(Modifier.fillMaxWidth().height(28.dp).padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             val titleAt = columns.indexOf(Col.TITLE)
             for ((n, x) in columns.withIndex()) {
-                val m = (if (x == Col.TITLE && drawn[x] == null) Modifier.weight(1f) else Modifier.width((drawn[x] ?: 60f).dp))
+                // (no stops for Tab, one by one, between the search and the list: a heading is pressed with the mouse, and "Sort" in the bar above is the keyboard's way)
+                val m = (if (x == Col.TITLE && drawn[x] == null) Modifier.weight(1f) else Modifier.width((drawn[x] ?: 60f).dp)).noStop(store)
                     .onGloballyPositioned { val p = it.positionInRoot().x; heads[x] = p to p + it.size.width }
                     .background(if (moving != null && moving != x && under(movingAt) == x) c.primary.copy(alpha = 0.28f) else Color.Transparent)
                     // held and dragged sideways, a heading goes where it is let go: before the column it is dropped on the left half of, after it on the right half

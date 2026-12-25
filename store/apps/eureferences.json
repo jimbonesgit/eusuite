@@ -249,7 +249,7 @@
    "items": [
     "Enter or a double click on a work opens its PDF here, in the reader. “Open outside”, on the work and in its menu, opens it in your own program.",
     "Find in the reader looks as you type.",
-    "Ctrl+Z takes back the last thing you did, also after its Undo has gone from the screen. F6 goes to the Undo while it is shown.",
+    "Ctrl+Z takes back what you did, one act at each press, and says which, also after its Undo has gone from the screen and wherever the keyboard is. A tag, a highlight, a new folder with works in it and a work made from a file are on it too. F6 goes to the Undo while it is shown.",
     "A file that is partly broken brings what can be read and says how many entries could not be, with the line of each. A file from an older Windows program comes in with its accents.",
     "A new folder is opened to and in view, above Zotero's group libraries. A name another folder beside it has is said before you make it.",
     "“Merge into one” asks first when the works do not look like the same work.",
@@ -261,7 +261,14 @@
     "Columns that have no room are said beside the columns' button. In a very wide window the title no longer takes all of it.",
     "Titles in Arabic or Hebrew stand at the right and keep their order inside an entry.",
     "The export of your library carries the day each work was added, so the phone has it.",
-    "Phone: a folder's chip on a work shows that folder, and Back is the work again. The phone is offered for a library's .json file from a file manager."
+    "Phone: a folder's chip on a work shows that folder, and Back is the work again. The phone is offered for a library's .json file from a file manager.",
+    "Two files whose citation keys meet no longer replace each other's works: unlike works are both kept, and Bring in names them. A newer export of the same works still brings them up to date and adds nothing twice.",
+    "EndNote files (.enw, .xml) and PubMed files (.nbib) are read. A text that is no kind of reference file is shown “by guess” first, and nothing is added until you say so.",
+    "The PDF reader has a reader's keys: Page Down, Space, the arrows, Home and End, Ctrl+F, Ctrl+G, and Ctrl with + - 0 for the size, which is shown as a figure. Escape closes the find row before the reader.",
+    "A file too large for the memory eureferences runs in is said at once, with both sizes. A file that is cut off offers the whole entries before the cut.",
+    "A PDF that cannot be opened is said on the work, with “Open outside” and “Find the file”. A PDF handed to the window makes a work of it, with Undo.",
+    "The list of works has the keyboard when the window opens, and Ctrl+F is the search from anywhere. In the folder chooser Enter takes a single match.",
+    "Phone: .bib, .ris, .rdf, .enw and .nbib files are offered to eureferences from file managers that hand them over as plain text. No permission added."
    ]
   },
   {

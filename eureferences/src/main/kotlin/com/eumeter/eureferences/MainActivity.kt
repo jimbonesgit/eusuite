@@ -109,13 +109,26 @@ class MainActivity : ComponentActivity(), Side {
     private fun copyIn(l: List<Uri>, done: (List<File>) -> Unit) {
         Thread({
             val dir = File(cacheDir, "in").apply { deleteRecursively(); mkdirs() }
+            // Its size is asked BEFORE anything is copied, and counted while it is: a file too large for this phone is said at once
+            // with both sizes, and never fills the cache first (the fourth walk: any size was copied, and the limit came after).
+            var large: String? = null
             val got = l.mapIndexedNotNull { i, u -> runCatching {
                 val name = (nameOf(u) ?: "file").replace('/', '_').take(120)
-                File(File(dir, "$i").apply { mkdirs() }, name).also { f -> contentResolver.openInputStream(u)!!.use { s -> f.outputStream().use { s.copyTo(it) } } }
-            }.getOrNull() }
-            runOnUiThread { if (got.size < l.size) store.chips.say(if (l.size == 1) "That file could not be read." else "${l.size - got.size} files could not be read."); if (got.isNotEmpty()) done(got) }
+                // (a document or a PDF is not read as a library is: its own, wider limit)
+                val most = if (name.endsWith(".docx", true) || name.endsWith(".pdf", true)) 200L * 1024 * 1024 else store.mostBytes()
+                val size = sizeOf(u)
+                if (size > most) { large = store.tooLarge(name, size); return@runCatching null }
+                val f = File(File(dir, "$i").apply { mkdirs() }, name)
+                val whole = contentResolver.openInputStream(u)!!.use { s -> f.outputStream().use { o -> val b = ByteArray(1 shl 16); var n = 0L
+                    while (true) { val k = s.read(b); if (k < 0) break; n += k; if (n > most) break; o.write(b, 0, k) }; n <= most } }
+                if (!whole) { f.delete(); large = store.tooLarge(name, most + 1).replace(store.megabytes(most + 1) + ",", "more than ${store.megabytes(most)},"); null } else f
+            }.getOrElse { File("") } }
+            val failed = got.count { it.path.isEmpty() }; val ok = got.filter { it.path.isNotEmpty() }
+            runOnUiThread { large?.let { store.problem = it; store.toBringIn() }
+                if (failed > 0) store.chips.say(if (l.size == 1) "That file could not be read." else "$failed files could not be read."); if (ok.isNotEmpty()) done(ok) }
         }, "eureferences-in").start()
     }
+    private fun sizeOf(u: Uri): Long = runCatching { contentResolver.query(u, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L } }.getOrNull() ?: -1L
     private fun nameOf(u: Uri): String? = runCatching { contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } }.getOrNull() ?: u.lastPathSegment
 
     /** Written here first: the person says where it goes once it is whole ([written]). */

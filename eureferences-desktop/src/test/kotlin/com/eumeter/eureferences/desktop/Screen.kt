@@ -46,7 +46,8 @@ internal class Screen(val s: Store, val w: Int, val h: Int, val k: Float = 1f, d
     private val keySource = object : java.awt.Component() {}
     /** A key pressed and let go, as the keyboard sends it ([code] one of java.awt.event.KeyEvent's VK_ values), with Ctrl or Shift held when asked. */
     fun key(code: Int, ctrl: Boolean = false, shift: Boolean = false) { val k = androidx.compose.ui.input.key.Key(code)
-        for (t in listOf(androidx.compose.ui.input.key.KeyEventType.KeyDown, androidx.compose.ui.input.key.KeyEventType.KeyUp)) scene.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(k, t, isCtrlPressed = ctrl, isShiftPressed = shift)) }
+        // (as the program's window does: what nothing on the screen took is the window's own key)
+        for (t in listOf(androidx.compose.ui.input.key.KeyEventType.KeyDown, androidx.compose.ui.input.key.KeyEventType.KeyUp)) { val e = androidx.compose.ui.input.key.KeyEvent(k, t, isCtrlPressed = ctrl, isShiftPressed = shift); if (!scene.sendKeyEvent(e)) com.eumeter.eureferences.shared.windowKey(s, e) } }
     /** Letters typed, as the keyboard sends them. */
     fun type(text: String) { for (ch in text) { val k = androidx.compose.ui.input.key.Key(java.awt.event.KeyEvent.getExtendedKeyCodeForChar(ch.code))
         scene.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(k, androidx.compose.ui.input.key.KeyEventType.KeyDown, codePoint = ch.code))

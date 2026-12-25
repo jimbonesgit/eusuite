@@ -164,7 +164,7 @@ press **Copy what I saw** and paste that to me (it holds no title and no word of
 Rewritten 2026-12-23 after your first try (nothing came in folders, PDFs did not show, the list felt slow). Zotero no
 longer has to be open and no switch has to be ticked in it: eureferences reads Zotero's own folder, and only reads it.
 You keep using Zotero as before; this is the pilot beside it. Gone over again 2026-12-24 after a hostile walk with
-5,000 made-up works in 311 folders: what follows is as it stands now.
+5,000 made-up works in 311 folders, and again after each walk since (the last 2026-12-25): what follows is as it stands now.
 
 **Computer**
 1. Open eureferences. Nothing else. Because your library already holds works that came from Zotero, it reads Zotero's
@@ -194,7 +194,11 @@ You keep using Zotero as before; this is the pilot beside it. Gone over again 20
    downloaded onto this computer.
 4. One click selects a work and shows it on the right, at once. **Double click, or Enter, opens its PDF here**, in
    eureferences' own reader, straight from Zotero's storage; nothing is copied or changed. Find in the reader looks
-   as you type. On the right: **Open the PDF** (the same reader), **Open outside** (the program your computer opens
+   as you type. In the reader the keys are a reader's: Page Down and Space go on, Page Up and Shift+Space back, Left
+   and Right the page before and the next, Home and End the first and last page, Ctrl+F finds, Ctrl+G asks for a
+   page, Ctrl with + and - is the size and Ctrl+0 fits it again; Escape empties the find field, then closes the find
+   row, then leaves the reader. A PDF that cannot be opened is said on the work, with **Open outside** and **Find
+   the file**. On the right: **Open the PDF** (the same reader), **Open outside** (the program your computer opens
    PDFs with), **Show in its folder**, and **Open in the browser** as the second way. The row's menu has the same
    two: Open the PDF, Open outside.
 5. Keys: arrows, Page Up/Down, Home/End move; type the first letters of a title to jump there; Shift+arrows or
@@ -202,13 +206,18 @@ You keep using Zotero as before; this is the pilot beside it. Gone over again 20
    all; Delete asks first; Ctrl+F goes to search; Escape closes a menu or a dialog if one is open, else lets a selection go, else closes the work. The
    arrows keep moving the list after you pressed a button on the right. A search inside a folder that finds nothing
    offers **Look in all works**, with how many have it. The right button on a work opens its menu, and so does the
-   menu key or Shift+F10. **Ctrl+Z takes back the last thing you did**, also after its "Undo" chip has gone; F6 goes
-   to the chip's Undo while it is shown. The folders at the left are one stop of the Tab key: arrows walk them, F2
+   menu key or Shift+F10. **Ctrl+Z takes back what you did, one act at each press**, newest first, also after its "Undo"
+   chip has gone, and says which ("Taken back: Moved to the bin"); it works wherever the keyboard is. F6 goes
+   to the chip's Undo while it is shown. When the window opens the list of works has the keyboard: Down opens the
+   first work without a click. In the Delete ask Enter says yes (the bin and Ctrl+Z are behind it). The folders at the left are one stop of the Tab key: arrows walk them, F2
    renames, Delete asks, Ctrl+N makes a folder, the menu key opens the folder's menu. In any field that finds
    (a folder, a tag, the bin), Escape empties the field first.
 6. Drag and drop: works onto a folder (they are in it too; Shift moves them out of the folder you are in); a folder
    onto another, or between two, to nest or reorder; a PDF from your file manager onto a work (linked, not moved) or
-   between two works (a new work made from the file); a .bib, .ris or .json file onto the window (brought in); a work
+   between two works (a new work made from the file, with Undo); a .bib, .ris or .json file onto the window (brought
+   in; an EndNote .enw or .xml and a PubMed .nbib are read too; a text that is none of these is shown "by guess"
+   first and nothing is added until you press **Add these works**; a file larger than this reads says so at once,
+   with both sizes); a work
    out into a text editor or Word (its full entry as the list writes it in the style that is set, as Zotero gives
    it; Settings › **A work dragged out of the window** makes it the short citation instead); a file on the work's
    page out into a folder or a mail (the file).

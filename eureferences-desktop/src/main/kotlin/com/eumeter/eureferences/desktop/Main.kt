@@ -234,8 +234,8 @@ fun main(args: Array<String>) {
                 )
             },
             onPreviewKeyEvent = { backs.key(it) },
-            // Ctrl+Z from anywhere in the window that is not a field being typed in (a field answers first): the last thing done is taken back
-            onKeyEvent = { e -> e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.isCtrlPressed && !e.isShiftPressed && e.key == androidx.compose.ui.input.key.Key.Z && store.undoLast() },
+            // every key that nothing inside the window took: Ctrl+Z and F6 are heard here wherever the keyboard is, or is nowhere
+            onKeyEvent = { e -> com.eumeter.eureferences.shared.windowKey(store, e) },
         ) {
             DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eureferences"); onDispose { m.close() } }
             System.getProperty("eureferences.times")?.takeIf { it.isNotEmpty() }?.let { PressTimes(File(it)) }

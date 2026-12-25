@@ -79,6 +79,13 @@ private fun rtl(ch: Char) = ch in '\u0590'..'\u08FF' || ch in '\uFB1D'..'\uFDFF'
  * put it and is not drawn into the run. A run is its letters and what stands between two of them. What is copied by the
  * buttons is the text itself, without these marks.
  */
+/**
+ * THE ONE WAY PARTS ARE SET SIDE BY SIDE ON A LINE ("2019 · the journal · 12(3) · 45-67"): with a dot between them, and
+ * where any of them is written from right to left, each part set apart for the screen (Unicode's first-strong isolate),
+ * so a page range or a year beside an Arabic journal's name is not drawn into its run and turned round (the fourth
+ * walk: "67-45" for pages 45-67). A line with no such writing is the plain text, with nothing added.
+ */
+internal fun List<String>.dotted(): String = if (none { it.any(::rtl) }) joinToString(" · ") else joinToString(" · ") { "\u2068$it\u2069" }
 internal fun apart(text: String): String {
     if (text.none(::rtl)) return text
     val out = StringBuilder(); var i = 0
@@ -171,7 +178,7 @@ internal fun StylesScreen(store: Store, back: () -> Unit) {
 private val KINDS = listOf("Name and year", "In footnotes", "By number", "Name and page", "By label", "Other")
 
 @Composable
-internal fun Press(title: String, about: String, act: () -> Unit) = Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).clickable(onClick = act).padding(12.dp)) { Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface); Quiet(about) }
+internal fun Press(title: String, about: String, act: () -> Unit) = Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).clickable(onClick = act).padding(12.dp)) { Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface); QuietSelects(false) { Quiet(about) } }
 
 @Composable
 private fun StyleRow(store: Store, s: StyleAbout, /** Its kind stands above it already. */ grouped: Boolean, take: () -> Unit, change: (own: Boolean) -> Unit) {
@@ -179,7 +186,7 @@ private fun StyleRow(store: Store, s: StyleAbout, /** Its kind stands above it a
     LayoutRow(Modifier.widthIn(max = 736.dp).fillMaxWidth().clickable(onClick = take).background(if (on) MaterialTheme.colorScheme.surfaceVariant else androidx.compose.ui.graphics.Color.Transparent).padding(start = 16.dp, end = 8.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(s.title, style = MaterialTheme.typography.bodyMedium, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-            Quiet(listOf(if (grouped) "" else s.kind, s.fieldsSaid, when (s.where) { "mine" -> "made by you"; "added" -> "added"; else -> "" }).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "Any field" })
+            Quiet(listOf(if (grouped) "" else s.kind, s.fieldsSaid, when (s.where) { "mine" -> "made by you"; "added" -> "added"; else -> "" }).filter { it.isNotEmpty() }.dotted().ifEmpty { "Any field" })
         }
         Box {
             EuIconAction(EuIcons.More, "More for ${s.title}", { open = true }, tooltip = tip(store))
@@ -267,6 +274,8 @@ internal fun OwnStyleScreen(store: Store, id: String, own: Boolean, changed: (Bo
             c("How many names", e.namesInList, NAMES) { namesInList = it }
             c("Before the last name", e.andInList, AND, "") { andInList = it }
             c("First names", e.firstNames, listOf("full" to "Jane Ann", ". " to "J. A.", "." to "J.A.", "-" to "JA"), "") { firstNames = it }
+            // (the long line is not punctuation of ours: it is what the style then prints in place of the names, the three-em dash of
+            // CSL's subsequent-author-substitute, StyleEdit.kt; shown so the person sees what they choose)
             c("The same authors again", e.dashes, listOf(false to "names each time", true to "a line ———")) { dashes = it }
             c("Capitals in titles", e.capitals, listOf("kept" to "as typed", "sentence" to "First word only", "title" to "Every Main Word"), "") { capitals = it }
             c("Titles in quotation marks", e.quotes, YESNO, "") { quotes = it }
@@ -318,7 +327,7 @@ internal fun CiteScreen(store: Store, ids: List<String>, back: () -> Unit) {
             for (p in l.toList()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 HorizontalDivider()
                 LayoutRow(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(vertical = 4.dp)) { Text(p.row.work.title.ifEmpty { "Untitled" }, style = MaterialTheme.typography.bodyMedium); Quiet(listOfNotNull(p.row.work.authors.take(3).joinToString(", ") { it.family }.ifEmpty { null }, p.row.work.year?.toString()).joinToString(" · ")) }
+                    Column(Modifier.weight(1f).padding(vertical = 4.dp)) { Text(p.row.work.title.ifEmpty { "Untitled" }, style = MaterialTheme.typography.bodyMedium); Quiet(listOfNotNull(p.row.work.authors.take(3).joinToString(", ") { it.family }.ifEmpty { null }, p.row.work.year?.toString()).dotted()) }
                     if (l.size > 1) EuIconAction(EuIcons.Close, "Leave this work out", { l.remove(p) }, tooltip = tip(store))
                 }
                 Pick("Place", PLACES, p.label) { p.label = it }

@@ -26,12 +26,18 @@ class Gathered(
     val covers: Set<String> = emptySet(),
     /** Entries of a file that could not be read at all (each is also a sentence of [left], with its line). */
     val unread: Int = 0,
+    /**
+     * The works were GUESSED, line by line, from text that does not say what it is (a pasted list, a .txt): a host shows
+     * what was read of each line before any of it is kept ([Shelf.gathered]; a shopping list with a year in it was once
+     * added as a work, unseen).
+     */
+    val guessed: Boolean = false,
 ) {
     class Holder(val key: String, val name: String, val parent: String = "", val find: Find? = null)
     class One(val csl: Map<String, Any?>, val key: String = Json.text(csl["id"]), val folders: List<String> = emptyList(), val tags: List<Tag> = emptyList(), val notes: List<Note> = emptyList(), val files: List<Linked> = emptyList(), /** Keys of other works. */ val related: List<String> = emptyList(), /** What that place marked in each file ([MarkFile.key]): shown here, never changed. */ val marks: Map<String, List<Mark>> = emptyMap())
 
     /** The same with more said of what was left out, and [more] entries that could not be read. */
-    fun with(said: List<String>, more: Int = 0): Gathered = Gathered(works, folders, whole, left + said, colours, loose, looseWhole, versions, apart, covers, unread + more)
+    fun with(said: List<String>, more: Int = 0): Gathered = Gathered(works, folders, whole, left + said, colours, loose, looseWhole, versions, apart, covers, unread + more, guessed)
 
     companion object {
         fun of(items: List<Map<String, Any?>>): Gathered = Gathered(items.map { One(it) })

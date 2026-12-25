@@ -155,34 +155,54 @@ class EuChips {
     /** A plain word: a tap or a swipe puts it away. */
     fun say(text: String) = add(EuChipNote(next++, text, null, null))
 
-    /** A word with a way back ("Undo"): pressing it runs [undo] once and the chip goes. */
-    fun offer(text: String, action: String = "Undo", undo: () -> Unit) = EuChipNote(next++, text, action, undo).let { last = it; add(it) }
+    /**
+     * A word with a way back ("Undo"): pressing it runs [undo] once and the chip goes. [stacked]: it is also one of the
+     * acts the keyboard's Undo walks back through ([takeBack]); a word that a way back itself brings up ("Taken back",
+     * with "Bring it back") is not, or the keyboard's Undo would do again what it has just undone.
+     */
+    fun offer(text: String, action: String = "Undo", undo: () -> Unit) = offer(text, action, !taking, undo)
+    fun offer(text: String, action: String = "Undo", stacked: Boolean, undo: () -> Unit) = EuChipNote(next++, text, action, undo).let { if (stacked) remember(it); add(it) }
+
+    /** A way back with no chip of its own, for an act too small for a word on screen (one tag put on one work): the keyboard's Undo still takes it back, in its turn, and says [text]. */
+    fun keep(text: String, undo: () -> Unit) { if (!taking) remember(EuChipNote(next++, text, "Undo", undo)) }
+
+    // every way back that was not taken yet, the oldest first, whether its chip is still shown or has gone after its time
+    private val backs = ArrayList<EuChipNote>()
+    private fun remember(n: EuChipNote) { backs += n; if (backs.size > KEPT) backs.removeAt(0) }
+
+    /** True while a way back is being run: what it offers in turn is not stacked. Read it where an offer is made later than the call that leads to it. */
+    var taking = false
+        private set
+    private fun run(n: EuChipNote) { taking = true; try { n.run?.invoke() } finally { taking = false } }
 
     /**
-     * The newest word with a way back that was not taken yet, whether its chip is still shown or has gone after its
-     * time: what the keyboard's Undo (Ctrl+Z on a computer) takes back, so a way back is never only six seconds long.
+     * The newest way back that was not taken yet: what the keyboard's Undo (Ctrl+Z on a computer) takes back next, so a
+     * way back is never only six seconds long, and never only one deep.
      */
-    var last: EuChipNote? = null
-        private set
+    val last: EuChipNote? get() = backs.lastOrNull()
+
+    /** Takes the newest way back, once, and returns it (its [EuChipNote.text] says what was taken back); null when there is none. Again, it takes the one before. */
+    fun takeBack(): EuChipNote? {
+        val n = backs.removeLastOrNull() ?: return null
+        dismiss(n.id); run(n)
+        return n
+    }
 
     /** Takes [last] back, once; false when there is nothing to take back. */
-    fun takeLast(): Boolean {
-        val n = last ?: return false
-        last = null; dismiss(n.id)
-        n.run?.invoke()
-        return true
-    }
+    fun takeLast(): Boolean = takeBack() != null
 
     fun take(id: Long) {
         val n = notes.firstOrNull { it.id == id } ?: return
-        if (last?.id == id) last = null
+        backs.removeAll { it.id == id }
         dismiss(id)
-        n.run?.invoke()
+        run(n)
     }
 
     fun dismiss(id: Long) { notes = notes.filterNot { it.id == id } }
 
     private fun add(n: EuChipNote) { notes = (notes + n).takeLast(3) }
+
+    private companion object { /** How many ways back are kept for the keyboard's Undo. */ const val KEPT = 100 }
 }
 
 /**

@@ -81,8 +81,11 @@ object RisFull {
     private val line = Regex("""^([A-Z][A-Z0-9])\s\s?-(?:\s(.*))?$""")
 
     fun read(text: String): Gathered {
-        val out = ArrayList<Gathered.One>(); var f = ArrayList<Pair<String, String>>(); val left = ArrayList<String>(); var began = 0; var noType = 0
-        fun end() { if (f.isNotEmpty()) { if (f.none { it.first == "TY" }) noType++; one(f)?.let { out += it } }; f = ArrayList() }
+        val out = ArrayList<Gathered.One>(); var f = ArrayList<Pair<String, String>>(); val left = ArrayList<String>(); var began = 0; var noType = 0; var unread = 0; val untitled = ArrayList<Int>()
+        fun end() { if (f.isNotEmpty()) { if (f.none { it.first == "TY" }) noType++
+            val w = one(f)
+            if (w == null) { unread++; left += "The entry that begins at line $began has neither a title (TI) nor a name (AU): it was left out." }
+            else { out += w; if (Json.text(w.csl["title"]).isBlank()) untitled += began } }; f = ArrayList() }
         for ((n, raw) in text.lines().withIndex()) {
             val s = raw.trimEnd().removePrefix("\uFEFF"); val m = line.find(s)
             if (m == null) { if (f.isNotEmpty() && s.isNotBlank()) f.last().let { f[f.size - 1] = it.first to (it.second + "\n" + s.trim()) }; continue }
@@ -95,7 +98,9 @@ object RisFull {
         if (f.isNotEmpty()) left += "The last entry (it begins at line $began) has no end (ER): the file may be cut short there, and that work may be missing a part."
         end()
         if (noType > 0) left += if (noType == 1) "1 entry says no type (TY): it was taken as a document." else "$noType entries say no type (TY): they were taken as documents."
-        return Gathered(out, left = left)   // (nothing of a RIS file is left unread: a cut entry is taken with what it has, and said)
+        // a work with names and no title is still a work, and is said, so it is not found later as an empty line in the list
+        if (untitled.isNotEmpty()) left += (if (untitled.size == 1) "1 entry has no title (TI): the one that begins at line ${untitled[0]}. It was taken with what it has." else "${untitled.size} entries have no title (TI): those that begin at lines ${untitled.take(12).joinToString(", ")}${if (untitled.size > 12) " and ${untitled.size - 12} more" else ""}. They were taken with what they have.")
+        return Gathered(out, left = left, unread = unread)   // (a cut entry is taken with what it has, and said)
     }
 
     private fun one(f: List<Pair<String, String>>): Gathered.One? {
