@@ -388,9 +388,10 @@ class ThirdWalkTest {
         // a linked file's path: whole, however long, in words that can be selected
         val long = File(tmp.root, "a folder with a long name for papers/another folder inside it with a long name/and a third").apply { mkdirs() }
         val pdf = File(long, "Okafor et al. - 2019 - Tidal memory in estuarine sediments.pdf").apply { writeBytes(byteArrayOf(1, 2, 3)) }
-        st.link(st.rows.single().id, pdf.path, pdf.name); quiet(st)
+        st.closeDoc(); st.link(st.rows.single().id, pdf.path, pdf.name); quiet(st)
         Screen(st, 1200, 800).use {
-            pump(); press("Tidal memory in estuarine sediments"); pump(); snap("file-path")
+            pump(); if (!has("Tidal memory in estuarine sediments")) { backs.back(); pump() }      // (the document's page, opened above, is left)
+            press("Tidal memory in estuarine sediments"); pump(); snap("file-path")
             assertTrue("the path is there whole: ${words().map { it.first }.filter { it.contains("a third") }}", words().any { it.first == pdf.path })
         }
     }
