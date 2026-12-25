@@ -19,7 +19,8 @@ class BooksPassTest {
 
     private inner class Device(name: String, val remote: File) {
         val carry = tmp.newFolder(name); val elsewhere = FileTree(tmp.newFolder("$name-elsewhere")); val state = HashMap<String, FileState>()
-        val tree = CarryFolderTree(carry)
+        /** Where its books are: eubooks' library, the only place it lends from. */ val library = tmp.newFolder("library-of-$name"); val from = CarryLent.From.Folder(library)
+        val tree = CarryFolderTree(carry, from)
         var up = 0; var down = 0
         fun run(budget: Long = 60_000, giveWay: () -> Boolean = { false }, now: () -> Long = System::currentTimeMillis): BooksPass.Outcome {
             val real = FolderEndpoint(remote)
@@ -34,8 +35,8 @@ class BooksPassTest {
 
     @Test fun aLentBookArrivesAndIsNotSentTwice() {
         val remote = tmp.newFolder("remote"); val a = Device("a", remote); val b = Device("b", remote)
-        val file = File(tmp.newFolder("library"), "x.pdf").apply { writeBytes(book) }
-        CarryLent.write(a.carry, listOf(CarryLent.Lent("files/$id", file.length(), file)))
+        val file = File(a.library, "x.pdf").apply { writeBytes(book) }
+        CarryLent.write(a.carry, listOf(CarryLent.Lent("files/$id", file.length(), file)), a.from)
         File(a.carry, "books").mkdirs(); File(a.carry, "books/a.jsonl").writeText("{\"id\":\"$id\"}\n")
         assertTrue(BooksPass.waiting(a.tree, a.state))
         assertTrue(a.run().moved); assertFalse(BooksPass.waiting(a.tree, a.state))
@@ -44,24 +45,24 @@ class BooksPassTest {
         val parts = (0 until 3).map { File(b.carry, CarryLent.name("files/$id", it)).readBytes() }
         assertArrayEquals(book, parts.reduce { x, y -> x + y })
         // eubooks puts it together, lends it and lets the pieces go: the same standing, nothing travels
-        val mine = File(tmp.newFolder("library-b"), "x.pdf").apply { writeBytes(book) }
-        CarryLent.write(b.carry, listOf(CarryLent.Lent("files/$id", mine.length(), mine)))
+        val mine = File(b.library, "x.pdf").apply { writeBytes(book) }
+        CarryLent.write(b.carry, listOf(CarryLent.Lent("files/$id", mine.length(), mine)), b.from)
         File(b.carry, "files").listFiles()!!.forEach { it.delete() }
         b.up = 0; b.down = 0; assertFalse(BooksPass.waiting(b.tree, b.state)); b.run(); a.run()
         assertEquals(0, b.up); assertEquals(0, b.down)
         assertTrue("the remote copy stands", File(remote, "eusuite/eubooks/files").list()!!.size == 3)
         // a file lost from the library is no removal
-        mine.delete(); b.run(); assertEquals(3, File(b.carry, "files").list()!!.size); a.run(); assertEquals(3, CarryLent.list(a.carry).size)
+        mine.delete(); b.run(); assertEquals(3, File(b.carry, "files").list()!!.size); a.run(); assertEquals(3, CarryLent.list(a.carry, a.from).size)
         // taken away everywhere: the pieces are empty on every side
-        CarryLent.write(a.carry, listOf(CarryLent.Lent("files/$id", book.size.toLong(), File(""), hollow = true)))
+        CarryLent.write(a.carry, listOf(CarryLent.Lent("files/$id", book.size.toLong(), File(""), hollow = true)), a.from)
         a.run(); b.run()
         assertTrue(File(remote, "eusuite/eubooks/files").listFiles()!!.all { it.length() == 0L }); assertTrue(File(b.carry, "files").listFiles()!!.all { it.length() == 0L })
     }
 
     @Test fun aLongLibraryGoesOnWhereItStopped() {
         val remote = tmp.newFolder("remote"); val a = Device("a", remote)
-        val file = File(tmp.newFolder("library"), "x.pdf").apply { writeBytes(book) }
-        CarryLent.write(a.carry, listOf(CarryLent.Lent("files/$id", file.length(), file)))
+        val file = File(a.library, "x.pdf").apply { writeBytes(book) }
+        CarryLent.write(a.carry, listOf(CarryLent.Lent("files/$id", file.length(), file)), a.from)
         File(a.carry, "notes").mkdirs(); File(a.carry, "notes/a.000.jsonl").writeText("{}\n")
         var t = 0L
         val first = a.run(25) { t += 10; t }
@@ -74,8 +75,8 @@ class BooksPassTest {
     /** The record never waits for a library (2026-12-21): asked before every piece, it stops where it is. */
     @Test fun aLibraryGivesWayToTheRecordAndGoesOnLater() {
         val remote = tmp.newFolder("remote"); val a = Device("a", remote)
-        val file = File(tmp.newFolder("library"), "x.pdf").apply { writeBytes(book) }
-        CarryLent.write(a.carry, listOf(CarryLent.Lent("files/$id", file.length(), file)))
+        val file = File(a.library, "x.pdf").apply { writeBytes(book) }
+        CarryLent.write(a.carry, listOf(CarryLent.Lent("files/$id", file.length(), file)), a.from)
         var asked = 0
         // someone asks for the record after the first piece has gone
         val first = a.run(giveWay = { ++asked > 1 })

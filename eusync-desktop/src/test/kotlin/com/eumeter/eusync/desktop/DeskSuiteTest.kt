@@ -51,4 +51,18 @@ class DeskSuiteTest {
             data.deleteRecursively()
         }
     }
+
+    /** A list of lent files is an app's own word, and only eubooks and eureferences lend (docs/EUSYNC_SPEC.md §17): one that an older eusync let into eusafe's folder goes, and is said. */
+    @Test fun aListNotTheAppsOwnGoesAsTheFolderIsOpened() {
+        val data = Files.createTempDirectory("desksuite").toFile(); val said = ArrayList<String>(); val was = DeskSuite.onMended
+        try {
+            DeskSuite.onMended = { app, n -> said += "${app.name} $n" }
+            val secret = File(data, "id_ed25519").apply { writeText("made up") }; val line = "files/${"1".repeat(32)}\t7\t0\t${secret.path}\n"
+            for (app in listOf(EuApps.EUSAFE, EuApps.EUBOOKS, EuApps.EUREFERENCES, EuApps.EUWEATHER)) File(DeskSuite.carryDir(data, app).apply { mkdirs() }, ".lent").writeText(line)
+            val trees = listOf(DeskSuite.vault(data)!!, DeskSuite.books(data)!!, DeskSuite.references(data)!!, DeskSuite.tree(data))
+            for (t in trees) { assertEquals(emptySet<String>(), t.files()); assertEquals(null, t.read("files/${"1".repeat(32)}.00000")) }
+            assertEquals(listOf("eusafe 1", "eubooks 1", "euweather 1"), said)
+            assertFalse(File(DeskSuite.carryDir(data, EuApps.EUSAFE), ".lent").exists()); assertEquals("made up", secret.readText())
+        } finally { DeskSuite.onMended = was; data.deleteRecursively() }
+    }
 }

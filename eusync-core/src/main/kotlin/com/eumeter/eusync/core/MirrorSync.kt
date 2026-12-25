@@ -178,15 +178,25 @@ class MirrorSync(
      * a pass of its own, scoped to it.
      */
     private fun inScope(path: String): Boolean =
-        !isInFlight(path) && !leaveOut(path) && (
+        named(path) && !isInFlight(path) && (!carry || path.count { it == '/' } >= 2) && !leaveOut(path) && (
             if (scopeDir == null) !isSuitePath(path)
             else path == scopeDir || path.startsWith("$scopeDir/")
         )
 
+    /**
+     * A NAME FROM OUTSIDE, JUDGED BEFORE IT IS A PATH HERE (2026-12-25, docs/EUSYNC_SPEC.md §17; eu-common CarryNames).
+     * Never one that steps out of the folder; and in the carry never a dot-name, an app's own word on this device
+     * (`.lent` said where bytes are, and one put into the storage made eusync upload any file of the account). Asked of
+     * both sides, so such a file is neither brought, sent nor deleted: to this mirror it does not exist. What is carried
+     * is `eusuite/<app>/<path>`: an app's name is a plain word, and nothing lies beside the apps' folders.
+     */
+    private fun named(path: String): Boolean =
+        if (carry) com.eumeter.common.CarryNames.carried(path) && path.split('/', limit = 3).getOrNull(1).let { it == null || com.eumeter.common.CarryNames.word(it) != null } else com.eumeter.common.CarryNames.stays(path)
+
     /** Should the remote walk descend into directory [path] — on the way to the scope, or inside it? */
     private fun onScopePath(path: String): Boolean =
-        if (scopeDir == null) !isSuitePath(path)
-        else inScope(path) || scopeDir.startsWith("$path/")
+        if (!named(path)) false else if (scopeDir == null) !isSuitePath(path)
+        else path == scopeDir || scopeDir.startsWith("$path/") || !leaveOut(path) && path.startsWith("$scopeDir/") && !isInFlight(path)
 
     /** Last time a checkpoint actually reached the caller. */
     private var lastCheckpointAt = 0L
@@ -1769,7 +1779,9 @@ class FileTree(private val root: java.io.File) : LocalTree {
     private fun resolve(relpath: String): java.io.File {
         val f = java.io.File(root, relpath)
         // The mirror must never escape its root, whatever a path says.
-        require(f.canonicalPath.startsWith(root.canonicalPath)) { "path escapes mirror: $relpath" }
+        // (the separator with it: a folder beside the root whose name begins with the root's is not inside it)
+        val top = root.canonicalPath; val at = f.canonicalPath
+        require(at == top || at.startsWith(top.trimEnd(java.io.File.separatorChar) + java.io.File.separator)) { "path escapes mirror: $relpath" }
         return f
     }
 

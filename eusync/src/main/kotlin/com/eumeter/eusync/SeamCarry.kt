@@ -28,8 +28,10 @@ class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : Car
     override fun list(): Map<String, String>? =
         EuSeam.call(ctx, app, "carryList", timeoutMs = 5_000)?.let { b ->
             want = b.getString("want")
-            // what it lends in pieces (CarryLent), under the files that are really there
-            b.getString("files")?.let { text -> CarryDoor.parse(text, b.getString("lent")) }
+            // what it lends in pieces (CarryLent), under the files that are really there. On a phone only eubooks lends:
+            // another app's door that speaks of lent files (one from before 2026-12-25, with a list put into its folder
+            // from outside) is not heard on it, and those pieces are never asked for
+            b.getString("files")?.let { text -> CarryDoor.parse(text, b.getString("lent").takeIf { app == EuApps.EUBOOKS }) }
         }
 
     override fun read(relpath: String): ByteArray? =

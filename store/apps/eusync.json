@@ -190,6 +190,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-25",
+   "items": [
+    "What lies in the storage you sync with can no longer make eusync, or an app it carries for, read or send files that are not part of what is carried. Install this on the computer and the phone."
+   ]
+  },
+  {
    "date": "2026-12-22",
    "items": [
     "A file written again with the same length in the very instant eusync looked at it is no longer missed: eusync reads such a file once more before it calls it unchanged. It is checked without being loaded into memory, however large it is.",

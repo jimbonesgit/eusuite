@@ -78,7 +78,7 @@ class BookCarry(private val root: File, private val data: File, private val devi
             have[r.id] = f; changed = true
         }
         // a book that is here needs no pieces of its own beside it; one that is gone has none to show
-        CarryLent.write(root, have.map { (id, f) -> CarryLent.Lent("files/$id", f.length(), f) } + rows.values.filter { it.gone }.map { CarryLent.Lent("files/${it.id}", it.size, File(""), hollow = true) })
+        CarryLent.write(root, have.map { (id, f) -> CarryLent.Lent("files/$id", f.length(), f) } + rows.values.filter { it.gone }.map { CarryLent.Lent("files/${it.id}", it.size, File(""), hollow = true) }, CarryLent.From.Folder(library))
         files.listFiles().orEmpty().forEach { f -> CarryLent.piece("files/${f.name}")?.first?.removePrefix("files/")?.let { id -> if (id in have || rows[id]?.gone == true) f.delete() } }
         val now2 = have.keys.sorted()
         if (now2.toSet() != known) { data.mkdirs(); SafeFile.writeText(mine, now2.joinToString("\n")) }

@@ -8,7 +8,7 @@ import java.io.File
  * part kept out), and how eusync reads those answers. eu-seam's EuCarry keeps the switches and packs the answers for
  * Android; the rules are here, so that a test on a computer runs them exactly as the phone does (docs/EUSAFE.md §14.31).
  */
-class CarryDoor(val root: File, val on: Boolean, val only: String? = null, val without: String? = null) {
+class CarryDoor(val root: File, val on: Boolean, val only: String? = null, val without: String? = null, /** Where files this app lends in pieces can be; most lend none. */ val lends: CarryLent.From = CarryLent.From.Nothing) {
     /** `carryList`'s answer: "relpath\tsize:mtime" lines, and what is lent in pieces ([CarryLent.pack]) when there is any. */
     class Listing(val files: String, val lent: String?)
 
@@ -20,20 +20,22 @@ class CarryDoor(val root: File, val on: Boolean, val only: String? = null, val w
     fun list(): Listing? {
         if (!on) return null
         root.mkdirs()
+        // a list this app did not write, left by a version that took one from outside: gone before anything is said of it
+        CarryLent.clean(root, lends)
         return Listing(
             list(root).entries.filter { lets(only, without, it.key) }.joinToString("\n") { "${it.key}\t${it.value}" },
             // large files lent in pieces: a line each, and not one a piece (CarryLent)
-            if (only == null) CarryLent.pack(root).takeIf { it.isNotEmpty() } else null,
+            if (only == null) CarryLent.pack(root, lends).takeIf { it.isNotEmpty() } else null,
         )
     }
 
     fun read(relpath: String?): ByteArray? {
         if (!on || !passes(relpath)) return null
         root.mkdirs()
-        return resolve(root, relpath)?.takeIf { it.isFile && it.length() <= MAX_BYTES }?.readBytes() ?: relpath?.let { CarryLent.bytes(root, it) }
+        return resolve(root, relpath)?.takeIf { it.isFile && it.length() <= MAX_BYTES }?.readBytes() ?: relpath?.let { CarryLent.bytes(root, it, lends) }
     }
 
-    /** Safe write (temp, then move). False: off, not let through, a path that steps outside, or more than [MAX_BYTES]. */
+    /** Safe write (temp, then move). False: off, not let through, a name that is not a carried file's ([CarryNames]), a path that steps outside, or more than [MAX_BYTES]. */
     fun write(relpath: String?, bytes: ByteArray?): Boolean {
         if (!on || !passes(relpath)) return false
         root.mkdirs()
@@ -63,9 +65,9 @@ class CarryDoor(val root: File, val on: Boolean, val only: String? = null, val w
         fun lets(only: String?, without: String?, relpath: String?): Boolean =
             relpath != null && (only == null || relpath.startsWith(only)) && (without == null || !relpath.startsWith(without))
 
-        /** The file [relpath] names inside the folder, or null when it would step outside it. */
+        /** The file [relpath] names inside the folder, or null when it is no carried file's name ([CarryNames]) or would step outside the folder. */
         fun resolve(root: File, relpath: String?): File? {
-            if (relpath.isNullOrBlank() || relpath.startsWith("/") || relpath.split('/').any { it == ".." || it.isEmpty() }) return null
+            if (relpath.isNullOrBlank() || !CarryNames.carried(relpath)) return null
             val f = File(root, relpath)
             return f.takeIf { it.canonicalPath.startsWith(root.canonicalPath + File.separator) }
         }
@@ -75,9 +77,9 @@ class CarryDoor(val root: File, val on: Boolean, val only: String? = null, val w
             val out = LinkedHashMap<String, String>()
             fun walk(dir: File, prefix: String) {
                 for (f in dir.listFiles().orEmpty().sortedBy { it.name }) {
-                    if (f.name.startsWith(".") && f.name.endsWith(".part")) continue   // a write in flight
+                    if (!CarryNames.carried(f.name)) continue   // a write in flight, or the app's own word (.lent)
                     val rel = if (prefix.isEmpty()) f.name else "$prefix/${f.name}"
-                    if (f.isDirectory) walk(f, rel) else if (f.name != CarryLent.FILE) out[rel] = CarryLent.stat(rel, f.length()) ?: "${f.length()}:${f.lastModified()}"
+                    if (f.isDirectory) walk(f, rel) else out[rel] = CarryLent.stat(rel, f.length()) ?: "${f.length()}:${f.lastModified()}"
                 }
             }
             walk(root, "")

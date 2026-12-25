@@ -896,6 +896,15 @@ class SyncManager(
         try { carry("carrying what eusafe shares with people\u2026") { syncPeopleNow() } } finally { DeskVault.peopleRunning = false }
     }
 
+    init {
+        // a list that said "read these bytes there" and was not the app's own (docs/EUSYNC_SPEC.md §17)
+        DeskSuite.onMended = { app, n ->
+            Forensics.note("${app.name}: $n line(s) of a list of lent files that pointed outside its own files were removed")
+            DeskPrefs.addSyncEvent(SUITE_HISTORY_ROW, ok = false, note = "${app.name}: a list in its folder pointed at $n file${if (n == 1) "" else "s"} that ${if (n == 1) "is" else "are"} not its own. It was removed, and nothing is read by it. " +
+                "If you did not make it, someone else can write to the storage you sync with.")
+        }
+    }
+
     /**
      * EUSAFE'S ASKS, ANSWERED AS THEY COME, for as long as the caller lives: one collector each, conflated, never a
      * restart (asks that arrive during a run make one more run, not one each; see the record's collector in runApp).
