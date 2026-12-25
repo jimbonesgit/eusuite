@@ -61,6 +61,7 @@
     <string name="eu_licences_swipe">Moteur de glissement (OpenSwipe, avec les changements de LeanBitLab)</string>
     <string name="eu_licences_swipe_data">Modèle de glissement : les données de son entraînement</string>
     <string name="eu_licences_emoji">Noms des emoji pour la recherche (Unicode CLDR, Signal)</string>
+    <string name="eu_licences_french">Dictionnaire français (listes de mots sous CC BY 4.0)</string>
     <string name="eu_licences_mozc">Mozc, le convertisseur japonais</string>
     <string name="eu_licences_mozc_dictionary">Le dictionnaire de Mozc</string>
     <string name="eu_licences_mozc_credits">Ce sur quoi Mozc lui-même est construit</string>

@@ -40,6 +40,11 @@ MODEL_SHA256 = "941272a7017229a73e07d1c0bd766757e739174db3a42fb622c26256b8c46110
 # source (codeberg.org/Helium314/aosp-dictionaries, emoji_cldr_signal_dictionaries; Unicode License V3 for CLDR's
 # names and AGPL-3.0 for Signal's), fetched once by fetch.sh --emoji (Jim, 2026-12-24). Laid only when both files
 # are beside the repo and are these very files, with their notice (android/emoji/LICENSE-emoji-names.txt).
+# The French dictionary with next-word data: HeliBoard's "main_fr__experimental.dict" from the same source (folder
+# dictionaries; 2023-09-09, 670,922 words, source lists under CC BY 4.0), fetched once by fetch.sh --french (Jim,
+# 2026-12-25: "yes download the french dictionary"). Laid in place of HeliBoard's main_fr.dict (2014, no next-word
+# data) only when the file beside the repo is this very file, with its notice (android/french/).
+FRENCH_SHA256 = "17965a492f20ab1ba06f95704f9754a1f82e54be6581c50bb1d11b37e12a85a0"   # 5,011,226 bytes
 EMOJI_SHA256 = {
     "emoji_en.dict": "4102dd0cbed74fd1f81f69ce99ec07e6c474f257501f8273338cfb2725fd85c4",   # 281,398 bytes
     "emoji_fr.dict": "5a815de12d1751968b52e9f6f102944ecd171da6bc2974db40479a2cb3c6bece",   # 332,844 bytes
@@ -1026,6 +1031,22 @@ def main(src, swipe, model_dir, mozc_out, release):
         print("  · emoji names laid (English, French) with their notice: emoji can be searched")
     else:
         print("  · NO emoji names: this build has no emoji search (eukeyboard/fetch.sh --emoji)")
+
+    # ── the French dictionary with next-word data, in place of HeliBoard's of 2014, with its notice ──
+    fr = os.path.join(os.environ.get("EUKEYBOARD_FRENCH_DICT", os.path.join(beside, "eukeyboard-fr-dict")), "main_fr__experimental.dict")
+    fr_asset = os.path.join(src, "app", "src", "main", "assets", "dicts", "main_fr.dict")
+    if os.path.isfile(fr):
+        if hashlib.sha256(open(fr, "rb").read()).hexdigest() != FRENCH_SHA256:
+            stop(f"{fr} is not the pinned file (its SHA-256 differs). Remove it, or run eukeyboard/fetch.sh --french.")
+        if not os.path.isfile(fr_asset) or os.path.getsize(fr_asset) > 2_000_000:
+            stop("HeliBoard's own main_fr.dict is gone or is no longer the small one of 2014. Read docs/EUKEYBOARD.md §23 before laying ours over it.")
+        shutil.copyfile(fr, fr_asset)
+        fa = os.path.join(src, "app", "src", "main", "assets", "eufrench")
+        os.makedirs(fa, exist_ok=True)
+        shutil.copyfile(os.path.join(here, "french", "NOTICE-french-dictionary.txt"), os.path.join(fa, "NOTICE-french-dictionary.txt"))
+        print("  · French dictionary with next-word data laid in place of HeliBoard's, with its notice")
+    else:
+        print("  · HeliBoard's own French dictionary (2014): French offers no next word from it (eukeyboard/fetch.sh --french)")
 
     # ── Mozc's library, its dictionary and their licences, when mozc-build.sh made them from the pinned commit ──
     # Laid whole or not at all: a build with the library and no dictionary, or either without its licence, stops.

@@ -46,6 +46,7 @@ fun LicencesScreen(onClickBack: () -> Unit) {
         R.string.eu_licences_swipe to "euswipe/LICENSE-swipe-engine.txt",
         R.string.eu_licences_swipe_data to "euswipe/FUTO-SWIPE-DATA-LICENSE.txt",
         R.string.eu_licences_emoji to "euemoji/LICENSE-emoji-names.txt",
+        R.string.eu_licences_french to "eufrench/NOTICE-french-dictionary.txt",
         R.string.eu_licences_mozc to "mozc/LICENSE-mozc.txt",
         R.string.eu_licences_mozc_dictionary to "mozc/LICENSE-mozc-dictionary.txt",
         R.string.eu_licences_mozc_credits to "mozc/CREDITS-mozc.txt",

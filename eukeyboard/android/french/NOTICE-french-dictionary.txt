@@ -1,0 +1,18 @@
+THE FRENCH DICTIONARY (assets/dicts/main_fr.dict)
+
+This file is the French dictionary "main_fr__experimental.dict" of HeliBoard's dictionaries source, unchanged
+but for its name:
+https://codeberg.org/Helium314/aosp-dictionaries (folder dictionaries; dated 2023-09-09, 670,922 words, with
+the words that follow one another, which the keyboard uses to offer the next word).
+
+That source marks it "experimental" (its word list is not checked by hand) and states its licence as:
+source lists under CC BY 4.0. The dictionary is made from word lists put together by the makers of that
+source, who name the lists and their authors there. Credit for the words goes to them.
+
+Creative Commons Attribution 4.0 International: https://creativecommons.org/licenses/by/4.0/
+(the whole licence: https://creativecommons.org/licenses/by/4.0/legalcode). It is offered without warranties of
+any kind. Nothing here says the authors of the lists endorse this app.
+
+The rest of this app is under the GNU General Public License, version 3; this file stays under the licence
+above. It takes the place of the French dictionary HeliBoard carries (the open Android one of 2014, Apache-2.0),
+which has no next-word data.

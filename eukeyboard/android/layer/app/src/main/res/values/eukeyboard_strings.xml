@@ -61,6 +61,7 @@
     <string name="eu_licences_swipe">Swipe engine (OpenSwipe, with LeanBitLab\'s changes)</string>
     <string name="eu_licences_swipe_data">Swipe model: the data it was trained on</string>
     <string name="eu_licences_emoji">Emoji names for search (Unicode CLDR, Signal)</string>
+    <string name="eu_licences_french">French dictionary (word lists under CC BY 4.0)</string>
     <string name="eu_licences_mozc">Mozc, the Japanese converter</string>
     <string name="eu_licences_mozc_dictionary">Mozc\'s dictionary</string>
     <string name="eu_licences_mozc_credits">What Mozc itself is built on</string>

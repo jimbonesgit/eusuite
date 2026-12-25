@@ -138,7 +138,7 @@ object EuSwipe {
         val words = ByteArrayOutputStream()
         var count = 0
         for (locale in board.locales) {
-            val list = mainWords(context, locale)
+            val list = EuSwipeOrder.mostUsed(mainWords(context, locale))   // the engine gets the words people use
             words.write(list); count += list.count { it == '\n'.code.toByte() }
         }
         // the person's own words are few, asked every time, and never copied into the kept lists

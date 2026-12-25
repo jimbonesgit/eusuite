@@ -475,7 +475,7 @@ you did so i can correct small things") the ordinary ones are built on my best r
 | K3 | Holding a word and sliding along the strip no longer picks from the further suggestions; only sliding up into them does. | **Decided 24 Dec:** kept. |
 | K4 | A rōmaji sentence never starts with a capital by itself; shift still gives one. | **Decided 24 Dec:** kept. |
 | K5 | Emoji search needs HeliBoard's English and French emoji dictionaries, which are not in the app. Download them? | **Decided 24 Dec:** yes, once (fetched and pinned the same day; Unicode License V3 and AGPL-3.0, their notice is in the app; `docs/EUKEYBOARD.md` §22). Anything else from the network needs your word again. |
-| K6 | French offers a next word only from your own typing: the French dictionary inside eukeyboard carries no word pairs, the English one does (`docs/EUKEYBOARD.md` §23). May HeliBoard's dictionaries source (codeberg.org/Helium314/aosp-dictionaries) be read once to see whether it has a French dictionary with pairs, its size and its licence, and then you are asked again before that file is fetched? | Nothing is read or fetched. French fills in from what you type; English is as it is. |
+| K6 | French offered a next word only from your own typing: the French dictionary inside eukeyboard carried no word pairs. Read HeliBoard's dictionaries page once, and download its French dictionary that has them? | **Decided 25 Dec:** yes to both ("yes read the dictionaries page once", "yes download the french dictionary"). One file fetched once and pinned (5,011,226 bytes, word lists under CC BY 4.0, its credit on the licences page); it takes the place of the one of 2014. `docs/EUKEYBOARD.md` §23.1. Anything else from the network needs your word again. |
 
 ### The family as a whole
 

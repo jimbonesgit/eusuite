@@ -28,6 +28,15 @@
 #                      files in place a build never needs the network for them: android/apply.py lays them, checked
 #                      against the same sums. Without them the build has no emoji search (a release build stops).
 #
+#   fetch.sh --french  ALSO download the French dictionary with next-word data: one file (5,011,226 bytes),
+#                      main_fr__experimental.dict, from the same source (folder dictionaries; 2023-09-09, 670,922
+#                      words, "experimental", source lists under CC BY 4.0), checked against a pinned SHA-256, into
+#                      ../eukeyboard-fr-dict. Its notice is android/french/NOTICE-french-dictionary.txt and travels
+#                      in the APK. Run once on Jim's word (2026-12-25); run again only on his word. With the file in
+#                      place a build never needs the network for it: android/apply.py lays it in place of HeliBoard's
+#                      French dictionary of 2014, checked against the same sum. Without it French offers a next word
+#                      only from the person's own typing (a release build stops).
+#
 # This and android/mozc-build.sh are the only places eukeyboard touches the network, and only when a person runs them. The keyboard itself has no
 # internet permission and nothing is ever fetched on the phone. It does not move the pins: those are PIN / SWIPE_PIN
 # in android/apply.py, which checks the commits out itself.
@@ -48,8 +57,11 @@ MOZC="${EUKEYBOARD_MOZC:-$BESIDE/eukeyboard-mozc}"
 MOZC_TOOLS="${EUKEYBOARD_MOZC_TOOLS:-$BESIDE/eukeyboard-mozc-tools}"
 BAZELISK_URL="https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/bazelisk-linux-amd64"
 BAZELISK_SHA256="37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1"
-WANT_MODEL=0; WANT_MOZC=0; WANT_EMOJI=0
-for a in "$@"; do case "$a" in --model) WANT_MODEL=1 ;; --mozc) WANT_MOZC=1 ;; --emoji) WANT_EMOJI=1 ;; *) echo "what is $a? (fetch.sh [--model] [--mozc] [--emoji])" >&2; exit 2 ;; esac; done
+FRENCH_DIR="${EUKEYBOARD_FRENCH_DICT:-$BESIDE/eukeyboard-fr-dict}"
+FRENCH_URL="https://codeberg.org/Helium314/aosp-dictionaries/raw/branch/main/dictionaries/main_fr__experimental.dict"
+FRENCH_SHA256="17965a492f20ab1ba06f95704f9754a1f82e54be6581c50bb1d11b37e12a85a0"
+WANT_MODEL=0; WANT_MOZC=0; WANT_EMOJI=0; WANT_FRENCH=0
+for a in "$@"; do case "$a" in --model) WANT_MODEL=1 ;; --mozc) WANT_MOZC=1 ;; --emoji) WANT_EMOJI=1 ;; --french) WANT_FRENCH=1 ;; *) echo "what is $a? (fetch.sh [--model] [--mozc] [--emoji] [--french])" >&2; exit 2 ;; esac; done
 
 [ -d "$SRC/.git" ] || git clone "https://github.com/HeliBorg/HeliBoard.git" "$SRC"
 git -C "$SRC" fetch --tags --force origin
@@ -84,6 +96,17 @@ if [ "$WANT_EMOJI" = 1 ]; then
   done
 fi
 
+if [ "$WANT_FRENCH" = 1 ]; then
+  mkdir -p "$FRENCH_DIR"; out="$FRENCH_DIR/main_fr__experimental.dict"
+  if [ -f "$out" ] && echo "$FRENCH_SHA256  $out" | sha256sum -c --quiet - 2>/dev/null; then echo "the French dictionary is already in place"
+  else
+    # a plain client name and nothing else; one request, and an answer that is not the file is not tried again
+    curl -sSL --fail -A "curl" -o "$out.part" "$FRENCH_URL"
+    echo "$FRENCH_SHA256  $out.part" | sha256sum -c --quiet - || { rm -f "$out.part"; echo "the French dictionary's checksum is wrong (the source changed the file, or answered with a page): nothing kept. Read docs/EUKEYBOARD.md §23 before moving the pin." >&2; exit 1; }
+    mv -f "$out.part" "$out"; echo "the French dictionary fetched and checked: $out"
+  fi
+fi
+
 if [ "$WANT_MOZC" = 1 ]; then
   MOZC_PIN="$(sed -n 's/^MOZC_PIN = "\(.*\)"/\1/p' "$HERE/android/apply.py")"
   [ -d "$MOZC/.git" ] || git clone "https://github.com/google/mozc.git" "$MOZC"
@@ -105,4 +128,5 @@ echo "HeliBoard at $SRC (GPL-3.0). Newest tags:"; git -C "$SRC" tag --sort=-crea
 echo "pinned in android/apply.py: $(sed -n 's/^PIN_TAG = "\(.*\)"/\1/p' "$HERE/android/apply.py")"
 echo "swipe engine at $SWIPE (MIT), pinned: $(sed -n 's/^SWIPE_PIN = "\(.*\)"/\1/p' "$HERE/android/apply.py" | cut -c1-10)"
 [ -f "$EMOJI_DIR/emoji_en.dict" ] && [ -f "$EMOJI_DIR/emoji_fr.dict" ] && echo "emoji names: in place" || echo "emoji names: NOT fetched (fetch.sh --emoji); the build has no emoji search"
+[ -f "$FRENCH_DIR/main_fr__experimental.dict" ] && echo "French dictionary with next-word data: in place" || echo "French dictionary with next-word data: NOT fetched (fetch.sh --french); French offers a next word only from the person's typing"
 [ -f "$MODEL_DIR/swipe-model.bin" ] && echo "swipe model: in place" || echo "swipe model: NOT fetched (fetch.sh --model); the build swipes by shape alone"

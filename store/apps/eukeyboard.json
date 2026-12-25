@@ -141,12 +141,12 @@
   "It does not read your contacts' names. Keep a name with the + the first time you type it.",
   "From Gboard it brings the words you added by hand, not their shortcuts, and nothing Gboard learnt from your typing.",
   "Emoji are searched by their names in English and French only; another language searches the first of those two you have on. Correcting your own repeated slips for you is new, and eusync carrying that list between two real devices has not been tried.",
-  "After a word and a space the strip offers the next word. In English that comes from the dictionary and from your own typing; in French only from your own typing so far, so it starts empty and fills as you write. Which word follows which is not on the Your words page and does not travel with eusync yet.",
+  "The French dictionary is a newer and much larger list that nobody has checked word by word: now and then it may offer a word that is not one. Forget takes such a word out. Which word follows which in your own typing is not on the Your words page and does not travel with eusync yet.",
   "eusafe's sealed backups do not include the words yet: use Save a copy.",
   "No voice typing of its own. There is no computer version."
  ],
  "source": "eukeyboard",
- "builton": "HeliBoard (GPL-3.0), which is built on Android's open keyboard. Swipe engine: OpenSwipe (MIT). Japanese: Mozc (BSD-3-Clause) with its open dictionary. Emoji names for search: Unicode CLDR (Unicode License V3) and Signal (AGPL-3.0).",
+ "builton": "HeliBoard (GPL-3.0), which is built on Android's open keyboard. Swipe engine: OpenSwipe (MIT). Japanese: Mozc (BSD-3-Clause) with its open dictionary. Emoji names for search: Unicode CLDR (Unicode License V3) and Signal (AGPL-3.0). French dictionary: HeliBoard's experimental one, word lists under CC BY 4.0.",
  "shots": [
   {
    "file": "eukeyboard-keep.webp",
@@ -165,6 +165,13 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-25",
+   "items": [
+    "French offers the next word after a word and a space, as English already did: after \"je suis\" the strip shows dit, très, content. It comes from a newer French dictionary inside the app, three times the words of the old one, and from your own typing. Nothing is fetched.",
+    "French slips are corrected more often: bonjuor and beacoup are now put right. Text correction, Next-word suggestions switches the next word off."
+   ]
+  },
   {
    "date": "2026-12-24",
    "items": [

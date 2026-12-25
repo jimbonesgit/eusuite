@@ -132,6 +132,17 @@ def main(apk):
                     if word not in notice: bad.append(f"the emoji names' notice lacks {word}")
     elif os.environ.get("EUKEYBOARD_NEEDS_MODEL"):
         bad.append("no emoji names in a release build: run eukeyboard/fetch.sh --emoji first")
+    # the French dictionary: the pinned one with next-word data and its notice, or HeliBoard's own. A release must
+    # have the pinned one.
+    if "assets/dicts/main_fr.dict" in names:
+        text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "apply.py"), encoding="utf-8").read()
+        pin = re.search(r'^FRENCH_SHA256 = "([0-9a-f]{64})"', text, re.M)
+        with zipfile.ZipFile(apk) as z:
+            ours = bool(pin) and hashlib.sha256(z.read("assets/dicts/main_fr.dict")).hexdigest() == pin.group(1)
+            notice = z.read("assets/eufrench/NOTICE-french-dictionary.txt").decode("utf-8", "replace") if "assets/eufrench/NOTICE-french-dictionary.txt" in names else None
+        if ours and (notice is None or "creativecommons.org/licenses/by/4.0" not in notice): bad.append("the French dictionary with next-word data is in the APK without its CC BY 4.0 notice")
+        if not ours and notice is not None: bad.append("the French dictionary's notice is in the APK but the dictionary is not the pinned file (apply.py FRENCH_SHA256)")
+        if not ours and os.environ.get("EUKEYBOARD_NEEDS_MODEL"): bad.append("no French dictionary with next-word data in a release build: run eukeyboard/fetch.sh --french first")
     # Japanese: the two keyboards are always there; Mozc is there whole or not at all. Whole is its library for both
     # kinds of processor phones have, its dictionary, the class it ties itself to, and every licence it comes under.
     for need in ("assets/layouts/main/japanese_12.json", "assets/layouts/functional/functional_keys_japanese_12.json"):

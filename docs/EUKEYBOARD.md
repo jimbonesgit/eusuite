@@ -2382,7 +2382,7 @@ anything was installed; made-up typing):
 
 **What it would take, not built:**
 1. French pairs from a dictionary: a file to fetch on Jim's word (a question in the decisions note, K6), then
-   one pinned asset like the emoji names. Small once the file is known.
+   one pinned asset like the emoji names. Small once the file is known. **Done the same day: §23.1.**
 2. The learnt pairs as plain files the person owns, listed, forgotten one by one, carried by eusync: a store of
    our own beside `WordStore`, written where HeliBoard learns a pair and given back to the engine as a
    dictionary of ours (as the words are). About the size of the mistakes work (§17.2, §19): several days with
@@ -2390,3 +2390,105 @@ anything was installed; made-up typing):
 
 **Not tried:** a real phone; French with a dictionary that has pairs; Japanese; next words after a swipe on
 Gboard for comparison.
+
+### 23.1 The French dictionary with pairs (2026-12-25, later the same day)
+
+Jim, 25 December: "yes read the dictionaries page once", then "yes download the french dictionary, carry on".
+The page was read by the session that leads this work; the file was fetched here, one request, with
+`curl -A "curl"` and nothing of Jim's in it:
+
+| File | Address | Bytes | SHA-256 |
+|---|---|---|---|
+| `main_fr__experimental.dict` | `https://codeberg.org/Helium314/aosp-dictionaries/raw/branch/main/dictionaries/main_fr__experimental.dict` | 5,011,226 | `17965a492f20ab1ba06f95704f9754a1f82e54be6581c50bb1d11b37e12a85a0` |
+
+It begins with the dictionary magic `9BC13AFE`, names itself `main:fr`, "wordlist for fr", and carries the date
+1694253067 (2023-09-09). The page says of it: French, "experimental", next-word data yes, 670,922 words, source
+lists under CC BY 4.0; and of the one HeliBoard carries: 2014-10-31, 190,425 words, next-word data no. Nothing
+else was asked of the network, the licence pages included.
+
+**Pinned as the emoji names are.** The file lives beside the repo in `../eukeyboard-fr-dict`, not committed.
+`fetch.sh --french` holds the address and the sum for a machine without it, on Jim's word only; no build
+fetches. `android/apply.py` (`FRENCH_SHA256`) lays it over HeliBoard's `assets/dicts/main_fr.dict` only if it is
+that very file, with its notice; `tests/apk_test.py` reads the built APK: a release without the pinned French
+dictionary and its notice fails. HeliBoard clears the dictionaries it has taken out of the app when the app's
+version number changes, so an update brings the new one by itself.
+
+**Its licence and credit.** `android/french/NOTICE-french-dictionary.txt`, laid as
+`assets/eufrench/NOTICE-french-dictionary.txt` and shown under "Licences of the parts" as "French dictionary
+(word lists under CC BY 4.0)": what the file is and where from, that its source calls it experimental and
+states the lists' licence as CC BY 4.0, the licence's address, no warranty, no endorsement. The names of the
+lists and their authors are on that source's pages, which were not read here; the notice points there.
+
+**In place of the old one, not beside it.** Two French dictionaries with a choice would add 1.3 MB and a
+setting for a list that corrected less and offered no next word. A person who wants another French dictionary
+can already add one in Settings › Dictionaries, and it then comes first.
+
+**Tried on the emulator before it was laid** (1080 x 2340, airplane mode on and two pings shown to fail before
+anything was installed; the release build of §22 with the 2014 dictionary, then the same build with the new
+file added through Settings › Dictionaries › Add dictionary from file; AZERTY, made-up text):
+
+| | 2014 | new |
+|---|---|---|
+| after `je suis ` | nothing (the toolbar) | dit, très, content |
+| after `merci ` | nothing | d'un, beaucoup (and a word learnt from the walk) |
+| after `il y a ` | nothing | également, fait, déclaré |
+| after `bonjour ` | nothing | aujourd'hui, merci, ou |
+| after `nous avons ` | nothing | eu, fait, besoin |
+| 15 slips typed in a field that corrects (`bonjuor aujourdhui beacoup voitrue jaime cest parceque mainteant toujuors ecole francais etre tres deja apres`) | 12 put right; `bonjuor` and `beacoup` left; `jaime` made Jaime | 14 put right; `jaime` made Jaime |
+| a sentence with no slip (`je vais au marche demain avec ma soeur pour acheter du pain et des pommes`) | unchanged | unchanged |
+| ten words swiped with a script's straight strokes | 9 (Bonnot for bonjour) | 9 (faite for faire) |
+| the first swipe answered | within 6 s | within 6 s |
+| the keyboard's window visible after a tap, its process just ended | 1.07 s, 0.74 s | 0.91 s, 0.81 s |
+| the same, already running | 0.14 s, 0.20 s | 0.17 s, 0.18 s |
+| memory (`dumpsys meminfo`, TOTAL PSS) after the walk | 95 MB | 104 MB |
+
+A second sentence with no slip came out with its accents put on and nothing else touched (canapé, préparons,
+dîner). **Odd or offensive words**, looked for because the list is not checked by hand: after `sale `,
+`espece de `, `va te faire `, `ta `, `petit `, `gros `, `quel ` the strip offered ordinary words (boulot, guerre,
+gosse; ses, l', cette; face, partie, passer; vie, place, mère; …), nothing rude; `bon`, `mer`, `com`, `par`,
+`tou`, `vou` offered ordinary words. That is seven baits and six beginnings, not a reading of 670,922 words: a
+word that is not one may still turn up, and Forget takes it out. A field that does not ask for correction (a
+plain one-line field) is not corrected by either dictionary: HeliBoard's rule.
+
+**In the built app, and what it cost.** `build.sh --release` with the file laid: on the emulator the same next
+words (`je suis ` dit, très, content; `merci ` beaucoup, d'un, d'être; the baits as before), the same 14 slips of
+15 put right, the sentence with no slip unchanged, ten of ten words swiped. But the keyboard held about 165 MB
+(TOTAL PSS 146, 163, 167, 178 MB at four moments) where it had held 95, and came up in 1.3 to 1.7 s after its
+process had ended, where it had taken 0.7 to 1.1 s. The log said why: our swipe engine was given every word of
+the dictionary (`engine for [fr]: 668764 words`; English has 159,296), read once in 7.3 s.
+
+**Mended: the swipe engine gets the words people use.** `EuSwipeOrder.mostUsed` (plain Kotlin, four JVM tests)
+keeps the 200,000 most frequent words of a language for the engine, by the frequency the dictionary gives each
+word; a dictionary with fewer is given whole, so English and the others are as they were. Typing, correcting
+and the next word still have the whole dictionary, and so does the check that a word is a real one before a
+mistake of the person's is corrected (§19). The release built with it, walked the
+same way: `engine for [fr]: 200000 words`; the keyboard held 83 to 106 MB; it came up in 0.79 and 0.85 s after
+its process had ended (0.14 and 0.25 s running); the first swipe was answered at once on a new install; the next
+words, the 14 slips and the sentence with no slip as above; "French dictionary (word lists under CC BY 4.0)"
+stands under "Licences of the parts" and opens.
+
+*Swiping in French, said plainly.* Ten words with a script's straight strokes, three times on this build: 8, 9
+and 8 right. `faire` came out as faite or faute each time and `demain` once as d'étain; with the 2014 dictionary
+the one run gave 9 (Bonnot for bonjour) and `faire` was right. The script's strokes are straight lines and the
+emulator drops some of them (§21.6), so this is one word's worth of difference, not a measure; a finger on a
+phone was not tried.
+
+**The APK** went from 41,795,499 to 43,307,013 bytes (1.5 MB more). `apk_test.py`: "apk good: no network
+permission …"; `check-artifacts.py` exit 0.
+
+**Not tried:** a real phone; a French speaker reading the suggestions for a week; the whole list for words that
+are not words; an update from an installed older build bringing the new dictionary (read in HeliBoard's code,
+not seen); French and English typed together on one keyboard with the new dictionary.
+
+### 23.2 Next words after a swiped word: a size, not built
+
+After a swipe the strip shows that swipe's other readings, so a wrong reading is put right with one press. To
+show next words there instead:
+- *The plain swap* (next words straight after every swipe, a switch for it): one named edit where HeliBoard
+  sets the strip after a swipe, asking for predictions as it does after a typed word and a space. Half a day
+  to a day with the walk. It takes away the one-press mending of a wrong swipe, which our engine needs more
+  than Gboard's does.
+- *Both in one row* (the swipe's nearest other reading first, then next words): the two lists merged where the
+  strip is set, with the rule for what a press on each does (replace the swiped word, or add after it). One to
+  two days with tests and the walk. The better of the two, and the one to build if Jim asks.
+
