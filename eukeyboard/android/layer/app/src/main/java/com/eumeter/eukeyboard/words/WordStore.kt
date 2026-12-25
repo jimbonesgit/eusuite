@@ -88,13 +88,16 @@ class WordStore(
     /** Whether [word] stands as forgotten in any language. */
     @Synchronized fun forgotten(word: String): Boolean { refresh(); return of(word).any { it.how == How.FORGOTTEN } }
 
-    /** Kept for good, at once (the person's own act). A name belongs to every language, so it is kept under none. */
-    @Synchronized fun keep(word: String): Word? {
+    /**
+     * Kept for good, at once (the person's own act). A name belongs to every language, so it is kept under none.
+     * [typed]: the keeping is also one typing of it (the + on the strip puts the word in the text).
+     */
+    @Synchronized fun keep(word: String, typed: Boolean = false): Word? {
         val w = clean(word) ?: return null
         refresh()
         val was = standing.values.filter { it.word == w }
         val day = day(now())
-        val kept = Word(w, "", How.KEPT, was.maxOfOrNull { if (it.how == How.FORGOTTEN) 0 else it.uses } ?: 0,
+        val kept = Word(w, "", How.KEPT, (was.maxOfOrNull { if (it.how == How.FORGOTTEN) 0 else it.uses } ?: 0) + (if (typed) 1 else 0),
             was.filter { it.how != How.FORGOTTEN }.minOfOrNull { it.first } ?: day, day, now(), device)
         put(kept)
         // what was learnt of it under a language is now said once, by the kept line
@@ -165,10 +168,47 @@ class WordStore(
         }
     }
 
-    /** Undo of a forget: [was] stands again as it did, said now by this device. */
-    @Synchronized fun restore(was: Word) {
+    /** Every line that stood for one word, one per language, those that did not show ([said]) too. For [back]. */
+    data class Before(val word: String, val lines: List<Word>)
+
+    /** How [word] stands now, to be put [back] if the keeping or forgetting that comes next is taken back. */
+    @Synchronized fun before(word: String): Before? {
+        val w = clean(word) ?: return null
         refresh()
-        put(was.copy(at = now(), by = device))
+        return Before(w, standing.values.filter { it.word == w })
+    }
+
+    /**
+     * Undo of a [keep] or a [forget]: the word stands exactly as it stood at [b], here and on every device that
+     * reads the files, also one that had already read what is taken back. The file is a journal, so nothing is
+     * rubbed out: this device says anew what it had said before, and "I have no line" ([gone]) where it had none.
+     * What another device wrote is left to that device's own file, with one exception: a "forget" of this device's
+     * own that stood under newer countings has to be said again NOW, and would silence them; so those are said
+     * again after it.
+     */
+    @Synchronized fun back(b: Before) {
+        refresh()
+        val then = b.lines.associateBy { it.uid }
+        val since = standing.values.filter { it.word == b.word }
+        var t = maxOf(now(), (since + b.lines).maxOfOrNull { it.at + 1 } ?: 0L)
+        for (o in since) {
+            val was = then[o.uid]
+            if (o != was && o.by == device && was?.by != device) gone(o)
+        }
+        // a line that did not show, being older than a decision, is not said anew: it would then be newer than it
+        val shown = said(b.lines)
+        val decided = b.lines.filter { it.how.decided }.maxWithOrNull(compareBy<Word> { it.at }.thenBy { it.by })
+        var forgotAnew = false
+        for (was in b.lines.filter { it in shown || it === decided || it.by != device }.sortedBy { it.at }) {
+            val untouched = standing[was.uid] == was
+            when {
+                forgotAnew || (!untouched && was.by == device) -> {
+                    put(was.copy(at = t++, by = device))
+                    if (was.how == How.FORGOTTEN) forgotAnew = true
+                }
+                was.uid !in standing -> standing[was.uid] = was
+            }
+        }
     }
 
     /** The words the keyboard should offer and swipe, with a 0..255 weight as its dictionaries count. */
@@ -188,7 +228,7 @@ class WordStore(
 
     private fun gone(w: Word) {
         standing.remove(w.uid); written.remove(w.uid)
-        append(CarryJournal.line(w.uid, now(), device, null))
+        append(CarryJournal.line(w.uid, maxOf(now(), w.at), device, null))
     }
 
     private fun append(line: String) {

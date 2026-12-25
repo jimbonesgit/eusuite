@@ -40,7 +40,7 @@ import java.io.File
  * One button that opens the system's own file chooser (no permission: Android hands over the one file the person
  * picks), a text that is always there and says what comes and what cannot, and, once a file is chosen, a panel ON
  * the page (it scrolls with it, its text can be selected) that says what would come in before anything is
- * written: Bring them in, or Not now. Afterwards one line, with Undo.
+ * written: Bring them in, or Not now. Afterwards the line at the foot of the page says so, with Undo ([UndoBar]).
  *
  * [onChanged]: the words stand differently, the page lists them again.
  */
@@ -51,8 +51,6 @@ fun GboardSection(onChanged: () -> Unit) {
     var busy by remember { mutableStateOf<Int?>(null) }                     // what is being done, as a text
     var failure by remember { mutableStateOf<Int?>(null) }
     var offer by remember { mutableStateOf<Pair<GboardImport.Result, GboardImport.Plan>?>(null) }
-    var done by remember { mutableStateOf<GboardImport.Applied?>(null) }
-    var undone by remember { mutableStateOf<GboardImport.Undone?>(null) }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -86,7 +84,7 @@ fun GboardSection(onChanged: () -> Unit) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FilledTonalButton(enabled = busy == null, onClick = {
-                failure = null; offer = null; done = null; undone = null
+                failure = null; offer = null
                 // Gboard's file is a zip; the text inside it is taken too; and any type, since a file saved from
                 // Gboard's share sheet by another app may have lost its type
                 pick.launch(arrayOf("application/zip", "text/plain", "*/*"))
@@ -142,7 +140,12 @@ fun GboardSection(onChanged: () -> Unit) {
                                 val a = withContext(Dispatchers.IO) { runCatching { GboardImport.apply(plan, EuWords.store(context)) }.getOrNull() }
                                 busy = null; offer = null
                                 if (a == null || !a.complete) failure = R.string.eu_gboard_fail_write
-                                if (a != null && a.kept > 0) done = a
+                                if (a != null && a.kept > 0) EuUndo.did(EuUndo.Place.PAGE, EuUndo.Act({ it.getQuantityString(R.plurals.eu_gboard_done, a.kept, a.kept) }) {
+                                    EuWords.undoImport(context, a) { u ->
+                                        EuUndo.did(EuUndo.Place.PAGE, EuUndo.Act(undo = null, said = { undoneText(it, u) }))
+                                        onChanged()
+                                    }
+                                })
                                 EuWords.reconcile(context)          // the typing and swipe engines are given what now stands
                                 onChanged()
                             }
@@ -153,34 +156,15 @@ fun GboardSection(onChanged: () -> Unit) {
                 }
             }
         }
-
-        done?.let { a ->
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                SelectionContainer { Text(pluralStringResource(R.plurals.eu_gboard_done, a.kept, a.kept), style = MaterialTheme.typography.bodyMedium) }
-                Spacer(Modifier.width(8.dp))
-                TextButton(enabled = busy == null, onClick = {
-                    scope.launch {
-                        busy = R.string.eu_gboard_undoing
-                        val u = withContext(Dispatchers.IO) { runCatching { GboardImport.undo(a, EuWords.store(context)) }.getOrNull() }
-                        busy = null; done = null
-                        if (u == null) failure = R.string.eu_gboard_fail_write else undone = u
-                        EuWords.reconcile(context)
-                        onChanged()
-                    }
-                }) { Text(stringResource(R.string.eu_gboard_undo)) }
-            }
-        }
-        undone?.let { u ->
-            val back = u.removed + u.restored
-            SelectionContainer {
-                Text(
-                    pluralStringResource(R.plurals.eu_gboard_undone, back, back) +
-                        if (u.left > 0) "\n" + pluralStringResource(R.plurals.eu_gboard_undo_left, u.left, u.left) else "",
-                    Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
     }
+}
+
+/** What an Undo of a bringing-in did; null: it could not be written. */
+private fun undoneText(r: android.content.res.Resources, u: GboardImport.Undone?): String {
+    if (u == null) return r.getString(R.string.eu_gboard_fail_write)
+    val back = u.removed + u.restored
+    return r.getQuantityString(R.plurals.eu_gboard_undone, back, back) +
+        if (u.left > 0) "\n" + r.getQuantityString(R.plurals.eu_gboard_undo_left, u.left, u.left) else ""
 }
 
 /** How many words a line names at the most. */

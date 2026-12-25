@@ -340,6 +340,8 @@ def main(src, swipe, model_dir, mozc_out, release):
          "            adjustConfidences(suggestion, wasAutoCapitalized)\n",
          "        if (words.size == 1) // ignore if more than a single word, which only happens with (badly working) spaceAwareGesture\n"
          "            adjustConfidences(suggestion, wasAutoCapitalized)\n"
+         "        // eukeyboard: the + on the strip keeps this word; that press is counted once, there, and can be taken back whole\n"
+         f"        if ({W}.EuWords.isKeeping()) return\n"
          "        // eukeyboard: the person's own words, in plain files. Only where the keyboard learns at all (this is not\n"
          "        // reached for a password or incognito field, and personalised suggestions must be on).\n"
          "        if (words.size == 1) currentlyPreferredDictionaryGroup.let { g ->\n"
@@ -357,6 +359,26 @@ def main(src, swipe, model_dir, mozc_out, release):
          "    public void removeSuggestion(final String word) {\n        mDictionaryFacilitator.removeWord(word);\n",
          "    public void removeSuggestion(final String word) {\n        mDictionaryFacilitator.removeWord(word);\n"
          f"        {W}.EuWords.forgetFromStrip(this, word); // eukeyboard: forgotten in the files too, and the strip offers to undo it\n")
+    # Undo of the strip's + (EuStrip, EuUndo): the caret goes back into the word, as it was before a finger met the +
+    # in the middle of it. Only while that word still stands right before the caret; else the text is left alone.
+    edit(J + "latin/inputlogic/InputLogic.java", "Undo of the strip's + goes back into the word",
+         "    private void restartSuggestions(final TextRange range) {\n",
+         "    /** eukeyboard: the strip's + put [word] in the text and that was taken back: it is being typed again. */\n"
+         "    public void euBackInto(final SettingsValues settingsValues, final String currentKeyboardScript, final String word) {\n"
+         "        if (mWordComposer.isComposingWord() || mConnection.hasSelection()) return;\n"
+         "        final CharSequence before = mConnection.getTextBeforeCursor(word.length(), 0);\n"
+         "        if (before == null || !word.contentEquals(before)) return;\n"
+         "        mSpaceState = SpaceState.NONE;\n"
+         "        restartSuggestionsOnWordTouchedByCursor(settingsValues, currentKeyboardScript);\n"
+         "    }\n\n"
+         "    private void restartSuggestions(final TextRange range) {\n")
+    edit(J + "latin/LatinIME.java", "and the strip can ask for it",
+         "    @Override\n    public void removeSuggestion(final String word) {\n",
+         "    /** eukeyboard: see InputLogic.euBackInto. */\n"
+         "    public void euBackInto(final String word) {\n"
+         "        mInputLogic.euBackInto(mSettings.getCurrent(), mKeyboardSwitcher.getCurrentKeyboardScript(), word);\n"
+         "    }\n\n"
+         "    @Override\n    public void removeSuggestion(final String word) {\n")
     # Two languages on one layout (Jim types English and French together): HeliBoard corrects a word that is a real
     # word of the OTHER language to the nearest word of the language it currently believes in ("the" became "thé"
     # at the start of a text, seen on the emulator 2026-12-22). A word typed exactly, which one of the person's own
@@ -389,12 +411,14 @@ def main(src, swipe, model_dir, mozc_out, release):
          "                    Dictionary.TYPE_USER -> UserBinaryDictionary.getDictionary(context, locale, dictFile, dictNamePrefix)\n",
          "                    Dictionary.TYPE_USER -> UserBinaryDictionary.getDictionary(context, locale, dictFile, dictNamePrefix)\n"
          f"                    {W}.EuWordsDictionary.TYPE -> {W}.EuWordsDictionary.getDictionary(context, locale, dictFile, dictNamePrefix) // eukeyboard\n")
-    edit(F, "a word forgotten on another device leaves this engine's history; an undone Forget is offered again",
+    edit(F, "a word forgotten on another device leaves this engine's history; what is undone stands on its block list as before",
          "    private var dictionaryGroups = listOf(DictionaryGroup())\n",
          "    private var dictionaryGroups = listOf(DictionaryGroup())\n"
          f"    private val euEngine = {W}.EuWords.Engine( // eukeyboard\n"
          "        forget = { w -> dictionaryGroups.forEach { it.getSubDict(Dictionary.TYPE_USER_HISTORY)?.removeUnigramEntryDynamically(w) } },\n"
-         "        unblock = { w -> dictionaryGroups.forEach { it.removeFromBlacklist(w) } }\n"
+         "        blocked = { w -> dictionaryGroups.any { it.isBlacklisted(w) } },\n"
+         "        unblock = { w -> dictionaryGroups.forEach { it.removeFromBlacklist(w) } },\n"
+         "        block = { w -> dictionaryGroups.forEach { if (it.getDict(Dictionary.TYPE_MAIN)?.isValidWord(w) == true) it.addToBlacklist(w) } }\n"
          f"    ).also {{ {W}.EuWords.engine(it) }}\n")
     # HeliBoard's own "Restore" empties the files folder first: the words are part of what it saves and puts back
     edit(J + "settings/preferences/BackupRestorePreference.kt", "HeliBoard's backup holds the words, so its restore does not lose them",

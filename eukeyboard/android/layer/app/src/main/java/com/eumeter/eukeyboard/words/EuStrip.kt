@@ -32,8 +32,8 @@ import helium314.keyboard.latin.suggestions.SuggestionStripView
  * not know it: "you have typed this before; keep it?" is the one piece of news the strip has.
  *
  * WHAT THE KEYBOARD SAYS, IT SAYS IN THE STRIP (Jim, 2026-12-23: "the pop up for saved word goes over text and
- * should just stay in toolbar area"): after the + the strip begins, for a few seconds, with "Kept: word" and Undo;
- * after the bin (a hold on a suggestion, then a press on it) with "Forgotten: word" and Undo. One short line, the
+ * should just stay in toolbar area"): after the + the strip begins, for eight seconds, with "Kept: word" and Undo
+ * ([EuUndo]); after the bin (a hold on a suggestion, then a press on it) with "Forgotten: word" and Undo. One short line, the
  * strip's own height, gone by itself. Nothing of ours is ever drawn over the text field or the app.
  *
  * Nothing is shown in a password field, an incognito field or a field that asks not to be learnt from, nor while
@@ -94,14 +94,7 @@ object EuStrip {
             if (listener == null) return
             val settings = Settings.getValues()
             if (settings.mIncognitoModeEnabled) return
-            EuWords.keptJustNow()?.let { word ->
-                note(strip, row, strip.resources.getString(R.string.eu_words_kept_toast, word), EuWords.KEPT_MS, { EuWords.keptJustNow() != null }) { EuWords.undoKeep(strip.context) }
-                return
-            }
-            EuWords.undoable()?.let { word ->
-                note(strip, row, strip.resources.getString(R.string.eu_words_forgot_note, word), EuWords.UNDO_MS, { EuWords.undoable() != null }) { EuWords.undoForget(strip.context) }
-                return
-            }
+            EuUndo.onStrip()?.let { act -> note(strip, row, act); return }
             if (words.isPunctuationSuggestions) return
             if (words.mInputStyle != SuggestedWords.INPUT_STYLE_TYPING) return
             val info: SuggestedWordInfo = words.typedWordInfo ?: return
@@ -119,8 +112,10 @@ object EuStrip {
             icon.setTint(if (EuWords.seenBefore(info.mWord)) EuScheme.News else (text and 0x00FFFFFF) or (0x99 shl 24))
             icon.setBounds(0, 0, side, side)
             val keep: () -> Unit = {
-                EuWords.keepFromStrip(strip.context, info.mWord)   // said in the strip when it is drawn again, just below
-                listener.pickSuggestionManually(info)
+                EuWords.keepFromStrip(strip.context, info.mWord) { listener.pickSuggestionManually(info) }
+                // Undo also takes the caret back into the word, if nothing was typed since: a + touched by mistake in
+                // the middle of a word then costs nothing, the next letter goes on with it
+                EuUndo.onStrip()?.also { it.after = { (listener as? helium314.keyboard.latin.LatinIME)?.euBackInto(info.mWord) } }
                 strip.post { runCatching { strip.euNote() } }
             }
             val spoken = strip.resources.getString(R.string.eu_words_keep_spoken) + ": " + info.mWord
@@ -184,8 +179,9 @@ object EuStrip {
         if (v.paint.measureText(word) > room) v.ellipsize = TextUtils.TruncateAt.END
     }
 
-    /** One line at the strip's start: what was done, and Undo. [live] says whether it is still to be shown. */
-    private fun note(strip: SuggestionStripView, row: ViewGroup, said: String, ms: Long, live: () -> Boolean, undo: () -> Unit) {
+    /** One line at the strip's start: what was done, and Undo. */
+    private fun note(strip: SuggestionStripView, row: ViewGroup, act: EuUndo.Act) {
+        val said = act.said(strip.resources)
         if (row.findViewWithTag<android.view.View>(NOTE) != null) return
         val density = strip.resources.displayMetrics.density
         val color = Settings.getValues().mColors.get(ColorType.KEY_TEXT)
@@ -204,7 +200,7 @@ object EuStrip {
         text.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
         val press = button(strip, strip.resources.getString(R.string.eu_words_undo_plain), null, color, density,
             strip.resources.getString(R.string.eu_words_undo_plain) + ": " + said) {
-            undo()
+            EuUndo.press(act)
             row.removeView(line)
             runCatching { strip.euRest() }
         }
@@ -224,11 +220,11 @@ object EuStrip {
             }
         }
         // gone by itself when its time is up, if nothing has redrawn the strip meanwhile
-        line.postDelayed({ if (line.parent === row && !live()) { row.removeView(line); runCatching { strip.euRest() } } }, ms + 200)
+        line.postDelayed({ if (line.parent === row && EuUndo.onStrip() == null) { row.removeView(line); runCatching { strip.euRest() } } }, EuUndo.STRIP_MS + 200)
     }
 
     /** Whether a line of ours stands in the strip now (the toolbar then waits). */
-    @JvmStatic fun noting(): Boolean = EuWords.keptJustNow() != null || EuWords.undoable() != null
+    @JvmStatic fun noting(): Boolean = EuUndo.onStrip() != null
 
     private const val NOTE = "eu-note"
 }

@@ -5,7 +5,6 @@
     <string name="eu_gboard_about">Gboard peut enregistrer les mots que vous avez ajoutés à son dictionnaire personnel : dans Gboard, Paramètres, Dictionnaire, Dictionnaire personnel, une langue, les trois points, Exporter. Choisissez ce fichier ici. Ce que Gboard a appris de votre frappe reste dans Gboard : aucune application ne peut le lire.</string>
     <string name="eu_gboard_reading">Lecture du fichier</string>
     <string name="eu_gboard_working">Importation en cours</string>
-    <string name="eu_gboard_undoing">Remise en place</string>
     <plurals name="eu_gboard_to_keep">
         <item quantity="one">%d mot à garder</item>
         <item quantity="many">%d mots à garder</item>
@@ -90,7 +89,6 @@
         <item quantity="many">%d mots importés</item>
         <item quantity="other">%d mots importés</item>
     </plurals>
-    <string name="eu_gboard_undo">Annuler</string>
     <plurals name="eu_gboard_undone">
         <item quantity="one">%d mot est comme avant</item>
         <item quantity="many">%d mots sont comme avant</item>

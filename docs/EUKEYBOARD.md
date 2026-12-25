@@ -850,7 +850,7 @@ same word, not a second list.
   starts it again from nothing. A word is never listed as kept and forgotten
   at once (it was, on the emulator, 2026-12-22: the lines of one word under
   two languages were read apart).
-- **Undo of a Forget** puts the word back as it was (kept, learnt or seen).
+- **Undo** of a Keep or a Forget puts the word back as it was (kept, learnt, seen, forgotten, or not there at all): §24.
 - Several devices' files read together: what a person decided beats what a
   keyboard observed; the newer decision wins; counts take the largest, never
   the sum, so reading a file twice changes nothing.
@@ -2495,3 +2495,44 @@ show next words there instead:
   strip is set, with the rule for what a press on each does (replace the swiped word, or add after it). One to
   two days with tests and the walk. The better of the two, and the one to build if Jim asks.
 
+## 24. Undo for one press (2026-12-25)
+
+Jim: "the new word add to dictionary needs an undo for misclicks on it".
+
+**What there was.** Since 2026-12-23 the strip said "Kept: word" with Undo for five seconds. It fell short: the
+press was also learnt a second time, by HeliBoard's typing history and by the count of typings, and those stayed;
+the word stood finished in the text, so a + touched in the middle of a word broke the word; an Undo pressed at once
+could lose what had stood before; a word forgotten long ago, typed again, kept by mistake and undone, was no longer
+forgotten for a device that had learnt it earlier. And the pages had no Undo at all: Keep and Forget on Your words,
+Forget on a mistake, a copy brought in.
+
+**What there is.** One way for all of them (`words/EuUndo.kt`): whoever keeps, forgets or brings in at one touch
+says what was done and how it is taken back.
+
+- *On the strip*, eight seconds, "Kept: zorbleth" or "Forgotten: zorbleth" and Undo, at the place the finger was.
+  Typing goes on under it; one whole suggestion stays beside it.
+- *On a page*, one line at its foot (`UndoBar`), until the next such press or until the page is left: Keep, Forget,
+  Forget on a mistake, Bring in a copy, Bring them in (Gboard, which had its own Undo row).
+- *What asks instead*: forgetting everything Japanese learnt, because Mozc cannot be given it back.
+- *What is its own Undo*: the switches and the plus and minus of a number.
+
+**What Undo puts back** (`WordStore.before`, `WordStore.back`): the word stands as it stood, seen twice if it was
+seen twice, learnt, forgotten or not there at all; never "forgotten" because a keep was undone. The file is a
+journal and eusync may already have carried the press, so nothing is rubbed out: this phone says anew what it had
+said before, and "I have no line for this word" where it had none. Another device's lines are left to that
+device's file. The press on the + is counted once, by the keeping; HeliBoard's history does not learn it too
+(`EuWords.isKeeping`), so there is nothing left over there. A dictionary's word that had been binned is on the
+block list again. The caret goes back into the word if nothing was typed since: the next letter goes on with it. A
+copy brought in: each file is again what it was, unless eusync wrote to it meanwhile, which is then left.
+
+**Tested**: `WordStoreTest` (a word seen twice, kept, undone, learnt at the third typing; an old forget still in
+force; 3,000 made-up histories of three devices, one press and its Undo, read here, read again, read elsewhere),
+`MistakeStoreTest` (a pair forgotten and back, its count, its switch, what was taken back). One corner is not as it
+was: a word another device had seen once after a forget, which this phone's own older count had covered, may show
+as "seen" afterwards. It is not offered and not learnt.
+
+**Seen on the emulator** (debug build, no network, made-up words): `zorbleth` typed twice, then the + (amber): "Kept:
+zorbleth" and Undo; `quimb`, the + touched, Undo, `asse`: `quimbasse` stands in the field, the journal holds the keep
+and its withdrawal and counts `quimbasse` as typed; on the page Forget, "Forgotten: zorbleth", Undo: kept, typed 3
+times, as before; a made-up copy of another device brought in and taken back, its file gone. **Not tried**: a real
+phone; Undo of words brought from a real Gboard export; two phones with eusync between the press and its Undo.

@@ -4,6 +4,7 @@ package com.eumeter.eukeyboard.words
 import android.content.Context
 import android.util.Log
 import com.eumeter.eukeyboard.swipe.EuSwipe
+import helium314.keyboard.latin.R
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -15,7 +16,8 @@ import java.util.concurrent.Executors
  *  - a word was typed and left standing ([used]): counted; at the third time (the setting) it is learnt;
  *  - a word was taken back ([undone]): counted against it;
  *  - "keep" was pressed on the strip or the page ([keep]): for good, at once;
- *  - the bin on the strip, or Forget on the page ([forget]): gone, and not relearnt from another device's file.
+ *  - the bin on the strip, or Forget on the page ([forget]): gone, and not relearnt from another device's file;
+ *  - each of those can be taken back where it was pressed ([press], [EuUndo]).
  * A word that is known (kept or learnt) is given to the typing engine through a dictionary inside the app
  * ([EuWordsDictionary]) and to the swipe engine: offered and never corrected away from the next key on. The plain
  * files stay the record; both engines' copies are made from them. Nothing is written to Android's shared user
@@ -92,27 +94,18 @@ object EuWords {
     /** The words stand differently: both engines are told. */
     private fun changed() { look(); EuWordsDictionary.changed(); EuSwipe.wordsChanged() }
 
-    /** Set by the typing engine (apply.py): takes a word out of its own learnt history, and off its block list. */
-    class Engine(val forget: (String) -> Unit, val unblock: (String) -> Unit)
+    /**
+     * Set by the typing engine (apply.py): takes a word out of its own learnt history; and its block list (a
+     * dictionary's word binned from the strip): is it on it, take it off, put it back.
+     */
+    class Engine(val forget: (String) -> Unit, val blocked: (String) -> Boolean, val unblock: (String) -> Unit, val block: (String) -> Unit)
     /** Held weakly: a typing engine (the keyboard's, a spell checker's) that goes away is not kept alive from here. */
     private val engines = java.util.concurrent.CopyOnWriteArrayList<java.lang.ref.WeakReference<Engine>>()
     @JvmStatic fun engine(e: Engine) { engines.removeAll { it.get() == null }; engines.add(java.lang.ref.WeakReference(e)) }
     private fun engineForget(word: String) = engines.forEach { r -> runCatching { r.get()?.forget?.invoke(word) } }
     private fun engineUnblock(word: String) = engines.forEach { r -> runCatching { r.get()?.unblock?.invoke(word) } }
-
-    /** The word last forgotten from the strip's bin and when: the strip offers to undo it for a few seconds. */
-    @Volatile private var lastForgotten: Triple<String, Long, WordStore.Word?>? = null
-    const val UNDO_MS = 8_000L
-    @JvmStatic fun undoable(): String? = lastForgotten?.takeIf { System.currentTimeMillis() - it.second < UNDO_MS }?.first
-
-    /** Undo of the bin: the word is as it was before (kept, learnt or seen), and offered again. */
-    @JvmStatic fun undoForget(context: Context?) {
-        val c = context?.applicationContext ?: return
-        val (word, _, was) = lastForgotten ?: return
-        lastForgotten = null
-        engineUnblock(word)
-        if (was != null) io.execute { guarded("undo") { store(c).restore(was); changed() } }
-    }
+    private fun engineBlock(word: String) = engines.forEach { r -> runCatching { r.get()?.block?.invoke(word) } }
+    private fun engineBlocked(word: String) = engines.any { r -> runCatching { r.get()?.blocked?.invoke(word) }.getOrNull() == true }
 
     private inline fun guarded(what: String, block: () -> Unit) {
         try { block() } catch (e: Throwable) { Log.e(TAG, "$what failed", e) }
@@ -161,87 +154,66 @@ object EuWords {
         }
     }
 
-    /** Kept for good, now. [then] is told on the caller's side once it is written (the page lists again). */
-    @JvmStatic @JvmOverloads fun keep(context: Context?, word: String?, then: (() -> Unit)? = null) {
-        val c = context?.applicationContext ?: return
-        val w = WordStore.clean(word) ?: return
-        knownNow = knownNow + w            // the strip stops offering it at once
-        forgottenNow = forgottenNow - w
-        io.execute {
-            guarded("keep") {
-                if (store(c).keep(w) != null) changed()
-            }
-            then?.invoke()
-        }
+    /** Kept for good, now, from the page. [then] is told once it is written, and again if it is taken back. */
+    fun keep(context: Context, word: String?, then: (() -> Unit)? = null) = press(context, word, true, EuUndo.Place.PAGE, then)
+
+    /** Forgotten, from the page: not offered, not learnt again from another device's file. */
+    fun forget(context: Context, word: String, then: (() -> Unit)? = null) = press(context, word, false, EuUndo.Place.PAGE, then)
+
+    /** True while the strip's + puts its word in the text ([keepFromStrip]). */
+    @Volatile private var keeping = false
+    @JvmStatic fun isKeeping(): Boolean = keeping
+
+    /**
+     * The strip's +: kept for good, and [commit] puts the word in the text as typed. That typing is not learnt from
+     * a second time (HeliBoard's history, the count of typings, the mistakes: [isKeeping]): the keeping counts it,
+     * and so there is one thing to take back, and nothing left behind when it is.
+     */
+    fun keepFromStrip(context: Context?, word: String?, commit: () -> Unit) {
+        keeping = true
+        try { press(context, word, true, EuUndo.Place.STRIP); commit() } finally { keeping = false }
     }
 
-    /** The word last kept from the strip's +, when, and what stood of it before: the strip offers to undo it. */
-    @Volatile private var lastKept: Triple<String, Long, List<WordStore.Word>>? = null
-    const val KEPT_MS = 5_000L
-    @JvmStatic fun keptJustNow(): String? = lastKept?.takeIf { System.currentTimeMillis() - it.second < KEPT_MS }?.first
+    /** The strip's bin: forgotten. HeliBoard has already put a dictionary's word on its block list; Undo takes it off. */
+    @JvmStatic fun forgetFromStrip(context: Context?, word: String?) = press(context, word, false, EuUndo.Place.STRIP)
 
-    /** The strip's +: kept for good, and remembered for a few seconds so the strip can say so and offer to undo it. */
-    @JvmStatic fun keepFromStrip(context: Context?, word: String?) {
+    /**
+     * One press that keeps ([keep]) or forgets a word, and how it is taken back ([EuUndo]): the files say again what
+     * they said before ([WordStore.back]), and a word that was on the engine's block list is on it again.
+     */
+    private fun press(context: Context?, word: String?, keep: Boolean, place: EuUndo.Place, then: (() -> Unit)? = null) {
         val c = context?.applicationContext ?: return
-        val w = WordStore.clean(word) ?: return
-        knownNow = knownNow + w
-        forgottenNow = forgottenNow - w
-        lastKept = Triple(w, System.currentTimeMillis(), emptyList())
-        io.execute {
-            guarded("keep") {
-                val s = store(c)
-                val was = s.all().filter { it.word == w }
-                if (s.keep(w) != null) { lastKept = lastKept?.takeIf { it.first == w }?.copy(third = was); changed() }
+        val shown = word?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val w = WordStore.clean(shown)
+        if (keep && w == null) return
+        val known = knownNow; val forgotten = forgottenNow
+        if (w != null) knownNow = if (keep) knownNow + w else knownNow - w        // the strip follows at once
+        if (keep && w != null) forgottenNow = forgottenNow - w
+        val blocked = keep && engineBlocked(shown)
+        if (blocked) engineUnblock(shown)
+        var before: WordStore.Before? = null                                      // written and read on the io thread only
+        EuUndo.did(place, EuUndo.Act({ it.getString(if (keep) R.string.eu_words_kept_toast else R.string.eu_words_forgot_note, shown) }) {
+            if (blocked) engineBlock(shown) else if (!keep) engineUnblock(shown)
+            if (w != null) {
+                knownNow = if (w in known) knownNow + w else knownNow - w
+                if (w in forgotten) forgottenNow = forgottenNow + w
             }
-        }
-    }
-
-    /** Undo of the +: the word stands as it stood before (seen, learnt, or not there at all). */
-    @JvmStatic fun undoKeep(context: Context?) {
-        val c = context?.applicationContext ?: return
-        val (w, _, was) = lastKept ?: return
-        lastKept = null
-        knownNow = knownNow - w
+            io.execute {
+                guarded("undo") { before?.let { store(c).back(it); changed() } }
+                then?.invoke()
+            }
+        })
         io.execute {
-            guarded("undo keep") {
+            guarded(if (keep) "keep" else "forget") {
                 val s = store(c)
-                val kept = s.all().firstOrNull { it.word == w && it.how == WordStore.How.KEPT } ?: return@guarded
-                val before = was.firstOrNull { it.lang.isEmpty() }
-                if (before != null) s.restore(before)
-                else { s.restore(kept.copy(how = WordStore.How.CANDIDATE, uses = 1)); s.undone(w, "") }   // no line at all again
-                was.filter { it.lang.isNotEmpty() }.forEach { s.restore(it) }
+                val b = w?.let { s.before(it) } ?: return@guarded
+                // forgetting: only a word of the person's own gets a line, a dictionary's word is the engine's affair
+                if (!keep && b.lines.isEmpty()) return@guarded
+                before = b
+                if (keep) s.keep(w, typed = place == EuUndo.Place.STRIP) else s.forget(w)
                 changed()
             }
-        }
-    }
-
-    /** Forgotten: not offered, not learnt again from another device's file. */
-    @JvmStatic @JvmOverloads fun forget(context: Context?, word: String?, locale: Locale? = null, then: (() -> Unit)? = null) {
-        val c = context?.applicationContext ?: return
-        val w = WordStore.clean(word) ?: return
-        knownNow = knownNow - w
-        io.execute {
-            guarded("forget") {
-                val s = store(c)
-                // only a word of the person's own gets a line: forgetting a dictionary's word is the engine's affair
-                if (s.all().any { it.word == w }) { s.forget(w, locale?.let(::lang) ?: ""); changed() }
-            }
             then?.invoke()
-        }
-    }
-
-    /** The strip's bin: forgotten, and remembered for a few seconds so the strip can offer to undo it. */
-    @JvmStatic fun forgetFromStrip(context: Context?, word: String?) {
-        val c = context?.applicationContext ?: return
-        val w = word?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        lastForgotten = Triple(w, System.currentTimeMillis(), null)
-        knownNow = knownNow - w
-        io.execute {
-            guarded("forget") {
-                val s = store(c)
-                val was = s.all().firstOrNull { it.word == w && it.how != WordStore.How.FORGOTTEN }
-                if (was != null) { lastForgotten = Triple(w, System.currentTimeMillis(), was); s.forget(w, was.lang); changed() }
-            }
         }
     }
 
@@ -294,8 +266,10 @@ object EuWords {
      * "Bring in a copy": [text] is what [copyOut] wrote, on this or another device. Each device's lines go to that
      * device's file here (never to this device's own: its lines are already here or newer), under the same checks
      * as a carried file. Returns how many lines were taken, or -1 when the text is not a copy of words at all.
+     * [undo] is given the way back: each file it wrote is again what it was, unless something else (eusync) has
+     * written to it since, which is then left as it is.
      */
-    fun copyIn(context: Context, text: String): Int {
+    fun copyIn(context: Context, text: String, undo: ((() -> Unit) -> Unit)? = null): Int {
         if (text.length > WordStore.MAX_FILES * WordStore.MAX_FILE_BYTES) return -1
         val lines = com.eumeter.common.CarryJournal.parse(text).filter { l ->
             // only lines the store would believe are taken (a line dated ahead of this phone's clock is not: WordStore.fold),
@@ -307,16 +281,36 @@ object EuWords {
         val mine = device(context)
         val dir = File(carryRoot(context), WordStore.KIND).apply { mkdirs() }
         var taken = 0
+        val were = ArrayList<Triple<File, String?, String>>()      // a file, what it held (null: it was not there), what it holds now
         for ((by, theirs) in lines.groupBy { it.by }) {
             // this device's own lines in a copy are an older self: they come in beside, under a name that is still this device's
             val f = File(dir, if (by == mine) "$by.conflict-copy.jsonl" else "$by.jsonl")
             if (!f.exists() && dir.listFiles().orEmpty().size >= WordStore.MAX_FILES) continue
             val merged = com.eumeter.common.CarryJournal.compact((if (f.isFile) f.readText() + "\n" else "") + theirs.joinToString("") { it.text() + "\n" })
             if (merged.length > WordStore.MAX_FILE_BYTES) continue
+            were += Triple(f, if (f.isFile) f.readText() else null, merged)
             com.eumeter.common.SafeFile.writeText(f, merged); taken += theirs.size
+        }
+        undo?.invoke {
+            io.execute {
+                guarded("undo copy") {
+                    for ((f, was, now) in were) if (f.isFile && f.readText() == now) { if (was == null) f.delete() else com.eumeter.common.SafeFile.writeText(f, was) }
+                }
+            }
+            reconcile(context)
         }
         reconcile(context)
         return taken
+    }
+
+    /** Words brought in from Gboard taken back ([GboardImport.undo]); [then] is told what that did, null when it could not be written. */
+    fun undoImport(context: Context, applied: GboardImport.Applied, then: (GboardImport.Undone?) -> Unit) {
+        val c = context.applicationContext
+        io.execute {
+            val u = runCatching { GboardImport.undo(applied, store(c)) }.getOrNull()
+            guarded("undo import") { changed() }
+            then(u)
+        }
     }
 
     /** Every word, for the page (off the main thread). */

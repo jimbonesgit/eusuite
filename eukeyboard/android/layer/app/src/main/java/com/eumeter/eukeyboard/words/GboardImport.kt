@@ -287,7 +287,7 @@ object GboardImport {
     }
 
     /** One word that was kept by [apply]: the line [WordStore.keep] wrote, and what stood for the word before. */
-    data class Step(val kept: WordStore.Word, val before: List<WordStore.Word>)
+    data class Step(val kept: WordStore.Word, val before: WordStore.Before)
 
     /** What [apply] did: hand it to [undo] to take it back. [complete]: false when writing failed part of the way. */
     data class Applied(val steps: List<Step>, val complete: Boolean = true) {
@@ -303,9 +303,9 @@ object GboardImport {
         val now = standing(store)
         val steps = ArrayList<Step>()
         for (e in plan.toKeep) {
-            val before = now[e.word].orEmpty()
-            if (before.any { it.how == WordStore.How.KEPT || it.how == WordStore.How.FORGOTTEN }) continue
+            if (now[e.word].orEmpty().any { it.how == WordStore.How.KEPT || it.how == WordStore.How.FORGOTTEN }) continue
             // a write that fails (a full disk) stops the bringing-in there: what was kept so far is said, and can be undone
+            val before = store.before(e.word) ?: continue
             val kept = try { store.keep(e.word) } catch (x: Exception) { return Applied(steps, false) } ?: continue
             steps += Step(kept, before)
         }
@@ -320,11 +320,8 @@ object GboardImport {
      *
      * A word the store had never seen is WITHDRAWN, not forgotten: this device's kept line becomes a tombstone (a
      * "gone" line, the carrier's way of saying "this device has no line for it"), so on a device that carries the
-     * files the word is simply no longer there, and typing it later is learnt as any new word is. The store has no
-     * public withdraw, so it is done with two calls it does have: the kept line is replaced by a seen-once line
-     * ([WordStore.restore]) and that one typing is taken back ([WordStore.undone]), which leaves the tombstone.
-     * A word the store had learnt or seen gets its lines back as they were (said now, by this device, as the
-     * store's undo of a Forget does).
+     * files the word is simply no longer there, and typing it later is learnt as any new word is. A word the store
+     * had learnt or seen gets its lines back as they were. Both are [WordStore.back], as for every Undo.
      */
     fun undo(applied: Applied, store: WordStore): Undone {
         var removed = 0; var restored = 0; var left = 0
@@ -332,17 +329,8 @@ object GboardImport {
             val w = s.kept.word
             val stands = store.find(w, "")
             if (stands == null || stands.how != WordStore.How.KEPT || stands.by != store.device) { left++; continue }
-            val under = s.before.firstOrNull { it.lang.isEmpty() }
-            if (under != null) {
-                // it was seen under no language: that line is put back over the kept one
-                store.restore(under)
-            } else {
-                store.restore(s.kept.copy(how = WordStore.How.CANDIDATE, uses = 1))
-                store.undone(w, "")
-            }
-            // Keep took this device's own lines under a language away (another device's stand in its own file)
-            for (o in s.before) if (o.lang.isNotEmpty() && o.by == store.device) store.restore(o)
-            if (s.before.isEmpty()) removed++ else restored++
+            store.back(s.before)
+            if (s.before.lines.isEmpty()) removed++ else restored++
         }
         return Undone(removed, restored, left)
     }

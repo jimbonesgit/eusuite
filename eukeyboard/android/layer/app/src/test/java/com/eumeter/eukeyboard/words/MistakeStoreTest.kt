@@ -443,4 +443,21 @@ class MistakeStoreTest {
         assertEquals(3, kept.size)
         assertEquals(2, kept.first { it.uid == "en|brolm|broml" }.data!!.getInt("times"))
     }
+
+    @Test fun aForgetUndoneLeavesThePairAsItWas() {
+        val d = dir(); val s = store(d); val tablet = store(d, "tablet")
+        repeat(3) { s.count("zorbelth", "zorbleth", "en", typedIsWord = false, meantIsWord = true) }
+        s.reverted("zorbelth", "zorbleth"); s.switch(s.all().single(), true)
+        val was = s.all().single()
+        s.forget(was)
+        assertTrue(tablet.all().isEmpty())                 // carried before it was taken back
+        s.back(was)
+        for (r in listOf(s, store(d), tablet)) r.all().single().let {
+            assertEquals(was.times, it.times); assertEquals(1, it.undone); assertTrue(it.off)
+            assertEquals(was.first, it.first); assertEquals(was.last, it.last)
+        }
+        // only a forget is taken back: a pair counted on since is left alone
+        s.count("zorbelth", "zorbleth", "en", typedIsWord = false, meantIsWord = true)
+        s.back(was); assertEquals(was.times + 1, s.all().single().times)
+    }
 }

@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.SystemClock
 import com.eumeter.common.CarryJournal
 import com.eumeter.common.SafeFile
+import helium314.keyboard.latin.R
 import helium314.keyboard.latin.SuggestedWords.SuggestedWordInfo
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.settings.Settings
@@ -204,7 +205,7 @@ object EuMistakes {
     @JvmStatic fun picked(typed: String?, chosen: String?) {
         guarded("picked") {
             held = null
-            if (typed.isNullOrEmpty() || chosen.isNullOrEmpty() || secret()) return
+            if (typed.isNullOrEmpty() || chosen.isNullOrEmpty() || secret() || EuWords.isKeeping()) return   // the +: a kept word is a word, no pair touches it
             // what was typed was pressed on the strip where the keyboard was about to correct it: one against that pair
             if (typed == chosen) { against(typed); return }
             if (MistakeStore.pair(typed, chosen) == null) return
@@ -288,11 +289,17 @@ object EuMistakes {
     /** Every pair, for the page (off the main thread). */
     fun all(context: Context): List<MistakeStore.Mistake> = store(context).all()
 
-    /** Forgotten, from the page. [then] is told once it is written. */
+    /** Forgotten, from the page, with Undo ([EuUndo]). [then] is told once it is written, and again if it is taken back. */
     fun forget(context: Context, m: MistakeStore.Mistake, then: (() -> Unit)? = null) {
         val c = context.applicationContext
         io.execute {
-            guarded("forget") { store(c).forget(m); look() }
+            guarded("forget") {
+                val was = store(c).all().firstOrNull { it.uid == m.uid } ?: return@guarded
+                store(c).forget(was); look()
+                EuUndo.did(EuUndo.Place.PAGE, EuUndo.Act({ it.getString(R.string.eu_words_forgot_note, it.getString(R.string.eu_mistakes_pair, m.typed, m.meant)) }) {
+                    io.execute { guarded("undo") { store(c).back(was); look() }; then?.invoke() }
+                })
+            }
             then?.invoke()
         }
     }

@@ -5,7 +5,6 @@
     <string name="eu_gboard_about">Gboard can save the words you added to its personal dictionary: in Gboard, Settings, Dictionary, Personal dictionary, a language, the three dots, Export. Choose that file here. What Gboard learnt from your typing stays in Gboard: no app can read it.</string>
     <string name="eu_gboard_reading">Reading the file</string>
     <string name="eu_gboard_working">Bringing them in</string>
-    <string name="eu_gboard_undoing">Putting them back</string>
     <plurals name="eu_gboard_to_keep">
         <item quantity="one">%d word to keep</item>
         <item quantity="other">%d words to keep</item>
@@ -74,7 +73,6 @@
         <item quantity="one">Brought in %d word</item>
         <item quantity="other">Brought in %d words</item>
     </plurals>
-    <string name="eu_gboard_undo">Undo</string>
     <plurals name="eu_gboard_undone">
         <item quantity="one">%d word is as it was before</item>
         <item quantity="other">%d words are as they were before</item>

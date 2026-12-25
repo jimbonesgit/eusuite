@@ -95,15 +95,72 @@ class WordStoreTest {
     @Test fun aForgetUndoneLeavesTheWordAsItWas() {
         val d = dir(); val s = store(d)
         repeat(3) { s.used("zorblat", "en", false) }
-        val was = s.find("zorblat", "en")!!
-        assertEquals(How.LEARNED, was.how)
+        assertEquals(How.LEARNED, s.find("zorblat", "en")!!.how)
+        val was = s.before("zorblat")!!
         s.forget("zorblat", "en")
-        s.restore(was)
+        s.back(was)
         assertFalse(s.forgotten("zorblat"))
         assertEquals(listOf("zorblat"), s.known(listOf("en")).map { it.first })
         // and it is so in the file, for the next start and for the other devices
         val again = store(d).find("zorblat", "en")!!
         assertEquals(How.LEARNED, again.how); assertEquals(3, again.uses)
+    }
+
+    /** What stands, without the times it was said at and by whom: what an Undo has to bring back. */
+    private fun shape(s: WordStore) = s.all().map { listOf(it.word, it.lang, it.how, it.uses, it.first, it.last) }.toSet()
+
+    @Test fun aKeepUndoneLeavesTheWordAsItWas() {
+        // the + touched by mistake on a word seen twice: seen twice again, not forgotten, not learnt
+        val d = dir(); val s = store(d)
+        repeat(2) { s.used("zorblat", "en", false) }
+        var was = s.before("zorblat")!!; val then = shape(s)
+        assertEquals(3, s.keep("zorblat", typed = true)!!.uses)                // the press put it in the text: one typing
+        s.back(was)
+        for (r in listOf(s, store(d), store(d, "tablet"))) {
+            assertEquals(then, shape(r)); assertFalse(r.forgotten("zorblat")); assertTrue(r.known(listOf("en")).isEmpty())
+        }
+        // and it goes on from there: the third typing learns it
+        assertEquals(Seen.NOW_LEARNED, s.used("zorblat", "en", false))
+        // on a word never seen: no line at all again, and not a forget either
+        was = s.before("quimbasse")!!; s.keep("quimbasse"); s.back(was)
+        for (r in listOf(s, store(d))) { assertNull(r.find("quimbasse", "en")); assertFalse(r.forgotten("quimbasse")) }
+        assertEquals(Seen.CANDIDATE, s.used("quimbasse", "en", false))
+    }
+
+    @Test fun aKeepUndoneOnAnOldForgetLeavesTheForgetInForce() {
+        // forgotten here, learnt on the tablet before that, then typed here once: the + and its Undo must not let the
+        // tablet's older line stand again
+        val d = dir(); val tablet = store(d, "tablet"); repeat(3) { tablet.used("zorblat", "fr", false) }
+        val s = store(d); s.forget("zorblat"); s.used("zorblat", "en", false)
+        val then = shape(s)
+        val was = s.before("zorblat")!!; s.keep("zorblat"); s.back(was)
+        assertEquals(then, shape(s)); assertEquals(then, shape(store(d))); assertEquals(then, shape(store(d, "tablet")))
+    }
+
+    @Test fun undoOfAnyPressLeavesWhatStoodOnEveryDevice() {
+        // made-up histories of three devices in one folder, in every mixture; then one press and its Undo
+        val r = java.util.Random(20261225); var covered = 0
+        repeat(3000) { n ->
+            val d = dir(); val devices = listOf("phone", "tablet", "desk").map { store(d, it) }
+            repeat(r.nextInt(9)) {
+                val s = devices[r.nextInt(3)]; val lang = if (r.nextBoolean()) "en" else "fr"
+                when (r.nextInt(6)) { 0 -> s.keep("zorblat"); 1 -> s.forget("zorblat"); 2 -> s.undone("zorblat", lang); else -> s.used("zorblat", lang, false) }
+            }
+            val s = store(d); val then = shape(s)                              // the phone, as it reads the folder when it starts
+            val was = s.before("zorblat")!!
+            if (r.nextBoolean()) s.keep("zorblat", typed = true) else s.forget("zorblat")
+            if (r.nextBoolean()) devices[1].refresh()                          // it was carried before it was taken back
+            s.back(was)
+            assertEquals("history $n, here", then, shape(s))
+            for (again in listOf(store(d), devices[1])) {
+                // one thing can show that did not: a word another device saw once or twice after a forget, which this
+                // device's own older and larger count had covered. It is seen, never learnt, and it was always there.
+                val uncovered = again.all().filter { w -> w.how == How.CANDIDATE && w.by != "phone" && then.none { it[1] == w.lang } }
+                if (uncovered.isEmpty()) assertEquals("history $n, read again", then, shape(again)) else covered++
+                assertEquals("history $n", s.known(listOf("en", "fr")), again.known(listOf("en", "fr")))
+            }
+        }
+        assertTrue("covered in $covered of 3000", covered < 30)
     }
 
     @Test fun aWordIsNeverBothKeptAndForgotten() {

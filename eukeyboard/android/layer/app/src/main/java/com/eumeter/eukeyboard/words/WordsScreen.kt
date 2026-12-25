@@ -86,16 +86,18 @@ fun WordsScreen(onClickBack: () -> Unit) {
                     // never more than a copy can be: a huge file is not read into memory
                     val limit = WordStore.MAX_FILES * WordStore.MAX_FILE_BYTES.toInt()
                     val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readNBytesCompat(limit + 1) }
-                    if (bytes.size > limit) -1 else EuWords.copyIn(context, String(bytes))
+                    if (bytes.size > limit) -1 else EuWords.copyIn(context, String(bytes)) { back ->
+                        EuUndo.did(EuUndo.Place.PAGE, EuUndo.Act({ it.getString(R.string.eu_words_brought) }) { back(); load() })
+                    }
                 }.getOrDefault(-1)
             }
-            said = if (n >= 0) R.string.eu_words_brought else R.string.eu_words_not_a_copy
+            said = if (n >= 0) null else R.string.eu_words_not_a_copy          // brought in: the line at the foot says so, with Undo
             load()
         }
     }
 
     SearchSettingsScreen(onClickBack = onClickBack, title = stringResource(R.string.eu_words_title), settings = emptyList()) {
-        Scaffold(contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) { inner ->
+        Scaffold(contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom), bottomBar = { UndoBar() }) { inner ->
             val all = words
             val q = typed.trim()
             val shown = all.orEmpty().filter { q.isEmpty() || it.word.contains(q, ignoreCase = true) }
@@ -143,7 +145,7 @@ fun WordsScreen(onClickBack: () -> Unit) {
                             if (w.how != WordStore.How.KEPT)
                                 TextButton(onClick = { EuWords.keep(context, w.word) { load() } }) { Text(stringResource(R.string.eu_words_keep)) }
                             if (w.how != WordStore.How.FORGOTTEN)
-                                TextButton(onClick = { EuWords.forget(context, w.word, w.lang.takeIf { it.isNotEmpty() }?.let { Locale.forLanguageTag(it) }) { load() } }) {
+                                TextButton(onClick = { EuWords.forget(context, w.word) { load() } }) {
                                     Text(stringResource(R.string.eu_words_forget))
                                 }
                         }

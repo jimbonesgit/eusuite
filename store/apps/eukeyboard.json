@@ -40,7 +40,7 @@
    "items": [
     {
      "title": "Keep a word in one press",
-     "text": "When you type a word no dictionary knows, a small + stands beside it in the row above the keys. Press it and the word is kept for good, at once, and never corrected away again. The + is quiet the first time and amber when you have typed the word before."
+     "text": "When you type a word no dictionary knows, a small + stands beside it in the row above the keys. Press it and the word is kept for good, at once, and never corrected away again. The + is quiet the first time and amber when you have typed the word before. Undo stands in the same row for eight seconds after."
     },
     {
      "title": "A typo is not learnt",
@@ -48,7 +48,7 @@
     },
     {
      "title": "A page of everything it knows",
-     "text": "Settings, Your words: kept, learnt, seen and forgotten, with how often and when. Keep or Forget on every one, search, and add by hand."
+     "text": "Settings, Your words: kept, learnt, seen and forgotten, with how often and when. Keep or Forget on every one, search, and add by hand. Undo puts back the last thing you pressed."
     },
     {
      "title": "Plain files",
@@ -165,6 +165,13 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-25",
+   "items": [
+    "Undo for a + pressed by mistake: \"Kept: word\" and Undo stand above the keys for eight seconds while you type on. Undo puts the word back exactly as it was, and in the middle of a word you simply go on typing it.",
+    "Keep and Forget on Your words, Forget on a mistake you often correct, and bringing in a copy have Undo too, at the foot of the page."
+   ]
+  },
   {
    "date": "2026-12-25",
    "items": [

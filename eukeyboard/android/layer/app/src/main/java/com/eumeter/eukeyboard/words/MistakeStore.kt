@@ -203,6 +203,17 @@ class MistakeStore(
     }
 
     /**
+     * Undo of a [forget]: [was] stands again as it stood, counted and switched as it was. It is said anew, by this
+     * device and after the forget, which it says it has read: so it stands on every device that read the forget too.
+     */
+    @Synchronized fun back(was: Mistake) {
+        refresh()
+        val f = standing[was.uid]?.takeIf { it.how == How.FORGOTTEN } ?: return
+        val t = maxOf(now(), f.at + 1)
+        put(was.copy(after = f.at, at = t, sw = if (was.sw > 0L) t else 0L, by = device))
+    }
+
+    /**
      * What the strip is given when [typed] is typed in [lang], if a pair says so; else null. The word takes the
      * capitals of what was typed: a capital at the start, or all capitals.
      */
