@@ -182,7 +182,11 @@ class PdfPhone(ctx: Context) : PdfOpener {
             private val found = ArrayList<At>()
             private val shown = ArrayList<Pair<FloatArray, PDImageXObject>>()
             private val directions = HashMap<PDPage, Int>()
-            init { startPage = 0 }
+            // A page is read by itself (processPage), and the library reads one only when its own count of pages stands
+            // within the pages asked for, which start at 1. The count stands at 0 until the library has walked a file
+            // itself; saying "from page 0" made it read, and made it warn "Parameter must be 1-based" at every PDF
+            // opened. So it walks one empty page here, once, and its count stands at 1 as it expects.
+            init { PDDocument().use { d -> d.addPage(PDPage()); writeText(d, java.io.StringWriter()) } }
 
             fun turned(p: PDPage) = (directions[p] ?: p.rotation) != p.rotation
 

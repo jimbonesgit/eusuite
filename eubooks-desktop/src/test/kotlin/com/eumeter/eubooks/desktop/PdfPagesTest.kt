@@ -72,6 +72,21 @@ class PdfPagesTest {
         }
     }
 
+    /** The second walk's log: "Parameter must be 1-based, but is 0" from the library at every PDF opened. */
+    @Test fun thePdfLibraryIsAskedForAPageAsItExpects() = inTemp { dir ->
+        val said = java.util.Collections.synchronizedList(ArrayList<String>())
+        val ear = object : java.util.logging.Handler() { override fun publish(r: java.util.logging.LogRecord) { said += "${r.level} ${r.loggerName}: ${r.message}" }; override fun flush() {}; override fun close() {} }
+        val root = java.util.logging.Logger.getLogger("org.apache.pdfbox"); root.addHandler(ear)
+        try {
+            val f = File(dir, "typeset.pdf"); PdfFixtures.typeset(f)
+            val src = DeskPdf.open(f)
+            try { for (i in 0 until src.pageCount) assertTrue("page ${i + 1} is read", PageText.of(src.page(i)).text.isNotBlank()) } finally { src.close() }
+        } finally { root.removeHandler(ear) }
+        // what it says of the fonts of the computer it runs on is not about how we ask (an emoji font it cannot read, here)
+        val ours = said.filter { (it.startsWith("WARNING") || it.startsWith("SEVERE")) && "FileSystemFontProvider" !in it }
+        assertTrue("the library warned: $ours", ours.isEmpty())
+    }
+
     @Test fun twoColumnsAreReadOneAfterTheOther() = inTemp { dir ->
         val f = File(dir, "lights.pdf"); PdfFixtures.typeset(f)
         DeskPdf.open(f).use { src ->
