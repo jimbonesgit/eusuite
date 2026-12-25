@@ -558,6 +558,7 @@ class SyncManager(
             }
             throw IllegalStateException("stopped syncing: this device was removed$who")
         }
+        if (room.kind != "main" && scope == null) stillThatRoom(room, far = (if (unattended && quick && !thorough) lookPlan else null)?.look(room.key, com.eumeter.eusync.core.CheapLook.RECORD) ?: true)
         carryDepth.incrementAndGet()
         com.eumeter.eusync.core.SyncInterrupt.reset()
         // EVERY STATUS LINE NAMES ITS SUBJECT, so a run over the record and
@@ -1202,6 +1203,46 @@ class SyncManager(
         )
     }
 
+    /** Is what is here, and what is in the storage, the room it is carried as ([com.eumeter.eusync.core.RoomFolder])? Asked before anything goes either way. */
+    private fun stillThatRoom(room: DeskPrefs.Room, far: Boolean) {
+        val known = DeskPrefs.roomIs(room.key)
+        try {
+            val now = com.eumeter.eusync.core.RoomFolder.check(room.name, FileTree(File(room.localDir)), endpointFor(room), DeskPrefs.loadSyncState(room.key), known, room.hosting, far)
+            if (now != null && now != known) DeskPrefs.setRoomIs(room.key, now)
+        } catch (e: com.eumeter.eusync.core.OtherRoomException) {
+            // said on the room's card and once in the history, not at every try
+            DeskPrefs.rooms().firstOrNull { it.key == room.key }?.let { r ->
+                if (r.lastSyncNote != e.message) {
+                    // with the names of what is in the other storage too; all of them in eusync's log, the history keeps the first two hundred
+                    val there = com.eumeter.eusync.core.RoomFolder.alsoThere(DeskPrefs.loadSyncState(room.key))
+                    Forensics.note("room ${room.name} stopped: another room is in its folder. In the shared room's storage too, ${there.size} file(s):" + there.joinToString("") { "\n  $it" })
+                    DeskPrefs.addSyncEvent(room.name, ok = false, note = e.message.orEmpty(), pushed = there); DeskPrefs.putRoom(r.copy(lastSyncNote = e.message.orEmpty())); refresh() }
+            }
+            throw e
+        }
+    }
+
+    /** Where the room of an invite is kept: its own folder if it is here already, a new one, or nowhere (an OtherRoomException says why). */
+    private fun joinedDirFor(invited: String, key: String, endpoint: Endpoint): Pair<File, com.eumeter.eusync.core.RoomFolder.Id?> {
+        val rule = com.eumeter.eusync.core.RoomFolder
+        val storage = endpoint.list(endpoint.rootRef).firstOrNull { !it.isDir && it.name == rule.RECORD }?.let { rule.id(endpoint.download(it.ref)) }
+        val top = DeskPrefs.roomsDir(); val shared = DeskPrefs.rooms().filter { it.kind != "main" && it.localDir.isNotBlank() && it.key != key }.map { File(it.localDir).absolutePath }.toSet()
+        val here = ArrayList<com.eumeter.eusync.core.RoomFolder.Here>()
+        fun walk(dir: File, at: String, depth: Int) {
+            // (a folder that cannot be listed is not an empty one)
+            for (d in (dir.listFiles() ?: throw java.io.IOException("the rooms folder could not be read; nothing was joined")).filter { it.isDirectory }) {
+                val path = if (at.isEmpty()) d.name else "$at/${d.name}"
+                here += com.eumeter.eusync.core.RoomFolder.Here(path, rule.id(File(d, rule.RECORD).takeIf { it.isFile }?.readBytes()), empty = d.walkTopDown().none { it.isFile }, shared = d.absolutePath in shared)
+                File(d, "rooms").takeIf { it.isDirectory && depth < 8 }?.let { walk(it, "$path/rooms", depth + 1) }
+            }
+        }
+        walk(top, "", 1)
+        return when (val p = rule.place(storage, invited, here)) {
+            is com.eumeter.eusync.core.RoomFolder.Place.Use -> File(top, p.path)
+            is com.eumeter.eusync.core.RoomFolder.Place.Make -> File(top, p.name).apply { if (!mkdirs() && !isDirectory) throw java.io.IOException("the folder for this room could not be made; nothing was joined") }
+        } to storage
+    }
+
     private fun mirrorDirFor(name: String): File {
         val clean = name.replace(Regex("[\\/:*?\"<>|]"), " ")
             .replace(Regex("\\s+"), " ").trim().ifBlank { "room" }
@@ -1235,7 +1276,7 @@ class SyncManager(
                     key = url.trimEnd('/'), name = name, recipe = "webdav",
                     endpoint = JSONObject().put("url", url)
                         .put("user", payload.user ?: "").put("secret", payload.secret ?: ""),
-                    localDir = mirrorDirFor(name).absolutePath, hosting = false,
+                    localDir = "", hosting = false,
                 )
             }
             else -> {
@@ -1277,11 +1318,14 @@ class SyncManager(
                 DeskPrefs.Room(
                     key = folderId, name = name, recipe = "gdrive",
                     endpoint = JSONObject().put("folderId", folderId),
-                    localDir = mirrorDirFor(name).absolutePath, hosting = false,
+                    localDir = "", hosting = false,
                 )
             }
         }
+        val (dir, storage) = joinedDirFor(room.name, room.key, endpointFor(room))
         val named = room.copy(
+            // the room's own name, where its record says one: the invite's may be from before a rename
+            name = storage?.names?.values?.singleOrNull()?.takeIf { it.isNotBlank() } ?: room.name, localDir = dir.absolutePath,
             displayName = yourName.trim(),
             displayNameAt = if (yourName.isNotBlank()) System.currentTimeMillis() else 0L,
         )

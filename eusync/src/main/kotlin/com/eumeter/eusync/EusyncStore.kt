@@ -255,6 +255,7 @@ class EusyncStore private constructor(private val context: Context) {
 
     fun removeRoom(key: String) {
         editRooms { current -> current.filter { it.key != key } }
+        setRoomIs(key, null)
         AtomicFile(syncStateFile(key)).delete()
     }
 
@@ -673,6 +674,10 @@ class EusyncStore private constructor(private val context: Context) {
     /** What eureferences wanted that a whole pass did not find in the folder: not asked for again at every look. */
     fun refsLack(key: String): String = load().optString("refslack-${key.hashCode()}")
     fun setRefsLack(key: String, what: String) { edit { it.put("refslack-${key.hashCode()}", what) } }
+
+    /** Which room this one is, by its own record (eusync-core RoomFolder.Known); null: not asked yet. */
+    fun roomIs(key: String): com.eumeter.eusync.core.RoomFolder.Known? = com.eumeter.eusync.core.RoomFolder.Known.of(load().optString("roomis-${key.hashCode()}"))
+    fun setRoomIs(key: String, known: com.eumeter.eusync.core.RoomFolder.Known?) { edit { it.put("roomis-${key.hashCode()}", known?.text().orEmpty()) } }
 
     // When eusafe's vault was last carried whole, both ways (eusync-core VaultPass), and why it last was not.
     fun vaultAt(key: String): Long = load().optLong("vaultat-${key.hashCode()}", 0L)

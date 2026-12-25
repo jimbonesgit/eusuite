@@ -111,6 +111,8 @@ object Net {
         (e as? RevokedException)?.let { return it.message ?: "This device was removed." }
         // Nor is a vanished folder a network problem: say what it is.
         (e as? com.eumeter.eusync.core.RecordFolderMissingException)?.let { return it.message.orEmpty() }
+        // Nor is a folder that holds another room: said in the words that name both and what to do.
+        (e as? com.eumeter.eusync.core.OtherRoomException)?.let { return it.message.orEmpty() }
         val chain = errorChain(e)
         var cur: Throwable? = e
         while (cur != null) {

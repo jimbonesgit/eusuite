@@ -192,6 +192,8 @@
   {
    "date": "2026-12-25",
    "items": [
+    "A shared room you join is kept apart from every room of your own. Where eusync cannot be sure of that it joins nothing, says which room is in the way and what to do. Joining the same room again, or on a second device, finds its own folder.",
+    "A shared room that was not kept apart before stops and says so. Its history names the files that are in the shared room's storage too.",
     "What lies in the storage you sync with can no longer make eusync, or an app it carries for, read or send files that are not part of what is carried. Install this on the computer and the phone."
    ]
   },

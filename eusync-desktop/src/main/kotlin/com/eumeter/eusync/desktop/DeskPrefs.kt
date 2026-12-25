@@ -247,6 +247,7 @@ object DeskPrefs {
     fun removeRoom(key: String) = synchronized(roomsLock) {
         writeRooms(rooms().filter { it.key != key })
         stateFile(key).delete()
+        setRoomIs(key, null)
         writeIdentityFile()
     }
 
@@ -591,6 +592,10 @@ object DeskPrefs {
         if (took) set("tookat-${key.hashCode()}", now)
         if (sent) set("sentat-${key.hashCode()}", now)
     }
+
+    /** Which room this one is, by its own record (eusync-core RoomFolder.Known); null: not asked yet. */
+    fun roomIs(key: String): com.eumeter.eusync.core.RoomFolder.Known? = get("roomis-${key.hashCode()}")?.let(com.eumeter.eusync.core.RoomFolder.Known::of)
+    fun setRoomIs(key: String, known: com.eumeter.eusync.core.RoomFolder.Known?) = set("roomis-${key.hashCode()}", known?.text())
 
     /** When eubooks' pass (eusync-core BooksPass) last ran beside this record. */
     fun booksAt(key: String): Long = get("booksat-${key.hashCode()}")?.toLongOrNull() ?: 0L

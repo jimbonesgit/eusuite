@@ -329,7 +329,8 @@ class RoomSync(
             android.util.Log.e("eusync", "sync failed: ${room.name}", e)
             val why = Net.describeFailure(context, e, background)
             RunLog.note(context, "$runKind | ${if (room.kind == "main") "record" else "room ${room.name}"} | FAILED: ${why.take(300)}")
-            store.addSyncEvent(
+            // (a room that stopped because another is in its folder has said so once, with the files' names: not again at every try)
+            if (e !is com.eumeter.eusync.core.OtherRoomException) store.addSyncEvent(
                 room.name, ok = false, note = why,
                 tookMs = System.currentTimeMillis() - runningSince,
             )
@@ -699,6 +700,23 @@ class RoomSync(
         // Fails OPEN: an unreadable or missing list revokes nobody. A
         // corrupt file must never lock every device out of its own record.
         checkRevoked(room, FixedRooms.tree(room, SafTree(context, root)))
+
+        // THIS ROOM, AND NO OTHER, on both sides (eusync-core RoomFolder): asked before anything goes either way.
+        if (room.kind != "main" && scope == null) {
+            val known = store.roomIs(room.key)
+            val now = try {
+                com.eumeter.eusync.core.RoomFolder.check(room.name, SafTree(context, root), endpoint, store.loadSyncState(room.key), known, room.hosting, far)
+            } catch (e: com.eumeter.eusync.core.OtherRoomException) {
+                // Once a cause, not at every try: with the names of what is in the other storage too (the run log has them all).
+                if (store.rooms().firstOrNull { it.key == room.key }?.lastSyncNote?.contains(e.message.orEmpty()) != true) {
+                    val there = com.eumeter.eusync.core.RoomFolder.alsoThere(store.loadSyncState(room.key))
+                    RunLog.note(context, "room ${room.name} stopped: another room is in its folder. In the shared room's storage too, ${there.size} file(s): " + there.joinToString(", "))
+                    store.addSyncEvent(room.name, ok = false, note = e.message.orEmpty(), pushed = there)
+                }
+                throw e
+            }
+            if (now != null && now != known) store.setRoomIs(room.key, now)
+        }
 
         val state = store.loadSyncState(room.key)
         // WHERE THIS RUN'S NEWS BEGINS, per journal: the size each file had

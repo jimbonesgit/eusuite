@@ -558,6 +558,39 @@ private fun EusyncApp(store: EusyncStore) {
         return dir
     }
 
+    /**
+     * Where the room of an invite is kept (eusync-core RoomFolder): its own folder if it is here already, a new one, or
+     * nowhere, and then the exception says why in words. With it the storage's own word on which room it is.
+     */
+    fun joinedDir(invited: String, key: String, endpoint: com.eumeter.eusync.core.Endpoint): Pair<androidx.documentfile.provider.DocumentFile, com.eumeter.eusync.core.RoomFolder.Id?> {
+        val rule = com.eumeter.eusync.core.RoomFolder
+        val storage = endpoint.list(endpoint.rootRef).firstOrNull { !it.isDir && it.name == rule.RECORD }?.let { rule.id(endpoint.download(it.ref)) }
+        val top = roomsDir(); val shared = store.rooms().filter { it.kind != "main" && it.mirrored && it.key != key }.map { it.localDirUri }.toSet()
+        val dirs = LinkedHashMap<String, androidx.documentfile.provider.DocumentFile>(); val here = ArrayList<com.eumeter.eusync.core.RoomFolder.Here>()
+        fun holdsAFile(d: androidx.documentfile.provider.DocumentFile): Boolean = d.listFiles().any { !it.isDirectory || holdsAFile(it) }
+        fun walk(dir: androidx.documentfile.provider.DocumentFile, at: String, depth: Int) {
+            for (d in dir.listFiles()) {
+                // (one whose name cannot be read is in the way of nothing we could name: better no join than a wrong one)
+                val n = d.name ?: throw IllegalStateException("The rooms folder could not be read just now. Nothing was joined; try again.")
+                if (!d.isDirectory) continue
+                val path = if (at.isEmpty()) n else "$at/$n"; val kids = d.listFiles()
+                val record = kids.firstOrNull { !it.isDirectory && it.name == rule.RECORD }?.let { f -> context.contentResolver.openInputStream(f.uri)?.use { it.readBytes() } }
+                dirs[path] = d; here += com.eumeter.eusync.core.RoomFolder.Here(path, rule.id(record), empty = !holdsAFile(d), shared = d.uri.toString() in shared)
+                kids.firstOrNull { it.isDirectory && it.name == "rooms" }?.takeIf { depth < 8 }?.let { walk(it, "$path/rooms", depth + 1) }
+            }
+        }
+        walk(top, "", 1)
+        return when (val p = rule.place(storage, invited, here)) {
+            is com.eumeter.eusync.core.RoomFolder.Place.Use -> dirs.getValue(p.path)
+            is com.eumeter.eusync.core.RoomFolder.Place.Make -> {
+                val made = top.createDirectory(p.name) ?: throw IllegalStateException("Cannot create the room's folder. Nothing was joined.")
+                // a storage that gave it another name knew one of this name that we did not see
+                if (made.name != p.name) { runCatching { if (made.listFiles().isEmpty()) made.delete() }; throw IllegalStateException("The phone's storage already has something called “${p.name}” in the rooms folder. Nothing was joined.") }
+                made
+            }
+        } to storage
+    }
+
     /** Names of the rooms eumeter already has here — the host flow picks
      *  from these instead of asking users to type a matching name. Rooms
      *  NEST (`rooms/A/rooms/B`), so a nested room is listed by its PATH
@@ -1070,13 +1103,15 @@ private fun EusyncApp(store: EusyncStore) {
                         Uri.decode(url.trimEnd('/').substringAfterLast('/'))
                     }
                     dav.stat(url) ?: throw IllegalStateException("Room not reachable at $url")
+                    val (dir, record) = joinedDir(name, url.trimEnd('/'), dav)
                     EusyncStore.Room(
                         key = url.trimEnd('/'),
-                        name = name,
+                        // the room's own name, where its record says one: the invite's may be from before a rename
+                        name = record?.names?.values?.singleOrNull()?.takeIf { it.isNotBlank() } ?: name,
                         recipe = "webdav",
                         endpoint = JSONObject().put("url", url)
                             .put("user", payload.user ?: "").put("secret", payload.secret ?: ""),
-                        localDirUri = makeMirrorDir(name).uri.toString(),
+                        localDirUri = dir.uri.toString(),
                         hosting = false,
                         displayName = yourName,
                     )
@@ -1138,15 +1173,17 @@ private fun EusyncApp(store: EusyncStore) {
                                 "something you can fix from here.",
                         )
                     }
-                    EusyncStore.Room(
+                    val asked = EusyncStore.Room(
                         key = folderId,
                         name = name,
                         recipe = "gdrive",
                         endpoint = JSONObject().put("folderId", folderId),
-                        localDirUri = makeMirrorDir(name).uri.toString(),
+                        localDirUri = "",
                         hosting = false,
                         displayName = yourName,
                     )
+                    val (dir, record) = joinedDir(name, folderId, endpointFor(asked))
+                    asked.copy(name = record?.names?.values?.singleOrNull()?.takeIf { it.isNotBlank() } ?: name, localDirUri = dir.uri.toString())
                 }
             }
             store.putRoom(room)

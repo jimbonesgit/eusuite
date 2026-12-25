@@ -714,3 +714,41 @@ long the first look after the update takes there, the phone's streamed hash
 itself, which is compiled and not run); an SD
 card; a real Drive or WebDAV server; eusync and an app running together as
 programs.
+
+## 18. A room is its uid, never its name (2026-12-25)
+
+A joined room is kept in a folder under `rooms/`, and a folder of one room must never become another's. Which room a folder
+is used to be judged by less than it should. `RoomFolder` (eusync-core, the phone and the computer alike) asks the uid in
+the room's own `data.json`.
+
+**Before a join** (`place`): the room's own folder, wherever in `rooms/` it is and whatever it is called (a second device,
+joining again after leaving, a room renamed since); else an empty or a new one, under the name in the room's RECORD, since
+eumeter goes by that and the invite may be older; and where the name is taken by anything else, nothing. Taken means one
+name to a person or to a phone's storage: letters' case, how an accent is written, wide letters, a dot or space at the
+end. A folder with something in it and no record that can be read counts as another room. The words name both rooms.
+
+**Before every pass** (`check`), before anything goes either way: what is here and what is in the storage must still be
+that room. If eumeter wrote another room into the folder, or the storage holds another, the room stops being carried, its
+card says so, and nothing is deleted on either side; put right, it goes on by itself. It costs one listing, and the record
+only when that changed; nothing where the change feed says nothing moved. A row of another room that the storage already
+held when the room was joined stops nobody (else any member could stop every other by writing one); one that only this
+device has does.
+
+**Two rooms in one folder already.** Such a room stops at the next pass, by its record's two rows or by the copy eusync kept
+beside it. Its card, and one row in the history, say that two rooms are in one folder, that nothing more goes either way and
+nothing was deleted, that what was sent cannot be called back, and what to do: remove the shared room (files stay), have
+its host rename it and sync once, and use the same invite again. The history row names, under "Sent up", every file of the
+folder that is in the shared room's storage too, from eusync's own agreements (`alsoThere`; the first 200, all of them in
+eusync's log). It cannot tell whose each was: the shared room's own files are among them.
+
+**Why the step is the host's rename, and not the person's own.** Renaming one's own room does not free the name: on the
+computer a room's folder keeps its first name, and on the phone eumeter makes a new folder and leaves the old one. Moving
+the old folder aside is not safe either: the record's own carry never takes a journal away (§3), so the old room's
+journals would come back into the folder that is now the shared room's, and go on to its members. A second folder
+("Health (2)") would be right on the computer and wrong on the phone, where eumeter finds a room's folder by its name
+(a design that ends that is to follow).
+
+**Hosting on a server** still takes the folder of the name given, since there the person shares a room of their own on
+purpose; the question before every pass is asked there too.
+
+Tests: `RoomFolderTest` (eusync-core), `RoomNamesTest` (eu-common), `JoinRoomFolderTest` (eusync-desktop, through the real join).
