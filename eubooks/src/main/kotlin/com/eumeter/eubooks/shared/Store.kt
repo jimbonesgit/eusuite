@@ -424,12 +424,28 @@ class Store(private val host: BooksHost, deviceName: String) {
     fun stateOf(book: String): Map<String, BookState.Row> = allStates()[book].orEmpty()
 
     /** The person's word on a book, kept and carried: [key] and [value] as core BookState names them. */
-    fun say(book: String, key: String, value: String) {
+    fun say(book: String, key: String, value: String) = sayAll(listOf(Triple(book, key, value)))
+
+    /**
+     * Several words at once (many books marked read, put in a collection, their names confirmed): written in one go,
+     * and what is held in memory is brought up to date with them. Each word used to be written on its own and every
+     * journal read again for the next, so two thousand books took two thousand readings of everything said so far.
+     */
+    private val sayLock = Any()
+    fun sayAll(words: List<Triple<String, String, String>>) {
+        if (words.isEmpty()) return
         stateDir.mkdirs()
-        val had = stateOf(book)[key]
-        val row = BookState.Row(book, key, value, maxOf(System.currentTimeMillis(), (had?.at ?: 0) + 1), deviceId)
-        SafeFile.appendLines(File(stateDir, "$deviceId.jsonl"), listOf(row.toJson()))
-        states = null; stateVersion++; libraryVersion++
+        synchronized(sayLock) {
+            val now = HashMap(allStates())
+            val mine = HashMap<String, HashMap<String, BookState.Row>>()
+            val rows = words.map { (book, key, value) ->
+                val of = mine.getOrPut(book) { HashMap(now[book].orEmpty()).also { now[book] = it } }
+                BookState.Row(book, key, value, maxOf(System.currentTimeMillis(), (of[key]?.at ?: 0) + 1), deviceId).also { of[key] = it }
+            }
+            SafeFile.appendLines(File(stateDir, "$deviceId.jsonl"), rows.map { it.toJson() })
+            states = now
+        }
+        stateVersion++; libraryVersion++
     }
 
     /** Title and authors put right by hand. A field left as eubooks read it is not kept as the person's: a later, better reading still reaches it. */
@@ -457,11 +473,11 @@ class Store(private val host: BooksHost, deviceName: String) {
     /** How a book stands (core Reading): unread, being read, read. [percent]: how far this device is in it, null when never opened. */
     fun stand(book: String, percent: Int?): com.eumeter.eubooks.core.Reading.Stand = com.eumeter.eubooks.core.Reading.stand(stateOf(book), percent)
     /** The person's word: read, or not. The place in the book stays where it is, and no date is made up for it. */
-    fun markRead(books: Collection<String>, read: Boolean) = books.forEach { say(it, BookState.READ, if (read) "read" else "unread") }
+    fun markRead(books: Collection<String>, read: Boolean) = sayAll(books.map { Triple(it, BookState.READ, if (read) "read" else "unread") })
     /** How each of [books] stood as read or unread by the person's word ("" where they never said), to put back ([putRead]). */
     fun readWords(books: Collection<String>): Map<String, String> = books.associateWith { stateOf(it)[BookState.READ]?.value.orEmpty() }
     /** Puts back what [readWords] kept: the Undo of marking many books at once. */
-    fun putRead(was: Map<String, String>) = was.forEach { (book, word) -> if (stateOf(book)[BookState.READ]?.value.orEmpty() != word) say(book, BookState.READ, word) }
+    fun putRead(was: Map<String, String>) = sayAll(was.filter { (book, word) -> stateOf(book)[BookState.READ]?.value.orEmpty() != word }.map { (book, word) -> Triple(book, BookState.READ, word) })
 
     // ── COLLECTIONS: the person's own shelves ───────────────────────────────
     // A collection is a name; a book can be in several. Both are rows of the same journal as read and unread (core
@@ -481,7 +497,7 @@ class Store(private val host: BooksHost, deviceName: String) {
     /** The collection goes; the books in it stay on the shelf. */
     fun removeCollection(id: String) = say(BookState.COLLECTIONS, id, "")
     fun inCollection(book: String, id: String): Boolean = stateOf(book)[BookState.IN + id]?.value == "1"
-    fun collect(books: Collection<String>, id: String, on: Boolean) = books.forEach { if (inCollection(it, id) != on) say(it, BookState.IN + id, if (on) "1" else "") }
+    fun collect(books: Collection<String>, id: String, on: Boolean) = sayAll(books.filter { inCollection(it, id) != on }.map { Triple(it, BookState.IN + id, if (on) "1" else "") })
     /** Taken off "Go on reading" in one action; reading it again puts it back. */
     fun notReading(book: String) = say(book, BookState.READING, "off")
     /**

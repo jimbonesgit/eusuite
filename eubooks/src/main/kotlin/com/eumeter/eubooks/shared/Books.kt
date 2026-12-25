@@ -353,16 +353,20 @@ fun LibraryScreen(
                 TextButton(onClick = onKindle) { Text("Bring your Kindle") }
                 if (host.pointer) TextButton(onClick = { host.libraryDir.mkdirs(); host.showFolder(host.libraryDir) }) { Text("Open the library's folder") }
             }
-            else -> LazyVerticalGrid(if (store.shelfList) GridCells.Fixed(1) else GridCells.Adaptive((if (host.pointer) intArrayOf(104, 132, 190) else intArrayOf(76, 100, 150))[store.coverSize].dp),   // by default three covers across a phone, as book shelves there are
+            // EVERYTHING THE GRID IS BUILT FROM IS READ HERE, while the shelf is composed, and handed to the grid as plain
+            // values: the grid's own block is run while it measures, where a value written at that moment (the highlights
+            // found, from the thread that read them) is either missed for good or met as two lengths in one frame
+            else -> { val marksNow = marks; val filterNow = view.filter; val collectionNow = view.collection; val seriesNow = view.series
+            LazyVerticalGrid(if (store.shelfList) GridCells.Fixed(1) else GridCells.Adaptive((if (host.pointer) intArrayOf(104, 132, 190) else intArrayOf(76, 100, 150))[store.coverSize].dp),   // by default three covers across a phone, as book shelves there are
                  Modifier.fillMaxSize(), state = view.grid, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(if (store.shelfList) 4.dp else 20.dp)) {
                 // how many there are, said once and quietly: a long shelf is easier to trust when it is counted
-                val narrowed = view.filter != ShelfFilter.ALL || view.collection.isNotEmpty() || view.series.isNotEmpty()
-                if (words.isEmpty() && (sh.books.size > 12 || view.collection.isNotEmpty())) item(key = "count", span = { GridItemSpan(maxLineSpan) }) {
+                val narrowed = filterNow != ShelfFilter.ALL || collectionNow.isNotEmpty() || seriesNow.isNotEmpty()
+                if (words.isEmpty() && (sh.books.size > 12 || collectionNow.isNotEmpty())) item(key = "count", span = { GridItemSpan(maxLineSpan) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (!narrowed) "${sh.books.size} books" else "${books.size} of ${sh.books.size} books", Modifier.weight(1f), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                         // the collection being shown, to name anew or take away (its books stay)
-                        collections.firstOrNull { it.first == view.collection }?.let { (id, name) ->
+                        collections.firstOrNull { it.first == collectionNow }?.let { (id, name) ->
                             TextButton(onClick = { naming = Naming(id, emptySet(), name) }) { EuLabel("Rename") }
                             TextButton(onClick = { removingCollection = id }) { EuLabel("Remove collection") }
                         }
@@ -370,7 +374,7 @@ fun LibraryScreen(
                 }
                 // the way straight back into the book BEING READ (core Reading): never a book that was only opened
                 val now = sh.read.filterKeys { id -> stands[id] == Stand.READING && sh.books.any { it.id == id } }.values.maxByOrNull { it.at }
-                if (words.isEmpty() && view.filter == ShelfFilter.ALL && now != null) item(key = "now", span = { GridItemSpan(maxLineSpan) }) {
+                if (words.isEmpty() && filterNow == ShelfFilter.ALL && now != null) item(key = "now", span = { GridItemSpan(maxLineSpan) }) {
                     val b = sh.books.first { it.id == now.book }
                     Surface(Modifier.fillMaxWidth().clickable { onOpen(b) }, shape = MaterialTheme.shapes.medium, tonalElevation = 2.dp) {
                         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -385,8 +389,8 @@ fun LibraryScreen(
                     }
                 }
                 if (books.isEmpty() && words.isEmpty()) item(key = "nothing", span = { GridItemSpan(maxLineSpan) }) {
-                    Text(when (view.filter) { ShelfFilter.UNREAD -> "No unread books."; ShelfFilter.READING -> "No book is being read. A book joins once you have read a few pages of it."; ShelfFilter.READ -> "No book is marked as read. Hold a book (or right-click it) and choose Mark as read."
-                        else -> if (view.collection.isNotEmpty()) (if (host.pointer) "No book is in this collection yet. Click its name above to see every book again, then right-click a book (or hold it) and choose Collections."
+                    Text(when (filterNow) { ShelfFilter.UNREAD -> "No unread books."; ShelfFilter.READING -> "No book is being read. A book joins once you have read a few pages of it."; ShelfFilter.READ -> "No book is marked as read. Hold a book (or right-click it) and choose Mark as read."
+                        else -> if (collectionNow.isNotEmpty()) (if (host.pointer) "No book is in this collection yet. Click its name above to see every book again, then right-click a book (or hold it) and choose Collections."
                             else "No book is in this collection yet. Tap its name above to see every book again, then hold a book and choose Collections.") else "" }, color = colors.onSurfaceVariant)
                 }
                 items(books, key = { it.file.path }) { b ->
@@ -402,8 +406,8 @@ fun LibraryScreen(
                         onOpen = { if (b.trouble != null) said = "${b.title}: ${b.trouble}" else onOpen(b) }, onNotes = { onNotes(b) }, onStart = { onOpenAt(b, 0, 0) }, onRemove = { removing = b }, onAbout = { onAbout(b) })
                 }
                 if (words.isNotEmpty()) {
-                    if (marks.isNotEmpty()) item(key = "marks", span = { GridItemSpan(maxLineSpan) }) { Text("In your highlights", color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleSmall) }
-                    items(marks, key = { it.uid }, span = { GridItemSpan(maxLineSpan) }) { a ->
+                    if (marksNow.isNotEmpty()) item(key = "marks", span = { GridItemSpan(maxLineSpan) }) { Text("In your highlights", color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleSmall) }
+                    items(marksNow, key = { it.uid }, span = { GridItemSpan(maxLineSpan) }) { a ->
                         val b = sh.books.first { it.id == a.book }
                         Row(Modifier.fillMaxWidth().clickable { onOpenAt(b, a.anchor!!.chapter, a.anchor!!.start) }) {
                             Box(Modifier.padding(top = 6.dp).size(10.dp).background(androidx.compose.ui.graphics.Color(Mark.of(a.colour).argb), androidx.compose.foundation.shape.CircleShape))
@@ -415,10 +419,11 @@ fun LibraryScreen(
                             }
                         }
                     }
-                    if (books.isEmpty() && marks.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) {
+                    if (books.isEmpty() && marksNow.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) {
                         Text("Nothing here has those words. To look through a book's text, open it and use its search.", color = colors.onSurfaceVariant)
                     }
                 }
+            }
             }
         }
     }
@@ -596,7 +601,7 @@ private fun CheckDetails(books: List<Shelved>, store: Store, onOpen: (Shelved) -
                     val left = list.count { l -> (books.firstOrNull { it.id == l.id } ?: l).from != BookNames.From.PERSON }
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(if (left == 0) "All ${list.size} settled." else "$left of ${list.size} to look at.", Modifier.weight(1f), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-                        if (left > 0) TextButton(onClick = { list.forEach { l -> val b = books.firstOrNull { it.id == l.id } ?: l; if (b.from != BookNames.From.PERSON) store.say(b.id, com.eumeter.eubooks.core.BookState.TITLE, b.title) } }) { EuLabel("All are right") }
+                        if (left > 0) TextButton(onClick = { store.sayAll(list.map { l -> books.firstOrNull { it.id == l.id } ?: l }.filter { it.from != BookNames.From.PERSON }.map { Triple(it.id, com.eumeter.eubooks.core.BookState.TITLE, it.title) }) }) { EuLabel("All are right") }
                     }
                 }
                 items(list.size, key = { list[it].id }) { i ->

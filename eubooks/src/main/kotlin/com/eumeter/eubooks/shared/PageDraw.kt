@@ -23,11 +23,12 @@ data class PageLook(val paper: Color, val ink: Color, val muted: Color)
  */
 fun DrawScope.drawPage(page: Page?, look: PageLook, marks: List<Marked>, selection: IntRange?, selColor: Color, foot: TextLayoutResult?,
                        /** Small words in the top margin, at its start and its end (the chapter's name; the time, the battery): the person's choice, off unless asked. */
-                       head: TextLayoutResult? = null, headEnd: TextLayoutResult? = null) {
+                       head: TextLayoutResult? = null, headEnd: TextLayoutResult? = null,
+                       /** A book read from the right: the small words in the top margin change sides. */ rtl: Boolean = false) {
     drawRect(look.paper)
     if (page == null) return
     for (piece in page.pieces) when (piece) {
-        is TextPiece -> {
+        is TextPiece -> inBox(piece.box) {
             val top = piece.top
             val bottom = piece.layout.getLineBottom(piece.toLine - 1)
             translate(piece.x, piece.y - top) {
@@ -45,24 +46,81 @@ fun DrawScope.drawPage(page: Page?, look: PageLook, marks: List<Marked>, selecti
                         if (e > s) drawPath(piece.layout.getPathForRange(s, e), selColor)
                     }
                     drawText(piece.layout)
-                    piece.marker?.let { mk -> drawText(mk, topLeft = Offset(-mk.size.width - 8f * density, piece.layout.getLineTop(0))) }
+                    // a list's mark stands before its words: at their right when they are written from the right
+                    piece.marker?.let { mk -> drawText(mk, topLeft = Offset(if (piece.fromRight) piece.layout.size.width + 8f * density else -mk.size.width - 8f * density, piece.layout.getLineTop(0))) }
                 }
             }
         }
-        is PicturePiece -> drawImage(piece.image, dstOffset = IntOffset(piece.x.toInt(), piece.y.toInt()), dstSize = IntSize(piece.w.toInt(), piece.h.toInt()))
+        is PicturePiece -> inBox(piece.box) { drawImage(piece.image, dstOffset = IntOffset(piece.x.toInt(), piece.y.toInt()), dstSize = IntSize(piece.w.toInt(), piece.h.toInt())) }
+        is GridPiece -> {
+            val b = piece.box
+            inBox(b) {
+                var i = 0
+                while (i + 3 < piece.lines.size) {
+                    val l = piece.lines
+                    drawLine(look.muted.copy(alpha = 0.25f + 0.45f * l[i + 3]), Offset(l[i] - b.shift, l[i + 2]), Offset(l[i + 1] - b.shift, l[i + 2]), strokeWidth = (if (l[i + 3] >= 1f) 1.2f else 0.8f) * density)
+                    i += 4
+                }
+            }
+            // wider than the page: a small bar under it says there is more to the side, and how far along it stands
+            if (b.max > 0f) {
+                val at = b.y + b.h + 4f * density; val thick = 2.5f * density
+                drawLine(look.muted.copy(alpha = 0.2f), Offset(b.x, at), Offset(b.x + b.w, at), strokeWidth = thick, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                val len = b.w * b.w / b.full; val from = b.x + b.shift / b.full * b.w
+                drawLine(look.muted.copy(alpha = 0.75f), Offset(from, at), Offset(from + len, at), strokeWidth = thick, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+        }
         is RulePiece -> drawLine(look.muted.copy(alpha = 0.5f), Offset(size.width * 0.4f, piece.y), Offset(size.width * 0.6f, piece.y), strokeWidth = 1.2f * density)
     }
     foot?.let { drawText(it, topLeft = Offset((size.width - it.size.width) / 2, size.height - 28f * density)) }
-    head?.let { drawText(it, topLeft = Offset(20f * density, 8f * density)) }
-    headEnd?.let { drawText(it, topLeft = Offset(size.width - it.size.width - 20f * density, 8f * density)) }
+    (if (rtl) headEnd else head)?.let { drawText(it, topLeft = Offset(20f * density, 8f * density)) }
+    (if (rtl) head else headEnd)?.let { drawText(it, topLeft = Offset(size.width - it.size.width - 20f * density, 8f * density)) }
+}
+
+/** What is in a table is drawn through the table's box: a table wider than the page shows only what the box holds. */
+private inline fun DrawScope.inBox(box: TableBox?, draw: DrawScope.() -> Unit) {
+    if (box == null) draw() else clipRect(box.x, box.y - density, box.x + box.w, box.y + box.h + density) { draw() }
+}
+
+/**
+ * The words under a point: a paragraph's lines by their height on the page; in a table, the cell the point is in (cells
+ * stand side by side, so the height alone does not say which). [nearest]: when the point is on none, the nearest.
+ */
+private fun Page.textAt(p: Offset, nearest: Boolean = false): TextPiece? {
+    val texts = pieces.filterIsInstance<TextPiece>()
+    val level = texts.filter { p.y >= it.y && p.y <= it.y + it.height }
+    level.firstOrNull { it.box == null }?.let { return it }
+    level.firstOrNull { it.box!!.holds(p) && p.x >= it.cellLeft && p.x <= it.cellRight }?.let { return it }
+    if (!nearest) return null
+    return texts.minByOrNull { t ->
+        val dy = if (p.y < t.y) t.y - p.y else if (p.y > t.y + t.height) p.y - (t.y + t.height) else 0f
+        val dx = if (t.box == null) 0f else if (p.x < t.cellLeft) t.cellLeft - p.x else if (p.x > t.cellRight) p.x - t.cellRight else 0f
+        dy + dx
+    }
+}
+
+/** The table wider than the page that a point is on, if any: a drag sideways there moves the table, not the page. */
+fun Page.wideTableAt(p: Offset): TableBox? = pieces.firstNotNullOfOrNull { (it as? GridPiece)?.box?.takeIf { b -> b.max > 0f && p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h + 12f } }
+
+/** How far down this page the line holding chapter offset [o] begins (continuous reading: the line to bring to the top). */
+fun Page.lineTop(o: Int): Float {
+    val texts = pieces.filterIsInstance<TextPiece>().filter { !it.repeat }
+    val piece = texts.firstOrNull { o >= it.startOffset && o < it.endOffset } ?: texts.filter { it.endOffset > o }.minByOrNull { it.startOffset } ?: return 0f
+    val line = piece.layout.getLineForOffset((o - piece.blockStart).coerceIn(0, piece.layout.layoutInput.text.length)).coerceIn(piece.fromLine, piece.toLine - 1)
+    return (piece.y + piece.layout.getLineTop(line) - piece.top).coerceAtLeast(0f)
+}
+
+/** The chapter offset at which the first line begins that still shows when the page is cut off [y] pixels down (continuous reading). */
+fun Page.lineAt(y: Float): Int {
+    if (y <= 0f) return start
+    val piece = pieces.filterIsInstance<TextPiece>().filter { !it.repeat && it.y + it.height > y + 1f }.minByOrNull { it.startOffset } ?: return start
+    for (l in piece.fromLine until piece.toLine) if (piece.y + piece.layout.getLineBottom(l) - piece.top > y + 1f) return (piece.blockStart + piece.layout.getLineStart(l)).coerceIn(start, maxOf(start, end - 1))
+    return piece.startOffset.coerceIn(start, maxOf(start, end - 1))
 }
 
 /** The chapter offset under a point of the page, or null when the point is on no words. */
 fun Page.offsetAt(p: Offset, nearest: Boolean = false): Int? {
-    val texts = pieces.filterIsInstance<TextPiece>()
-    val hit = texts.firstOrNull { p.y >= it.y && p.y <= it.y + it.height }
-        ?: if (nearest) texts.minByOrNull { minOf(kotlin.math.abs(p.y - it.y), kotlin.math.abs(p.y - (it.y + it.height))) } else null
-    hit ?: return null
+    val hit = textAt(p, nearest) ?: return null
     val local = Offset(p.x - hit.x, (p.y - hit.y + hit.top).coerceIn(hit.top, hit.top + hit.height - 0.5f))
     val o = hit.layout.getOffsetForPosition(local)
     return (hit.blockStart + o).coerceIn(hit.startOffset, hit.endOffset)
@@ -70,13 +128,13 @@ fun Page.offsetAt(p: Offset, nearest: Boolean = false): Int? {
 
 /** Whether a point lies on the book's words (a drag from there selects them; from anywhere else it turns the page). */
 fun Page.onWords(p: Offset): Boolean {
-    val piece = pieces.filterIsInstance<TextPiece>().firstOrNull { p.y >= it.y && p.y <= it.y + it.height } ?: return false
+    val piece = textAt(p) ?: return false
     return p.x >= piece.x - 6f && p.x <= piece.x + piece.layout.size.width + 6f
 }
 
 /** Where the letter at chapter offset [o] stands on this page; null when it is on another. */
 fun Page.boxOf(o: Int): androidx.compose.ui.geometry.Rect? {
-    val piece = pieces.filterIsInstance<TextPiece>().firstOrNull { o >= it.startOffset && o < it.endOffset } ?: return null
+    val piece = pieces.filterIsInstance<TextPiece>().let { all -> all.firstOrNull { !it.repeat && o >= it.startOffset && o < it.endOffset } ?: all.firstOrNull { o >= it.startOffset && o < it.endOffset } } ?: return null
     val len = piece.layout.layoutInput.text.length
     if (len == 0) return null
     return piece.layout.getBoundingBox((o - piece.blockStart).coerceIn(0, len - 1)).translate(piece.x, piece.y - piece.top)
@@ -98,7 +156,7 @@ fun Page.linkAt(p: Offset, slack: Float = 12f): String? = linkStyleAt(p, slack)?
  * words a press still counts, in pixels: a raised figure is a small thing to hit with a finger.
  */
 fun Page.linkStyleAt(p: Offset, slack: Float = 12f): Pair<com.eumeter.eubooks.core.Style, String>? {
-    val piece = pieces.filterIsInstance<TextPiece>().firstOrNull { p.y >= it.y && p.y <= it.y + it.height } ?: return null
+    val piece = textAt(p) ?: return null
     val at = Offset(p.x - piece.x, p.y - piece.y + piece.top)
     val local = piece.layout.getOffsetForPosition(at)
     val text = piece.layout.layoutInput.text

@@ -249,16 +249,20 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
             }
         }
         Box(Modifier.fillMaxSize()) {
+            // what the list is built from is read here, while the page is composed, and handed to it as plain values (its
+            // own block runs while it measures: a value written just then, as the rows are when they have been read, would
+            // be missed, or met as two lengths at once)
+            val loaded = all != null; val newest = view.newest; val folded = view.folded
             LazyColumn(Modifier.fillMaxSize(), state = view.list) {
-                if (all != null && groups.isEmpty()) item {
+                if (loaded && groups.isEmpty()) item {
                     Text(when {
                         total == 0 -> if (host.pointer) "Nothing yet. In a book, drag over words to choose them, then Highlight. Highlights from a Kindle come in under Bring your Kindle."
                             else "Nothing yet. In a book, hold a word to choose it, then Highlight. Highlights from a Kindle come in under Bring your Kindle."
                         else -> "Nothing here matches. Take a word away, or choose All."
                     }, Modifier.padding(16.dp), color = colors.onSurfaceVariant)
                 }
-                if (!view.newest) for ((b, rs) in groups) {
-                    val open = b.id !in view.folded || words.isNotEmpty()
+                if (!newest) for ((b, rs) in groups) {
+                    val open = b.id !in folded || words.isNotEmpty()
                     item(key = "book:" + b.id) {
                         Row(Modifier.fillMaxWidth().clickable { view.folded = if (b.id in view.folded) view.folded - b.id else view.folded + b.id }.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -271,7 +275,7 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
                     if (open) items(rs.size, key = { rs[it].uid }) { i -> val a = rs[i]
                         MarkRow(b, a, null, ::day, picked.active, a.uid in picked, { picked.toggle(a.uid) }, { open(b, a) }, { remove(listOf(a)) }, { host.copy(text(listOf(a))) }, { settle(a) }, { onPlace(b, a) }) }
                 }
-                if (view.newest) items(flat.size, key = { flat[it].second.uid }) { i ->
+                if (newest) items(flat.size, key = { flat[it].second.uid }) { i ->
                     val (b, a) = flat[i]
                     MarkRow(b, a, b.title, ::day, picked.active, a.uid in picked, { picked.toggle(a.uid) }, { open(b, a) }, { remove(listOf(a)) }, { host.copy(text(listOf(a))) }, { settle(a) }, { onPlace(b, a) })
                 }

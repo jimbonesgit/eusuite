@@ -142,7 +142,7 @@ private class OpenPdf(val doc: PdfDoc, val base: Book?, val start: Int, val mine
 internal class OnPage(val note: Annotation, val page: Int, val range: IntRange?)
 
 @Composable
-internal fun PdfReading(shelved: Shelved, file: File, store: Store, prefs: PdfPrefs, at: Pair<Int, Int>?, onNotes: Boolean, onAbout: () -> Unit, close: () -> Unit) {
+internal fun PdfReading(shelved: Shelved, file: File, store: Store, prefs: PdfPrefs, at: Pair<Int, Int>?, onNotes: Boolean, onAbout: () -> Unit, /** A highlight not placed in this PDF, whose place the person is about to find. */ placing: Annotation? = null, close: () -> Unit) {
     val host = LocalHost.current
     var opened by remember { mutableStateOf<OpenPdf?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
@@ -178,12 +178,12 @@ internal fun PdfReading(shelved: Shelved, file: File, store: Store, prefs: PdfPr
             }
         }
         o == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-        else -> androidx.compose.runtime.key(o) { PdfBook(o, shelved, store, prefs, at, onNotes, onAbout, close) }
+        else -> androidx.compose.runtime.key(o) { PdfBook(o, shelved, store, prefs, at, onNotes, onAbout, placing, close) }
     }
 }
 
 @Composable
-private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs, at: Pair<Int, Int>?, onNotes: Boolean, onAbout: () -> Unit, close: () -> Unit) {
+private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs, at: Pair<Int, Int>?, onNotes: Boolean, onAbout: () -> Unit, placing: Annotation?, close: () -> Unit) {
     val host = LocalHost.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current.density
@@ -208,7 +208,9 @@ private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs,
     var stir by remember { mutableStateOf(0) }
     var overBars by remember { mutableStateOf(false) }
     LaunchedEffect(chrome, pinned, stir) { if (chrome && !pinned) { delay(if (stir == 0) 3500 else 2600); if (!overBars) chrome = false } }
-    var sheet by remember { mutableStateOf(if (onNotes) "notes" else null) }   // "contents" | "notes" | "view" | "find" | "goto"
+    // a highlight that has no place on these pages (it came from Kindle, or from another copy), being given one by the person
+    var placingRow by remember { mutableStateOf(placing) }
+    var sheet by remember { mutableStateOf(if (onNotes) "notes" else if (placing != null) "find" else null) }   // "contents" | "notes" | "view" | "find" | "goto"
     var selPage by remember { mutableStateOf(-1) }
     var selAnchor by remember { mutableStateOf<IntRange?>(null) }
     var selection by remember { mutableStateOf<IntRange?>(null) }
@@ -216,7 +218,7 @@ private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs,
     var active by remember { mutableStateOf<Annotation?>(null) }
     var noteFor by remember { mutableStateOf<Annotation?>(null) }
     var meaning by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var words by remember { mutableStateOf("") }
+    var words by remember { mutableStateOf(placing?.let { firstWords(it.quote) }.orEmpty()) }
     var found by remember { mutableStateOf<BookFind.Hit?>(null) }
     var limit by remember { mutableStateOf<Dir?>(null) }
     LaunchedEffect(limit) { if (limit != null) { delay(2200); limit = null } }
@@ -296,6 +298,12 @@ private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs,
             state.paged -> if (!state.turnLeaf(d)) limit = d
             else -> if (!state.scrollBy(0f, (if (d == Dir.NEXT) 1 else -1) * state.view.height * 0.9f)) limit = d
         }
+    }
+    // THE PHONE'S VOLUME KEYS TURN A PDF'S PAGES as they do any book's (View; on unless switched off): the lower key onward
+    val volumeTurns = store.view.volumeTurns
+    DisposableEffect(volumeTurns, sheet == null && noteFor == null && meaning == null) {
+        if (volumeTurns && sheet == null && noteFor == null && meaning == null) host.volumeKeys = { down -> go(if (down) Dir.NEXT else Dir.PREV) }
+        onDispose { host.volumeKeys = null }
     }
     fun indexAt(p: Offset, nearest: Boolean, onPage: Int = -1): Pair<Sheet, Int>? {
         val s = (if (onPage >= 0) state.sheets().firstOrNull { it.page == onPage } else state.sheetAt(p)) ?: return null
@@ -495,6 +503,8 @@ private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs,
                         if (on == null) Text("Not found on this PDF's pages", color = colors.error, style = MaterialTheme.typography.labelSmall)
                         else if (a.placement == Placement.CHECK) Text("Placed, to check", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                     }
+                    // one that stands nowhere on these pages: the person finds its words and says where it goes
+                    if (on == null && !mark && doc.scan != true) TextButton(onClick = { placingRow = a; words = firstWords(a.quote); sheet = "find" }) { EuLabel("Find its place") }
                     if (on == null) EuIconAction(EuIcons.Delete, "Remove", onClick = { store.write(a.copy(deleted = true)); notes = notes.filter { it.uid != a.uid } }, tint = colors.error)
                 }
             }
@@ -512,7 +522,19 @@ private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs,
         }
         "find" -> if (doc.scan == true) ListSheet("Find in this book", onClose = { sheet = null }) {
             item { Text("This PDF holds pictures of its pages and no words (a scan). Its pages can be read, bookmarked and looked at closely; there is nothing in it to search, choose or highlight.", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
-        } else FindSheet(finder, words, { words = it }, place = { h -> listOfNotNull(doc.outline?.lastOrNull { it.page <= h.chapter }?.title?.ifBlank { null }, "p. ${doc.label(h.chapter)}").joinToString(" · ") }, onClose = { sheet = null }) { h -> jump(h.chapter); found = h }
+        } else FindSheet(finder, words, { words = it }, place = { h -> listOfNotNull(doc.outline?.lastOrNull { it.page <= h.chapter }?.title?.ifBlank { null }, "p. ${doc.label(h.chapter)}").joinToString(" · ") }, onClose = { sheet = null; placingRow = null },
+            title = if (placingRow != null) "Find its place" else "Find in this book",
+            above = placingRow?.let { p -> "Press the place where these words stand, and the highlight is put there. Take words away if nothing is found.\n\u201C" + p.quote.replace('\n', ' ').trim().take(300) + "\u201D" }) { h ->
+            val p = placingRow
+            if (p != null) {
+                // the highlight goes where the person says: from the place found, as long as its words, within its line
+                val t = doc.wordsNow(h.chapter)
+                val end = (h.start + p.quote.trim().length.coerceAtLeast(h.end - h.start)).coerceAtMost(t.indexOf('\n', h.start).let { if (it < 0) t.length else it }).coerceAtLeast(h.end).coerceAtMost(t.length)
+                val n = p.copy(anchor = Anchor.of(PdfPlace.chapter(h.chapter), t, h.start, end), placement = Placement.PLACED, colour = p.colour.ifEmpty { store.lastMark.key })
+                store.write(n); notes = notes.filter { it.uid != n.uid } + n; placingRow = null; sheet = null
+                jump(h.chapter); active = n
+            } else { jump(h.chapter); found = h }
+        }
         "goto" -> {
             var said by remember { mutableStateOf("") }
             var none by remember { mutableStateOf(false) }

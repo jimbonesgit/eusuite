@@ -136,6 +136,10 @@ class DeskHost(private val backs: DeskBack) : BooksHost {
         // off: nothing more is given or taken; what was lent is only a list, and the notes' copies go with it
         set(on) { if (on) carryDir.mkdirs() else carryDir.deleteRecursively() }
 
+    // A computer has no volume keys ([hasVolumeKeys] stays false, so View offers no switch for them), but what the open
+    // book would do with them is kept all the same: a test presses them here as the phone's activity does.
+    override var volumeKeys: ((Boolean) -> Unit)? = null
+
     override fun copy(text: String) {
         runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(text), null) }
     }

@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -64,6 +65,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isShiftPressed as pointerShift
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
@@ -87,6 +89,7 @@ import com.eumeter.eubooks.core.Placement
 import com.eumeter.look.EuIconAction
 import com.eumeter.look.EuIcons
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -129,7 +132,7 @@ fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onN
     // A PDF IS ITS PAGES (PdfReader.kt): shown as its author made it, unless the person asked for its words as flowing text
     val pdfPrefs = remember { PdfPrefs.of(host.dataDir) }
     val pdfFile = remember(shelved) { pdfOf(shelved) }
-    if (pdfFile != null && host.pdf != null && !pdfPrefs.flow(shelved.id)) { PdfReading(shelved, pdfFile, store, pdfPrefs, at, onNotes, onAbout, onClose); return }
+    if (pdfFile != null && host.pdf != null && !pdfPrefs.flow(shelved.id)) { PdfReading(shelved, pdfFile, store, pdfPrefs, at, onNotes, onAbout, placing, onClose); return }
     var opened by remember { mutableStateOf<OpenBook?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     var own by remember { mutableStateOf(false) }
@@ -270,6 +273,11 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     // a selection being reached over a page's end: the turn that follows keeps it
     var carrySel by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    // counts each time a place asked for (on opening, after a jump, after the book is laid out again) became a page: the
+    // long column is then put at that place's line, however quickly the page came
+    var landed by remember { mutableStateOf(0) }
+    // whether the page (or something on it) has the keys now
+    val hasKeys = remember { booleanArrayOf(false) }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(look.paper)) {
         val wPx = constraints.maxWidth; val hPx = constraints.maxHeight
@@ -309,7 +317,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         LaunchedEffect(pendingOffset, spec) {
             val (ch, off) = pendingOffset ?: return@LaunchedEffect
             val cp = ensure(ch) ?: return@LaunchedEffect
-            kept = ch to off; pos = Pos(ch, cp.pageOf(off)); pendingOffset = null
+            kept = ch to off; pos = Pos(ch, cp.pageOf(off)); pendingOffset = null; landed++
         }
         // neighbours ready before they're needed: the first frame of a turn already has both pages
         LaunchedEffect(pos?.chapter, spec) { pos?.let { p -> ensure(p.chapter + 1); ensure(p.chapter - 1) } }
@@ -322,8 +330,14 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         }
         // the keys stay the book's: when a button that had them goes (the end's "Mark as read", the bar, a menu, a sheet),
         // they come back to the page, or the arrows would do nothing until the page was clicked
+        // Asked once, the keys did not always land (seen in a test: Ctrl+L straight after a book opened did nothing, and
+        // nothing asked again until the bar went, seconds later): so it is asked until the page is seen to have them,
+        // for a second at most, and a key pressed in that second is not lost for longer than a frame.
         LaunchedEffect(limit, sheet, noteFor, meaning, goingTo, large, active == null, selection == null, chrome, removed.isEmpty()) {
-            if (sheet == null && noteFor == null && meaning == null && !goingTo && large == null) runCatching { focus.requestFocus() }
+            if (sheet == null && noteFor == null && meaning == null && !goingTo && large == null) {
+                var tries = 0
+                while (tries++ < 60) { runCatching { focus.requestFocus() }; if (hasKeys[0]) break; androidx.compose.runtime.withFrameNanos { } }
+            }
         }
 
         fun pageAt(rel: Int): Page? {
@@ -556,7 +570,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         }
         fun toEnd() { val c = (ob.lengths.indices.lastOrNull { ob.lengths[it] > 0 } ?: 0); jump(c, (ob.lengths.getOrElse(c) { 1 } - 1).coerceAtLeast(0)) }
 
-        Box(host.pageEdges(Modifier.fillMaxSize()).focusRequester(focus).focusable().onPreviewKeyEvent { e ->
+        Box(host.pageEdges(Modifier.fillMaxSize()).focusRequester(focus).onFocusChanged { hasKeys[0] = it.hasFocus }.focusable().onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown || large != null || sheet != null || noteFor != null || meaning != null || goingTo) return@onPreviewKeyEvent false
             val ctrl = e.isCtrlPressed || e.isMetaPressed
             if (hint) { hint = false; store.chooseHinted() }
@@ -625,15 +639,25 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                     // the place is a page here: kept without laying anything out
                     if (pos?.chapter != c) { kept = c to 0; pos = Pos(c, 0); scope.launch { ensure(c) } }
                 })
-            } else if (scroll) {
+            } else if (scroll) androidx.compose.runtime.key(landed) {
                 ScrollReading(ob, pos!!, ::marksIn, look, selection, selChapter, colors.primary.copy(alpha = 0.3f), scroller,
                     ensure = { ensure(it) }, onDouble = { page, p -> selectWord(page, p) },
                     onTap = { page, p, w -> tapOn(page, p, w, false) },
                     onPress = { page, p -> pressStart(page, p) }, onMove = { page, p -> pressMove(page, p) },
                     onEnd = { pressEnd() },
-                    onPlace = { c, pg -> if (pos != Pos(c, pg)) { val was = pos; pos = Pos(c, pg); if (was != null && (c > was.chapter || c == was.chapter && pg > was.page)) turnedOn() } })
+                    onPlace = { c, pg -> if (pos != Pos(c, pg)) { val was = pos; pos = Pos(c, pg); if (was != null && (c > was.chapter || c == was.chapter && pg > was.page)) turnedOn() } },
+                    // the line at the top of the window is the place, not only the stretch of column it is in: kept when the
+                    // column comes to rest, so the book opens again, and is laid out again, at that very line
+                    atOffset = kept?.takeIf { it.first == pos?.chapter }?.second,
+                    onLine = { c, pg, o ->
+                        if (pos == Pos(c, pg) && kept != (c to o)) {
+                            kept = c to o
+                            ob.pages[c]?.pages?.getOrNull(pg)?.let { page -> scope.launch(Dispatchers.IO) { ob.toBase(c, o).let { (bc, bo) -> store.savePlace(ob.id, bc, bo, ob.percent(page)) } } }
+                        }
+                    })
             } else {
                 val cur = pageAt(0)
+                val curNow by androidx.compose.runtime.rememberUpdatedState(cur)
                 PageTurner(
                     state = turn, style = store.turn,
                     canNext = pageAt(1) != null, canPrev = pageAt(-1) != null, look = look,
@@ -642,13 +666,14 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                     drawPage = { rel ->
                         val pg = pageAt(rel)
                         drawPage(pg, look, pg?.let { marksIn(it.chapter) } ?: emptyList(), if (rel == 0 && pg?.chapter == selChapter) selection else null,
-                            colors.primary.copy(alpha = 0.3f), foot(pg), head(pg), headEnd(pg))
+                            colors.primary.copy(alpha = 0.3f), foot(pg), head(pg), headEnd(pg), rtl)
                     },
                     onTurned = { step(it) },
                     onTap = { p, shift -> tapOn(cur, p, wPx.toFloat(), true, shift) },
                     onWords = { p -> cur?.onWords(p) == true },
                     onDouble = { p -> selectWord(cur, p) }, onTriple = { p -> selectParagraph(cur, p) },
                     onGrab = { p -> grab(cur, p) },
+                    onSide = { p -> cur?.wideTableAt(p) },
                     onPress = { p -> pressStart(cur, p) }, onPressMove = { p -> pressMove(cur, p) },
                     onPressEnd = { pressEnd() },
                     modifier = Modifier.fillMaxSize().pointerInput(Unit) {
@@ -660,6 +685,13 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                             while (true) {
                                 val e = awaitPointerEvent()
                                 if (e.type != PointerEventType.Scroll) continue
+                                // over a table wider than the page, the wheel pushed sideways (or with Shift) moves the table
+                                val ch0 = e.changes.firstOrNull()
+                                val wide = ch0?.let { curNow?.wideTableAt(it.position) }
+                                if (wide != null && ch0 != null && (ch0.scrollDelta.x != 0f || e.keyboardModifiers.pointerShift)) {
+                                    wide.drag(-(if (ch0.scrollDelta.x != 0f) ch0.scrollDelta.x else ch0.scrollDelta.y) * 48f * density.density)
+                                    e.changes.forEach { it.consume() }; continue
+                                }
                                 val dy = e.changes.firstOrNull()?.scrollDelta?.y ?: 0f
                                 val now = e.changes.firstOrNull()?.uptimeMillis ?: 0L
                                 val w = if (dy > 0) 1 else if (dy < 0) -1 else 0
@@ -698,9 +730,12 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             // and over the bar when it shows, never on its buttons
             val chipFoot = if (chrome) 156.dp else 14.dp
             // the way back after a jump
+            // (in a book read from the right the chip is its mirror: its words at the right, its cross at the left)
             if (active == null && selection == null && removed.isEmpty() && limit == null) cameFrom?.let { (c, o) ->
+                androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else LocalLayoutDirection.current) {
                 com.eumeter.look.EuChip(ob.percent(c, o).let { if (it > 0) "Back to $it%" else "Back to the beginning" }, onDismiss = { cameFrom = null }, onText = { jump(c, o, keep = false) },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = chipFoot))
+                }
             }
 
             // the book's two ends, said quietly; never a turn
@@ -842,11 +877,14 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                 ListSheet("Contents", onClose = { sheet = null }, state = rememberLazyListState((current - 3).coerceAtLeast(0))) {
                     items(ob.book.toc.size) { i ->
                         val t = ob.book.toc[i]
+                        // a book read from the right: its contents start at the right, set in from there, how far at the left
+                        androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else LocalLayoutDirection.current) {
                         Row(Modifier.fillMaxWidth().clickable { jump(t.chapter, t.offset) }.padding(start = (16 + 18 * t.depth).dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(t.title, Modifier.weight(1f), color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 fontWeight = if (i == current) androidx.compose.ui.text.font.FontWeight.SemiBold else null)
                             if (i == current) Text("You are here", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                             else ob.percent(t.chapter, t.offset).takeIf { it > 0 }?.let { Text("$it%", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+                        }
                         }
                     }
                     if (ob.book.tocMade) item { Text("This book brings no list of contents: these are its parts' headings.", Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
@@ -855,6 +893,8 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             }
             "notes" -> {
                 val picked = com.eumeter.look.rememberEuSelection<String>()
+                // read here, while the sheet is composed: the list's own block runs while it measures
+                val list = notes.sortedWith(compareBy({ it.anchor?.chapter ?: Int.MAX_VALUE }, { it.anchor?.start ?: 0 }))
                 ListSheet("Highlights, notes and bookmarks", onClose = { if (picked.active) picked.clear() else sheet = null },
                     bar = if (picked.active) ({
                         com.eumeter.look.EuSelectionBar(picked.size, onClose = { picked.clear() }) {
@@ -862,7 +902,6 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                         }
                     }) else null,
                     foot = { if (removed.isNotEmpty()) com.eumeter.look.EuChip(if (removed.size == 1) "Removed" else "${removed.size} removed", onDismiss = { removed = emptyList() }, action = "Undo", onAction = { undoRemove() }) }) {
-                    val list = notes.sortedWith(compareBy({ it.anchor?.chapter ?: Int.MAX_VALUE }, { it.anchor?.start ?: 0 }))
                     if (list.isEmpty()) item { Text(if (host.pointer) "Drag over words to choose them, then Highlight. A bookmark is in the bar that a click in the middle of the page shows." else "Hold a word to choose it, then Highlight. A bookmark is in the bar that a tap in the middle of the page shows.", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
                     else item { Text(if (host.pointer) "Hold Ctrl and click, or press and hold, to pick several." else "Press and hold one to pick several.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
                     items(list, key = { it.uid }) { a ->
@@ -1053,13 +1092,15 @@ internal fun FindSheet(finder: com.eumeter.eubooks.core.BookFind, words: String,
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (words.isEmpty()) runCatching { focus.requestFocus() } }
+    // read here, while the sheet is composed: the list's own block runs while it measures, where places found just then
+    // (on the thread that looked for them) would be missed or met as two lengths at once
+    val h = hits
     ListSheet(title, onClose, top = {
         if (above != null) SelectionContainer { Text(above, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 6, overflow = TextOverflow.Ellipsis) }
         OutlinedTextField(words, onWords, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus), singleLine = true,
             placeholder = { Text("Words in the book") }, leadingIcon = { Icon(EuIcons.Search, null) },
             trailingIcon = { if (words.isNotEmpty()) EuIconAction(EuIcons.Close, "Clear", onClick = { onWords("") }) })
     }) {
-        val h = hits
         if (words.trim().length >= 2) item {
             Text(when { h == null -> "Looking…"; h.isEmpty() -> "Not in this book."; h.size == 1 -> "1 place"; h.size >= 500 -> "The first 500 places"; else -> "${h.size} places" },
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
@@ -1240,12 +1281,22 @@ private fun ScrollReading(
     ensure: suspend (Int) -> ChapterPages?, onDouble: (Page, Offset) -> Unit,
     onTap: (Page, Offset, Float) -> Unit, onPress: (Page, Offset) -> Unit, onMove: (Page, Offset) -> Unit, onEnd: (Page) -> Unit,
     onPlace: (Int, Int) -> Unit,
+    /** The place to open at within [at]'s stretch of the column (a chapter offset): its line comes to the top. */ atOffset: Int? = null,
+    /** The column came to rest: chapter, stretch, and the chapter offset of the line now at the top. */ onLine: (Int, Int, Int) -> Unit = { _, _, _ -> },
 ) {
     // every chapter is laid out as it comes into reach
     LaunchedEffect(Unit) { for (c in ob.book.chapters.indices) ensure(c) }
     val all = ob.book.chapters.indices.flatMap { c -> ob.pages[c]?.pages.orEmpty() }
     val first = remember { all.indexOfFirst { it.chapter == at.chapter && it.index == at.page }.coerceAtLeast(0) }
-    val list = rememberLazyListState(first)
+    val list = rememberLazyListState(first, remember { all.getOrNull(first)?.takeIf { it.chapter == at.chapter && it.index == at.page }?.let { pg -> atOffset?.let { pg.lineTop(it) } }?.toInt() ?: 0 })
+    val allNow by androidx.compose.runtime.rememberUpdatedState(all)
+    val lineNow by androidx.compose.runtime.rememberUpdatedState(onLine)
+    LaunchedEffect(list) {
+        androidx.compose.runtime.snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }.collectLatest { (i, dy) ->
+            kotlinx.coroutines.delay(300)
+            allNow.getOrNull(i)?.let { pg -> lineNow(pg.chapter, pg.index, pg.lineAt(dy.toFloat())) }
+        }
+    }
     val mover = rememberCoroutineScope()
     androidx.compose.runtime.DisposableEffect(list) {
         scroller[0] = { dy -> mover.launch { list.animateScrollBy(dy) } }
@@ -1257,34 +1308,40 @@ private fun ScrollReading(
     LazyColumn(Modifier.fillMaxSize(), state = list) {
         items(all, key = { "${it.chapter}:${it.index}" }) { page ->
             // the page is as tall as its words: the next one's carry straight on
-            val h = page.pieces.maxOfOrNull { p -> when (p) { is TextPiece -> p.y + p.height; is PicturePiece -> p.y + p.h; is RulePiece -> p.y + 4 } } ?: 1f
+            val h = page.pieces.maxOfOrNull { p -> when (p) { is TextPiece -> p.y + p.height; is PicturePiece -> p.y + p.h; is RulePiece -> p.y + 4; is GridPiece -> p.box.y + p.box.h + 14f } } ?: 1f
             val hDp = with(LocalDensity.current) { h.toDp() }
             Canvas(Modifier.fillMaxWidth().height(hDp).pointerInput(page) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    // a table wider than the column: a drag sideways on it moves the table (with a mouse, from beside its words)
+                    val wide = page.wideTableAt(down.position)
                     if (down.type == androidx.compose.ui.input.pointer.PointerType.Mouse) {
                         // A MOUSE: a drag chooses words (the wheel moves the column), a second click a word. Only a long
                         // hold chose anything here before.
                         var moved = false
+                        var lastX = down.position.x; val beside = wide != null && !page.onWords(down.position)
                         while (true) {
                             val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                             if (!c.pressed) break
+                            if (beside) { if (moved || (c.position - down.position).getDistance() > viewConfiguration.touchSlop) { if (!moved) { moved = true; lastX = c.position.x }; wide?.drag(c.position.x - lastX); lastX = c.position.x; c.consume() }; continue }
                             if (!moved && (c.position - down.position).getDistance() > viewConfiguration.touchSlop) { moved = true; onPress(page, down.position) }
                             if (moved) { onMove(page, c.position); c.consume() }
                         }
                         val now = System.currentTimeMillis()
                         when {
+                            moved && beside -> {}
                             moved -> onEnd(page)
                             now - click[0] < viewConfiguration.doubleTapTimeoutMillis && kotlin.math.abs(down.position.x - clickAt[0]) < 12 * density && kotlin.math.abs(down.position.y - clickAt[1]) < 12 * density -> { click[0] = 0L; onDouble(page, down.position) }
                             else -> { click[0] = now; clickAt[0] = down.position.x; clickAt[1] = down.position.y; onTap(page, down.position, size.width.toFloat()) }
                         }
                         return@awaitEachGesture
                     }
+                    var side = false
                     val long = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                         var r: Boolean? = null
                         while (r == null) {
                             val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
-                            r = when { c == null || !c.pressed -> true; (c.position - down.position).getDistance() > viewConfiguration.touchSlop -> false; else -> null }
+                            r = when { c == null || !c.pressed -> true; (c.position - down.position).getDistance() > viewConfiguration.touchSlop -> { side = wide != null && (c.position - down.position).let { kotlin.math.abs(it.x) > kotlin.math.abs(it.y) }; if (side) c.consume(); false }; else -> null }
                         }
                         r
                     }
@@ -1299,7 +1356,14 @@ private fun ScrollReading(
                             }
                             onEnd(page)
                         }
-                        false -> {}   // a scroll: the list's
+                        false -> if (side) {
+                            var lastX = currentEvent.changes.firstOrNull { it.id == down.id }?.position?.x ?: down.position.x
+                            while (true) {
+                                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (!c.pressed) break
+                                wide?.drag(c.position.x - lastX); lastX = c.position.x; c.consume()
+                            }
+                        }   // otherwise a scroll: the list's
                     }
                 }
             }) { drawPage(page, look, marksIn(page.chapter), if (page.chapter == selChapter) selection else null, selColor, null) }

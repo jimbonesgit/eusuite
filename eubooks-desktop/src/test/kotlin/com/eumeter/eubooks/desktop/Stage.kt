@@ -75,6 +75,8 @@ internal class Stage(val w: Int = 720, val h: Int = 1000, val touch: Boolean = f
     private fun draw() { surface.canvas.clear(0); scene.render(surface.canvas.asComposeCanvas(), t * 1_000_000) }
     /** Frames drawn, each a real moment long: what waits on the clock (a double click's time, a fade) passes. */
     fun pump(n: Int = 30) = repeat(n) { draw(); Thread.sleep(12); t += 16 }
+    /** The window's picture now, as bytes: two of them tell whether anything on it moved. */
+    fun picture(): ByteArray { pump(2); return org.jetbrains.skia.Bitmap.makeFromImage(surface.makeImageSnapshot()).readPixels()!! }
     fun shot(name: String) { pump(4); val i = surface.makeImageSnapshot(); shots?.let { File(it, "$name.png").writeBytes(i.encodeToData(EncodedImageFormat.PNG)!!.bytes) } }
 
     private val kind get() = if (touch) PointerType.Touch else PointerType.Mouse
@@ -153,6 +155,7 @@ internal class Stage(val w: Int = 720, val h: Int = 1000, val touch: Boolean = f
 /** Made-up books for the tests: plain sentences, nothing of anyone's. */
 internal object Made {
     fun epub(f: File, title: String = "A Sample", author: String? = "Nobody", chapters: Int = 4, paragraphs: Int = 30, rtl: Boolean = false, meta: String = "", ncxTitle: String? = null,
+             /** A chapter's whole body in place of its paragraphs (a table, a list), by the chapter's number. */ body: ((Int) -> String?)? = null,
              text: (Int, Int) -> String = { c, p -> "Paragraph $p of chapter $c: the river ran on past the stone, and the light in the window stayed until morning, when the letter came at last and was read aloud in the garden." }) {
         java.util.zip.ZipOutputStream(f.outputStream()).use { z ->
             fun put(n: String, s: String) { z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(s.toByteArray()); z.closeEntry() }
@@ -166,7 +169,7 @@ internal object Made {
             if (ncxTitle != null) put("toc.ncx", """<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head/><docTitle><text>$ncxTitle</text></docTitle><navMap>""" +
                 chs.mapIndexed { i, n -> """<navPoint id="n$i" playOrder="${i + 1}"><navLabel><text>Chapter ${i + 1}</text></navLabel><content src="$n"/></navPoint>""" }.joinToString("") + "</navMap></ncx>")
             for ((i, n) in chs.withIndex()) put(n, """<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Chapter ${i + 1}</h1>""" +
-                (1..paragraphs).joinToString("") { p -> "<p>${text(i + 1, p)}</p>" } + "</body></html>")
+                (body?.invoke(i + 1) ?: (1..paragraphs).joinToString("") { p -> "<p>${text(i + 1, p)}</p>" }) + "</body></html>")
         }
     }
 }

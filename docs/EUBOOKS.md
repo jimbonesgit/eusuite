@@ -1100,7 +1100,7 @@ reader's and the shelf's (the PDF's and the Kindle pages' were other work). Each
   and goes on. Not over a chapter's end.
 - **Footnotes.** A press on a note's figure (within 14 dp of it) shows the note in a small window with "Go to the
   note". The last line of Arabic or Hebrew text is set from the right. The bar's foot is mirrored in a book read
-  from the right. Tables are still set as their cells one under the other.
+  from the right. (Tables: see what the walk left, below.)
 - **Collections and series.** A book can be in several collections; the shelf shows one at a press on its chip
   and every book again at another. Made, renamed and removed on the shelf (removing one keeps its books). Many
   books picked go in at once. They are rows of the shelf's own state (`@collections` and `in.<id>` in `state/`),
@@ -1125,10 +1125,89 @@ needs 4 GB: with the 2 GB it is given by default its own low-memory killer ends 
 phone. Saving the Markdown file through the system's own save window was only compiled. For a PDF read as its
 pages, finding a place for a highlight and the volume keys are not wired.
 
-**Left.** Tables as cells one under the other; no hyphens on the computer; only the bar's foot mirrored for a book
+**Left** (as it stood then; the next section says what of it is now built)**.** Tables as cells one under the other; no hyphens on the computer; only the bar's foot mirrored for a book
 read from the right; chosen words do not cross a chapter's end; a series cannot be named by hand and the shelf
 has no order by series; in scroll mode the place kept is the page at the top; `Store.say` does more work than it
 should when very many books arrive at once.
+
+
+### What the walk left, built (2026-12-24, Jim: "all recs good, carry on")
+
+- **Tables are tables.** The reader (`XhtmlReader`) keeps a table's words exactly as it always did, as the
+  chapter's own paragraphs (a row of plain cells is one paragraph, its cells apart by three spaces; a cell that
+  holds paragraphs gives a block for each), so the chapter's text is the same letter for letter and no highlight,
+  place or Kindle placing moves. Beside them it records a shape (`TableShape` in core `Content.kt`, on
+  `Chapter.tables`): rows, cells, and for each cell which part of which block is its words, with how far a merged
+  cell reaches and which rows are the head. A table inside a cell is not a table of its own: its rows are lines of
+  that cell. A table with fewer than two cells side by side anywhere (one used to set a page out), or with words
+  between its rows that belong to no cell, gets no shape and reads as before.
+  `Paginator.table` lays a shape out: each column as wide as its longest cell where the page has room; otherwise
+  the columns with little in them keep their width and the others share the rest, none narrower than its longest
+  word or some five letters; a table that still does not fit is **wider than the page** and stands in a box
+  (`TableBox`) as wide as the text, moved sideways by a drag that starts on it, by the wheel pushed sideways or with
+  Shift over it, with a small bar under it that says how far along it stands. A drag sideways that starts on such a
+  table never turns the page, also at the table's end (the page is turned beside it, at the edge, or by a key). A
+  table longer than a page **breaks between rows**, never inside one; rows that a cell runs down through stay
+  together; the head's rows stand again at the top of each page it runs over (drawn again, the same words: a hit on
+  them is a hit on the head). A row taller than a whole page cannot stand side by side and is set as paragraphs, the
+  table going on after it. A table written from the right (its `dir`, or its first letters) has its first column at
+  the right, starts at the right edge and, when wide, at its right end. Every cell is a `TextPiece` like any
+  paragraph's lines, so the words under a point, the word around them, a highlight's boxes and a link are found by
+  the same code; what differs is that the piece under a point is chosen by its cell as well as its height
+  (`Page.textAt`), since cells stand side by side.
+- **The column keeps its line.** Read as one long column, the place is the line at the top of the window
+  (`Page.lineAt`), kept once the column rests for a third of a second, and the column opens with that line at its
+  top (`Page.lineTop`): after leaving, after the text is laid out again at another size, after a jump.
+- **Many words said at once** (`Store.sayAll`): marking read, a collection, "All are right" and their Undo write
+  their rows in one go and bring what is held in memory up to date, where each word used to be written alone and
+  every journal read again for the next. Measured in the test, 2,000 books: marked read together in 13 ms, a
+  collection and an undo of the read marks in 16 ms, 2,000 words said one by one in 244 ms (each still on the disk
+  before its call returns).
+- **A book read from the right.** Its contents start at the right and are set in from there; the Back chip is its
+  mirror; the small words in the page's top margin change sides; a list or a quote written from the right is set
+  in from the right with its mark at the right. The bar's line through the book was already mirrored, and an Arabic
+  paragraph's last line already started at the right: both are now held by tests.
+- **A PDF read as its pages** takes the phone's volume keys as any book does, and a highlight that stands nowhere on
+  its pages can be given a place: from All highlights, or from the PDF's own list ("Find its place" on a row that
+  says "Not found on this PDF's pages"), Find opens on the highlight's first words and a press on a place found puts
+  it there.
+- **Lists read while they are measured** (the fault the Kindle pages had, looked for in the other screens): the
+  shelf's grid read the highlights found by a search inside its own block, All highlights read whether its rows had
+  come, the reader's list of notes sorted them there, and Find read its places there. Each is now read while the
+  screen is composed and handed to the list as a plain value. In a window these were written on the window's own
+  thread, so no fault was seen from them; on the test stage they are written from a worker thread. Not changed,
+  because it is another helper's: `PdfReader.kt`'s list of notes reads `placed` in its block, and `placed` is
+  written from a worker thread while the highlights are being found on the pages.
+- **A name typed for a saved view** lost its first letter once in a test ("vening"). The field had the keys only
+  after a click on it; it now has them from the moment the box opens, as every other such box here does. The loss
+  itself was not made to happen again, so its cause is not proven.
+- **Ctrl+L straight after a book opened did nothing**, once in a full run of the tests (seen twice, in two helpers'
+  runs; never alone). The page asked for the keys once when it opened, and if that asking did not land nothing asked
+  again until the bar went, seconds later. It now asks until it sees that it has them (`onFocusChanged`), for a
+  second at most. Why the one asking failed is not proven: a test that opens a book and presses Ctrl+L in the same
+  breath forty times, with every processor kept busy, lost none, with the old code as with the new. The test stays.
+  `PdfReader.kt` asks once in the same way (another helper's file).
+- **Planned, not built: hyphens on the computer.** Compose for the desktop does not break words (its `Hyphens.Auto`
+  does nothing there). It needs our own breaking: the TeX hyphenation patterns for each language we set (English,
+  French, German to begin with; they are free to use), a pass over each paragraph that puts soft hyphens (U+00AD) at
+  the places the patterns allow before the paragraph is measured, with every offset mapped back so that highlights
+  still point into the book's own text, and a check that the line breaker used on the desktop breaks at a soft
+  hyphen and draws the hyphen. Also left by decision: a series named by hand, and an order by series.
+
+**Tried.** `:eubooks-core:test` with `TableShapesTest` new (7 tests: a small table, merged cells, paragraphs in a
+cell, a table in a cell, from the right, tables that are none, a picture in a cell). `:eubooks-desktop:test` with
+`TablesTest` new (10: each made-up table laid out and looked into, an Arabic paragraph and list, the column's line,
+and in the real window a touch drag on a wide table that moves it eight times over and turns no page, a hold that
+chooses a word in a cell and highlights it, and the same drag under the table that does turn the page) and
+`LeftoversTest` new (5: the column's line kept through a new text size, leaving and a store opened afresh; 2,000
+books; a book read from the right beside one read from the left; the key straight after opening; a PDF's volume
+keys through the host's hook and a highlight placed on a made-up PDF, from All highlights and from the PDF's own
+list). The figures are in the commit's message.
+
+**Never tried.** A real phone or a real window; any book of Jim's; the phone app was compiled, not walked on an
+emulator for this round. A wide table moved by a mouse (the drag from beside its words, the wheel with Shift) was
+not driven in a test, only the touch drag and the box's own moving. Tables inside a PDF's flowing text. A table in
+a book read as one long column was laid out by the same code but not driven in the window.
 
 
 ### Open for Jim

@@ -201,6 +201,12 @@ fun PageTurner(
     onTriple: (Offset) -> Unit = {},
     onGrab: (Offset) -> Boolean = { false },
     rtl: Boolean = false,
+    /**
+     * A table wider than the page under a point: a drag sideways that starts there moves the table and never turns the
+     * page, also when the table is at its end (pushing it to its end and once more would turn the page by accident). The
+     * page is turned beside the table, by a tap at the page's edge, or by a key.
+     */
+    onSide: (Offset) -> TableBox? = { null },
 ) {
     val scope = rememberCoroutineScope()
     val turned by rememberUpdatedState(onTurned)
@@ -219,6 +225,7 @@ fun PageTurner(
     val double by rememberUpdatedState(onDouble)
     val triple by rememberUpdatedState(onTriple)
     val grab by rememberUpdatedState(onGrab)
+    val sideAt by rememberUpdatedState(onSide)
     val mirrored by rememberUpdatedState(rtl)
 
     Canvas(modifier.pointerInput(Unit) {
@@ -239,6 +246,7 @@ fun PageTurner(
             val edge = down.position.x < w * 0.10f || down.position.x > w * 0.90f
             val onText = words(down.position)
             val handle = grab(down.position)
+            val wide = sideAt(down.position)
             // a tap, a drag, or (a finger held without moving) a press
             // (an end of what is chosen is taken hold of only once it is moved: a click there is still a click, so a third
             // click on a word just chosen is the paragraph and not a hold of its end)
@@ -248,7 +256,8 @@ fun PageTurner(
                     val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
                     r = when {
                         c == null || !c.pressed -> "up"
-                        (c.position - down.position).getDistance() > slop -> if (handle) "select" else if (mouse && onText && !edge) "press" else "drag"
+                        (c.position - down.position).getDistance() > slop -> if (handle) "select" else if (mouse && onText && !edge) "press"
+                            else if (wide != null && (c.position - down.position).let { kotlin.math.abs(it.x) > kotlin.math.abs(it.y) }) "side" else "drag"
                         else -> null
                     }
                 }
@@ -280,6 +289,15 @@ fun PageTurner(
                         pressMove(c.position); c.consume()
                     }
                     pressEnd()
+                }
+                "side" -> {
+                    // the table goes with the finger; the page stays
+                    var lastX = down.position.x
+                    while (true) {
+                        val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) break
+                        wide?.drag(c.position.x - lastX); lastX = c.position.x; c.consume()
+                    }
                 }
                 "drag" -> {
                     // which way: the first movement says

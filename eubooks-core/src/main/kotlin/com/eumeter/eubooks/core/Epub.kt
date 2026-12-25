@@ -427,6 +427,14 @@ internal object XhtmlReader {
         var chapterLength = 0                       // length of text of blocks already closed, with their "\n"s
         // ids met inside the paragraph being gathered, at their place in its untrimmed text; settled by flush()
         val pendingIds = ArrayList<Pair<String, Int>>()
+        // TABLES: the outermost table being read, its rows and the cell the words now go to. A table inside a cell is
+        // not a table of its own: its rows are lines of that cell.
+        val tables = ArrayList<TableShape>()
+        var tableDepth = 0; var tableDir: Boolean? = null
+        var rows: ArrayList<Pair<ArrayList<CellB>, Boolean>>? = null
+        var cell: CellB? = null; var cellFrom = 0
+        // cells closed while their row's paragraph is still being gathered, at their place in its untrimmed text
+        val pendingParts = ArrayList<Triple<CellB, Int, Int>>()
 
         /** Where the next block will start in the chapter's text. */
         fun nextStart() = chapterLength + (if (blocks.isEmpty()) 0 else 1)
@@ -448,12 +456,20 @@ internal object XhtmlReader {
                 val at = nextStart()
                 for ((id, pos) in pendingIds) ids.putIfAbsent(id, at + (pos - s).coerceIn(0, t.length))
                 pendingIds.clear()
+                cell?.let { pendingParts += Triple(it, cellFrom, text.length) }
+                for ((c, a0, b0) in pendingParts) {
+                    var a = (a0 - s).coerceIn(0, t.length); var b = (b0 - s).coerceIn(0, t.length)
+                    while (a < b && t[a] == ' ') a++
+                    while (b > a && (t[b - 1] == ' ' || t[b - 1] == '\n')) b--
+                    if (b > a) c.parts += CellPart(blocks.size, a, b)
+                }
                 val p = Para(t, st, o.kind, o.depth, o.center, o.marker)
                 chapterLength = at + t.length
                 blocks += p
             }
             // an empty paragraph's ids wait for whatever comes next
             text.setLength(0); styles.clear(); open = null
+            pendingParts.clear(); cellFrom = 0
         }
 
         fun addBlock(b: Block) {
@@ -462,6 +478,7 @@ internal object XhtmlReader {
             for ((id, _) in pendingIds) ids.putIfAbsent(id, at)
             pendingIds.clear()
             chapterLength = at + b.text.length
+            cell?.let { it.parts += CellPart(blocks.size, 0, b.text.length) }
             blocks += b
         }
 
@@ -517,9 +534,27 @@ internal object XhtmlReader {
                             inner.marker = if (ctx.ordered) "${ctx.counter}." else "•"
                         }
                     }
+                    val outer = tableDepth == (if (n == "table") 0 else 1)
+                    var mine: CellB? = null
+                    when (n) {
+                        "table" -> { if (outer) { rows = ArrayList(); tableDir = dirOf(node) }; tableDepth++ }
+                        "tr" -> if (outer) rows?.add(ArrayList<CellB>() to (node.parent()?.let { name(it) } == "thead"))
+                        "td", "th" -> if (outer && rows?.isNotEmpty() == true) {
+                            mine = CellB(node.attr("colspan").trim().toIntOrNull() ?: 1, node.attr("rowspan").trim().toIntOrNull() ?: 1, n == "th")
+                            cell = mine; cellFrom = text.length
+                        }
+                    }
                     for (ch in node.childNodes()) walk(ch, inner)
+                    if (mine != null) {
+                        pendingParts += Triple(mine, cellFrom, text.length)
+                        rows?.lastOrNull()?.first?.add(mine); cell = null
+                    }
                     if (n == "td" || n == "th") { if (open != null) text.append("   ") }
                     if (isBlock && n != "td" && n != "th") flush()
+                    if (n == "table") {
+                        tableDepth--
+                        if (tableDepth == 0) { rows?.let { r -> shapeOf(r, tableDir, blocks)?.let { tables += it } }; rows = null }
+                    }
                 }
             }
         }
@@ -527,7 +562,40 @@ internal object XhtmlReader {
         walk(body, Ctx())
         flush()
         for ((id, _) in pendingIds) ids.putIfAbsent(id, chapterLength)
-        return Chapter(href, blocks, ids)
+        return Chapter(href, blocks, ids, tables)
+    }
+
+    /** A cell while its table is read. */
+    private class CellB(val colSpan: Int, val rowSpan: Int, val header: Boolean) { val parts = ArrayList<CellPart>() }
+
+    /** What the table, or what holds it, says of its direction; null when nothing does. */
+    private fun dirOf(e: Element): Boolean? {
+        var x: Element? = e
+        while (x != null) { when (x.attr("dir").lowercase()) { "rtl" -> return true; "ltr" -> return false }; x = x.parent() }
+        return null
+    }
+
+    /**
+     * The table read, as a shape; null when it is no table to draw as one: fewer than two cells side by side anywhere
+     * (a table used to set a page out), or a block among its own that is in no cell (words written between the rows),
+     * which would otherwise not be shown at all.
+     */
+    private fun shapeOf(rows: List<Pair<List<CellB>, Boolean>>, dir: Boolean?, blocks: List<Block>): TableShape? {
+        val real = rows.filter { it.first.isNotEmpty() }
+        if (real.none { it.first.size >= 2 || it.first.sumOf { c -> c.colSpan.coerceAtLeast(1) } >= 2 }) return null
+        val covered = real.flatMap { r -> r.first.flatMap { c -> c.parts.map { it.block } } }.toSortedSet()
+        if (covered.isEmpty()) return null
+        val first = covered.first(); val last = covered.last()
+        if (covered.size != last - first + 1) return null
+        // its words' own direction where nothing says: the first letter that has one
+        val rtl = dir ?: real.asSequence().flatMap { it.first.asSequence() }.flatMap { it.parts.asSequence() }
+            .mapNotNull { p -> (blocks[p.block] as? Para)?.text?.substring(p.start, p.end) }
+            .flatMap { it.asSequence() }.map { Character.getDirectionality(it) }
+            .firstOrNull { it == Character.DIRECTIONALITY_LEFT_TO_RIGHT || it == Character.DIRECTIONALITY_RIGHT_TO_LEFT || it == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC }
+            .let { it != null && it != Character.DIRECTIONALITY_LEFT_TO_RIGHT }
+        return TableShape(first, last, real.map { (cells, head) ->
+            TableRow(cells.map { TableCell(it.parts.toList(), it.colSpan.coerceIn(1, 64), it.rowSpan.coerceIn(1, 256), it.header) }, head || cells.all { it.header })
+        }, rtl)
     }
 
     private fun name(e: Element) = e.tagName().substringAfter(':').lowercase()

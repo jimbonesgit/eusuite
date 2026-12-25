@@ -1,5 +1,7 @@
 package com.eumeter.eubooks
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.AnnotatedString
@@ -23,6 +25,8 @@ import com.eumeter.eubooks.core.Para
 import com.eumeter.eubooks.core.ParaKind
 import com.eumeter.eubooks.core.Picture
 import com.eumeter.eubooks.core.Rule
+import com.eumeter.eubooks.core.TableCell
+import com.eumeter.eubooks.core.TableShape
 
 /** The page's measure: its size in pixels and the reader's choices. */
 data class PageSpec(
@@ -65,10 +69,31 @@ data class PageSpec(
 /** A piece of a page: part of a paragraph (some of its lines), a picture, or a rule. */
 sealed interface Piece { val block: Int; val y: Float }
 
+/**
+ * A TABLE'S BOX ON A PAGE: where it stands, and how far it has been moved sideways when it is wider than the page.
+ * What is in it (its words, its lines) is laid out over [full] and drawn through the box, moved by [shift]; the page
+ * around it stays where it is.
+ */
+class TableBox(val x: Float, val y: Float, val w: Float, val full: Float, val rtl: Boolean) {
+    var h: Float = 0f
+    /** How far it has been moved from where it starts (its first column in view): 0 until [max]. */
+    var scroll by androidx.compose.runtime.mutableFloatStateOf(0f)
+    val max: Float get() = (full - w).coerceAtLeast(0f)
+    /** How far its content is drawn to the left of where it was laid: a table written from the right starts at its right end. */
+    val shift: Float get() = if (rtl) max - scroll else scroll
+    fun holds(p: androidx.compose.ui.geometry.Offset): Boolean = p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h
+    /** Moved by a drag of [dx] pixels (to the left is negative); false when it is already at that end. */
+    fun drag(dx: Float): Boolean {
+        val was = scroll
+        scroll = (scroll + if (rtl) dx else -dx).coerceIn(0f, max)
+        return scroll != was
+    }
+}
+
 class TextPiece(
     override val block: Int,
     override val y: Float,
-    val x: Float,
+    private val x0: Float,
     val layout: TextLayoutResult,
     val fromLine: Int,
     /** Exclusive. */
@@ -79,14 +104,29 @@ class TextPiece(
     val marker: TextLayoutResult?,
     /** The paragraph itself (its links). */
     val para: Para,
+    /** In a table's cell: the table's box, and the cell's own left and right edges as laid out. */
+    val box: TableBox? = null,
+    private val cellLeft0: Float = 0f,
+    private val cellRight0: Float = 0f,
+    /** A head row shown again at the top of a later page: the same words as on the table's first page. */
+    val repeat: Boolean = false,
 ) : Piece {
+    val x: Float get() = x0 - (box?.shift ?: 0f)
+    /** Its words are written from the right (Arabic, Hebrew): what stands before them stands at their right. */
+    val fromRight: Boolean get() = layout.layoutInput.text.isNotEmpty() && layout.getParagraphDirection(0) == androidx.compose.ui.text.style.ResolvedTextDirection.Rtl
+    val cellLeft: Float get() = cellLeft0 - (box?.shift ?: 0f)
+    val cellRight: Float get() = cellRight0 - (box?.shift ?: 0f)
     val top: Float get() = layout.getLineTop(fromLine)
     val height: Float get() = layout.getLineBottom(toLine - 1) - top
     val startOffset: Int get() = blockStart + layout.getLineStart(fromLine)
     val endOffset: Int get() = blockStart + layout.getLineEnd(toLine - 1)
 }
 
-class PicturePiece(override val block: Int, override val y: Float, val x: Float, val w: Float, val h: Float, val image: ImageBitmap, val src: String = "") : Piece
+class PicturePiece(override val block: Int, override val y: Float, private val x0: Float, val w: Float, val h: Float, val image: ImageBitmap, val src: String = "", val box: TableBox? = null) : Piece {
+    val x: Float get() = x0 - (box?.shift ?: 0f)
+}
+/** A table's lines on one page: each is x1, x2, y and how strong (1: an edge or under the head; less: between rows), as laid out. */
+class GridPiece(override val block: Int, override val y: Float, val box: TableBox, val lines: FloatArray) : Piece
 class RulePiece(override val block: Int, override val y: Float) : Piece
 
 /** One page of a chapter. [start]..[end] is the chapter text it shows. */
@@ -118,19 +158,18 @@ object Paginator {
         val gap = body * 0.55f * spec.density
 
         fun newPage(nextStart: Int) {
-            val end = cur.filterIsInstance<TextPiece>().maxOfOrNull { it.endOffset } ?: pageStart
+            val end = cur.filterIsInstance<TextPiece>().filter { !it.repeat }.maxOfOrNull { it.endOffset } ?: pageStart
             pages += Page(index, pages.size, cur, pageStart, maxOf(end, pageStart))
             cur = ArrayList(); y = spec.marginTop; pageStart = nextStart
         }
 
-        for ((i, block) in chapter.blocks.withIndex()) {
+        fun para(i: Int, block: Para) {
             val blockStart = chapter.starts[i]
-            when (block) {
-                is Para -> {
                     val (text, style, indent) = styled(block, spec)
                     val layout = measurer.measure(text, style, constraints = Constraints(maxWidth = (spec.textWidth - indent).toInt().coerceAtLeast(40)), density = Density(spec.density))
                     val marker = block.marker.takeIf { it.isNotEmpty() }?.let { measurer.measure(AnnotatedString(it), style.copy(textIndent = null, textAlign = TextAlign.Start), density = Density(spec.density)) }
                     val before = if (cur.isEmpty()) 0f else gap * spaceFactor(block.kind) * (if (block.kind == ParaKind.BODY) spec.paraGap else 1f)
+                    val fromRight = indent > 0f && text.isNotEmpty() && layout.getParagraphDirection(0) == androidx.compose.ui.text.style.ResolvedTextDirection.Rtl
                     var line = 0
                     var space = before
                     while (line < layout.lineCount) {
@@ -143,13 +182,202 @@ object Paginator {
                         if (k == line) {
                             if (cur.isEmpty()) k = line + 1 else { newPage(blockStart + layout.getLineStart(line)); space = 0f; continue }
                         }
-                        cur += TextPiece(i, y + space, spec.marginX + indent, layout, line, k, blockStart, if (line == 0) marker else null, block)
+                        // a list or a quote is set in from the side its words start at
+                        cur += TextPiece(i, y + space, spec.marginX + (if (fromRight) 0f else indent), layout, line, k, blockStart, if (line == 0) marker else null, block)
                         y += space + (layout.getLineBottom(k - 1) - top0)
                         space = 0f
                         line = k
                         if (line < layout.lineCount) newPage(blockStart + layout.getLineStart(line))
                     }
+        }
+
+        // ---- A TABLE: columns side by side, each cell's words wrapping in its own column ----
+        fun table(t: TableShape) {
+            val d = spec.density
+            val padX = body * 0.5f * d; val padY = body * 0.3f * d
+            val nRows = t.rows.size
+            class Placed(val cell: TableCell, val row: Int, val col: Int, val cs: Int, val rs: Int, val head: Boolean)
+            val placed = ArrayList<Placed>(); val taken = HashSet<Int>(); var nCols = 0
+            for ((r, row) in t.rows.withIndex()) {
+                var c = 0
+                for (cell in row.cells) {
+                    while (r * 4096 + c in taken) c++
+                    val cs = cell.colSpan.coerceIn(1, 64); val rs = cell.rowSpan.coerceIn(1, nRows - r)
+                    for (rr in r until r + rs) for (cc in c until c + cs) taken += rr * 4096 + cc
+                    placed += Placed(cell, r, c, cs, rs, row.header || cell.header); c += cs; nCols = maxOf(nCols, c)
                 }
+            }
+            // each cell's words as paragraphs of their own, in the table's hand: a little smaller, from the line's start,
+            // a head's heavier
+            class Part(val block: Int, val start: Int, val para: Para?, val text: AnnotatedString?, val style: TextStyle?, val indent: Float, val image: ImageBitmap?, val src: String)
+            fun partsOf(p: Placed): List<Part> = p.cell.parts.mapNotNull { cp ->
+                when (val b = chapter.blocks[cp.block]) {
+                    is Para -> {
+                        val a = cp.start.coerceIn(0, b.text.length); val e = cp.end.coerceIn(a, b.text.length)
+                        val own = Para(b.text.substring(a, e), b.styles.mapNotNull { s -> val x = (s.start - a).coerceIn(0, e - a); val y2 = (s.end - a).coerceIn(0, e - a); if (y2 > x) s.copy(start = x, end = y2) else null },
+                            if (b.kind == ParaKind.PRE || b.kind == ParaKind.ITEM) b.kind else ParaKind.BODY, if (b.kind == ParaKind.ITEM) (b.depth - 1).coerceAtLeast(0) else 0, b.center, if (a == 0) b.marker else "")
+                        val (text, style, indent) = styled(own, spec)
+                        val st = style.copy(fontSize = (spec.textSize * 0.92f).sp, textAlign = if (own.center) TextAlign.Center else TextAlign.Start, textIndent = null,
+                            fontWeight = if (p.head) FontWeight(maxOf(600, spec.weight + 200).coerceAtMost(900)) else style.fontWeight,
+                            lineHeight = minOf(1.35f, spec.line).em,
+                            hyphens = androidx.compose.ui.text.style.Hyphens.None, lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                        Part(cp.block, a, own, text, st, indent + if (own.marker.isNotEmpty()) body * 1.2f * d else 0f, null, "")
+                    }
+                    is Picture -> images(b.src)?.let { Part(cp.block, 0, null, null, null, 0f, it, b.src) }
+                    else -> null
+                }
+            }
+            val parts = placed.map { partsOf(it) }
+            // HOW WIDE EACH COLUMN: as wide as its longest cell where the page has room for all; otherwise the columns
+            // with little in them keep their width and the others share what is left, none narrower than its longest word
+            // or some nine letters' worth. A table that still does not fit is wider than the page and moves sideways.
+            val em = body * d
+            val nat = FloatArray(nCols); val least = FloatArray(nCols)
+            val cellNat = FloatArray(placed.size); val cellLeast = FloatArray(placed.size)
+            for ((k, p) in placed.withIndex()) {
+                var n = 0f; var l = 0f
+                for (part in parts[k]) {
+                    if (part.text != null) {
+                        val w = measurer.measure(part.text, part.style!!, density = Density(d)).size.width + part.indent
+                        val len = part.text.length.coerceAtLeast(1)
+                        val word = part.text.text.split(' ', '\n', '\u00AD', '-').maxOfOrNull { it.length } ?: 0
+                        n = maxOf(n, w); l = maxOf(l, minOf(w, (w - part.indent) * (word + 1) / len + part.indent))
+                    } else if (part.image != null) { val w = minOf(part.image.width * 1.5f * d, em * 12); n = maxOf(n, w); l = maxOf(l, minOf(w, em * 4)) }
+                }
+                cellNat[k] = n + 2 * padX + 1; cellLeast[k] = l + 2 * padX + 1
+                if (p.cs == 1) { nat[p.col] = maxOf(nat[p.col], cellNat[k]); least[p.col] = maxOf(least[p.col], cellLeast[k]) }
+            }
+            for (c in 0 until nCols) { if (nat[c] == 0f) nat[c] = 2 * padX + em; if (least[c] == 0f) least[c] = nat[c] }
+            for ((k, p) in placed.withIndex()) if (p.cs > 1) {
+                val has = (p.col until p.col + p.cs).sumOf { nat[it].toDouble() }.toFloat()
+                if (cellNat[k] > has) for (c in p.col until p.col + p.cs) nat[c] += (cellNat[k] - has) / p.cs
+            }
+            val avail = spec.textWidth.toFloat()
+            val widths = FloatArray(nCols)
+            if (nat.sum() <= avail) {
+                // a table that nearly fills the line fills it; a small one stays small
+                val k = if (nat.sum() > avail * 0.6f) avail / nat.sum() else 1f
+                for (c in 0 until nCols) widths[c] = nat[c] * k
+            } else {
+                val floor = FloatArray(nCols) { minOf(nat[it], maxOf(least[it], em * 5f + 2 * padX)) }
+                val left = avail - floor.sum()
+                val want = (0 until nCols).sumOf { (nat[it] - floor[it]).toDouble() }.toFloat()
+                for (c in 0 until nCols) widths[c] = floor[c] + if (left > 0f && want > 0f) left * (nat[c] - floor[c]) / want else 0f
+            }
+            val full = widths.sum()
+            val colX = FloatArray(nCols + 1); for (c in 0 until nCols) colX[c + 1] = colX[c] + widths[c]
+            // where the table starts on the line: at the words' own start
+            val base = spec.marginX + if (t.rtl && full < avail) avail - full else 0f
+            fun leftOf(p: Placed): Float = if (t.rtl) base + full - colX[p.col + p.cs] else base + colX[p.col]
+            fun widthOf(p: Placed): Float = colX[p.col + p.cs] - colX[p.col]
+            // every cell's words measured in its column
+            class Laid(val part: Part, val layout: TextLayoutResult?, val marker: TextLayoutResult?, val h: Float, val w: Float)
+            val laid = placed.mapIndexed { k, p ->
+                val inner = (widthOf(p) - 2 * padX).coerceAtLeast(20f)
+                parts[k].map { part ->
+                    if (part.text != null) {
+                        val lay = measurer.measure(part.text, part.style!!, constraints = Constraints.fixedWidth((inner - part.indent).toInt().coerceAtLeast(20)), density = Density(d))
+                        val mk = part.para!!.marker.takeIf { it.isNotEmpty() }?.let { measurer.measure(AnnotatedString(it), part.style.copy(textAlign = TextAlign.Start), density = Density(d)) }
+                        Laid(part, lay, mk, lay.size.height.toFloat(), inner)
+                    } else {
+                        val img = part.image!!
+                        val k2 = minOf(1.5f * d, inner / img.width, (spec.bottom - spec.marginTop) * 0.5f / img.height)
+                        Laid(part, null, null, img.height * k2, img.width * k2)
+                    }
+                }
+            }
+            val partGap = body * 0.25f * d
+            val cellH = FloatArray(placed.size) { k -> laid[k].sumOf { it.h.toDouble() }.toFloat() + partGap * (laid[k].size - 1).coerceAtLeast(0) + 2 * padY }
+            val rowH = FloatArray(nRows) { em * 0.6f + 2 * padY }
+            for ((k, p) in placed.withIndex()) if (p.rs == 1) rowH[p.row] = maxOf(rowH[p.row], cellH[k])
+            for ((k, p) in placed.withIndex()) if (p.rs > 1) {
+                val has = (p.row until p.row + p.rs).sumOf { rowH[it].toDouble() }.toFloat()
+                if (cellH[k] > has) rowH[p.row + p.rs - 1] += cellH[k] - has
+            }
+            // rows that a cell runs down through stay together on a page; the head's rows are one such group
+            val groupEnd = IntArray(nRows) { it }
+            for (p in placed) if (p.rs > 1) groupEnd[p.row] = maxOf(groupEnd[p.row], p.row + p.rs - 1)
+            val heads = t.rows.indexOfFirst { !it.header }.let { if (it < 0) 0 else it }
+            if (heads > 0) groupEnd[0] = maxOf(groupEnd[0], heads - 1)
+            val headH = (0 until heads).sumOf { rowH[it].toDouble() }.toFloat()
+            val pageH = spec.bottom - spec.marginTop
+            val repeatHead = heads in 1 until nRows && headH <= pageH * 0.3f
+
+            var box: TableBox? = null
+            var lines = ArrayList<Float>()
+            fun line(yy: Float, strong: Float) { lines += base; lines += base + full; lines += yy; lines += strong }
+            fun open() {
+                if (cur.isNotEmpty()) y += gap * 1.2f
+                box = TableBox(spec.marginX, y, minOf(full, avail), full, t.rtl); lines = ArrayList()
+                line(y, 1f)
+            }
+            fun close() {
+                val b = box ?: return
+                b.h = y - b.y
+                line(y, 1f)
+                cur += GridPiece(t.first, b.y, b, lines.toFloatArray())
+                box = null
+            }
+            fun put(r0: Int, r1: Int, again: Boolean) {
+                val b = box!!
+                var top = y
+                val tops = FloatArray(nRows)
+                for (r in r0..r1) { tops[r] = top; top += rowH[r] }
+                for ((k, p) in placed.withIndex()) if (p.row in r0..r1) {
+                    var yy = tops[p.row] + padY
+                    val left = leftOf(p)
+                    for (l in laid[k]) {
+                        if (l.layout != null) cur += TextPiece(l.part.block, yy, left + padX + (if (l.layout.layoutInput.text.isNotEmpty() && l.layout.getParagraphDirection(0) == androidx.compose.ui.text.style.ResolvedTextDirection.Rtl) 0f else l.part.indent), l.layout, 0, l.layout.lineCount, chapter.starts[l.part.block] + l.part.start, l.marker, l.part.para!!, b, left, left + widthOf(p), again)
+                        else cur += PicturePiece(l.part.block, yy, left + padX, l.w, l.h, l.part.image!!, l.part.src, b)
+                        yy += l.h + partGap
+                    }
+                }
+                // a line under each row that no cell runs down through; under the head a strong one
+                for (row in r0..r1) if (row < nRows - 1 && placed.none { it.row <= row && it.row + it.rs - 1 > row }) line(tops[row] + rowH[row], if (row == heads - 1) 1f else 0.35f)
+                y = top
+            }
+            fun firstOffset(r0: Int, r1: Int): Int? = placed.filter { it.row in r0..r1 }.flatMap { it.cell.parts }.minOfOrNull { chapter.starts[it.block] + it.start }
+
+            var r = 0
+            var lastOffset = chapter.starts[t.first]
+            while (r < nRows) {
+                var end = groupEnd[r]
+                var q = r
+                while (q <= end) { end = maxOf(end, groupEnd[q]); q++ }
+                val h = (r..end).sumOf { rowH[it].toDouble() }.toFloat()
+                val from = firstOffset(r, end) ?: lastOffset
+                lastOffset = from
+                val needsHead = repeatHead && r >= heads
+                val b0 = box
+                if (b0 == null || y + h > spec.bottom) {
+                    // the table's start, its going on over a page, or after rows that were set as plain paragraphs
+                    val headAgain = needsHead && (b0 != null || r > heads)
+                    val need = h + if (headAgain) headH else 0f
+                    close()
+                    if (need > pageH) {
+                        // rows taller than a whole page cannot stand side by side: their words are set as paragraphs, one cell under another
+                        for (i in placed.filter { it.row in r..end }.flatMap { it.cell.parts }.map { it.block }.distinct().sorted()) (chapter.blocks[i] as? Para)?.let { para(i, it) }
+                        r = end + 1; continue
+                    }
+                    if (cur.isNotEmpty() && (b0 != null || y + gap * 1.2f + need > spec.bottom)) newPage(from)
+                    open()
+                    if (headAgain) put(0, heads - 1, true)
+                }
+                put(r, end, false)
+                r = end + 1
+            }
+            close()
+        }
+
+        val tableAt = chapter.tables.associateBy { it.first }
+        var skipTo = -1
+        for ((i, block) in chapter.blocks.withIndex()) {
+            if (i <= skipTo) continue
+            val blockStart = chapter.starts[i]
+            val t = tableAt[i]
+            if (t != null) { table(t); skipTo = t.last; continue }
+            when (block) {
+                is Para -> para(i, block)
                 is Picture -> {
                     val img = images(block.src) ?: continue
                     val maxW = spec.textWidth.toFloat()

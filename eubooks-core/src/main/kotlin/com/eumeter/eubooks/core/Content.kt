@@ -16,6 +16,8 @@ class Chapter(
     val blocks: List<Block>,
     /** Element ids → offset in [text]: where a link "chapter.xhtml#note3" lands. */
     val ids: Map<String, Int>,
+    /** The tables among [blocks], in order: which blocks, and which part of each, stand in which cell. */
+    val tables: List<TableShape> = emptyList(),
 ) {
     val text: String
     /** Where each block starts in [text]. */
@@ -85,6 +87,27 @@ data class Picture(val src: String, val alt: String = "") : Block {
 data object Rule : Block {
     override val text: String get() = ""
 }
+
+/**
+ * A TABLE, AS A SHAPE OVER THE CHAPTER'S BLOCKS. The words of a table stay ordinary paragraphs of the chapter (a row of
+ * plain cells is one paragraph, its cells apart by three spaces; a cell holding paragraphs of its own gives a block for
+ * each), so the chapter's text, and with it every highlight's place and what the Kindle placer searches, is the same
+ * whether a table is drawn as one or not. The shape only says which part of which block stands in which cell.
+ */
+class TableShape(
+    /** The first and the last block of [Chapter.blocks] that the table covers; every block between is in some cell. */
+    val first: Int, val last: Int,
+    val rows: List<TableRow>,
+    /** Written from the right: the first column stands at the right. */
+    val rtl: Boolean = false,
+)
+
+class TableRow(val cells: List<TableCell>, /** A row of the table's head: kept at the top of each page the table runs over. */ val header: Boolean = false)
+
+class TableCell(val parts: List<CellPart>, val colSpan: Int = 1, val rowSpan: Int = 1, val header: Boolean = false)
+
+/** Some of a block's text ([start] until [end], within the block's own text) standing in a cell; a picture is its whole block. */
+data class CellPart(val block: Int, val start: Int, val end: Int)
 
 data class TocEntry(val title: String, val chapter: Int, val offset: Int, val depth: Int)
 

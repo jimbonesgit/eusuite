@@ -31,6 +31,10 @@
      "text": "A curl that follows your finger, a slide, a fade, a plain change, or one long scroll. The first and the last page are hard stops: nothing turns past them."
     },
     {
+     "title": "Tables as tables",
+     "text": "Columns side by side, the head row kept at the top of each page a long table runs over. One wider than the page moves sideways in its own box."
+    },
+    {
      "title": "Highlight and note",
      "text": "Choose words on purpose: drag over them with a mouse, or hold a word with a finger. Then Highlight, Note, Copy, Look up or Search. A single click or tap never makes a highlight. Every highlight can be recoloured or removed, with Undo."
     },
@@ -194,7 +198,7 @@
   "Kindle limits how much of a book can be exported, so some long highlights may arrive cut short.",
   "The helper for all your Kindle books at once has never been run on Amazon's real page, only on a made-up one. If Amazon's page differs, it says so and shows what it saw. A phone's browser cannot run it surely: use a computer.",
   "The typefaces inside a book are not used; a book set as text is one page wide, not two side by side.",
-  "A table in a book is set as its cells one under the other, not as a grid. On the computer words are not hyphenated at a line's end.",
+  "On the computer words are not hyphenated at a line's end yet. A table's row that is taller than a whole page is set as paragraphs, one cell under the other.",
   "Words chosen can reach over a page's end (hold the drag at the foot of the page, or Shift and Page Down), but not over a chapter's end.",
   "A series is known only where the book's own file names it; you cannot yet name one yourself. Use a collection for that.",
   "Look up needs a dictionary that is already on your device; eubooks has none of its own.",
@@ -268,7 +272,13 @@
     "Read as one long column on the computer: Page Down, Space and the arrows move it, and words can be chosen with the mouse.",
     "A press on a footnote's small number shows the note where you are, with the way to it.",
     "An author written in capitals, or with (Translator) after the name, is shown properly. Check details has All are right and no longer asks about capitals already put right.",
-    "About this book, opened from inside a book, returns to your page."
+    "About this book, opened from inside a book, returns to your page.",
+    "A table in a book is a table: columns side by side, each cell's words wrapping in its column, the head row again at the top of each page a long table runs over.",
+    "A table wider than the page moves sideways under your finger and never turns the page. Words in a cell are chosen and highlighted as anywhere.",
+    "Read as one long column, the place kept is the line at the top, not the stretch it is in: the book opens again, and is laid out again at another size, at that line.",
+    "A book read from the right: its contents, the bar's line through the book, the small words at the top of the page and a list's marks are on the right sides. A table written from the right starts at the right.",
+    "A PDF read as its pages: the phone's volume keys turn its pages, and a highlight that has no place in it (from Kindle) can be given one with Find its place.",
+    "Saving a view under a name: the name's field takes your typing at once."
    ]
   },
   {
