@@ -7308,6 +7308,36 @@ by spreadsheets; the health and breach lists are not exported.
   one the vault named, this is no longer the hole, but passing `e.place` there would close the last gap
   between looking and saving.
 
+**By mutation** (a second copy with each fix taken out, the same tests run): an id's first collection by order shown
+again, a save landing wherever the id is, an import taking a collection's id, the moved line without its
+collection and a next version carrying the word on, a file that opens nowhere copied like any other, no
+ceilings on a file, a list or a piece, every line against every other, a shared file never judged, a host
+that is no name without a site, a cell written as it stands, a sealed file's key without its name, the
+recovery program silent about an id in two places, a try judged whether or not its count landed: in
+eusafe-core 18 of 483 fail, 16 of `SixthReaderTest`'s 17 and the two older tests that now hold the rule for
+someone never added (`ShareTest`, `RecoverToolTest`), and nothing else; the seventeenth,
+`aCollectionsEntryUnderAVaultIdIsRefusedAndSaid`, holds a sentence whose saying was not taken out. In
+eusafe-desktop the two tests that hold the count fail (`PhoneFlowTest.withTheStorageFullATryIsNotJudgedAndThatIsSaid`, `DoorTest.aWrapThatCannotBeMadeAgainNowStillOpensAndIsMadeAgainLater`) and nothing else of the 52 in their classes. With the gate as it was before this round, `test-apk-permissions.sh` fails 39 of
+its 84. Not taken out: the phone's three saves from a filling sheet and the editor's (held by a reading of
+the source in `aSaveLandsWhereItsEntryWasOpenedOrNowhere`, not by pressing them), `moveToVault`'s check, the
+recovery program's hidden typing (read in the source: a test has no terminal), the reordering that judges
+another vault's file first.
+
+*Proved in a clean copy of the commit:* a fresh copy of commit 38df8bf7 (this section but for these last two
+paragraphs), nothing built in it before: `:eusafe-core:test` 483 tests in 61 classes, `:eusafe:testDebugUnitTest`
+104 in 14, and the FULL `:eusafe-desktop:test`, 282 in 44 (5 of them pass themselves over by their own
+conditions), all without a failure; eusync-core's `VaultToPhoneTest` (it reads a vault through eusafe-core), 4;
+`test-apk-permissions.sh` 84 of 84; the `eusafe-fast.apk` built there judged by the three commands the install
+uses: "5 permissions, every one in its list", "6 parts other apps can reach, every one in its list, guarded as
+written, answering only what is written; 9 things it says of itself as a whole, each as written or safe; 1
+provider(s) that grant, as written", "not debuggable"; `store/build.py` "store good"; `check-family-look.py`
+"family look good". The computer's own round (commit 84d08678) landed on top of it afterwards and was proved by
+its writer; the two were not run together here.
+
+**Not done this round:** nothing was seen on an emulator or a device (no screen changed but for one hint on
+the CSV page and the sentences above); `install-phone.sh`'s own path was not run again with a stand-in (its
+three calls of the gate are unchanged, and were run by hand on the fresh file).
+
 ### 14.49 The computer, read a fifth time by somebody hostile: who pressed, who asks, what is kept and how old it is, 2026-12-25
 
 A fifth fresh reader of the committed desktop app (at 301b8976) found nothing high and nothing that comes out
