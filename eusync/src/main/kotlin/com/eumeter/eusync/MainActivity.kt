@@ -994,7 +994,8 @@ private fun EusyncApp(store: EusyncStore) {
                         runCatching {
                             androidx.documentfile.provider.DocumentFile
                                 .fromTreeUri(context, u)
-                                ?.findFile(".eumeter-writer") != null
+                                // (under the name the phone's storage gave it, too: eu-common WriterMarker)
+                                ?.listFiles()?.any { com.eumeter.common.WriterMarker.isMarker(it.name) } == true
                         }.getOrDefault(false)
                     }
             }

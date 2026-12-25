@@ -194,6 +194,25 @@ class BackupUseCase @Inject constructor(
         return map[name]
     }
 
+    private fun settleWriterMarker(cr: android.content.ContentResolver, root: DocumentFile, listing: Array<DocumentFile>, id: String) {
+        val marker = com.eumeter.common.WriterMarker
+        runCatching {
+            val by = LinkedHashMap<String, DocumentFile>()
+            fun note(f: DocumentFile) { val n = f.name; if (marker.isMarker(n) && !f.isDirectory) by.putIfAbsent(n!!, f) }
+            listing.forEach(::note)
+            marker.settle(by.keys.toList(), id, object : com.eumeter.common.WriterMarker.Folder {
+                override fun read(name: String): String? = by[name]?.let { f ->
+                    runCatching { cr.openInputStream(f.uri)?.use { i -> String(ByteArray(200).let { b -> b.copyOf(i.read(b).coerceAtLeast(0)) }, Charsets.UTF_8) } }.getOrNull()
+                }
+                override fun remove(name: String) { if (runCatching { by[name]?.delete() }.getOrNull() == true) diag("MARKER spare '$name' removed: it held only an install's id") }
+                override fun create(name: String, text: String) {
+                    // (said to be no text, the phone's storage leaves the name as it is)
+                    root.createFile("application/octet-stream", name)?.let { cr.openOutputStream(it.uri, "wt")?.use { out -> out.write(text.toByteArray()) } }
+                }
+            }) { freshLookup(root, marker.NAME); freshListings[root.uri.toString()]?.values?.forEach(::note); by.keys.toList() }
+        }
+    }
+
     /** Per-run memoized name→files view of a prefetched listing. DocumentFile
      *  queries the provider on EVERY .name call, so name scans must happen
      *  once per listing per run — never once per file written (that was O(n²)
@@ -2787,36 +2806,12 @@ class BackupUseCase @Inject constructor(
         // mint them) are healed EAGERLY for every known folder — not lazily
         // when a section happens to touch one — so a duplicated tree converges
         // back to one copy on the very next run, whatever triggered it.
-        // ── Second-writer detection ───────────────────────────────────────
-        // ".eumeter-writer" carries this install's UUID. Another UUID in it
-        // means a different install (second device / work profile / reinstall)
-        // also writes here — the leading multi-writer duplicate source. We
-        // warn loudly and take the marker over; content is a bare UUID so a
-        // single-writer folder never churns.
+        // ── The marker that says this folder is a record ──────────────────
+        // One `.eumeter-writer`, under whichever name the storage gave it; the
+        // spares that every full backup used to add are cleared (WriterMarker,
+        // also why nothing is concluded from another install's id in it).
         val writerInstallId = settings.getOrCreateInstallId()
-        run {
-            val installId = writerInstallId
-            val marker = rootFilesNow.firstOrNull { it.name == ".eumeter-writer" && !it.isDirectory }
-            val foreign = marker?.let { m ->
-                runCatching {
-                    cr.openInputStream(m.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }?.trim()
-                }.getOrNull()
-            }?.takeIf { it.isNotBlank() && it != installId }
-            if (foreign != null) {
-                diag("SECOND-WRITER detected: marker holds install '$foreign', we are '$installId' — two installs share this folder")
-                skippedSections += "WARNING: another eumeter install also backs up to this folder (duplicate risk)"
-            }
-            if (marker == null || foreign != null) {
-                runCatching {
-                    // Same discipline as every other create: a marker missing
-                    // from one listing gets a second look before we mint one.
-                    val m = marker
-                        ?: freshLookup(root, ".eumeter-writer")
-                        ?: root.createFile("text/plain", ".eumeter-writer")
-                    m?.let { cr.openOutputStream(it.uri, "wt")?.use { out -> out.write(installId.toByteArray()) } }
-                }
-            }
-        }
+        settleWriterMarker(cr, root, rootFilesNow, writerInstallId)
 
         var healedDuplicates = 0
         for (dirName in listOf("quick-notes", "standing-notes", "cabinets", "home", "audio", "exports", "rooms", "journal")) {
