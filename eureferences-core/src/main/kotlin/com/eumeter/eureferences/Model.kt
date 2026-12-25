@@ -76,7 +76,7 @@ data class Work(
             else -> authors[0].family + " et al."
         }
         val t = if (title.length > 70) title.take(67) + "…" else title
-        return who + " " + (year?.toString() ?: "n.d.") + yearSuffix + (if (t.isEmpty()) "" else " — $t")
+        return who + " " + (year?.toString() ?: "n.d.") + yearSuffix + (if (t.isEmpty()) "" else ": $t")
     }
 }
 

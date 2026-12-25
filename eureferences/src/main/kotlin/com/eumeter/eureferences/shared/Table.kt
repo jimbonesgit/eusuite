@@ -97,6 +97,9 @@ private val WIDTHS = mapOf(Col.AUTHOR to 170f, Col.YEAR to 58f, Col.WHERE to 190
 private val STIFF = setOf(Col.YEAR, Col.FILE, Col.NOTES, Col.ADDED, Col.MODIFIED)
 /** The least the title is ever given, in dp, and how far the other columns narrow before one of them leaves instead. */
 private const val TITLE_FLOOR = 160f
+/** The most the title is given before the columns of words beside it widen with it, and the most it is ever given: past that the room stays empty at the right. */
+private const val TITLE_MOST = 720f
+private const val TITLE_CAP = 1080f
 private const val SQUEEZE = 0.7f
 
 /** What a cell says, as one line. */
@@ -178,7 +181,10 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
         }
         return when {
             to >= 0 -> { if (e.isShiftPressed) range(to) else pick(to); true }
-            e.key == Key.Enter || e.key == Key.NumPadEnter -> { rows.getOrNull(on)?.let { store.openMain(it) }; on >= 0 }
+            // Enter is the work's file, in the reader here (as a double click and the button on the work are)
+            e.key == Key.Enter || e.key == Key.NumPadEnter -> { rows.getOrNull(on)?.let { store.openMain(it) { p -> opens(p) } }; on >= 0 }
+            // the menu key, or Shift+F10: what the right button opens, at the row the keys stand on
+            menuKey(e) -> { if (here in rows.indices) { see(here); val y = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == here }?.let { it.offset + it.size / 2f } ?: 0f; menu = here to Offset(60f, y) }; here in rows.indices }
             e.key == Key.Delete -> { val ids = if (selection.active) selection.keys else meant(on); if (ids.isNotEmpty()) asks(Ask.Delete(ids)); ids.isNotEmpty() }
             e.isCtrlPressed && e.key == Key.A -> { selection.selectAll(rows.map { it.id }); true }
             e.isCtrlPressed && e.key == Key.C -> { val ids = if (selection.active) selection.keys else meant(on); if (ids.isNotEmpty()) store.copyCitation(rows.filter { it.id in ids }.map { it.work }); ids.isNotEmpty() }
@@ -218,7 +224,17 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
     }
     val give = run { var g = 1f; if (Col.TITLE in columns) { val want = maxOf(200f, room * 0.42f); while (g > SQUEEZE + 0.001f && left(columns, g) < want) g -= 0.05f }; g.coerceAtLeast(SQUEEZE) }
     // (with the creator and the title alone and still no room, the creator gives the title its floor)
-    val drawn = columns.associateWith { x -> if (x == Col.AUTHOR && Col.TITLE in columns && left(columns, give) < TITLE_FLOOR) (at(x, give) - (TITLE_FLOOR - left(columns, give))).coerceAtLeast(headMin[x] ?: 0f) else at(x, give) }
+    val base = columns.filter { it != Col.TITLE }.associateWith { x -> if (x == Col.AUTHOR && Col.TITLE in columns && left(columns, give) < TITLE_FLOOR) (at(x, give) - (TITLE_FLOOR - left(columns, give))).coerceAtLeast(headMin[x] ?: 0f) else at(x, give) }
+    // In a very wide window the title does not take all the room there is (a walk of 2026-12-25: at 3200 across it was 2,300 wide, the eye
+    // crossing all of it to reach the year). Past TITLE_MOST the columns that hold words widen with it, to twice their width at the most; the
+    // title then goes on to TITLE_CAP; and what is left stays empty at the right. The title has a width in [drawn] only then: else it takes the rest.
+    val spare = if (Col.TITLE in columns) left(columns, give) - TITLE_MOST else 0f
+    val drawn: Map<Col, Float> = if (spare <= 0f) base else { val soft = columns.filter { it != Col.TITLE && !keeps(it) }; val sum = soft.sumOf { (base[it] ?: 0f).toDouble() }.toFloat(); val grow = minOf(spare, sum)
+        base.mapValues { (x, w) -> if (x in soft && sum > 0f) w + grow * w / sum else w } + (Col.TITLE to minOf(TITLE_MOST + spare - grow, TITLE_CAP)) }
+    // what is ticked and has no room now is said beside the columns' button, and in their list
+    val hidden = chosen.filter { it !in columns }
+    androidx.compose.runtime.SideEffect { if (store.hiddenCols != hidden) store.hiddenCols = hidden }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { store.hiddenCols = emptyList() } }
     // (read as a state by the rows, so a row drawn before the table narrowed never keeps the old widths)
     val drawnNow = rememberUpdatedState(drawn); val sortNow = rememberUpdatedState(sort.key)
     // where each heading stands across the table: a heading dragged onto another takes its place, and a cell knows how wide it is
@@ -237,7 +253,7 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
         LayoutRow(Modifier.fillMaxWidth().height(28.dp).padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             val titleAt = columns.indexOf(Col.TITLE)
             for ((n, x) in columns.withIndex()) {
-                val m = (if (x == Col.TITLE) Modifier.weight(1f) else Modifier.width((drawn[x] ?: 60f).dp))
+                val m = (if (x == Col.TITLE && drawn[x] == null) Modifier.weight(1f) else Modifier.width((drawn[x] ?: 60f).dp))
                     .onGloballyPositioned { val p = it.positionInRoot().x; heads[x] = p to p + it.size.width }
                     .background(if (moving != null && moving != x && under(movingAt) == x) c.primary.copy(alpha = 0.28f) else Color.Transparent)
                     // held and dragged sideways, a heading goes where it is let go: before the column it is dropped on the left half of, after it on the right half
@@ -255,6 +271,7 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
                 }
                 if (x != Col.TITLE && (n < titleAt || titleAt < 0)) Edge(store, x, widths, 1f)
             }
+            if (drawn[Col.TITLE] != null) Spacer(Modifier.weight(1f))
         }
         HorizontalDivider()
         Box(Modifier.fillMaxSize().testTag("works").onGloballyPositioned { corner = it.positionInRoot() }
@@ -286,7 +303,7 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
                     when {
                         e.keyboardModifiers.isCtrlPressed -> toggle(i)
                         e.keyboardModifiers.isShiftPressed -> range(i)
-                        twice -> { lastRow = -1; store.openMain(rows[i]) }
+                        twice -> { lastRow = -1; store.openMain(rows[i]) { p -> opens(p) } }
                         // one of several selected: they may be about to be dragged together, so the press alone changes nothing
                         rows[i].id in selection -> { if (waitForUpOrCancellation() != null) pick(i) }
                         else -> pick(i)
@@ -313,11 +330,12 @@ internal fun WorksTable(store: Store, shown: List<Row>, selection: EuSelection<S
                         // what is picked is plain to see: the open work and every selected one stand on the same clear ground
                         .background(if (landing?.onto == i) c.primary.copy(alpha = 0.28f) else if (on || (r.id == openId && !selection.active)) picked else Color.Transparent)
                         .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        for (x in columns) Box((if (x == Col.TITLE) Modifier.weight(1f) else Modifier.width((drawnNow.value[x] ?: 60f).dp + 7.dp)).padding(horizontal = 4.dp), contentAlignment = if (x == Col.FILE) Alignment.Center else Alignment.CenterStart) { when (x) {
+                        for (x in columns) Box((if (x == Col.TITLE) (drawnNow.value[x]?.let { Modifier.width(it.dp) } ?: Modifier.weight(1f)) else Modifier.width((drawnNow.value[x] ?: 60f).dp + 7.dp)).padding(horizontal = 4.dp), contentAlignment = if (x == Col.FILE) Alignment.Center else Alignment.CenterStart) { when (x) {
                             Col.TITLE -> LayoutRow(verticalAlignment = Alignment.CenterVertically) { TagDots(store, r); TableCell(cellText(r, x)) }
                             Col.FILE -> FileMark(store, r)
                             else -> TableCell(cellText(r, x), quiet = x != Col.AUTHOR && x != Col.YEAR)
                         } }
+                        if (drawnNow.value[Col.TITLE] != null) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -340,7 +358,13 @@ private fun Edge(store: Store, x: Col, widths: MutableMap<Col, Float>, way: Floa
 }
 
 @Composable
-private fun TableCell(text: String, quiet: Boolean = false) = Text(text, style = MaterialTheme.typography.bodySmall, color = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+private fun TableCell(text: String, quiet: Boolean = false) = Text(text, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall.byContent(), color = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+
+/**
+ * Words that may be in a writing that runs from right to left (a Hebrew or Arabic title): laid out by what they are, so
+ * such a line starts at the right of its cell and is cut at its end, the left, where a line of Latin letters stays as it was.
+ */
+internal fun androidx.compose.ui.text.TextStyle.byContent(): androidx.compose.ui.text.TextStyle = copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content)
 
 /** A work's coloured tags as dots before its title. */
 @Composable
@@ -364,7 +388,9 @@ internal fun RowMenu(store: Store, shown: List<Row>, ids: Set<String>, r: Row?, 
         val works = shown.filter { it.id in ids }.map { it.work }; val here = (store.place as? Place.In)?.folder?.takeIf { store.arrangement.folder(it)?.find == null }
         val file = r?.takeIf { ids.size == 1 }?.let { store.mainFile(it) }
         if (file != null) {
-            m(if (file.pdf) "Open the PDF" else "Open the file") { store.openOwn(file) }
+            // as the button on the work, Enter and a double click: in the reader here where it can be read here, and outside as the second way
+            m(if (file.pdf) "Open the PDF" else "Open the file") { r?.let { store.openFile(it.id, file, open) } }
+            if (store.readsHere(file)) m("Open outside") { store.openOwn(file) }
             if (!store.side.phone && store.whyAway(file) == null) m("Show in its folder") { store.side.showInFolder(file.path) }
         }
         val web = r?.takeIf { ids.size == 1 }?.work?.let { w -> if (w.doi.isNotEmpty()) "https://doi.org/${w.doi}" else w.url }?.takeIf { it.startsWith("http://") || it.startsWith("https://") }

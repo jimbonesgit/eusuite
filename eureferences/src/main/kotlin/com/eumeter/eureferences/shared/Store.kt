@@ -151,6 +151,8 @@ class Row(val item: Shelf.Item, val about: About) {
     internal val titled: String by lazy { Names.fold(work.title) }
     internal val where: String by lazy { Names.fold(work.container.ifEmpty { work.publisher }) }
     val type: String get() = Json.text(item.csl["type"])
+    /** The kind of work as the list says it ("Journal article"), folded: what the Item type column is ordered by, not the key behind it. */
+    internal val kind: String by lazy { Names.fold(com.eumeter.eureferences.Fields.kind(type).label) }
 }
 
 /** What the list shows. */
@@ -372,6 +374,9 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         show { carryDevices = l; if (done) chips.say("${d.name} is off the list of devices.") }
     }
 
+    private var doublesDue = true
+
+    private var pairsDue = true
     private var last: Map<String, Row> = emptyMap(); private var lastVersions: Map<String, Version> = emptyMap(); private var lastApart: Set<String> = emptySet()
     private fun show(then: () -> Unit = {}) {
         val s = shelf ?: return
@@ -380,7 +385,12 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         val a = s.arrangement
         val now = s.all().map { i -> last[i.id]?.takeIf { it.item === i && it.about == a.of(i.id) } ?: Row(i, a.of(i.id)) }
         // a link made or split changes no row, and what is asked about changes with it
-        val fresh = now.size != last.size || now.any { last[it.id] !== it } || a.versions != lastVersions || a.apart != lastApart; last = now.associateBy { it.id }; lastVersions = a.versions; lastApart = a.apart
+        val fresh = now.size != last.size || now.any { last[it.id] !== it } || a.versions != lastVersions || a.apart != lastApart
+        // The doubles are found by the works themselves: where only what is said ABOUT works changed (filed into a folder, tagged, a note),
+        // they are not looked for again.
+        val sameWorks = now.size == last.size && now.all { last[it.id]?.item === it.item } && a.versions == lastVersions && a.apart == lastApart
+        if (!sameWorks) { doublesDue = true; pairsDue = true }      // (kept until they HAVE been looked for: a look that a later change overtook leaves it standing)
+        last = now.associateBy { it.id }; lastVersions = a.versions; lastApart = a.apart
         val b = s.bin(); val by = HashMap<String, Int>(); val used = HashMap<String, Int>()
         val goneNow = s.goneFromZotero().mapTo(HashSet()) { it.id }; val groupsNow = s.groupFolders(); val hereNow = s.zoteroHere()
         val inside = s.versions().associate { it.preprint.id to it.published.id }
@@ -399,11 +409,17 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
             work.execute {
                 if (now.any { last[it.id] !== it } || now.size != last.size) return@execute
                 // (and what the columns are ordered by, so the first press of a heading is as quick as the second)
-                now.forEach { it.placed.words; it.who; it.titled; it.where }
-                val row = now.associateBy { it.placed }; val d = Doubles.of(now.map { it.placed }).map { g -> g.map { row.getValue(it) }.sortedByDescending { it.item.csl.size } }
-                ui.execute { if (rows === now) doubles = d }
+                now.forEach { it.placed.words; it.who; it.titled; it.where; it.kind }
+                // (the same works as before: the groups stand, each row as it is now)
+                if (!doublesDue) { val by = now.associateBy { it.id }; ui.execute { doubles = doubles.map { g -> g.mapNotNull { by[it.id] } }.filter { it.size > 1 } } }
+                else { val row = now.associateBy { it.placed }; val d = Doubles.of(now.map { it.placed }).map { g -> g.map { row.getValue(it) }.sortedByDescending { it.item.csl.size } }
+                    // (set whatever was shown since: a later change of where works are filed gives each group its rows as they are then)
+                    doublesDue = false; ui.execute { doubles = d } }
                 // a preprint and the article it became: what the works themselves state is made one at once, said, and taken back by the chip;
                 // what only looks so is listed to be asked about, and nothing is done with it
+                // (the same works, the same links: what could be one work with what was looked for already)
+                if (!pairsDue) return@execute
+                pairsDue = false
                 val (made, c) = s.linkStated(now())
                 if (made.isNotEmpty()) { show { chips.offer(if (made.size == 1) "1 preprint is now kept inside its published version: the works themselves say so" else "${made.size} preprints are now kept inside their published versions: the works themselves say so") {
                     run("Putting back…") { x -> x.undo(c); for (m in made) x.notVersions(m.preprint.id, m.published.id); show() } } }; return@execute }
@@ -644,6 +660,10 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     internal fun kept(k: String): String = Json.text(kept[k])
     internal fun keep(k: String, v: String) { if (Json.text(kept[k]) != v) keepPref(k, v) }
     internal fun stamp() = now()
+    /** Where a dialog that asks for a file starts: the folder the last one was picked in or saved to, while it is still there; the home folder before any. */
+    fun dialogStart(): File = kept(LAST_FOLDER).takeIf { it.isNotEmpty() }?.let(::File)?.takeIf { it.isDirectory } ?: home()
+    /** [f] was picked or saved to: its folder is where the next dialog starts. */
+    fun dialogUsed(f: File?) { f?.absoluteFile?.parentFile?.let { keep(LAST_FOLDER, it.path) } }
 
     // ── checking against a public record (a computer only; nothing leaves before the person presses Ask) ──
 
@@ -709,7 +729,9 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         show { brought = b; if (here) { val w = b.words().removeSuffix("."); if (b.change != null) chips.offer(w, "Take it back") { unbring() } else chips.say(w) } }
     }
     /** Takes the last bringing in back, whole. */
-    fun unbring() { val c = brought?.change ?: return; brought = null; run("Taking it back…") { s -> s.undo(c); show { chips.say("Taken back. The library is as it was.") } } }
+    fun unbring() { val c = brought?.change ?: return; brought = null; run("Taking it back…") { s -> val back = s.undo(c); show { chips.offer("Taken back. The library is as it was.", "Bring it back") { run("Bringing it back…") { it.undo(back); show() } } } } }
+    /** The keyboard's Undo (Ctrl+Z): the last thing done that has a way back is taken back, whether its chip is still shown or not. */
+    fun undoLast(): Boolean = busy == null && chips.takeLast()
 
     fun fromZotero() { brought = null; run("Reading your Zotero library…") { s -> take(s, ZoteroLibrary.gather(zotero) { n -> ui.execute { if (busy != null) busy = "Reading your Zotero library… $n" } }) } }
 
@@ -720,13 +742,16 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
             var why: String? = null
             val all = files.map { f ->
                 if (f.length() > 200L * 1024 * 1024) throw java.io.IOException("${f.name} is too large to be a library")
-                val text = f.readText()
+                // (a file is text in whatever it was written in: UTF-8, else as Windows wrote it and said; what is no text at all is said, and nothing is changed)
+                val read = try { com.eumeter.eureferences.FileText.read(f) } catch (e: com.eumeter.eureferences.FileText.NotText) { if (files.size > 1) throw e; why = e.message + " Nothing was changed."; return@map Gathered(emptyList(), emptyList()) }
+                val text = read.text
                 // (rubbish, a file cut off, a JSON that is no library: what it is said to be, and where the reading stopped)
                 val g = try { Shelf.gathered(f.name, text, side.beside(f)) } catch (e: Json.Bad) { if (files.size > 1) throw e; why = "“${f.name}” does not read as JSON (${e.message}). Nothing was changed."; Gathered(emptyList(), emptyList()) }
                 if (g.works.isEmpty() && g.loose.isEmpty() && why == null) why = Shelf.whyNothing(f.name, text)
-                g
+                // (with several files, each thing said names its file)
+                val said = listOfNotNull(read.said); if (files.size == 1) g.with(said) else Gathered(g.works, g.folders, g.whole, (g.left + said).map { if (it.startsWith("“")) it else "${f.name}: $it" }, g.colours, g.loose, g.looseWhole, g.versions, g.apart, g.covers, g.unread)
             }
-            take(s, why = why.takeIf { all.all { it.works.isEmpty() } }, from = all.singleOrNull() ?: Gathered(all.flatMap { it.works }, all.flatMap { it.folders }.distinctBy { it.key }, left = all.flatMap { it.left }, colours = all.fold(emptyMap()) { m, g -> m + g.colours }), here = here)
+            take(s, why = why.takeIf { all.all { it.works.isEmpty() } }, from = all.singleOrNull() ?: Gathered(all.flatMap { it.works }, all.flatMap { it.folders }.distinctBy { it.key }, left = all.flatMap { it.left }, colours = all.fold(emptyMap()) { m, g -> m + g.colours }, loose = all.flatMap { it.loose }, unread = all.sumOf { it.unread }), here = here)
         }
     }
 
@@ -748,7 +773,9 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         val here = (place as? Place.In)?.folder?.takeIf { f -> id == null && arrangement.folder(f).let { it != null && it.find == null } }
         // (a work that was here and is changed: the change can be taken back, as everything else that is done to the library)
         run("Keeping it…") { s -> val i = s.keepCsl(id, csl, now(), About(folders = listOfNotNull(here))); val c = s.keptChange
-            show { done(i.id); if (id != null && c != null && !c.nothing) chips.offer("Changes kept") { run("Putting back…") { it.undo(c); show() } } } }
+            show { done(i.id); if (id != null && c != null && !c.nothing) chips.offer("Changes kept") { run("Putting back…") { it.undo(c); show() } }
+                // (a new one typed while a folder is open is filed there: said, with the way out of the folder, since nothing on the form says so)
+                if (id == null && here != null) arrangement.folder(here)?.let { f -> chips.offer("Added, and filed in “${f.name}”, the folder that is open", "Not in this folder") { unfile(setOf(i.id), here) } } } }
     }
 
     /**
@@ -860,10 +887,15 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** What changes the arrangement alone is shown at once and written after. */
     private fun arrange(said: String?, change: (Arrangement) -> Arrangement) = act("Keeping it…", said) { it.arrange(change) }
     fun newFolder(name: String, parent: String, find: Find? = null, works: Set<String> = emptySet(), then: (String) -> Unit = {}) = run("Keeping it…") { s ->
-        val (f, _) = s.newFolder(name, parent, find); if (works.isNotEmpty()) s.arrange { a -> a.each(works) { it.copy(folders = it.folders + f.id) } }
-        // (a folder made inside one that is closed in the side list: the one it is in opens, so it is seen)
-        show { reveal(f.id); then(f.id) }
+        val (f, c) = s.newFolder(name, parent, find); if (works.isNotEmpty()) s.arrange { a -> a.each(works) { it.copy(folders = it.folders + f.id) } }
+        // (it is where the person now is: opened to, picked and in view in the side list, with the way back beside the word that says so.
+        // Made for works out of the Folders dialog, the person stays with those works, and the folder is only opened to.)
+        show { if (works.isEmpty()) { showFolder(f.id); chips.offer(if (find != null) "Saved search “${f.name}” made" else "Folder “${f.name}” made") { run("Putting back…") { it.undo(c); show { if ((place as? Place.In)?.folder == f.id) place = Place.All } } } } else reveal(f.id); then(f.id) }
     }
+    /** What to say of a name that a folder beside it has already (in [parent], but for [except]); null when none has. Two of one name are allowed: said, not refused. */
+    fun sameName(name: String, parent: String, except: String?): String? { val n = Names.fold(name.trim()); if (n.isEmpty()) return null
+        val twin = arrangement.inside(parent).firstOrNull { it.id != except && Names.fold(it.name) == n } ?: return null
+        return "There is ${if (twin.find != null) "a saved search" else "a folder"} called “${twin.name}” ${if (parent.isEmpty()) "at the top" else "in “${arrangement.folder(parent)?.name}”"} already. Two of one name are allowed, and hard to tell apart." }
     fun rename(folder: String, name: String) = arrange("Folder renamed") { a -> a.copy(folders = a.folders.map { if (it.id == folder) it.copy(name = name.trim()) else it }) }
     fun refind(folder: String, name: String, find: Find) = arrange("Search changed") { a -> a.copy(folders = a.folders.map { if (it.id == folder) it.copy(name = name.trim(), find = find) else it }) }
     fun moveFolder(folder: String, parent: String, before: String? = null) = arrange("“${arrangement.folder(folder)?.name}” moved") { it.move(folder, parent, before) }
@@ -886,7 +918,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** Several tags become one, everywhere. */
     fun mergeTags(from: Set<String>, into: String) { val t = into.trim(); val gone = from - t; if (t.isNotEmpty() && gone.isNotEmpty()) { tags = if (tags.any { it in gone }) tags - gone + t else tags; arrange(if (gone.size == 1) "“${gone.first()}” is part of “$t” now" else "${gone.size} tags are part of “$t” now") { it.merged(gone, t) } } }
     /** How many of the works [p] shows, with the tags already chosen, have each tag: what choosing one more would leave. */
-    fun tagsIn(p: Place): Map<String, Int> { val out = HashMap<String, Int>(); for (r in held(p)) if (tags.all(r.about::tagged)) for (t in r.about.tags) if (autoTags || !t.zotero || t.name in tags) out[t.name] = (out[t.name] ?: 0) + 1; return out }
+    fun tagsIn(p: Place): Map<String, Int> = tagsMemo.of(listOf(rows, arrangement, doubles, below, tags, autoTags, p, gone, folded)) { tagsInNow(p) }
+    private fun tagsInNow(p: Place): Map<String, Int> { val out = HashMap<String, Int>(); for (r in held(p)) if (tags.all(r.about::tagged)) for (t in r.about.tags) if (autoTags || !t.zotero || t.name in tags) out[t.name] = (out[t.name] ?: 0) + 1; return out }
     /** Tags that came from Zotero and nobody typed here are among the tags at the side. */
     var autoTags by mutableStateOf(Json.text(kept["auto-tags"]) != "false"); private set
     fun showAutoTags(on: Boolean) { autoTags = on; keepPref("auto-tags", on.toString()) }
@@ -912,7 +945,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     fun unlink(id: String, path: String) = arrange("No longer linked; the file itself stays where it is") { a -> val x = a.of(id); a.with(id, x.copy(files = x.files.filter { it.path != path })) }
     fun relate(id: String, others: Set<String>) = arrange("Marked as related") { a -> a.each(others - id) { it.copy(related = (it.related + id).distinct()) }.let { b -> b.with(id, b.of(id).let { it.copy(related = (it.related + (others - id)).distinct()) }) } }
     /** Each of [ids] related to every other of them, as one act with one way back. */
-    fun relateAll(ids: Collection<String>) = arrange("${ids.size} works marked as related") { a -> ids.fold(a) { b, id -> b.with(id, b.of(id).let { it.copy(related = (it.related + (ids - id)).distinct()) }) } }
+    fun relateAll(ids: Collection<String>) { if (ids.size > RELATE_MOST) chips.say("${ids.size} works are selected, and at most $RELATE_MOST can be marked as related to one another at once. Nothing was changed.") else relateSome(ids) }
+    private fun relateSome(ids: Collection<String>) = arrange("${ids.size} works marked as related") { a -> ids.fold(a) { b, id -> b.with(id, b.of(id).let { it.copy(related = (it.related + (ids - id)).distinct()) }) } }
     fun unrelate(id: String, other: String) = arrange("No longer related") { a -> a.each(listOf(other)) { it.copy(related = it.related - id) }.let { b -> b.with(id, b.of(id).let { it.copy(related = it.related - other) }) } }
 
     /** The works [p] holds, newest first, before any search. */
@@ -951,7 +985,10 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
      * Goes to a folder from somewhere that is not the tree (a work's folder chip): the folders it is in are opened, and the side list is
      * asked to bring it into view ([showing], taken by the list once), so the person sees where they now are and not only a name.
      */
-    fun showFolder(folder: String) { if (arrangement.folder(folder) == null) return; folderFind = ""; reveal(folder); showing = folder; place = Place.In(folder) }
+    fun showFolder(folder: String) { if (arrangement.folder(folder) == null) return; folderFind = ""; reveal(folder); showing = folder; shownFrom = place; place = Place.In(folder); folderTurn++ }
+    /** Counts each going to a folder by [showFolder], and where the person was before it: a page that covers the list (a work on a phone) gives way to the folder, and Back is the work again. */
+    var folderTurn by mutableStateOf(0); private set
+    var shownFrom: Place = Place.All; private set
     var showing by mutableStateOf<String?>(null)
     /** Whether the list's search field has the keyboard: Escape then empties it before anything else is closed. */
     var inSearch = false
@@ -978,6 +1015,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         // the mark of a file came later than the columns people had chosen: it joins them once, and can be taken off like any other
         .let { l -> if (Col.FILE in l || Json.text(kept["columns-file"]).isNotEmpty()) l else l + Col.FILE }
     var columnsTurn by mutableStateOf(0); private set
+    /** Columns that are ticked and that the list has no room for at the width it has now (the table says so as it is laid out). */
+    var hiddenCols by mutableStateOf<List<Col>>(emptyList())
     fun takeColumns(p: Place, c: List<Col>) { val v = c.joinToString(" ") { it.name }; keepPref(if (apart(p)) "columns." + p.slot else "columns", v); keepPref("columns-file", "1"); columnsTurn++ }
     /** What works that stand level in the order are ordered by next ("then by"): a key and its way, or null for none. */
     var thenBy by mutableStateOf(Json.text(kept["then-by"]).split(' ').let { l -> SortBy.entries.firstOrNull { it.name == l.getOrNull(0) }?.let { it to (l.getOrNull(1) != "down") } }); private set
@@ -1014,13 +1053,25 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         SortBy.AUTHOR -> compareBy<Row> { it.who }
         SortBy.TITLE -> compareBy<Row> { it.titled }
         SortBy.WHERE -> compareBy<Row> { it.where }
-        SortBy.TYPE -> compareBy<Row> { it.type }
+        SortBy.TYPE -> compareBy<Row> { it.kind }
         SortBy.MODIFIED -> compareBy<Row> { it.modified }
         SortBy.PUBLISHER -> compareBy<Row> { Names.fold(it.work.publisher) }
         SortBy.DOI -> compareBy<Row> { it.work.doi.lowercase() }
         SortBy.NOTES -> compareBy<Row> { it.about.notes.size }
     }
-    fun shown(query: String, sort: SortBy, ascending: Boolean, from: Place = Place.All): List<Row> {
+    /**
+     * The last answer to a question that costs a pass over every work, kept for as long as what it was made from is the same:
+     * a page that is left and come back to (Bring in, Settings, a work on a phone) asks the same again, and at thousands of
+     * works the list, its order and the tags at the side were each worked out anew on the way back.
+     */
+    private class Memo<T> { private var key: List<Any?> = emptyList(); private var value: T? = null; private var has = false
+        @Suppress("UNCHECKED_CAST") fun of(k: List<Any?>, make: () -> T): T {
+            if (has && k.size == key.size && k.indices.all { val a = k[it]; val b = key[it]; a === b || ((a is String || a is Number || a is Boolean || a is Enum<*> || a is Place || a is Pair<*, *> || a is Set<*>) && a == b) }) return value as T
+            return make().also { value = it; key = k; has = true } } }
+    private val shownMemo = Memo<List<Row>>(); private val tagsMemo = Memo<Map<String, Int>>()
+    fun shown(query: String, sort: SortBy, ascending: Boolean, from: Place = Place.All): List<Row> =
+        shownMemo.of(listOf(rows, arrangement, doubles, below, tags, from, query, sort, ascending, deep, deepHits, thenBy, gone, folded)) { shownNow(query, sort, ascending, from) }
+    private fun shownNow(query: String, sort: SortBy, ascending: Boolean, from: Place): List<Row> {
         val words = Placed.split(query); val held = heldAll(from)
         // a preprint kept inside its published version is found by its own words too (its DOI, its server), and shown as that version
         val some = asOne(if (words.isEmpty() && tags.isEmpty()) held else held.filter { r -> tags.all(r.about::tagged) && (r.placed.says(words) || (deep && words.isNotEmpty() && deepHits.first == query && r.id in deepHits.second)) })
@@ -1072,7 +1123,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
             val free = generateSequence(1) { it + 1 }.map { File(d.file.absoluteFile.parentFile, d.file.nameWithoutExtension + " " + suffix + (if (it == 1) "" else " $it") + ".docx") }.first { !it.exists() }
             ui.execute {
                 side.saveFile("Save the new document", free) { picked ->
-                    if (picked == null) return@saveFile
+                    // (backed out of where to save it: said, since the page would otherwise look as if nothing had been pressed)
+                    if (picked == null) { chips.say("Not saved: no place was chosen for the new document. Your document is as it was."); return@saveFile }
                     val to = if (picked.extension.lowercase() == "docx") picked else File(picked.path + ".docx")
                     when {
                         to.canonicalFile == d.file.canonicalFile -> problem = "That is the document itself. Choose another name: it is never written over."
@@ -1159,7 +1211,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** What the last reading changed, thing by thing: which folder, which work. */
     var zoteroDetails by mutableStateOf<List<String>>(emptyList()); private set
     /** [ids], no longer in Zotero, stay as the person's own works and are no longer listed as gone. */
-    fun keepMine(ids: Set<String>) = run("Keeping it…") { s -> s.keepAsMine(ids); show { chips.say(if (ids.size == 1) "Kept as your own work" else "${ids.size} kept as your own works") } }
+    fun keepMine(ids: Set<String>) = run("Keeping it…") { s -> val was = s.keptAsMine(); s.keepAsMine(ids); val now = s.keptAsMine() - was
+        show { val said = if (ids.size == 1) "Kept as your own work" else "${ids.size} kept as your own works"; if (now.isEmpty()) chips.say(said) else chips.offer(said) { run("Putting back…") { it.unkeepMine(now); show() } } } }
     /** Linked files that are not on this device, by path: looked at off the window's thread ([lookFiles]). */
     var away by mutableStateOf<Set<String>>(emptySet()); private set
     private val zoteroAside by lazy { side.worker("zotero") }
@@ -1273,8 +1326,16 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     }
     /** Opens [f] in the person's own program for it (never one of ours by force): a file, or a link's page. Says why when it cannot. */
     fun openOwn(f: Linked) { if (f.path.startsWith("http://") || f.path.startsWith("https://")) side.open(f.path) else { val why = whyAway(f); if (why != null) chips.say(why) else if (!side.openFile(f.path)) chips.say("This file is not where it was linked: ${f.path}") } }
-    /** A double click or Enter on a work: its main file in the person's own program; a work with no file says so and opens nothing else. */
-    fun openMain(r: Row) { val f = mainFile(r); if (f == null) chips.say("This work has no file. Drop a PDF on it to link one.") else openOwn(f) }
+    /** A double click or Enter on a work: its main file, by the one rule ([openFile]); a work with no file says so and opens nothing else. */
+    fun openMain(r: Row, page: (Page) -> Unit) { val f = mainFile(r); if (f == null) chips.say("This work has no file. Drop a PDF on it to link one.") else openFile(r.id, f, page) }
+    /** Whether [f] opens in the reader here: a PDF that is on this device, where this device draws them. */
+    fun readsHere(f: Linked): Boolean = reads(f) && !f.path.startsWith("http://") && !f.path.startsWith("https://") && whyAway(f) == null && pdfAt(f).let { it == PdfAt.Plain || it is PdfAt.Here }
+    /**
+     * THE ONE WAY A WORK'S FILE IS OPENED, whatever asked for it (the button on the work, Enter, a double click, the row's
+     * menu): in the reader here where it can be read here ([page] shows that page), else in the person's own program for
+     * it, or with the reason it cannot be. "Open outside" ([openOwn]) is the second way, and stands beside each.
+     */
+    fun openFile(id: String, f: Linked, page: (Page) -> Unit) { if (readsHere(f)) { read(id, f); page(Page.Read(id, f.path)) } else openOwn(f) }
 
     // last: everything above has its first value by then
     init {
@@ -1287,7 +1348,10 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     companion object {
         /** How many of the newest works “Recently added” shows. */
         const val RECENT = 100
+        /** How many works can be marked as related to one another at once (each to every other: it grows as the square). */
+        const val RELATE_MOST = 40
         fun home() = File(System.getProperty("user.home").orEmpty().ifEmpty { "/" })
+        internal const val LAST_FOLDER = "last-folder"
         /** A list as a word processor takes it in, with its lines set in when the style wants that. */
         fun html(l: List<Rich>, hanging: Boolean): String = l.joinToString("") { "<p${if (hanging) " style=\"padding-left:2em;text-indent:-2em\"" else ""}>${it.html()}</p>" }
     }

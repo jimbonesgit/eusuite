@@ -255,7 +255,8 @@ class SecondWalkTest {
             val n = st.arrangement.folders.size; menuOf("Empty shelf"); press("Delete…"); pump(); assertTrue(has("Delete the folder “Empty shelf”?")); snap("folder-delete")
             val del = words().last { it.first == "Delete" }.second.center; click(del.x / k, del.y / k); pump(); assertEquals(n - 1, st.arrangement.folders.size); undo(); pump(); assertEquals(n, st.arrangement.folders.size)
             // one work deleted and put back: it is where it was, and the list did not move
-            quiet(st); findRow(T); pump(); val id = st.rows.first { it.work.title == T }.id; key(KeyEvent.VK_DELETE); pump(); assertTrue(has("Delete this work?"))
+            // (a folder just made is where the person now is, since 2026-12-25: back to all the works)
+            quiet(st); wheel(120f, 300f, -80f); pump(); press("All works"); pump(); findRow(T); pump(); val id = st.rows.first { it.work.title == T }.id; key(KeyEvent.VK_DELETE); pump(); assertTrue(has("Delete this work?"))
             val d2 = words().last { it.first == "Delete" }.second.center; click(d2.x / k, d2.y / k); pump(); assertTrue(st.row(id) == null); undo(); pump()
             assertNotNull(st.row(id)); snap("deleted-and-back"); // (it was the last line; the list stands where it stood, so it is there or one push of the wheel below)
             assertTrue("it is in the list where it was: ${rowWords().map { it.first }.takeLast(4)}", rowWords().any { it.first == T } || run { wheel(600f, 500f, 3f); pump(); rowWords().any { it.first == T } })

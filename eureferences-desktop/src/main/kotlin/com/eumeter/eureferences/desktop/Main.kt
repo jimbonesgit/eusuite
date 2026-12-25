@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -37,6 +39,35 @@ import java.awt.datatransfer.Transferable
 import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+
+/**
+ * FOR MEASURING ONLY, and only when asked for by name (`-Deureferences.times=<file>`; the play script's walk): how long
+ * after each press of a mouse button, its release, or a key the window had drawn what that asked for and was free for
+ * the next picture. One line each in the file. While it is on the window draws every frame, so it is never on by itself.
+ */
+@Composable
+private fun PressTimes(to: File) {
+    val at = remember { java.util.concurrent.atomic.AtomicLong(0) }; val what = remember { arrayOf("") }
+    DisposableEffect(Unit) {
+        val l = java.awt.event.AWTEventListener { e ->
+            val w = when { e is java.awt.event.MouseEvent && e.id == java.awt.event.MouseEvent.MOUSE_PRESSED -> "pressed ${e.x},${e.y}"; e is java.awt.event.MouseEvent && e.id == java.awt.event.MouseEvent.MOUSE_RELEASED -> "released ${e.x},${e.y}"
+                e is java.awt.event.KeyEvent && e.id == java.awt.event.KeyEvent.KEY_PRESSED -> "key ${java.awt.event.KeyEvent.getKeyText(e.keyCode)}"; else -> null }
+            if (w != null) { what[0] = w; at.set(System.nanoTime()) }
+        }
+        java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(l, java.awt.AWTEvent.MOUSE_EVENT_MASK or java.awt.AWTEvent.KEY_EVENT_MASK)
+        onDispose { java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(l) }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        var frames = 0; var of = 0L
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { }
+            val t = at.get(); if (t == 0L) { frames = 0; continue }
+            if (t != of) { of = t; frames = 0 }
+            // the second picture begun after the press: the first one, which drew what was asked for, is done
+            if (++frames >= 2 && at.compareAndSet(t, 0L)) runCatching { to.appendText("%s: %.0f ms\n".format(what[0], (System.nanoTime() - t) / 1e6)) }
+        }
+    }
+}
 
 /** Back on the computer: the family's own (eu-look/desktop DeskBack: Escape, Alt+Left, the mouse's back button). */
 class DeskBack : com.eumeter.look.desk.DeskBack(), Backs {
@@ -60,8 +91,10 @@ private object DeskSide : Side {
     override val devicePlace: String = runCatching { File("/etc/hostname").readText().trim().take(40) }.getOrDefault("")
     override val deviceName: String get() = if (devicePlace.isEmpty()) "Computer" else "Computer ($devicePlace)"
     // the system's own dialogs block, so they are asked off the window's thread
-    override fun pickFiles(title: String, several: Boolean, done: (List<File>) -> Unit) = aside { val l = Native.pickFiles(title, several, Store.home()); onWindow.execute { done(l) } }
-    override fun saveFile(title: String, suggested: File, done: (File?) -> Unit) = aside { val f = Native.saveFile(title, suggested); onWindow.execute { done(f) } }
+    // (each starts in the folder the last file was picked in or saved to, not at the home folder every time: Store.dialogStart)
+    override fun pickFiles(title: String, several: Boolean, done: (List<File>) -> Unit) { val start = shown?.dialogStart() ?: Store.home(); aside { val l = Native.pickFiles(title, several, start); onWindow.execute { shown?.dialogUsed(l.firstOrNull()); done(l) } } }
+    override fun saveFile(title: String, suggested: File, done: (File?) -> Unit) { val to = if (suggested.absoluteFile.parentFile == Store.home()) File(shown?.dialogStart() ?: Store.home(), suggested.name) else suggested
+        aside { val f = Native.saveFile(title, to); onWindow.execute { shown?.dialogUsed(f); done(f) } } }
     override fun copy(plain: String, html: String?) { runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(if (html == null) StringSelection(plain) else Rich(plain, html), null) } }
     // the family's PDF reading, eubooks' own (eubooks-desktop PdfDesk.kt, compiled here too)
     override val pdf get() = com.eumeter.eubooks.desktop.DeskPdf
@@ -201,8 +234,11 @@ fun main(args: Array<String>) {
                 )
             },
             onPreviewKeyEvent = { backs.key(it) },
+            // Ctrl+Z from anywhere in the window that is not a field being typed in (a field answers first): the last thing done is taken back
+            onKeyEvent = { e -> e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.isCtrlPressed && !e.isShiftPressed && e.key == androidx.compose.ui.input.key.Key.Z && store.undoLast() },
         ) {
             DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eureferences"); onDispose { m.close() } }
+            System.getProperty("eureferences.times")?.takeIf { it.isNotEmpty() }?.let { PressTimes(File(it)) }
             DisposableEffect(window) {
                 window.dropTarget = object : java.awt.dnd.DropTarget() {
                     override fun drop(e: java.awt.dnd.DropTargetDropEvent) {

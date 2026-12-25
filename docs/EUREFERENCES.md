@@ -712,6 +712,112 @@ too). The sixteen things of the walk before held; he found seventeen more. All a
   failure in many runs was the test's own: sync settles two changes made in the same millisecond by the devices'
   drawn ids, and its two keeps were sometimes that close; they now stand 8 ms apart.
 
+### The fourth look: what a third reader found on the paths beside (2026-12-25)
+
+A third fresh reader went over the committed window (4,410 made-up works in 611 folders with 7,000 tags, a computer
+and a phone). What the two walks before had mended held; he found eighteen more, most on the paths BESIDE the ones
+mended. All are mended, and held by `ThirdWalkTest` (desktop), `ShelfTest` and `ZoteroDataTest` (core) and a third
+measure in `SpeedTest`.
+
+- **A file that is partly broken brings the rest, and says what it could not read.** BibTeX reading goes on at the
+  next entry after one that is never closed (`BibTex.entries`); RIS says each record with no end, cut short or with
+  no type; a JSON list says what in it is no work; plain lines that are no reference are counted. Every format hands
+  this back the same way (`Gathered.unread`, `Gathered.left`), and Bring in and the chip of a dropped file say "2
+  entries could not be read" with the line and the reason of each.
+- **A file that is not UTF-8 is read as what it is** (`FileText`, core): UTF-8 (with or without its mark), UTF-16 by
+  its mark, else Windows-1252 as older programs on Windows write, and that is said ("read as Windows-1252…"). A file
+  that is no text at all (a document, a picture, an archive) is refused in words, nothing changed.
+- **The library's own export carries the day each work was added** (`custom.eureferences.added` in the CSL-JSON that
+  `Carried` writes and reads): the phone, whose only way in is that file, has the dates.
+- **A new folder is where the person now is.** It stands among the person's own folders, above Zotero's group
+  libraries (`Shelf.newFolder`), is picked, opened to and in view, with "Folder “X” made" and Undo. A name another
+  folder beside it has already is said before it is made ("There is a folder called … already. Two of one name are
+  allowed, and hard to tell apart."), in New folder and in Rename; it is not refused.
+- **"Merge into one" asks, unless they look alike.** Works the list of doubles holds together merge at once as
+  before. Any others ask first, saying what differs ("They do not look like the same work: 2 different titles…"),
+  from the pane of several works and from the row's menu alike (`mergeAsked`, `Ask.Merge`).
+- **Undo.** Ctrl+Z takes back the last thing done, also after its chip has gone (`EuChips.last`, `Store.undoLast`).
+  F6 puts the keyboard on the chip's Undo while it is shown, where Enter presses it, and the chip stays while the
+  keyboard is on it. The bin has "Put all N back", and with more than a few a field that finds in it ("Put these 3
+  back"). "Keep as mine" has Undo; taking back what a file brought has "Bring it back"; a style removed has Undo.
+- **The keyboard in the side list.** The side list is ONE stop of the Tab key, walked by the arrows (its rows, the
+  chevrons and the tag chips are no stops; with a dozen tags or fewer the chips still are). On a folder: the menu key
+  or Shift+F10 opens its menu, F2 renames, Delete asks, Ctrl+N makes a folder. On a work the menu key or Shift+F10
+  opens the row's menu.
+- **Escape empties the field being typed in first**, in every field that finds (`FindField`, the one component: Find
+  a folder, Find a tag, the choosers, the bin, the reader's find, the pickers of a work), and only then closes what
+  is open.
+- **Every field that finds, finds inside words** and puts what begins so first, by one matcher (`Finding`, core),
+  the same as the search of works.
+- **One chooser of a folder, one of a tag.** `FolderPick` (a button that opens the folder chooser with its field and
+  a list that draws only what is in view) replaces the drop-down of every folder in Bring in and in a saved search;
+  `PickTag` replaces the drop-down of every tag in a saved search and in merging tags.
+- **Speed at 4,410 works, 611 folders, 7,000 tags**: see the third measure below. The side list draws its tags a few
+  lines at a time as the list comes to them; what a place shows and the tags in it are worked out once for what
+  stands (`Memo`); doubles and preprint pairs are not looked for again when only where works are filed changed.
+- **Columns with no room are said**: "2 columns not shown" beside the columns' button (a press names them), and ": no
+  room at this width" in the columns' list.
+- **Opening a work's PDF is one rule** (`Store.openFile`): Enter, a double click, the button and the row's menu open
+  it in the reader here where it can be read here; "Open outside" stands beside each as the second way (Jim,
+  2026-12-25). The reader's find looks as it is typed, a third of a second after the last letter.
+- **Phone and narrow window.** A folder's chip on a work that has the whole page shows that folder's works, and Back
+  is the work again, in the place it was opened from.
+- **Writing that runs from right to left.** A title in Arabic or Hebrew stands at the right of its cell and of the
+  work's page (`TextDirection.Content`), and in an entry or a citation it is set apart from the Latin around it
+  (`apart`, Unicode's isolates, for the screen only: nothing of it is copied or written to a document).
+- **A very wide window.** The title takes up to 720 dp, then the columns of words widen with it to twice their width
+  at the most, then the title goes on to 1,080 dp; what is left stays empty at the right.
+- **The phone takes the library's own file** from a file manager or a share: `application/json` in its two intent
+  filters. No permission was added.
+- **Smaller.** With every work in the bin the page says so and offers the bin, not the welcome of the first day.
+  Zotero's database errors are said without "[SQLITE_…]". A save backed out of says "Not saved: no place was
+  chosen…". "Notes on their own" at the side takes two lines where one has no room. A work typed while a folder is
+  open says "Added, and filed in “X”, the folder that is open", with "Not in this folder". A file's path is whole
+  and can be selected. The file dialog starts where the last one ended. Relating more than 40 at once says so and
+  does nothing. Item type sorts by the word shown. A work's label is "Okafor 2019: Tidal memory".
+- **The oddity** ("part 585" written as a chapter after a re-read) was the made-up Zotero's: every ninth made-up work
+  was a book with a journal's fields, and a book with a container is written as a chapter in it. `MadeUpZotero` now
+  makes a book as Zotero holds one (publisher, place); the re-read changed nothing.
+
+**The third measure** (`SpeedTest`, its second test; off-screen at 1440×900; a made-up library of 4,500 works in 611
+folders with 18,000 different tags (the walk had 7,000), made by the test; the machine busy with other builds, so these are the slow end). A
+press is timed from the event to the second picture after it; the median of five, and the test fails at a tenth of a
+second. "The walk" is what the third reader measured on the tree before.
+
+| | the walk | now |
+|---|---|---|
+| Sorting by Title; by Year | 135-144 ms; 101-120 | 40 ms; 38 |
+| A work's folders: Change | 133-174 ms | 83 ms |
+| The folder chooser, each letter | 250-260 ms (the drop-down) | 39 ms |
+| A work's tags: Add | 215 ms | 86 ms |
+| Adding a tag, each letter | 97 ms | 43 ms |
+| Show all tags | 3,287 ms, then 75 ms a picture | 33 ms, then 10 ms a picture |
+| Find a tag, each letter | 405 ms | 33 ms |
+| Bring in, opened; on a phone's screen | 317 ms on the phone | 27 ms; 37 |
+| Back from Bring in | 133-143 ms | 94 ms |
+| Quick settings | 76-105 ms | 26 ms |
+| Works filed into a folder (one drop; the store's whole cost, its worker run inline) | 122 ms last round | 13 ms |
+
+Any dialog costs about 75 ms here before it holds anything ("New folder", the smallest, is 74 ms): that is the
+dialog's own layer being made, and what was above it was the whole page drawn again under it, which it no longer is
+(`AsksOf` alone reads which dialog is open). "Read again" (605 ms in the walk) reads Zotero's database on a worker
+of its own and not on the window's thread; the harness runs workers inline, so it is not a press measured here.
+
+**In the real window** (`window_play.sh` with `play.json` `{"walk": false, "library": …, "java":
+"-Deureferences.times=…"}`: the same made-up library, which there holds 18,000 different tags, opened in the packaged
+program on the private desktop at 1200×940; each press timed by the program itself from the event to the second
+picture after it, so no figure is under two pictures, 33 ms): sorting by a heading 55-86 ms, 103 the very first
+press after the program started; a work's folders "Change" 34 ms, 123 the first dialog after the start; a letter in
+the folder chooser 33-45; a work's tags "Add" 33-67; a letter there 17-34; Bring in 34 and Back from it 17-33; Quick
+settings 33; New folder 64-70; "Show all 18000 here" 33; a letter in Find a tag 18-72; a press on a folder 44-54.
+Sixty notches of the wheel down through all the tags took 0.4 s beyond their own pauses. A drop of works onto a
+folder was done there (the walk, all ok) and not timed there.
+
+**The harness** (`Screen.use`) runs a test's body on the thread Compose tells of changes on, as the program's window
+does. On the test's own thread the two met now and then: a press was lost in three tests of one run, and once each
+thread held what the other waited for and `SpeedTest` stood still for forty minutes. That was the harness's, not the
+program's: in the program everything is on the window's thread already.
+
 ### The library of our own (`Shelf`, `Arrangement`)
 
 `library.json` in one folder: CSL-JSON, each item whole as it came, our own

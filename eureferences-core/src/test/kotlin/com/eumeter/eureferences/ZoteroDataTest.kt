@@ -41,6 +41,19 @@ class ZoteroDataTest {
         assertEquals(listOf("Zotero's usual folder (Flatpak)", "Zotero's usual folder (Snap)"), ZoteroData.places(h2).map { it.how })
     }
 
+    @Test fun `a made-up book is a book as Zotero holds one, and is written as a book and not as a chapter of a journal`() {
+        // (a walk of 2026-12-25 saw "part 585" in the form of a chapter, "In Journal of Shorelines (Vol. 46, pp. 186-197)": the made-up library
+        // itself had given every ninth work, a book, a journal's fields. What a book with a journal in it is written as is the style's own rule.)
+        val z = MadeUpZotero(home).build(extra = 600); val s = shelf(); s.bringIn(read(z).gathered, "2026-12-23T10:00:00Z")
+        val books = s.all().filter { Json.text(it.csl["type"]) == "book" && Json.text(it.csl["title"]).contains(", part ") }
+        assertTrue(books.size > 60)
+        assertTrue(books.none { it.csl.containsKey("container-title") || it.csl.containsKey("volume") || it.csl.containsKey("page") })
+        val one = books.first { Json.text(it.csl["title"]).endsWith("part 585") }
+        val entry = Formatter.entry(one.work, Style.APA7)
+        assertFalse(entry, entry.contains("In Journal") || entry.contains("pp."))
+        assertTrue(entry, entry.contains("Press"))
+    }
+
     @Test fun `collections come as they nest and in the order Zotero shows them, and each work is in every one it is in`() {
         val z = MadeUpZotero(home).build(); val r = read(z); val s = shelf(); val b = s.bringIn(r.gathered, "2026-12-23T10:00:00Z")
         val a = s.arrangement

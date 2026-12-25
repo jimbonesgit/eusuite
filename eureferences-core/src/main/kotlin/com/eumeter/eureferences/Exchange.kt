@@ -81,15 +81,21 @@ object RisFull {
     private val line = Regex("""^([A-Z][A-Z0-9])\s\s?-(?:\s(.*))?$""")
 
     fun read(text: String): Gathered {
-        val out = ArrayList<Gathered.One>(); var f = ArrayList<Pair<String, String>>()
-        fun end() { if (f.isNotEmpty()) one(f)?.let { out += it }; f = ArrayList() }
-        for (raw in text.lines()) {
+        val out = ArrayList<Gathered.One>(); var f = ArrayList<Pair<String, String>>(); val left = ArrayList<String>(); var began = 0; var noType = 0
+        fun end() { if (f.isNotEmpty()) { if (f.none { it.first == "TY" }) noType++; one(f)?.let { out += it } }; f = ArrayList() }
+        for ((n, raw) in text.lines().withIndex()) {
             val s = raw.trimEnd().removePrefix("\uFEFF"); val m = line.find(s)
             if (m == null) { if (f.isNotEmpty() && s.isNotBlank()) f.last().let { f[f.size - 1] = it.first to (it.second + "\n" + s.trim()) }; continue }
+            // an entry that begins before the one before it was ended: that one was cut
+            if (m.groupValues[1] == "TY" && f.any { it.first == "TY" }) { left += "The entry that begins at line $began has no end (ER) before the next begins: it may be cut short."; end() }
+            if (f.isEmpty()) began = n + 1
             if (m.groupValues[1] == "ER") end() else f += m.groupValues[1] to m.groupValues[2].trim()
         }
+        // (the last entry of a file that was cut off has no ER: it is taken with what it has, and said)
+        if (f.isNotEmpty()) left += "The last entry (it begins at line $began) has no end (ER): the file may be cut short there, and that work may be missing a part."
         end()
-        return Gathered(out)
+        if (noType > 0) left += if (noType == 1) "1 entry says no type (TY): it was taken as a document." else "$noType entries say no type (TY): they were taken as documents."
+        return Gathered(out, left = left)   // (nothing of a RIS file is left unread: a cut entry is taken with what it has, and said)
     }
 
     private fun one(f: List<Pair<String, String>>): Gathered.One? {

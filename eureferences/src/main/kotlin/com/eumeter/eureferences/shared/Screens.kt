@@ -56,6 +56,13 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import com.eumeter.eureferences.Work
 import com.eumeter.look.EuChipHost
@@ -115,6 +122,7 @@ fun ReferencesApp(store: Store, backs: Backs) {
     val selection = rememberEuSelection<String>()
     var query by remember { mutableStateOf("") }
     var leave by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val chipFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     // plain holders: what is typed is asked about only when the page is left
     val dirty = remember { booleanArrayOf(false) }
     // where there is room for one page only: the folders first, then the works of the one pressed
@@ -151,7 +159,11 @@ fun ReferencesApp(store: Store, backs: Backs) {
             text = "eureferences has no internet. eusync, which carries your record between your devices, brings “${f.name}” from where your computer put it, and only the PDFs you ask for. For that it is let into the folder where eureferences receives them. You are asked this once.")
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(LocalGo provides { p -> stack.add(p) }, LocalBacks provides backs) { Box(Modifier.fillMaxSize()) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalGo provides { p -> stack.add(p) }, LocalBacks provides backs) { Box(Modifier.fillMaxSize()
+        // Ctrl+Z: the last thing done that has a way back is taken back (a field that is being typed in keeps its own Ctrl+Z: it answers first)
+        // F6: the keyboard goes to the chip's way back ("Undo", "Take it back") while one is shown, where Enter presses it
+        .onKeyEvent { e -> if (e.type != KeyEventType.KeyDown) false else if (e.isCtrlPressed && !e.isShiftPressed && e.key == Key.Z) store.undoLast()
+            else if (e.key == Key.F6 && store.chips.notes.any { it.run != null }) { runCatching { chipFocus.requestFocus() }; true } else false }) {
         when (val p = stack.lastOrNull()) {
             null, is Page.Work -> LibraryScreen(store, selection, query, { query = it }, (p as? Page.Work)?.id, open = { page ->
                 // one work at a time beside the list: the next takes the place of the last
@@ -170,7 +182,7 @@ fun ReferencesApp(store: Store, backs: Backs) {
             is Page.Online -> OnlineScreen(store, p.ids, back = ::back)
             Page.Published -> PublishedScreen(store, open = { stack.add(it) }, back = ::back)
         }
-        EuChipHost(store.chips, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+        EuChipHost(store.chips, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), toAction = chipFocus)
     } }
     leave?.let { go -> EuConfirm(if (stack.lastOrNull() is Page.OwnStyle) "Leave without saving this style?" else "Leave without keeping what you typed?", "Leave", onConfirm = { leave = null; go() }, onDismiss = { leave = null }, destructive = true, dismiss = "Stay") }
 }
@@ -233,8 +245,8 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
                 HorizontalDivider()
             }
             val free = store.busy == null && store.damaged == null
-            val folders = store.arrangement.tree().filter { it.first.find == null }
-            if (folders.isNotEmpty()) Pick("Also put everything that comes in into one folder", listOf("" to "No") + folders.map { (f, d) -> f.id to "   ".repeat(d) + f.name }, store.into.takeIf { i -> folders.any { it.first.id == i } } ?: "", about = "Folders it brings with it come too.") { store.into = it }
+            // (the folder is chosen in the one chooser of folders, with its field that finds: never a drop-down of hundreds)
+            if (store.arrangement.folders.any { it.find == null }) FolderPick(store, "Also put everything that comes in into one folder", store.into.takeIf { i -> store.arrangement.folder(i)?.find == null && store.arrangement.folder(i) != null } ?: "", "No", about = "Folders it brings with it come too.") { store.into = it }
             if (!store.side.phone) {
             ZoteroPart(store, free)
             HorizontalDivider()

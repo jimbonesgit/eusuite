@@ -77,6 +77,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.nativeKeyCode
+import com.eumeter.eureferences.Finding
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -158,7 +162,28 @@ internal sealed interface Ask {
     data class NoteOn(val id: String) : Ask
     /** Works that are no longer in Zotero go to the bin here too. */
     data class RemoveGone(val ids: Set<String>) : Ask
+    /** Works that do not look like one work are about to be made one: [into] is kept, [why] says what differs. */
+    data class Merge(val into: String, val ids: Set<String>, val why: String) : Ask
 }
+
+/**
+ * "Merge into one" on what is selected, wherever it is pressed: at once where the works are known to be one work that is
+ * here twice ([Store.doubles]); else asked first, with what differs between them (a walk of 2026-12-25: two unrelated
+ * works were made one on a single press, the selection gone with it).
+ */
+internal fun mergeAsked(store: Store, rows: List<Row>, selection: EuSelection<String>, ask: (Ask) -> Unit) {
+    if (rows.size < 2) return
+    val ids = rows.map { it.id }.toSet(); val best = rows.maxBy { it.item.csl.size }
+    if (store.doubles.any { g -> g.size >= ids.size && g.map { it.id }.containsAll(ids) }) { store.merge(best.id, ids - best.id); selection.clear(); return }
+    val titles = rows.map { it.titled }.distinct().size; val years = rows.map { it.work.year }.distinct().size; val firsts = rows.map { it.work.authors.firstOrNull()?.family.orEmpty().lowercase() }.distinct().size
+    ask(Ask.Merge(best.id, ids, listOfNotNull(if (titles > 1) "$titles different titles" else null, if (years > 1) "$years different years" else null, if (firsts > 1) "$firsts different first authors" else null).joinToString(", ").ifEmpty { "nothing says they are one work that is here twice" }))
+}
+
+/** Not a stop of the Tab key on a computer: the list it is in is one stop, walked by the arrows. */
+/** The key beside the right Ctrl that opens a menu (a computer's keyboard sends it as code 525, which Compose has no name for there), or Shift+F10. */
+internal fun menuKey(e: androidx.compose.ui.input.key.KeyEvent): Boolean = e.key == Key.Menu || e.key.nativeKeyCode == 525 || (e.key == Key.F10 && e.isShiftPressed)
+
+internal fun Modifier.noStop(store: Store, stop: Boolean = false): Modifier = if (store.side.phone || stop) this else focusProperties { canFocus = false }
 
 // ── dragging, with a mouse ───────────────────────────────────────────────
 
@@ -199,7 +224,8 @@ internal class Dragging {
  */
 @Composable
 internal fun LibraryScreen(store: Store, selection: EuSelection<String>, query: String, onQuery: (String) -> Unit, openId: String?, open: (Page) -> Unit, close: () -> Unit, listOpen: Boolean, onList: (Boolean) -> Unit, onNarrow: (Boolean) -> Unit) {
-    var ask by remember { mutableStateOf<Ask?>(null) }
+    // (what is asked is read in [AsksOf] alone: a dialog opening does not draw the whole page again, which at 4,500 works was most of its tenth of a second)
+    val asked = remember { mutableStateOf<Ask?>(null) }; var ask by asked
     val drag = remember { Dragging() }
     val place = store.place
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -210,7 +236,10 @@ internal fun LibraryScreen(store: Store, selection: EuSelection<String>, query: 
     val keys = remember { FocusRequester() }; val search = remember { FocusRequester() }
     // the list's own keys, for an arrow pressed while a button of the open work has the keyboard: the list still moves
     val listKeys = remember { mutableStateOf<((androidx.compose.ui.input.key.KeyEvent) -> Boolean)?>(null) }
+    var cameFrom by remember { mutableStateOf<Triple<Place, String, String>?>(null) }; val seenTurn = remember { intArrayOf(store.folderTurn) }
     LaunchedEffect(store.droppedNew) { store.droppedNew?.let { store.droppedNew = null; open(Page.Work(it)) } }
+    // back from the reader or another page with a work open (a computer): the list has the keyboard again, so Enter and the arrows go on from that work
+    LaunchedEffect(Unit) { if (!store.side.phone && openId != null) { androidx.compose.runtime.withFrameNanos { }; runCatching { keys.requestFocus() } } }
     BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }
         .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.isCtrlPressed && e.key == Key.F) { runCatching { search.requestFocus() }; true } else false }
         .onKeyEvent { e -> if (e.type == KeyEventType.KeyDown && (e.key == Key.DirectionDown || e.key == Key.DirectionUp || e.key == Key.PageDown || e.key == Key.PageUp) && listKeys.value?.invoke(e) == true) { runCatching { keys.requestFocus() }; true } else false }) {
@@ -223,6 +252,15 @@ internal fun LibraryScreen(store: Store, selection: EuSelection<String>, query: 
         val go: (Place) -> Unit = { p -> store.place = p; onList(true); if (openId != null) close(); if (narrow) store.folderFind = "" }
         val page: @Composable (Modifier, Boolean) -> Unit = { m, alone -> if (openRow != null) WorkPane(store, openRow, m, if (alone) close else null, open = open, close = close, ask = { ask = it }) }
         LaunchedEffect(openId) { if (openId != null) store.lastOpened = openId }
+        // A folder gone to from a work's chip where the work has the whole page (a phone, a narrow window): the page gives way to the folder's
+        // works, so the press is seen to have done something, and Back is that work again, in the place it was opened from.
+        val alone = narrow || !roomy
+        LaunchedEffect(store.folderTurn) { if (store.folderTurn != seenTurn[0]) { seenTurn[0] = store.folderTurn; val f = (store.place as? Place.In)?.folder
+            if (alone && openId != null && f != null) { cameFrom = Triple(store.shownFrom, openId, f); onList(true); close() } } }
+        // (the way back stands while that folder is shown and no other work was opened: two effects, since the one above closes the work a frame after it is read here)
+        LaunchedEffect(store.place) { cameFrom?.let { if (store.place != Place.In(it.third)) cameFrom = null } }
+        LaunchedEffect(openId) { if (openId != null) cameFrom = null }
+        cameFrom?.let { (was, work, _) -> LocalBacks.current?.Register(openId == null) { cameFrom = null; store.place = was; if (store.row(work) != null) open(Page.Work(work)) } }
         // several picked: the pane says so and what can be done with them, never one stale work
         val several = selection.size > 1
         val width = maxWidth.value
@@ -260,7 +298,13 @@ internal fun LibraryScreen(store: Store, selection: EuSelection<String>, query: 
             }
         }
     }
-    ask?.let { a -> Asks(store, a, { ask = it }, onDeleted = { ids -> if (openId in ids) close(); selection.clear() }, selection = selection) }
+    AsksOf(store, asked, selection) { ids -> if (openId in ids) close(); selection.clear() }
+}
+
+/** The dialog that is open over the library, if one is: the one place that reads which. */
+@Composable
+private fun AsksOf(store: Store, asked: androidx.compose.runtime.MutableState<Ask?>, selection: EuSelection<String>, onDeleted: (Set<String>) -> Unit) {
+    asked.value?.let { a -> Asks(store, a, { asked.value = it }, onDeleted = onDeleted, selection = selection) }
 }
 
 /** The edge between two parts of the window: dragged, the part beside it grows or shrinks ([by], in dp); where it is let go is remembered. */
@@ -296,8 +340,8 @@ private fun SeveralPane(store: Store, selection: EuSelection<String>, modifier: 
                 if (ids.size <= 40) TextButton({ open(Page.Cite(rows.map { it.id })) }) { EuLabel("Cite with pages or other words…") }
                 TextButton({ ask(Ask.Export(ids, null)) }) { EuLabel("Export…") }
                 if (store.side.records.isNotEmpty() && ids.size <= 40) TextButton({ open(Page.Online(rows.map { it.id })) }) { EuLabel("Check online…") }
-                TextButton({ val best = rows.maxBy { it.item.csl.size }; store.merge(best.id, ids - best.id); selection.clear() }) { EuLabel("Merge into one") }
-                TextButton({ store.relateAll(ids.take(40)); selection.clear() }) { EuLabel("Mark as related") }
+                TextButton({ mergeAsked(store, rows, selection, ask) }) { EuLabel("Merge into one") }
+                TextButton({ store.relateAll(ids); if (ids.size <= Store.RELATE_MOST) selection.clear() }) { EuLabel("Mark as related") }
             }
             TextButton({ ask(Ask.Delete(ids)) }) { EuLabel("Delete…", color = MaterialTheme.colorScheme.error) }
             Quiet("Drag them onto a folder at the side to file them, or out of the window to put their entries into a text.")
@@ -320,7 +364,7 @@ private fun HomeBar(store: Store, open: (Page) -> Unit, ask: (Ask) -> Unit, titl
 
 @Composable
 internal fun SearchField(query: String, onQuery: (String) -> Unit, hint: String, modifier: Modifier = Modifier) =
-    EuSearchField(query, onQuery, modifier.fillMaxWidth().testTag("search"), placeholder = hint)
+    FindField(query, onQuery, hint, modifier.testTag("search"))
 
 // ── folders and views ────────────────────────────────────────────────────
 
@@ -335,9 +379,9 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
     val a = store.arrangement; val state = store.listState("side"); val c = MaterialTheme.colorScheme
     val parents = remember(a.folders) { a.folders.mapTo(HashSet()) { it.parent } }
     // typed: every folder whose name has all of it, each with where it is; else the tree, open as far as the person opened it
-    val words = remember(store.folderFind) { Placed.split(store.folderFind) }
+    val words = remember(store.folderFind) { Finding.words(store.folderFind) }
     val tree: List<Pair<Folder, Int>> = remember(a.folders, store.opened, words) {
-        if (words.isEmpty()) a.tree { it.id in store.opened } else a.tree().map { it.first }.filter { f -> com.eumeter.eureferences.Names.fold(f.name).let { n -> words.all { " $n".contains(" $it") } } }.map { it to 0 } }
+        if (words.isEmpty()) a.tree { it.id in store.opened } else Finding.pick(a.tree().map { it.first }, words) { it.name }.map { it to 0 } }
     val firstGroup = remember(tree, store.groups) { tree.firstOrNull { it.second == 0 && it.first.id in store.groups }?.first?.id }
     val loose = remember(store.rows) { store.rows.count { it.about.folders.isEmpty() } }
     val views: List<Triple<Place, ImageVector, Int?>> = buildList {
@@ -352,10 +396,18 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
     // the tags of what is shown, as Zotero's selector: those chosen, the coloured, then by how many works have them
     var tagFind by remember { mutableStateOf("") }; var allTags by remember { mutableStateOf(false) }
     val here = remember(store.rows, a, store.doubles, store.below, store.tags, store.autoTags, current) { store.tagsIn(current ?: Place.All) }
-    val fits = remember(here, a.colours, store.tags, tagFind) { val w = Placed.split(tagFind)
-        (store.tags.toList() + a.colours.keys.filter { it in here } + here.entries.filter { it.key !in a.colours }.sortedByDescending { it.value }.map { it.key }).distinct().filter { x -> w.isEmpty() || com.eumeter.eureferences.Names.fold(x).let { f -> w.all { " $f".contains(" $it") } } } }
+    // (the order is worked out once for the tags that are here, not again at every letter typed to find one)
+    val order = remember(here, a.colours, store.tags) { (store.tags.toList() + a.colours.keys.filter { it in here } + here.entries.filter { it.key !in a.colours }.sortedByDescending { it.value }.map { it.key }).distinct() }
+    val fits = remember(order, tagFind) { Finding.pick(order, Finding.words(tagFind)) { it } }
     val room = if (store.side.phone) 12 else 24
     val tags = if (allTags || tagFind.isNotBlank()) fits else fits.take(maxOf(room, store.tags.size + a.colours.size))
+    // thousands of tags are drawn a handful of lines at a time, as the list comes to them (a walk of 2026-12-25: 7,000 chips laid out at once took three seconds)
+    val tagLines = remember(tags) { tags.chunked(40) }
+    // with more than a few, the tags are found by typing and are not each a stop of the Tab key; Enter in the field presses the first found
+    val tagField = if (store.side.phone) fits.size > room || tagFind.isNotBlank() else order.size > 12 || tagFind.isNotBlank() || (store.tags.isNotEmpty() && store.uses.size > 12)
+    val pressTag: (String) -> Unit = { t -> store.tags = if (t in store.tags) store.tags - t else store.tags + t; if (current == null) go(Place.All) }
+    // the menu of a folder, opened by the mouse on its row or by the keyboard on the one that is picked
+    var menuOf by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) { onDispose { drag.targets.clear() } }
 
     // the keyboard, once a place was pressed: Up and Down go from place to place, Right opens a folder (or goes into it), Left closes it (or goes to the one it is in)
@@ -375,9 +427,14 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
         androidx.compose.runtime.withFrameNanos { }; seeNow(n); store.showing = null }
     val pressed: (Place) -> Unit = { p -> runCatching { focus.requestFocus() }; go(p) }
     val onKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = fun(e: androidx.compose.ui.input.key.KeyEvent): Boolean {
-        if (e.type != KeyEventType.KeyDown || store.side.phone || e.isCtrlPressed) return false
-        val at = stops.indexOf(current); val f = (current as? Place.In)?.folder
+        if (e.type != KeyEventType.KeyDown || store.side.phone) return false
+        val at = stops.indexOf(current); val f = (current as? Place.In)?.folder; val folder = f?.let { a.folder(it) }
+        // Ctrl+N: a new folder; on a folder, F2 renames it, Delete asks to delete it, and the menu key (or Shift+F10) opens what the right button opens
+        if (e.isCtrlPressed) return if (e.key == Key.N) { ask(Ask.NewFolder("")); true } else false
+        if (menuKey(e)) { if (folder != null) { see(at); menuOf = folder.id }; return folder != null }
         return when (e.key) {
+            Key.F2 -> { folder?.let { ask(Ask.Rename(it)) }; folder != null }
+            Key.Delete -> { folder?.let { ask(Ask.DeleteFolder(it)) }; folder != null }
             Key.DirectionDown -> { to(if (at < 0) 0 else minOf(at + 1, stops.size - 1)); true }
             Key.DirectionUp -> { to(if (at < 0) 0 else maxOf(at - 1, 0)); true }
             Key.DirectionRight -> { if (f != null && f in parents && words.isEmpty()) { if (f !in store.opened) { store.fold(f); /* what it holds comes into view, where it was the last line seen */ see(at + 1) } else to(at + 1) }; true }
@@ -394,12 +451,13 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
                     EuIconAction(if (any) Icons.Outlined.UnfoldLess else Icons.Outlined.UnfoldMore, if (any) "Collapse all folders" else "Expand all folders", { store.foldAll(!any) }, Modifier.size(32.dp), tooltip = tip(store)) }
                 EuIconAction(Icons.Outlined.ManageSearch, "New saved search", { ask(Ask.Search(null, Find())) }, Modifier.size(32.dp), tooltip = tip(store))
                 EuIconAction(Icons.Outlined.CreateNewFolder, "New folder", { ask(Ask.NewFolder("")) }, Modifier.size(32.dp), tooltip = tip(store)) } }
-            if (finds) item("folderfind") { com.eumeter.look.EuSearchField(store.folderFind, { store.folderFind = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp).testTag("folderfind"), placeholder = "Find a folder", textStyle = MaterialTheme.typography.bodyMedium) }
+            if (finds) item("folderfind") { FindField(store.folderFind, { store.folderFind = it }, "Find a folder", Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp).testTag("folderfind"), small = true,
+                onEnter = { tree.firstOrNull()?.takeIf { words.isNotEmpty() }?.let { (f, _) -> store.reveal(f.id); pressed(Place.In(f.id)) } }) }
             if (tree.isEmpty()) item("none") { Quiet(if (words.isNotEmpty()) "No folder is called that." else "None yet. A work can be in several folders at once.", Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             items(tree, key = { it.first.id }) { (f, d) ->
                 // Zotero's group libraries stand after the person's own folders, under their own word, as in Zotero's side pane
                 if (f.id == firstGroup && words.isEmpty()) EuLabel("Group libraries", Modifier.padding(start = 16.dp, top = 10.dp, bottom = 2.dp), color = c.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-                FolderRow(store, f, d, f.id in parents && words.isEmpty(), current == Place.In(f.id), { p -> if (words.isNotEmpty()) store.reveal(f.id); pressed(p) }, ask, drag,
+                FolderRow(store, f, d, f.id in parents && words.isEmpty(), current == Place.In(f.id), { p -> if (words.isNotEmpty()) store.reveal(f.id); pressed(p) }, ask, drag, menuOf == f.id, { menuOf = if (it) f.id else null },
                     where = if (words.isEmpty()) null else a.path(f.id).dropLast(1).joinToString(" / "))
             }
             if (store.uses.isNotEmpty()) item("tags") { Head("Tags") {
@@ -411,10 +469,11 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
                         EuMenuItem(text = { EuLabel("Rename, merge, colour: all ${store.uses.size} tags") }, onClick = { more = false; open(Page.Tags) })
                     } }
             } }
-            if (fits.size > room || tagFind.isNotBlank()) item("tagfind") { com.eumeter.look.EuSearchField(tagFind, { tagFind = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp).testTag("tagfind"), placeholder = "Find a tag", textStyle = MaterialTheme.typography.bodyMedium) }
-            if (tags.isNotEmpty()) item("tagflow") {
-                FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (t in tags) TagChip(store, t, on = t in store.tags, count = here[t], onClick = { store.tags = if (t in store.tags) store.tags - t else store.tags + t; if (current == null) go(Place.All) })
+            if (store.uses.isNotEmpty() && tagField) item("tagfind") { FindField(tagFind, { tagFind = it }, "Find a tag", Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp).testTag("tagfind"), small = true,
+                onEnter = { fits.firstOrNull()?.takeIf { tagFind.isNotBlank() }?.let(pressTag) }) }
+            if (tags.isNotEmpty()) items(tagLines.size, key = { "tagflow$it" }, contentType = { "tags" }) { n ->
+                FlowRow(Modifier.padding(horizontal = 12.dp).padding(top = if (n > 0) 6.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (t in tagLines[n]) TagChip(store, t, on = t in store.tags, count = here[t], stop = !tagField, onClick = { pressTag(t) })
                 }
             }
             else if (store.uses.isNotEmpty()) item("notags") { Quiet(if (tagFind.isNotBlank()) "No tag here is called that." else "Nothing shown here has a tag.", Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
@@ -470,18 +529,19 @@ private fun rowHeight(store: Store) = if (store.side.phone) 48.dp else 32.dp
 @Composable
 private fun View(store: Store, p: Place, icon: ImageVector, count: Int?, current: Place?, go: (Place) -> Unit) {
     val c = MaterialTheme.colorScheme; val on = p == current
-    LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 6.dp).background(if (on) pickedGround() else Color.Transparent, EuShapes.Small).clickable { go(p) }.heightIn(min = rowHeight(store)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 6.dp).background(if (on) pickedGround() else Color.Transparent, EuShapes.Small).noStop(store).clickable { go(p) }.heightIn(min = rowHeight(store)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(18.dp), tint = if (on) c.onSurface else c.onSurfaceVariant); Spacer(Modifier.width(10.dp))
         // (at the side the long name of the preprints' page is its first word; the page itself keeps the whole of it)
-        EuLabel(if (p == Place.Versions) "Preprints" else store.name(p), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
+        // (a name that has no room on one line takes a second: "Notes on their own" was cut to "Notes on their o…" at the side of a window 800 wide)
+        Text(if (p == Place.Versions) "Preprints" else store.name(p), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (count != null && count > 0) { Spacer(Modifier.width(6.dp)); Quiet("$count") }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FolderRow(store: Store, f: Folder, depth: Int, holds: Boolean, on: Boolean, go: (Place) -> Unit, ask: (Ask) -> Unit, drag: Dragging, /** Where it is, said after its name when the folders are searched. */ where: String? = null) {
-    val c = MaterialTheme.colorScheme; var menu by remember { mutableStateOf(false) }; var corner by remember { mutableStateOf(Offset.Zero) }
+private fun FolderRow(store: Store, f: Folder, depth: Int, holds: Boolean, on: Boolean, go: (Place) -> Unit, ask: (Ask) -> Unit, drag: Dragging, /** Its menu is open, and what opens and closes it (the mouse here, the keyboard from the list). */ menu: Boolean, setMenu: (Boolean) -> Unit, /** Where it is, said after its name when the folders are searched. */ where: String? = null) {
+    val c = MaterialTheme.colorScheme; var corner by remember { mutableStateOf(Offset.Zero) }
     val over = drag.over?.takeIf { drag.on && it.first == f.id }; var hot by remember { mutableStateOf(false) }
     // works held by the system's own drag (the table's) land here; Shift moves them out of the folder that is open. Files from another program become works in it.
     val spot = if (f.find != null) DropSpot() else DropSpot(hover = { hot = it != null },
@@ -492,12 +552,12 @@ private fun FolderRow(store: Store, f: Folder, depth: Int, holds: Boolean, on: B
         LayoutRow(
             Modifier.fillMaxWidth().onGloballyPositioned { drag.targets[f.id] = it.boundsInRoot(); corner = it.positionInRoot() }.padding(horizontal = 6.dp)
                 .background(if ((hot || over?.second == 0) && f.find == null) c.primary.copy(alpha = 0.28f) else if (on) pickedGround() else Color.Transparent, EuShapes.Small)
-                .drops(spot).secondary { menu = true }
+                .drops(spot).secondary { setMenu(true) }
                 .then(if (store.side.phone) Modifier else Modifier.pointerInput(f.id) { detectDragGestures(onDragStart = { drag.folder = f.id; drag.at = corner + it }, onDragEnd = { drag.drop(store) {} }, onDragCancel = { drag.folder = null }) { ch, _ -> ch.consume(); drag.at = corner + ch.position } })
-                .combinedClickable(onLongClick = { menu = true }) { go(Place.In(f.id)) }.heightIn(min = rowHeight(store)).padding(start = (4 + 14 * depth).dp, end = 4.dp),
+                .noStop(store).combinedClickable(onLongClick = { setMenu(true) }) { go(Place.In(f.id)) }.heightIn(min = rowHeight(store)).padding(start = (4 + 14 * depth).dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(if (store.side.phone) 32.dp else 22.dp).then(if (holds) Modifier.clickable(onClickLabel = "Open or close") { store.fold(f.id) } else Modifier), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(if (store.side.phone) 32.dp else 22.dp).then(if (holds) Modifier.noStop(store).clickable(onClickLabel = "Open or close") { store.fold(f.id) } else Modifier), contentAlignment = Alignment.Center) {
                 // closed: it points at the name; open: it points down at what is inside
                 if (holds) Icon(if (f.id in store.opened) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight, if (f.id in store.opened) "Open" else "Closed", Modifier.size(18.dp), tint = c.onSurfaceVariant)
             }
@@ -506,18 +566,18 @@ private fun FolderRow(store: Store, f: Folder, depth: Int, holds: Boolean, on: B
             if (where.isNullOrEmpty()) EuLabel(f.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
             else Column(Modifier.weight(1f).padding(vertical = 3.dp)) { EuLabel(f.name, style = MaterialTheme.typography.bodyMedium, color = c.onSurface); FolderWhere(where) }
             store.counts[f.id]?.let { if (it > 0) { Spacer(Modifier.width(6.dp)); Quiet("$it") } }
-            if (store.side.phone || on) EuIconAction(EuIcons.More, "What can be done with this folder", { menu = true }, Modifier.size(if (store.side.phone) 40.dp else 26.dp)) else Spacer(Modifier.width(8.dp))
+            if (store.side.phone || on) EuIconAction(EuIcons.More, "What can be done with this folder", { setMenu(true) }, Modifier.noStop(store).size(if (store.side.phone) 40.dp else 26.dp)) else Spacer(Modifier.width(8.dp))
         }
         if (over != null && over.second != 0) HorizontalDivider(Modifier.align(if (over.second < 0) Alignment.TopStart else Alignment.BottomStart).padding(start = (10 + 14 * depth).dp), thickness = 2.dp, color = c.primary)
-        EuMenu(menu, { menu = false }) {
-            @Composable fun m(words: String, act: () -> Unit) = EuMenuItem(text = { EuLabel(words) }, onClick = { menu = false; act() })
+        EuMenu(menu, { setMenu(false) }) {
+            @Composable fun m(words: String, act: () -> Unit) = EuMenuItem(text = { EuLabel(words) }, onClick = { setMenu(false); act() })
             f.find?.let { q -> m("Change the search") { ask(Ask.Search(f, q)) } } ?: m("New folder inside") { ask(Ask.NewFolder(f.id)) }
             m("Rename") { ask(Ask.Rename(f)) }
             m("Move up") { store.nudge(f.id, down = false) }; m("Move down") { store.nudge(f.id, down = true) }
             m("Move to…") { ask(Ask.MoveFolder(f)) }
             m("Export…") { ask(Ask.Export(store.held(Place.In(f.id)).map { it.id }.toSet(), f.name)) }
             HorizontalDivider()
-            EuMenuItem(text = { EuLabel("Delete…", color = c.error) }, onClick = { menu = false; ask(Ask.DeleteFolder(f)) })
+            EuMenuItem(text = { EuLabel("Delete…", color = c.error) }, onClick = { setMenu(false); ask(Ask.DeleteFolder(f)) })
         }
     }
 }
@@ -526,9 +586,9 @@ private fun FolderRow(store: Store, f: Folder, depth: Int, holds: Boolean, on: B
 private fun Modifier.secondary(act: () -> Unit): Modifier = this.pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) { e.changes.forEach { it.consume() }; act() } } } }
 
 @Composable
-internal fun TagChip(store: Store, name: String, on: Boolean, count: Int? = null, onRemove: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
+internal fun TagChip(store: Store, name: String, on: Boolean, count: Int? = null, onRemove: (() -> Unit)? = null, /** A stop of the Tab key (not where there are many and a field finds them). */ stop: Boolean = true, onClick: (() -> Unit)? = null) {
     val c = MaterialTheme.colorScheme; val own = colour(store.arrangement.colours[name])
-    LayoutRow(Modifier.background(if (on) c.primary.copy(alpha = 0.30f) else c.surfaceVariant, CircleShape).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).heightIn(min = if (store.side.phone) 36.dp else 26.dp).padding(start = 10.dp, end = if (onRemove != null) 2.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    LayoutRow(Modifier.background(if (on) c.primary.copy(alpha = 0.30f) else c.surfaceVariant, CircleShape).then(if (onClick != null) Modifier.noStop(store, stop).clickable(onClick = onClick) else Modifier).heightIn(min = if (store.side.phone) 36.dp else 26.dp).padding(start = 10.dp, end = if (onRemove != null) 2.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (own != null) { Box(Modifier.size(9.dp).background(own, CircleShape)); Spacer(Modifier.width(6.dp)) }
         EuLabel(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
         if (count != null) { Spacer(Modifier.width(6.dp)); Quiet("$count") }
@@ -567,8 +627,8 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
                             m("Copy as one citation") { store.copyCitation(picked) }
                             if (ids.size <= 40) m("Cite with pages or other words…") { open(Page.Cite(shown.filter { it.id in ids }.map { it.id })) }
                             if (from != null && from.find == null) { m("Move to…") { ask(Ask.MoveTo(ids, from.id)) }; m("Take out of “${from.name}”") { store.unfile(ids, from.id); selection.clear() } }
-                            if (ids.size > 1) m("Merge into one") { val best = shown.filter { it.id in ids }.maxBy { it.item.csl.size }; store.merge(best.id, ids - best.id); selection.clear() }
-                            if (ids.size > 1) m("Mark as related") { store.relateAll(ids.take(40)); selection.clear() }
+                            if (ids.size > 1) m("Merge into one") { mergeAsked(store, shown.filter { it.id in ids }, selection, ask) }
+                            if (ids.size > 1) m("Mark as related") { store.relateAll(ids); if (ids.size <= Store.RELATE_MOST) selection.clear() }
                             if (store.side.records.isNotEmpty() && ids.size <= 40) m("Check online…") { open(Page.Online(shown.filter { it.id in ids }.map { it.id })) }
                             m("Export…") { ask(Ask.Export(ids, null)) }
                         } }
@@ -578,7 +638,8 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
             Now(store, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             if (place == Place.Bin) { BinList(store); return@Column }
             if (place == Place.Notes) { NotesList(store, query, onQuery); return@Column }
-            if (store.ready && store.rows.isEmpty() && store.damaged == null) { Empty(store, open); return@Column }
+            // (every work deleted: they are in the bin, and the page says so and how to get them back; it is not the first day again)
+            if (store.ready && store.rows.isEmpty() && store.damaged == null) { if (store.bin.isNotEmpty()) AllBinned(store, open) else Empty(store, open); return@Column }
             if (store.rows.isEmpty()) return@Column
             if (place == Place.Versions) { VersionsList(store, open); return@Column }
             if (place == Place.Gone) GoneHead(store, selection, shown, ask)
@@ -605,6 +666,9 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
                     Spacer(Modifier.weight(1f))
                     if (!narrow) extras()
                     Text(if (shown.size == all) (if (all == 1) "1 work" else "$all works") else "${shown.size} of $all", Modifier.padding(start = 8.dp).testTag("count"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                    // columns that are ticked and have no room at this width: said, and named on a press and in the columns' own list
+                    if (!narrow && store.hiddenCols.isNotEmpty()) { val h = store.hiddenCols
+                        Text(if (h.size == 1) "1 column not shown" else "${h.size} columns not shown", Modifier.padding(start = 10.dp).testTag("hidden-columns").clickable { store.chips.say("No room at this width for: ${h.joinToString(", ") { it.label }}. Widen the window, close the work beside the list, or drag a column narrower.") }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false) }
                     if (!narrow) { Spacer(Modifier.width(8.dp)); ColumnPick(store, place) }
                 }
                 if (narrow && (inside || saves)) FlowRow(Modifier.padding(horizontal = 8.dp)) { extras() }
@@ -651,7 +715,7 @@ private fun ColumnPick(store: Store, place: Place) = Box {
     val apart = remember(place, store.columnsTurn) { store.apart(place) }
     EuIconAction(Icons.Outlined.ViewColumn, "Columns and order", { on = true }, Modifier.size(32.dp), tooltip = tip(store))
     EuMenu(on, { on = false; then = false }) {
-        for (x in Col.entries) EuMenuItem(text = { EuLabel(x.label) }, enabled = x != Col.TITLE, trailingIcon = if (x in now) { { Icon(EuIcons.Done, "shown") } } else null,
+        for (x in Col.entries) EuMenuItem(text = { EuLabel(if (x in now && x in store.hiddenCols) x.label + ": no room at this width" else x.label) }, enabled = x != Col.TITLE, trailingIcon = if (x in now) { { Icon(EuIcons.Done, "shown") } } else null,
             onClick = { store.takeColumns(place, if (x in now) now - x else (now - Col.FILE) + x + now.filter { it == Col.FILE }) })
         HorizontalDivider()
         // works that stand level in the order: what they go by next
@@ -719,7 +783,7 @@ private fun Rows(store: Store, shown: List<Row>, selection: EuSelection<String>,
                         ) {
                             val w = r.work
                             if (columns == null) {
-                                Text(w.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(w.title.ifEmpty { "(no title)" }, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium.byContent(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 LayoutRow(verticalAlignment = Alignment.CenterVertically) { Dots(store, r); Quiet(listOf(names(w), w.year?.toString() ?: "no date", w.container).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.weight(1f, fill = false)); if (r.about.files.isNotEmpty()) { Spacer(Modifier.width(6.dp)); FileMark(store, r) } }
                             } else LayoutRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 for (x in columns) Box(cell(x)) { when (x) {
@@ -757,6 +821,18 @@ private fun Cell(text: String, quiet: Boolean = false) = Text(text, style = Mate
 /** A work's coloured tags as dots before its title. */
 @Composable
 private fun Dots(store: Store, r: Row) { for (t in r.about.tags) colour(store.arrangement.colours[t.name])?.let { Box(Modifier.size(8.dp).background(it, CircleShape)); Spacer(Modifier.width(4.dp)) } }
+
+/** Nothing in the library, and works in the bin: where they are and how they come back, before anything about a first day. */
+@Composable
+private fun AllBinned(store: Store, open: (Page) -> Unit) = Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+    val n = store.bin.size
+    Text("No works in the library now", style = MaterialTheme.typography.titleMedium)
+    Quiet(if (n == 1) "The 1 work you deleted is in the bin, with its folders, tags and notes, until you empty it." else "The $n works you deleted are in the bin, with their folders, tags and notes, until you empty it.", Modifier.widthIn(max = 640.dp), centred = true)
+    FilledTonalButton({ store.place = Place.Bin }) { EuLabel("Open the bin") }
+    TextButton({ store.restore(store.bin.map { it.item.id }.toSet()) }, enabled = store.busy == null) { EuLabel(if (n == 1) "Put it back" else "Put all $n back") }
+    TextButton({ open(Page.BringIn) }) { EuLabel("Bring in a library") }
+    TextButton({ open(Page.Edit(null)) }) { EuLabel("Add a work by hand") }
+}
 
 @Composable
 private fun Empty(store: Store, open: (Page) -> Unit) {
@@ -837,14 +913,19 @@ private fun NotesList(store: Store, query: String, onQuery: (String) -> Unit) {
 
 @Composable
 private fun BinList(store: Store) {
-    var emptying by remember { mutableStateOf(false) }; val state = store.listState("bin")
+    var emptying by remember { mutableStateOf(false) }; val state = store.listState("bin"); var q by remember { mutableStateOf("") }
+    val shown = remember(store.bin, q) { val w = Finding.words(q); if (w.isEmpty()) store.bin else store.bin.filter { b -> Finding.has(b.item.work.title + " " + names(b.item.work) + " " + (b.item.work.year?.toString() ?: ""), w) } }
     LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Quiet(if (store.bin.isEmpty()) "The bin is empty. What you delete waits here until you empty it." else "Works you deleted, with their folders, tags and notes.", Modifier.weight(1f))
+        // (all of them back on one press, or those that were looked for: never one row at a time for a hundred)
+        if (store.bin.isNotEmpty() && shown.isNotEmpty()) TextButton({ store.restore(shown.map { it.item.id }.toSet()); q = "" }, enabled = store.busy == null) { EuLabel(if (shown.size == store.bin.size) (if (shown.size == 1) "Put it back" else "Put all ${shown.size} back") else "Put these ${shown.size} back") }
         if (store.bin.isNotEmpty()) TextButton({ emptying = true }, enabled = store.busy == null) { EuLabel("Empty the bin…", color = MaterialTheme.colorScheme.error) }
     }
+    if (store.bin.size > 6 || q.isNotEmpty()) FindField(q, { q = it }, "Find in the bin: a title, a name, a year", Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp).testTag("binfind"))
+    if (store.bin.isNotEmpty() && shown.isEmpty()) Quiet("Nothing in the bin has all of that.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state) {
-            items(store.bin, key = { it.item.id }) { b ->
+            items(shown, key = { it.item.id }) { b ->
                 LayoutRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) { SelectionContainer { Text(b.item.work.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                         Quiet(listOf(names(b.item.work), b.item.work.year?.toString() ?: "", if (b.item.id in store.arrangement.same) "merged into another" else "", if (b.at.length >= 10) "deleted ${b.at.take(10).replace('-', '/')}" else "").filter { it.isNotEmpty() }.joinToString(" · ")) }

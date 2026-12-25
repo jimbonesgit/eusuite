@@ -95,7 +95,7 @@ class ZoteroWindowTest {
         }
     }
 
-    @Test fun `the table - a press selects at once, a double click and Enter open the PDF in the person's own program, the keys move, Delete asks`() {
+    @Test fun `the table - a press selects at once, a double click and Enter open the PDF in the reader here, Open outside in the person's own program, the keys move, Delete asks`() {
         MadeUpZotero(home).build(); val st = Store(File(tmp.root, "data"), side(), now, now, never); st.readZotero(); st.brought = null
         st.chips.notes.toList().forEach { n -> st.chips.dismiss(n.id) }
         Screen(st, 1280, 800).use {
@@ -108,9 +108,11 @@ class ZoteroWindowTest {
             // a double click opens the stored PDF itself, straight from Zotero's storage
             for (e in listOf(PointerEventType.Press, PointerEventType.Release, PointerEventType.Press, PointerEventType.Release)) send(e, p.x, p.y, e == PointerEventType.Press); pump()
             val pdf = File(home, "Zotero/storage/ATTPDF01/Okafor et al. - 2019 - Tidal memory.pdf").canonicalFile
-            assertEquals(listOf(pdf.toURI().toString()), opened.map { File(java.net.URI(it)).canonicalFile.toURI().toString() }); opened.clear()
-            // Enter does the same; "Show in its folder" names the file
-            key(KeyEvent.VK_ENTER); pump(); assertEquals(1, opened.size); opened.clear()
+            // (in the reader here since 2026-12-25, Jim's word; the person's own program is "Open outside")
+            assertTrue("the reader here: nothing outside", st.reading != null && opened.isEmpty()); backs.back(); pump(); assertTrue(st.reading == null)
+            // Enter does the same; "Open outside" is the person's own program; "Show in its folder" names the file
+            key(KeyEvent.VK_ENTER); pump(); assertTrue(st.reading != null && opened.isEmpty()); backs.back(); pump()
+            press("Open outside"); pump(); assertEquals(listOf(pdf.toURI().toString()), opened.map { File(java.net.URI(it)).canonicalFile.toURI().toString() }); opened.clear()
             press("Show in its folder"); assertEquals(1, shownIn.size); assertTrue(shownIn[0].endsWith("Tidal memory.pdf"))
             // down and up go through the list as it is sorted, and the work beside it follows: also straight after a button of
             // the open work was pressed (the arrows are handed to the list from anywhere in the window)
@@ -132,7 +134,8 @@ class ZoteroWindowTest {
             key(KeyEvent.VK_ESCAPE); pump(); key(KeyEvent.VK_HOME); pump()
             val q = at("Tidal memory in estuarine sediments"); right(q.x, q.y); shot("z6b-menu")
             assertTrue(words().map { it.first }.toString(), has("Copy the citation") && has("Folders…") && has("Show in its folder"))
-            opened.clear(); press("Open the PDF", words().count { it.first == "Open the PDF" } - 1); pump(); assertEquals(1, opened.size); assertFalse(has("Copy the citation"))
+            opened.clear(); press("Open the PDF", words().count { it.first == "Open the PDF" } - 1); pump(); assertTrue("the menu's PDF is read here too", st.reading != null && opened.isEmpty()); backs.back(); pump(); assertFalse(has("Copy the citation"))
+            right(q.x, q.y); press("Open outside", words().count { it.first == "Open outside" } - 1); pump(); assertEquals("and Open outside in the menu is the person's own program", 1, opened.size)
             click(q.x, q.y)
             // Ctrl+A takes all that is shown
             key(KeyEvent.VK_A, ctrl = true); pump(); assertTrue(words().any { it.first.startsWith("10 ") })

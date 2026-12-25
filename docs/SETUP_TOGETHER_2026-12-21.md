@@ -192,15 +192,20 @@ You keep using Zotero as before; this is the pilot beside it. Gone over again 20
    The two edges of the list (to the folders, to the open work) are dragged wider and narrower and stay where you
    put them. The paperclip column marks a work that has a file; a faint paperclip is a file Zotero has not
    downloaded onto this computer.
-4. One click selects a work and shows it on the right, at once. **Double click, or Enter, opens its PDF** in the
-   program your computer opens PDFs with, straight from Zotero's storage; nothing is copied or changed. On the right:
-   **Open the PDF** (reads it here, in eureferences), **Open outside** (your own program), **Show in its folder**,
-   and **Open in the browser** as the second way.
+4. One click selects a work and shows it on the right, at once. **Double click, or Enter, opens its PDF here**, in
+   eureferences' own reader, straight from Zotero's storage; nothing is copied or changed. Find in the reader looks
+   as you type. On the right: **Open the PDF** (the same reader), **Open outside** (the program your computer opens
+   PDFs with), **Show in its folder**, and **Open in the browser** as the second way. The row's menu has the same
+   two: Open the PDF, Open outside.
 5. Keys: arrows, Page Up/Down, Home/End move; type the first letters of a title to jump there; Shift+arrows or
    Shift+click select several (the right side then says "6 works selected" and what can be done with them); Ctrl+A
    all; Delete asks first; Ctrl+F goes to search; Escape closes a menu or a dialog if one is open, else lets a selection go, else closes the work. The
    arrows keep moving the list after you pressed a button on the right. A search inside a folder that finds nothing
-   offers **Look in all works**, with how many have it. The right button on a work opens its menu.
+   offers **Look in all works**, with how many have it. The right button on a work opens its menu, and so does the
+   menu key or Shift+F10. **Ctrl+Z takes back the last thing you did**, also after its "Undo" chip has gone; F6 goes
+   to the chip's Undo while it is shown. The folders at the left are one stop of the Tab key: arrows walk them, F2
+   renames, Delete asks, Ctrl+N makes a folder, the menu key opens the folder's menu. In any field that finds
+   (a folder, a tag, the bin), Escape empties the field first.
 6. Drag and drop: works onto a folder (they are in it too; Shift moves them out of the folder you are in); a folder
    onto another, or between two, to nest or reorder; a PDF from your file manager onto a work (linked, not moved) or
    between two works (a new work made from the file); a .bib, .ris or .json file onto the window (brought in); a work

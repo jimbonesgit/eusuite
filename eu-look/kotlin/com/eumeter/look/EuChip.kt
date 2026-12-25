@@ -34,6 +34,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -72,6 +75,8 @@ fun EuChip(
     action: String? = null,
     onAction: () -> Unit = {},
     lines: Int = 1,
+    /** Put on the [action] before it is made pressable: a host hands the keyboard to it through this ([EuChipHost]). */
+    actionModifier: Modifier = Modifier,
 ) {
     var swipeX by remember { mutableStateOf(0f) }
     val dismiss by rememberUpdatedState(onDismiss)
@@ -124,7 +129,7 @@ fun EuChip(
                     style    = MaterialTheme.typography.labelLarge,
                     color    = c.onSurfaceVariant,
                     maxLines = 1, softWrap = false,
-                    modifier = Modifier
+                    modifier = actionModifier
                         .clickable(onClick = onAction)
                         .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                 )
@@ -151,10 +156,26 @@ class EuChips {
     fun say(text: String) = add(EuChipNote(next++, text, null, null))
 
     /** A word with a way back ("Undo"): pressing it runs [undo] once and the chip goes. */
-    fun offer(text: String, action: String = "Undo", undo: () -> Unit) = add(EuChipNote(next++, text, action, undo))
+    fun offer(text: String, action: String = "Undo", undo: () -> Unit) = EuChipNote(next++, text, action, undo).let { last = it; add(it) }
+
+    /**
+     * The newest word with a way back that was not taken yet, whether its chip is still shown or has gone after its
+     * time: what the keyboard's Undo (Ctrl+Z on a computer) takes back, so a way back is never only six seconds long.
+     */
+    var last: EuChipNote? = null
+        private set
+
+    /** Takes [last] back, once; false when there is nothing to take back. */
+    fun takeLast(): Boolean {
+        val n = last ?: return false
+        last = null; dismiss(n.id)
+        n.run?.invoke()
+        return true
+    }
 
     fun take(id: Long) {
         val n = notes.firstOrNull { it.id == id } ?: return
+        if (last?.id == id) last = null
         dismiss(id)
         n.run?.invoke()
     }
@@ -164,17 +185,24 @@ class EuChips {
     private fun add(n: EuChipNote) { notes = (notes + n).takeLast(3) }
 }
 
-/** The chips of [chips], stacked where the caller places them (eumeter: bottom centre, above the bar); each goes after [lifeMs]. */
+/**
+ * The chips of [chips], stacked where the caller places them (eumeter: bottom centre, above the bar); each goes after [lifeMs].
+ * [toAction], asked for the keyboard (`requestFocus()`), puts it on the newest chip's way back ("Undo"), where Enter
+ * presses it; a chip whose way back has the keyboard stays until the keyboard leaves it.
+ */
 @Composable
-fun EuChipHost(chips: EuChips, modifier: Modifier = Modifier, lifeMs: Long = 6_000) {
+fun EuChipHost(chips: EuChips, modifier: Modifier = Modifier, lifeMs: Long = 6_000, toAction: FocusRequester? = null) {
+    val newest = chips.notes.lastOrNull { it.run != null }?.id
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         for (n in chips.notes) key(n.id) {
-            LaunchedEffect(n.id) { delay(lifeMs); chips.dismiss(n.id) }
+            var held by remember { mutableStateOf(false) }
+            LaunchedEffect(n.id, held) { if (!held) { delay(lifeMs); chips.dismiss(n.id) } }
             AnimatedVisibility(visible = true, enter = fadeIn(), exit = fadeOut()) {
                 EuChip(
                     text = n.text, onDismiss = { chips.dismiss(n.id) },
                     onText = if (n.run == null) ({ chips.dismiss(n.id) }) else null,
                     action = n.action, onAction = { chips.take(n.id) },
+                    actionModifier = if (toAction != null && n.id == newest) Modifier.focusRequester(toAction).onFocusChanged { held = it.hasFocus } else Modifier,
                     // a plain word may be a sentence (a reason something failed): it wraps, never cut off
                     lines = if (n.run == null) 3 else 1,
                 )

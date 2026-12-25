@@ -22,7 +22,10 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- a library file opened: the two kinds that are nothing else (never every .json or .docx) -->
+            <!-- a library file opened from a file manager: BibTeX, RIS, and the library's own file, which is a .json
+                 (the phone's one way in without eusync: the file exported on the computer, opened here). A .json that is
+                 no library is said to be none, and nothing is changed. A filter is no permission: the file is handed
+                 over by the app that shows it. Never every .docx. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -30,6 +33,8 @@
                 <data android:mimeType="application/x-bibtex" />
                 <data android:mimeType="text/x-bibtex" />
                 <data android:mimeType="application/x-research-info-systems" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/json" />
             </intent-filter>
             <!-- shared here: a reference as words, a library file, a Word document to check -->
             <intent-filter>
@@ -39,6 +44,8 @@
                 <data android:mimeType="application/x-bibtex" />
                 <data android:mimeType="text/x-bibtex" />
                 <data android:mimeType="application/x-research-info-systems" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/json" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
             </intent-filter>
         </activity>

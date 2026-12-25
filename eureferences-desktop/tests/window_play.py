@@ -13,8 +13,10 @@ wrote to its own files, what the stand-in xdg-open was asked, or what the other 
 
 A file steps.txt in the pictures' folder: its steps are done (one Python expression a line), each with a picture.
 A folder hand/ in it: the window is then driven by hand, step by step (see hand()).
+play.json in it: {"walk": false} leaves the walk out, "works": N sizes the made-up Zotero, "library": "<folder in it>" is
+a made-up library put into the home before the window opens, "java": "-D…" is given to the program's Java.
 """
-import glob, json, os, subprocess, sys, time
+import glob, json, os, shutil, subprocess, sys, time
 REPO = os.path.abspath(os.path.dirname(os.path.abspath(__file__)) + "/../..")
 sys.path.insert(0, REPO + "/eumail/desktop/tests"); sys.dont_write_bytecode = True
 import drop_desktop as T
@@ -131,6 +133,12 @@ def lib():
     return dict(works=works, filed=n["filed"], files=n["files"], parents={f.get("name"): f.get("in", "") for f in a.get("folders", [])})
 
 
+def read_here():
+    """How many files have been read in the reader here: it keeps the page each was left at, written when the reader is left."""
+    try: return sum(1 for k in json.load(open(DATA + "/settings.json")) if k.startswith("read.") and k != "read.colour")
+    except (OSError, ValueError): return 0
+
+
 def right(x, y):
     T.move(x, y); time.sleep(.2); T.hand("v.notify_button(t, 3, C.ButtonState.PRESSED)"); time.sleep(.08); T.hand("v.notify_button(t, 3, C.ButtonState.RELEASED)"); time.sleep(.7)
 
@@ -147,19 +155,19 @@ def walk():
     say(len(a["parents"]) >= 300 and sum(1 for v in a["parents"].values() if v) > 100, "the collections are folders, nested", "%d folders, %d inside another" % (len(a["parents"]), sum(1 for v in a["parents"].values() if v)))
     say(a["files"] >= 3000, "the works' files are listed on them", "%d files" % a["files"])
     shot("02b-brought"); T.click(20, 101); time.sleep(2.5); shot("03-library")      # the arrow back, to the library
-    # a press selects; Enter and a double click open the PDF with the person's own program (here the stand-in)
+    # a press selects; Enter and a double click open the PDF in the reader here (Jim, 2026-12-25), and nothing outside; Escape is the list again
     key("Shift_L")      # (the first key of a keyboard just made is lost by the desktop: one that means nothing goes first)
     T.move(450, 364); time.sleep(.2); T.button(True); time.sleep(.15); T.shot("04-pressed"); T.button(False); time.sleep(.6)
-    key("Return"); time.sleep(1); o = [x for x in opened() if x]
-    say(len(o) == 1 and "/Zotero/storage/" in o[0] and o[0].endswith(".pdf"), "Enter opens the work's PDF from Zotero's storage", str(o))
-    double(450, 390); time.sleep(1); o = [x for x in opened() if x]
-    say(len(o) == 2 and o[1] != o[0], "a double click opens another work's PDF", str(o[1:]))
-    # a button of the open work pressed, then the arrows: the list still moves (Enter then opens the next work's file)
-    # ("Open outside", beside "Open the PDF", which opens the reader here: the same file is asked of the person's own program once more)
+    key("Return"); time.sleep(6); shot("04b-enter-reader"); key("Escape"); time.sleep(1.2); o = [x for x in opened() if x]
+    say(read_here() == 1 and not o, "Enter opens the work's PDF in the reader here, and nothing outside", "%d read here, outside: %s" % (read_here(), o))
+    double(450, 390); time.sleep(3); shot("04c-double-reader"); key("Escape"); time.sleep(1.2); o = [x for x in opened() if x]
+    say(read_here() == 2 and not o, "a double click opens another work's PDF in the reader here", "%d read here, outside: %s" % (read_here(), o))
+    # "Open outside", beside "Open the PDF": the open work's file is asked of the person's own program (here the stand-in)
     T.click(1015, 301); time.sleep(1); o1 = [x for x in opened() if x]
-    say(len(o1) == len(o) + 1 and o1[-1] == o[-1], "“Open outside” opens the open work's file with the person's own program", str(o1[len(o):]))
-    key("Down"); key("Down"); time.sleep(.4); shot("05-arrows-after-button"); key("Return"); time.sleep(1); o2 = [x for x in opened() if x]
-    say(len(o2) > len(o1) and o2[-1] not in o, "the arrows move the list after a button of the open work was pressed", str(o2[len(o1):]))
+    say(len(o1) == 1 and "/Zotero/storage/" in o1[0] and o1[0].endswith(".pdf"), "“Open outside” opens the open work's file with the person's own program, from Zotero's storage", str(o1))
+    # a button of the open work pressed, then the arrows: the list still moves (Enter then opens the next work's file, here)
+    key("Down"); key("Down"); time.sleep(.4); shot("05-arrows-after-button"); key("Return"); time.sleep(3); key("Escape"); time.sleep(1.2)
+    say(read_here() == 3, "the arrows move the list after a button of the open work was pressed", "%d read here" % read_here())
     key("End"); time.sleep(.6); shot("06-end"); key("Home"); time.sleep(.5)
     wheel(500, 500, 12); shot("07-wheel"); wheel(500, 500, -12)
     # a folder, and a search in it that finds nothing: the whole library is offered
@@ -221,6 +229,8 @@ def walk():
 def main():
     T.shell("Main.overview.hide(); imports.gi.Gio.Settings.new('org.gnome.desktop.interface').set_boolean('enable-hot-corners', false); 1")
     if not say(made_up(), "a made-up Zotero of %d works stands in the empty home" % WORKS): return 1
+    # a library made beforehand (made up, by SpeedTest with EUREFERENCES_SPEED set) stands in the home before the window opens
+    if ASKED.get("library"): shutil.copytree(OUT + "/" + ASKED["library"], DATA)
     t = time.time()
     if not say(bool(start_app()), "the window opens", "%.1f s" % (time.time() - t)): return 1
     time.sleep(2); T.put("eureferences", 0, 40, 1200, 940); time.sleep(1.5); shot("01-first")

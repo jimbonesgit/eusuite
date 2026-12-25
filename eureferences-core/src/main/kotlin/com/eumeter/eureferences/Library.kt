@@ -101,8 +101,8 @@ object BibTex {
 
     /** The same with every field a .bib entry has, its keywords as tags, its files, its annotation as a note, and JabRef's groups as folders. */
     fun gathered(text: String, beside: String = ""): Gathered {
-        val groups = LinkedHashSet<String>()
-        val works = entries(text).map { (type, key, f) ->
+        val groups = LinkedHashSet<String>(); val bad = ArrayList<Int>()
+        val works = entries(text, bad).map { (type, key, f) ->
             val w = work(type, key, f); val o = LinkedHashMap(CslJson.item(w)); if (key.isEmpty()) o.remove("id")
             fun v(l: List<String>) = l.firstNotNullOfOrNull { f[it]?.takeIf { x -> x.isNotBlank() } }?.let(::plain) ?: ""
             o["type"] = BibFields.TYPES[type] ?: if (w.type == "web") "webpage" else "document"
@@ -124,11 +124,27 @@ object BibTex {
             val own = v(listOf("groups")).split(',').map { it.trim() }.filter { it.isNotEmpty() }; groups += own
             Gathered.One(o, key, own.map { "path/$it" }, tags, notes, f["file"]?.let { BibFields.files(it.replace("{", "").replace("}", ""), beside) } ?: emptyList())
         }
-        return Gathered(works, groups.map { Gathered.Holder("path/$it", it) })
+        return Gathered(works, groups.map { Gathered.Holder("path/$it", it) }, left = unread(bad), unread = bad.size)
     }
 
-    private fun entries(text: String): List<Triple<String, String, Map<String, String>>> {
+    /** The entries of a .bib that could not be read, as a sentence for the person: how many, and at which lines they begin. */
+    internal fun unread(bad: List<Int>): List<String> = when {
+        bad.isEmpty() -> emptyList()
+        bad.size == 1 -> listOf("1 entry could not be read: the one that begins at line ${bad[0]} is never closed (a } is missing). The entries after it were read.")
+        else -> listOf("${bad.size} entries could not be read: those that begin at lines ${bad.take(12).joinToString(", ")}${if (bad.size > 12) " and ${bad.size - 12} more" else ""} are never closed (a } is missing in each).")
+    }
+    /** How many entries of [text] could not be read, by the line each begins at. */
+    fun unreadLines(text: String): List<Int> = ArrayList<Int>().also { entries(text, it) }
+
+    private val START = Regex("""(?m)^[ \t]*@[A-Za-z]+\s*[{(]""")
+    /**
+     * [bad] gets the line each entry begins at that could not be read: one whose brace never closes, or closes only by
+     * swallowing the entries after it (a } missing inside it). Reading goes on at the next line that begins an entry, so one
+     * broken entry costs that entry and not the rest of the file.
+     */
+    private fun entries(text: String, bad: MutableList<Int>? = null): List<Triple<String, String, Map<String, String>>> {
         val out = ArrayList<Triple<String, String, Map<String, String>>>()
+        fun lineOf(at: Int): Int { var n = 1; for (k in 0 until at) if (text[k] == '\n') n++; return n }
         val macros = HashMap<String, String>()
         var i = 0
         while (true) {
@@ -140,7 +156,12 @@ object BibTex {
             while (j < text.length && text[j].isWhitespace()) j++
             if (j >= text.length || (text[j] != '{' && text[j] != '(') || type.isEmpty()) { i++; continue }
             val close = matching(text, j)
-            if (close < 0) break
+            // never closed, or closed by the brace of a later entry: the next line that begins an entry is where reading goes on
+            val inner = START.find(text, j + 1)?.range?.first?.takeIf { close < 0 || it < close }
+            if (close < 0 || (inner != null && type != "comment")) {
+                bad?.add(lineOf(i)); if (inner == null) break
+                i = text.indexOf('@', inner); continue
+            }
             val body = text.substring(j + 1, close)
             i = close + 1
             when (type) {

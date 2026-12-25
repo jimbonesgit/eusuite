@@ -55,6 +55,8 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         /** Works the file itself held more than once: taken once. */ val twice: Int = 0) {
         /** Why a file brought nothing, where that can be said ([whyNothing]); said in place of "There was nothing in it." */
         var why: String = ""
+        /** Entries of the file that could not be read at all; each stands in [left] with its line. */
+        var unread: Int = 0
         /** Whether this reading found anything at all that is different from the last: a change here, or a work that left or came back there. */
         val news: Boolean get() = change != null || added > 0 || worksGone > 0 || worksBack > 0
         fun words(): String {
@@ -67,7 +69,10 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
                 n(rearranged, "work's folders, tags, notes or files brought up to date", "works' folders, tags, notes or files brought up to date"),
                 n(keptYours, "kept as you changed it", "kept as you changed them"), n(twice, "appeared more than once in the file", "appeared more than once in the file"), n(alreadyHere, "the same as a work you have", "the same as works you have"),
                 n(removedBefore, "left out because you deleted it here", "left out because you deleted them here"), n(notWorks, "note or file that is not a work", "notes or files that are not works"),
+                n(unread, "entry could not be read", "entries could not be read"),
             )
+            // (nothing came at all: the reason is the sentence, which names the line; "1 entry could not be read" alone says less)
+            if (unread > 0 && parts.size == 1 && why.isNotEmpty()) return why
             return if (parts.isEmpty()) why.ifEmpty { "There was nothing in it." } else parts.joinToString(", ").replaceFirstChar { it.uppercase() } + "."
         }
     }
@@ -206,7 +211,9 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
     fun newId(letter: String, taken: (String) -> Boolean): String = generateSequence { letter + (1..8).map { "23456789abcdefghijkmnpqrstuvwxyz"[Platform.randomBelow(32)] }.joinToString("") }.first { !taken(it) }
     fun newFolder(name: String, parent: String = "", find: Find? = null): Pair<Folder, Change> {
         val f = Folder(newId("f-") { arranged.folder(it) != null }, name.trim(), parent, find)
-        return f to change(arranged = arranged.copy(folders = arranged.folders + f))
+        // at the top it stands among the person's own folders, before Zotero's group libraries, which close the list under their own word
+        val groups = if (parent.isEmpty()) groupFolders() else emptySet(); val at = arranged.folders.indexOfFirst { it.parent.isEmpty() && it.id in groups }
+        return f to change(arranged = arranged.copy(folders = if (at < 0) arranged.folders + f else arranged.folders.subList(0, at) + f + arranged.folders.subList(at, arranged.folders.size)))
     }
 
     // ── bringing in ──────────────────────────────────────────────────────
@@ -306,7 +313,7 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
             if (said != null && (said != heard.said || mine != heard.mine || !heard.read)) AllHeard(p.heard.works, p.heard.folders, p.heard.loose, said, mine, true) else p.heard)
         // (a work that only left Zotero changes nothing that is shown here but the list of those; it is said all the same)
         return Brought(added, updated, same, kept, here, gone, none, p.made, p.moved, from.left, c.takeIf { !it.nothing }, p.notes, adopted, yours,
-            p.renamed, p.reparented, p.goneFolders, p.keptFolders, goneT.size, backT.size, details, twice)
+            p.renamed, p.reparented, p.goneFolders, p.keptFolders, goneT.size, backT.size, details, twice).also { it.unread = from.unread }
     }
 
     private class Placing(val arranged: Arrangement, val made: Int, val moved: Int, val heard: AllHeard, val notes: Int, val movedIds: Set<String> = emptySet(),
@@ -425,6 +432,8 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
     fun goneFromZotero(): List<Item> = if (!heard.wasRead) emptyList() else items.values.filter { it.id !in heard.said && it.id !in heard.mine && ZoteroKnown.address(it) != null }
     /** [ids], gone from Zotero, are the person's own from now on: they stay as they are and are no longer listed as gone. Should Zotero have one again, it is Zotero's again. */
     fun keepAsMine(ids: Set<String>) { val m = heard.mine + ids.filter { it in items }; if (m != heard.mine) change(heard = AllHeard(heard.works, heard.folders, heard.loose, heard.said, m, heard.read)) }
+    /** [keepAsMine] taken back: they are listed as no longer in Zotero again. */
+    fun unkeepMine(ids: Set<String>) { val m = heard.mine - ids; if (m != heard.mine) change(heard = AllHeard(heard.works, heard.folders, heard.loose, heard.said, m, heard.read)) }
     /** Works that were Zotero's and are kept as the person's own ([keepAsMine]). */
     fun keptAsMine(): Set<String> = heard.mine
     /**
@@ -587,7 +596,7 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         val some = if (ids == null) items.values.toList() else ids.mapNotNull { items[it] }
         if (name.lowercase().let { it.endsWith(".bib") || it.endsWith(".bibtex") }) return BibTex.write(some.map { if (it.work.key == it.id) it.work.copy(key = "") else it.work })
         val plain = some.map { i -> (Json.obj(i.csl["custom"])?.let { LiveField.strings(it) - OURS } ?: emptyMap()).let { c -> if (c.isEmpty()) i.csl - "custom" else i.csl + ("custom" to c) } }
-        return Json.write(if (arranged) Carried.write(plain, if (ids == null) this.arranged else this.arranged.copy(loose = emptyList())) { marks.of(it) } else plain)
+        return Json.write(if (arranged) Carried.write(plain, if (ids == null) this.arranged else this.arranged.copy(loose = emptyList()), added = { items[it]?.added.orEmpty() }) { marks.of(it) } else plain)
     }
 
     /** The library, or [ids] of it, in the form [how] names. */
@@ -616,14 +625,20 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
             val start = text.removePrefix("\uFEFF").trimStart()
             val lower = name.lowercase()
             if (lower.endsWith(".rdf") || (start.startsWith("<") && "<rdf:RDF" in start.take(3000))) return ZoteroRdf.read(text, beside)
-            if (lower.endsWith(".json") || (start.startsWith("[") && start.endsWithJson()) || start.startsWith("{")) return Carried.read(CslJson.items(text).mapNotNull { Json.obj(it) }.map { LiveField.strings(it) })
+            if (lower.endsWith(".json") || (start.startsWith("[") && start.endsWithJson()) || start.startsWith("{")) {
+                val all = CslJson.items(text); val works = all.mapNotNull { Json.obj(it) }; val not = all.size - works.size
+                return Carried.read(works.map { LiveField.strings(it) }).let { g -> if (not == 0) g else g.with(listOf(if (not == 1) "1 entry of the list is not a work (a work stands in { }): it could not be read." else "$not entries of the list are not works (a work stands in { }): they could not be read."), not) }
+            }
             if (lower.endsWith(".bib") || lower.endsWith(".bibtex") || Regex("""(?m)^\s*@\w+\s*[{(]""").containsMatchIn(text)) return BibTex.gathered(text, beside)
             val works = when {
                 lower.endsWith(".ris") || Regex("""(?m)^TY\s\s?-""").containsMatchIn(text) -> return Ris.gathered(text)
-                else -> start.lines().map { it.trim() }.filter { it.length > 20 }.map { RefList.parse(it).work }.filter { it.title.isNotEmpty() && (it.authors.isNotEmpty() || it.year != null) }
+                else -> start.lines().map { it.trim() }.filter { it.length > 20 }.map { RefList.parse(it).work }
             }
+            val read = works.filter { it.title.isNotEmpty() && (it.authors.isNotEmpty() || it.year != null) }; val not = works.size - read.size
             // a work that came without a key gets its name from what it is, never from its place in the file
-            return Gathered.of(works.map { w -> CslJson.item(w).let { if (w.key.isEmpty()) it - "id" else it } })
+            return Gathered(read.map { w -> Gathered.One(CslJson.item(w).let { if (w.key.isEmpty()) it - "id" else it }) },
+                left = if (not == 0 || read.isEmpty()) emptyList() else listOf(if (not == 1) "1 line was not recognised as a reference (a reference has a name or a year, and a title) and was left out." else "$not lines were not recognised as references (a reference has a name or a year, and a title) and were left out."),
+                unread = if (read.isEmpty()) 0 else not)
         }
         /**
          * Why [gathered] found no work in a file or in pasted text, in a sentence for the person; null where there is nothing more to

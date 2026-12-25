@@ -31,6 +31,12 @@ import java.sql.SQLException
 object ZoteroData {
     /** Zotero's folder could not be read. The message is for the person, whole. */
     class Unreadable(message: String) : Exception(message)
+    /** What the database said, in its own plain words: without the code in brackets the driver puts before them ("[SQLITE_NOTADB] File opened that is not a database file (file is not a database)" is "file is not a database"). */
+    internal fun plain(e: Exception): String {
+        val first = e.message?.lineSequence()?.firstOrNull()?.trim().orEmpty().replace(Regex("""^\[[A-Z_0-9]+]\s*"""), "")
+        val inner = Regex("""\(([^()]+)\)\s*$""").find(first)?.groupValues?.get(1)
+        return (inner ?: first).ifEmpty { "it could not be read" }
+    }
 
     /** Where a Zotero keeps its data, and how that was found. */
     class Place(val dir: File, /** "Zotero's own settings name it", for the person. */ val how: String, /** The folder linked files are relative to (Zotero's "base directory"), or "". */ val base: String = "") {
@@ -125,7 +131,7 @@ object ZoteroData {
             val stamp = copy(place, mine, said)
             said("Reading Zotero's library…")
             val url = "jdbc:sqlite:" + File(mine, "zotero.sqlite").path
-            val c = try { DriverManager.getConnection(url) } catch (e: SQLException) { throw Unreadable("The copy of Zotero's database could not be opened (${e.message}). Zotero's folder was not touched. Nothing was read.") }
+            val c = try { DriverManager.getConnection(url) } catch (e: SQLException) { throw Unreadable("The copy of Zotero's database could not be opened (${plain(e)}). Zotero's folder was not touched. Nothing was read.") }
             return c.use { Reader(it, place, stamp).read() }
         } finally { mine.deleteRecursively() }
     }
@@ -153,7 +159,7 @@ object ZoteroData {
         private var schema: Int? = null
 
         private fun bad(what: String, e: SQLException): Nothing = throw Unreadable(
-            "Zotero's database is not as eureferences expects ($what: ${e.message?.lineSequence()?.firstOrNull()?.removePrefix("[SQLITE_ERROR] SQL error or missing database (")?.removeSuffix(")") ?: "it could not be read"}" +
+            "Zotero's database is not as eureferences expects ($what: ${plain(e)}" +
                 "${schema?.let { "; Zotero's database is in its form $it" }.orEmpty()}). Nothing was read and nothing was changed, in Zotero or here. Please pass this sentence on.")
 
         private fun has(table: String): Boolean = c.prepareStatement("SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name = ?").use { s -> s.setString(1, table); s.executeQuery().use { it.next() } }
@@ -166,7 +172,7 @@ object ZoteroData {
         /** The same for a part Zotero has not always had: when the table is not there, [gone] is said and nothing is read. */
         private inline fun maybe(table: String, gone: String, sql: String, each: (java.sql.ResultSet) -> Unit) {
             if (!has(table)) { if (gone.isNotEmpty()) left += gone; return }
-            try { c.createStatement().use { s -> s.executeQuery(sql).use { r -> while (r.next()) each(r) } } } catch (e: SQLException) { if (gone.isNotEmpty()) left += "$gone (${e.message?.lineSequence()?.firstOrNull()})" }
+            try { c.createStatement().use { s -> s.executeQuery(sql).use { r -> while (r.next()) each(r) } } } catch (e: SQLException) { if (gone.isNotEmpty()) left += "$gone (${plain(e)})" }
         }
 
         private class Lib(val id: Int, val type: String, val prefix: String, val group: Int?, val name: String)
@@ -177,7 +183,7 @@ object ZoteroData {
 
         fun read(): Read {
             try { c.createStatement().use { it.executeQuery("PRAGMA quick_check(1)").use { r -> if (r.next() && r.getString(1) != "ok") throw Unreadable("eureferences' copy of Zotero's database is not whole (${r.getString(1).take(120)}): Zotero was most likely writing to it. Nothing was read; it is tried again at the next start, or press Read Zotero again.") } } }
-            catch (e: SQLException) { throw Unreadable("eureferences' copy of Zotero's database cannot be read as a database (${e.message?.lineSequence()?.firstOrNull()}). Zotero's folder was not touched. Nothing was read.") }
+            catch (e: SQLException) { throw Unreadable("eureferences' copy of Zotero's database cannot be read as a database (${plain(e)}). Zotero's folder was not touched. Nothing was read.") }
             if (!has("items") || !has("itemData")) throw Unreadable("The zotero.sqlite in ${place.dir.path} is not a Zotero library eureferences can read: it has no table of items. Nothing was read and nothing was changed.")
             maybe("version", "", "SELECT version FROM version WHERE schema = 'userdata'") { schema = it.getInt(1) }
 

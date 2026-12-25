@@ -64,7 +64,7 @@
     },
     {
      "title": "Your PDFs, where they are",
-     "text": "A paperclip marks a work that has a file. A double click or Enter opens its PDF in your own PDF program, from where Zotero keeps it; nothing is copied or moved. “Show in its folder” is beside it. A file Zotero has not downloaded to this computer says so."
+     "text": "A paperclip marks a work that has a file. A double click or Enter opens its PDF here, in the reader, from where Zotero keeps it; nothing is copied or moved. “Open outside” opens it in your own PDF program, and “Show in its folder” is beside it. A file Zotero has not downloaded to this computer says so."
     },
     {
      "title": "Drag and drop (computer)",
@@ -244,6 +244,26 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-25",
+   "items": [
+    "Enter or a double click on a work opens its PDF here, in the reader. “Open outside”, on the work and in its menu, opens it in your own program.",
+    "Find in the reader looks as you type.",
+    "Ctrl+Z takes back the last thing you did, also after its Undo has gone from the screen. F6 goes to the Undo while it is shown.",
+    "A file that is partly broken brings what can be read and says how many entries could not be, with the line of each. A file from an older Windows program comes in with its accents.",
+    "A new folder is opened to and in view, above Zotero's group libraries. A name another folder beside it has is said before you make it.",
+    "“Merge into one” asks first when the works do not look like the same work.",
+    "The bin has “Put all back” and a field to find in it. “Keep as mine” and taking back what a file brought can be undone.",
+    "Keyboard: the folders are one stop of the Tab key, walked by arrows. F2 renames a folder, Delete asks, Ctrl+N makes one, and the menu key or Shift+F10 opens the menu of a folder or a work.",
+    "Escape empties the field you are finding in before it closes anything. Every such field finds inside words.",
+    "Choosing a folder or a tag among hundreds is a field that finds and a short list, in Bring in and in a saved search too.",
+    "With thousands of tags the side list stays quick: “Show all” no longer takes seconds.",
+    "Columns that have no room are said beside the columns' button. In a very wide window the title no longer takes all of it.",
+    "Titles in Arabic or Hebrew stand at the right and keep their order inside an entry.",
+    "The export of your library carries the day each work was added, so the phone has it.",
+    "Phone: a folder's chip on a work shows that folder, and Back is the work again. The phone is offered for a library's .json file from a file manager."
+   ]
+  },
   {
    "date": "2026-12-24",
    "items": [

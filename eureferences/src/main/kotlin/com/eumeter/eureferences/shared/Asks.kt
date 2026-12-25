@@ -41,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import com.eumeter.eureferences.Finding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.state.ToggleableState
@@ -81,12 +83,60 @@ internal fun Line(value: String, onValue: (String) -> Unit, label: String, done:
     EuOutlinedTextField(v, { v = it; onValue(it.text) }, modifier.fillMaxWidth().focusRequester(focus).testTag(if (first) "line" else label), label = { Text(label) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { done() }))
 }
 
+/**
+ * THE ONE FIELD THAT FINDS BY WHAT IS TYPED (works, a folder, a tag, a style, in a file): every "Find" and "Search" of the
+ * app is this. While it has the keyboard and holds words, Escape (Back on a phone) empties it and nothing else: whatever
+ * it stands in (a dialog, the page) closes only at the next press. What it finds is for the caller, by [com.eumeter.eureferences.Finding].
+ */
+@Composable
+internal fun FindField(value: String, onValue: (String) -> Unit, hint: String, modifier: Modifier = Modifier, /** The pointer starts in it. */ first: Boolean = false, /** In a side list, where the words are a size smaller. */ small: Boolean = false, onEnter: (() -> Unit)? = null, trailing: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null) {
+    var focused by remember { mutableStateOf(false) }; val focus = remember { FocusRequester() }
+    if (focused && value.isNotEmpty()) { val backs = LocalBacks.current
+        if (com.eumeter.look.EuDesk.active || backs == null) com.eumeter.look.EuClosesOnBack { onValue("") } else backs.Register(true) { onValue("") } }
+    if (first) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    com.eumeter.look.EuSearchField(value, onValue, modifier.fillMaxWidth().then(if (first) Modifier.focusRequester(focus) else Modifier).onFocusChanged { focused = it.hasFocus }, placeholder = hint, onSearch = onEnter,
+        textStyle = if (small) MaterialTheme.typography.bodyMedium else androidx.compose.material3.LocalTextStyle.current, trailing = trailing)
+}
+
+/** The tags of the library in the order they are offered: those the person coloured, then by how many works have them. Worked out once for the tags there are, not at every letter. */
+@Composable
+internal fun tagOrder(store: Store): List<String> { val uses = store.uses; val colours = store.arrangement.colours
+    return remember(uses, colours) { (colours.keys.filter { it in uses } + uses.entries.sortedByDescending { it.value }.map { it.key }).distinct() } }
+
+/**
+ * THE ONE CHOOSER OF A TAG among however many there are (7,000 in a walk of 2026-12-25, where a drop-down of all of them
+ * took seconds): a field that finds by name, and a list that draws only the rows in view.
+ */
+@Composable
+internal fun PickTag(store: Store, title: String, about: String?, not: Set<String>, close: () -> Unit, pick: (String) -> Unit) = Small(title, null, {}, close, dismiss = "Cancel", scrolls = false) {
+    var q by remember { mutableStateOf("") }; val all = tagOrder(store)
+    val l = remember(all, q, not) { Finding.pick(if (not.isEmpty()) all else all.filter { it !in not }, Finding.words(q)) { it } }
+    about?.let { Quiet(it) }
+    FindField(q, { q = it }, "Find a tag", first = true, onEnter = { l.firstOrNull()?.takeIf { q.isNotBlank() }?.let(pick) })
+    if (l.isEmpty()) Quiet(if (q.isBlank()) "There is no other tag." else "No tag is called that.")
+    LazyColumn(Modifier.heightIn(max = 340.dp).testTag("tags")) { items(l, key = { it }) { t -> LayoutRow(Modifier.fillMaxWidth().clickable { pick(t) }.heightIn(min = if (store.side.phone) 48.dp else 34.dp), verticalAlignment = Alignment.CenterVertically) { TagChip(store, t, false, store.uses[t]) } } }
+}
+
+/** A folder chosen for something (where what comes in goes, where a search looks): its name on a button, and pressed, the one chooser every folder is picked in ([PickFolder]). */
+@Composable
+internal fun FolderPick(store: Store, label: String, chosen: String, none: String, about: String? = null, on: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    LayoutRow(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text(label, style = MaterialTheme.typography.bodyMedium); about?.let { Quiet(it) } }
+        TextButton({ open = true }) { EuLabel(store.arrangement.folder(chosen)?.name ?: none, Modifier.weight(1f, fill = false)); Icon(EuIcons.Next, null, Modifier.size(18.dp)) }
+    }
+    if (open) PickFolder(store, label, { open = false }, top = true, not = { false }, topWord = none) { on(it); open = false }
+}
+
 @Composable
 internal fun Asks(store: Store, ask: Ask, set: (Ask?) -> Unit, onDeleted: (Set<String>) -> Unit, selection: EuSelection<String>) {
     val close = { set(null) }; val a = store.arrangement
     when (ask) {
-        is Ask.NewFolder -> Named(if (ask.parent.isEmpty()) "New folder" else "New folder in “${a.folder(ask.parent)?.name}”", "", "Make it", close, about = if (ask.works.isEmpty()) null else "${ask.works.size} ${if (ask.works.size == 1) "work goes" else "works go"} into it as well.") { store.newFolder(it, ask.parent, works = ask.works); close() }
-        is Ask.Rename -> Named("Rename", ask.folder.name, "Keep", close) { store.rename(ask.folder.id, it); close() }
+        is Ask.NewFolder -> Named(if (ask.parent.isEmpty()) "New folder" else "New folder in “${a.folder(ask.parent)?.name}”", "", "Make it", close, about = if (ask.works.isEmpty()) null else "${ask.works.size} ${if (ask.works.size == 1) "work goes" else "works go"} into it as well.",
+            taken = { n -> store.sameName(n, ask.parent, null) }) { store.newFolder(it, ask.parent, works = ask.works); close() }
+        is Ask.Rename -> Named("Rename", ask.folder.name, "Keep", close, taken = { n -> store.sameName(n, ask.folder.parent, ask.folder.id) }) { store.rename(ask.folder.id, it); close() }
+        is Ask.Merge -> EuConfirm("Merge these ${ask.ids.size} works into one?", "Merge", { close(); store.merge(ask.into, ask.ids - ask.into); selection.clear() }, close,
+            text = "They do not look like the same work: ${ask.why}. Merged, the one with the most in it is kept (“${store.row(ask.into)?.work?.title.orEmpty().take(80)}”) and takes what only the others know; the others go to the bin. Undo takes it back.")
         is Ask.MoveFolder -> { val gone = a.within(ask.folder.id); PickFolder(store, "Move “${ask.folder.name}” to", close, top = true, not = { it.id in gone }) { store.moveFolder(ask.folder.id, it); close() } }
         is Ask.DeleteFolder -> { val inside = a.within(ask.folder.id).size - 1
             EuConfirm(if (ask.folder.find != null) "Delete the saved search “${ask.folder.name}”?" else "Delete the folder “${ask.folder.name}”?", "Delete", { store.deleteFolder(ask.folder.id); close() }, close, destructive = true,
@@ -101,13 +151,7 @@ internal fun Asks(store: Store, ask: Ask, set: (Ask?) -> Unit, onDeleted: (Set<S
         is Ask.Delete -> EuConfirm(if (ask.ids.size == 1) "Delete this work?" else "Delete ${ask.ids.size} works?", "Delete", destructive = true, onDismiss = close,
             text = "To the bin, with their folders, tags and notes, until you empty it. Your Zotero is never changed, and bringing it in again leaves deleted works out unless you ask for them.", onConfirm = { close(); onDeleted(ask.ids); store.remove(ask.ids) })
         is Ask.RenameTag -> Named("Rename the tag", ask.tag, "Keep", close, about = "On every work that has it. The name of another tag makes the two one.") { store.retag(ask.tag, it); close() }
-        is Ask.MergeTag -> Small("Merge “${ask.tag}” into", null, {}, close, dismiss = "Cancel", scrolls = false) {
-            var q by remember { mutableStateOf("") }; val w = Placed.split(q)
-            val l = (a.colours.keys.filter { it in store.uses } + store.uses.entries.sortedByDescending { it.value }.map { it.key }).distinct().filter { x -> x != ask.tag && com.eumeter.eureferences.Names.fold(x).let { f -> w.all { " $f".contains(" $it") } } }
-            Quiet("Every work with “${ask.tag}” gets the tag you choose instead, and “${ask.tag}” is gone. Undo takes it back.")
-            Line(q, { q = it }, "Find a tag", {})
-            LazyColumn(Modifier.heightIn(max = 340.dp)) { items(l, key = { it }) { t -> LayoutRow(Modifier.fillMaxWidth().clickable { store.mergeTags(setOf(ask.tag), t); close() }.heightIn(min = if (store.side.phone) 48.dp else 34.dp), verticalAlignment = Alignment.CenterVertically) { TagChip(store, t, false, store.uses[t]) } } }
-        }
+        is Ask.MergeTag -> PickTag(store, "Merge “${ask.tag}” into", "Every work with “${ask.tag}” gets the tag you choose instead, and “${ask.tag}” is gone. Undo takes it back.", setOf(ask.tag), close) { store.mergeTags(setOf(ask.tag), it); close() }
         is Ask.NoteOn -> NoteAsk(com.eumeter.eureferences.Note("", ""), close) { store.note(ask.id, null, it); close() }
         is Ask.RemoveGone -> EuConfirm(if (ask.ids.size == 1) "Remove this work here too?" else "Remove ${ask.ids.size} works here too?", "Remove", destructive = true, onDismiss = close,
             text = "${if (ask.ids.size == 1) "It is" else "They are"} no longer in Zotero. Here ${if (ask.ids.size == 1) "it goes" else "they go"} to the bin, with ${if (ask.ids.size == 1) "its" else "their"} folders, tags and notes, and can be put back from there until you empty it. Zotero is not touched.", onConfirm = { close(); onDeleted(ask.ids); store.remove(ask.ids) })
@@ -119,9 +163,10 @@ internal fun Asks(store: Store, ask: Ask, set: (Ask?) -> Unit, onDeleted: (Set<S
 private fun Pressed(act: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).clickable(onClick = act).padding(horizontal = 12.dp, vertical = 8.dp), content = content)
 
 @Composable
-private fun Named(title: String, start: String, act: String, close: () -> Unit, about: String? = null, done: (String) -> Unit) {
+private fun Named(title: String, start: String, act: String, close: () -> Unit, about: String? = null, /** What to say when the name is one that stands there already (it is still allowed: said, not refused). */ taken: (String) -> String? = { null }, done: (String) -> Unit) {
     var name by remember { mutableStateOf(start) }
-    Small(title, act, { done(name) }, close, enabled = name.isNotBlank()) { Line(name, { name = it }, "Name", { if (name.isNotBlank()) done(name) }); about?.let { Quiet(it) } }
+    Small(title, act, { done(name) }, close, enabled = name.isNotBlank()) { Line(name, { name = it }, "Name", { if (name.isNotBlank()) done(name) }); about?.let { Quiet(it) }
+        taken(name)?.let { Text(it, Modifier.testTag("taken"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
 }
 
 /**
@@ -136,13 +181,13 @@ private fun ColumnScope.FolderChoice(store: Store, first: Set<String>, firstWord
     val all = remember(a.folders) { a.tree().map { it.first }.filter { it.find == null && !not(it) } }
     val recent = remember { store.recentFolders }
     val list: List<Any> = remember(all, q) {
-        val fit = if (words.isEmpty()) all else all.filter { f -> com.eumeter.eureferences.Names.fold(f.name).let { n -> words.all { " $n".contains(" $it") } } }
+        val fit = Finding.pick(all, words) { it.name }
         if (words.isNotEmpty()) fit else {
             val one = fit.filter { it.id in first }; val two = recent.mapNotNull { id -> fit.firstOrNull { it.id == id && id !in first } }
             if (one.isEmpty() && two.isEmpty()) fit else (if (one.isEmpty()) emptyList() else listOf(firstWord) + one) + (if (two.isEmpty()) emptyList() else listOf("Used lately") + two) + listOf("All folders") + fit.filter { it.id !in first && two.none { r -> r.id == it.id } }
         }
     }
-    if (all.size > 8) Line(q, { q = it }, "Find a folder", {})
+    if (all.size > 8) FindField(q, { q = it }, "Find a folder", first = !store.side.phone)
     if (all.isNotEmpty() && list.isEmpty()) Quiet("No folder is called that.")
     LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 380.dp).testTag("folders")) {
         if (top != null && words.isEmpty()) item("top") { top() }
@@ -173,10 +218,10 @@ internal fun FolderWhere(where: String, modifier: Modifier = Modifier) {
 
 /** The folders to press one of; saved searches hold nothing by hand and are not among them. */
 @Composable
-private fun PickFolder(store: Store, title: String, close: () -> Unit, top: Boolean, not: (Folder) -> Boolean, pick: (String) -> Unit) = Small(title, null, {}, close, dismiss = "Cancel", scrolls = false) {
+internal fun PickFolder(store: Store, title: String, close: () -> Unit, top: Boolean, not: (Folder) -> Boolean, /** What the row that is no folder says. */ topWord: String = "At the top, inside no other", pick: (String) -> Unit) = Small(title, null, {}, close, dismiss = "Cancel", scrolls = false) {
     if (store.arrangement.folders.none { it.find == null && !not(it) } && !top) Quiet("There is no other folder yet.")
     val high = if (store.side.phone) 48.dp else 34.dp
-    FolderChoice(store, emptySet(), "", not, if (top) { { LayoutRow(Modifier.fillMaxWidth().clickable { pick("") }.heightIn(min = high), verticalAlignment = Alignment.CenterVertically) { Spacer(Modifier.width(28.dp)); EuLabel("At the top, inside no other", style = MaterialTheme.typography.bodyMedium) } } } else null) { f, where ->
+    FolderChoice(store, emptySet(), "", not, if (top) { { LayoutRow(Modifier.fillMaxWidth().clickable { pick("") }.heightIn(min = high), verticalAlignment = Alignment.CenterVertically) { Spacer(Modifier.width(28.dp)); EuLabel(topWord, style = MaterialTheme.typography.bodyMedium) } } } else null) { f, where ->
         LayoutRow(Modifier.fillMaxWidth().clickable { pick(f.id) }.heightIn(min = high), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Folder, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(10.dp)); FolderName(f, where) }
     }
@@ -211,9 +256,9 @@ private fun TagsAsk(store: Store, ids: Set<String>, close: () -> Unit) = Small(i
 internal fun TagAdd(store: Store, have: Set<String>, add: (String) -> Unit) {
     var t by remember { mutableStateOf("") }
     Line(t, { t = it }, "Add a tag", { if (t.isNotBlank()) { add(t); t = "" } })
-    val words = Placed.split(t)
-    // those the person colours first, then the most used
-    val some = (store.arrangement.colours.keys.filter { it in store.uses } + store.uses.entries.sortedByDescending { it.value }.map { it.key }).distinct().filter { x -> x !in have && com.eumeter.eureferences.Names.fold(x).let { f -> words.all { " $f".contains(" $it") } } }.take(16)
+    // those the person colours first, then the most used: the order is worked out once, and only the sixteen shown are looked for
+    val all = tagOrder(store)
+    val some = remember(all, t, have) { val words = Finding.words(t); if (words.isEmpty()) all.asSequence().filter { it !in have }.take(16).toList() else Finding.pick(all, words) { it }.asSequence().filter { it !in have }.take(16).toList() }
     if (t.isNotBlank() && t.trim() !in store.uses) TextButton({ add(t); t = "" }) { EuLabel("Add “${t.trim()}”") }
     if (some.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (x in some) TagChip(store, x, false, store.uses[x]) { add(x); t = "" } }
 }
@@ -235,15 +280,19 @@ private fun SearchAsk(store: Store, ask: Ask.Search, close: () -> Unit) {
             EuOutlinedTextField(to, { x -> to = x.filter { it.isDigit() }.take(4); f = f.copy(to = to.toIntOrNull()) }, Modifier.weight(1f), label = { Text("To year") }, singleLine = true)
         }
         Pick("Item type", listOf("" to "any") + store.rows.groupingBy { it.type }.eachCount().entries.sortedByDescending { it.value }.map { it.key to Fields.kind(it.key).label }, f.types.singleOrNull() ?: "") { f = f.copy(types = listOf(it).filter { it.isNotEmpty() }) }
-        Pick("In the folder", listOf("" to "any") + store.arrangement.tree().filter { it.first.find == null }.map { (x, d) -> x.id to "   ".repeat(d) + x.name }, f.folder) { f = f.copy(folder = it) }
+        FolderPick(store, "In the folder", f.folder, "any") { f = f.copy(folder = it) }
         val three = listOf("" to "either way", "yes" to "yes", "no" to "no")
         fun said(b: Boolean?) = if (b == null) "" else if (b) "yes" else "no"
         fun meant(s: String) = if (s.isEmpty()) null else s == "yes"
         Pick("With a linked file", three, said(f.withFile)) { f = f.copy(withFile = meant(it)) }
         Pick("With a note", three, said(f.withNote)) { f = f.copy(withNote = meant(it)) }
         if (f.tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (t in f.tags) TagChip(store, t, true, onRemove = { f = f.copy(tags = f.tags - t) }) }
-        val others = store.uses.entries.filter { it.key !in f.tags }.sortedByDescending { it.value }.map { it.key to it.key }
-        if (others.isNotEmpty()) Pick("Tagged", listOf("" to if (f.tags.isEmpty()) "anything" else "and…") + others, "") { if (it.isNotEmpty()) f = f.copy(tags = f.tags + it) }
+        var tagging by remember { mutableStateOf(false) }
+        if (store.uses.size > f.tags.size) LayoutRow(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Tagged", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            TextButton({ tagging = true }) { EuLabel(if (f.tags.isEmpty()) "anything" else "and…"); Icon(EuIcons.Next, null, Modifier.size(18.dp)) }
+        }
+        if (tagging) PickTag(store, "Tagged", null, f.tags.toSet(), { tagging = false }) { f = f.copy(tags = f.tags + it); tagging = false }
         Quiet(when (found) { null -> "Say at least one thing to look for."; 1 -> "1 work now."; else -> "$found works now." })
     }
 }

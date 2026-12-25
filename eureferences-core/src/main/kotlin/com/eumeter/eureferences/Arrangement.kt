@@ -241,9 +241,9 @@ class Placed(val csl: Map<String, Any?>, val work: Work, val about: About) {
      * Whether each of [folded] is in it: anywhere in a word ("erosion" is found by "rosion"), but for a single letter, which must begin
      * one, and for a phrase (typed in quotes, [split]), which must stand as those words in that order.
      */
-    fun says(folded: List<String>): Boolean = folded.all { if (it.length < 2 || ' ' in it) words.contains(" $it") else words.contains(it) }
+    fun says(folded: List<String>): Boolean = Finding.says(words, folded)
     /** Whether each of [folded] begins a word of it: those come first in a list that was searched. */
-    fun starts(folded: List<String>): Boolean = folded.all { words.contains(" $it") }
+    fun starts(folded: List<String>): Boolean = Finding.starts(words, folded)
 
     companion object {
         /** What was typed, as folded words; what stands between quotes is one of them, spaces and all: a phrase. */
@@ -275,6 +275,31 @@ class Placed(val csl: Map<String, Any?>, val work: Work, val about: About) {
 }
 
 /** Works that look like the same work twice (docs/EUREFERENCES.md "The library"). */
+/**
+ * THE ONE RULE BY WHICH ANYTHING TYPED FINDS ANYTHING NAMED: works, folders, tags, wherever a field says "Find" or "Search".
+ * What is typed is folded ([Names.fold]) and split into words ([Placed.split]; quotes make a phrase). A name has it when
+ * every word is in it: anywhere inside a word ("ediment" finds "Sediment cores"), but for a single letter, which must begin
+ * a word, and a phrase, which must stand as those words in that order. Names where the words BEGIN a word come first.
+ */
+object Finding {
+    /** What was typed, as the words to look for. */
+    fun words(typed: String): List<String> = Placed.split(typed)
+    /** [text]: folded words, each with a space before it (as [of] makes them). */
+    fun says(text: String, words: List<String>): Boolean = words.all { if (it.length < 2 || ' ' in it) text.contains(" $it") else text.contains(it) }
+    fun starts(text: String, words: List<String>): Boolean = words.all { text.contains(" $it") }
+    /** A name as [says] reads it; worked out once for each name (a list of thousands is asked again at every letter). */
+    fun of(name: String): String = memo[name] ?: run { if (memo.size > 60_000) memo.clear(); (" " + Names.fold(name)).also { memo[name] = it } }
+    private val memo = Platform.sharedMap<String, String>()
+    fun has(name: String, words: List<String>): Boolean = words.isEmpty() || says(of(name), words)
+    /** Those of [all] that have every word, in their order, the ones where each word begins a word first. */
+    fun <T> pick(all: List<T>, words: List<String>, name: (T) -> String): List<T> {
+        if (words.isEmpty()) return all
+        val first = ArrayList<T>(); val rest = ArrayList<T>()
+        for (x in all) { val t = of(name(x)); if (says(t, words)) (if (starts(t, words)) first else rest).add(x) }
+        return if (rest.isEmpty()) first else first + rest
+    }
+}
+
 object Doubles {
     /** Groups of two or more, each in the order given. Same DOI or ISBN; or the same title, the same first author, years no more than one apart. */
     fun of(works: List<Placed>): List<List<Placed>> {

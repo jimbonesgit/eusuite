@@ -39,6 +39,70 @@ class ShelfTest {
         assertEquals("1 already here, unchanged.", s.bringIn(Shelf.gathered("t.bib", one), now).words())
     }
 
+    // ── the third reader: what a file could not give is said, in every format ──
+
+    private fun bib(k: String, title: String, close: Boolean = true) = "@article{$k,\n  title = {$title},\n  author = {Berg, Ada},\n  year = {2019}\n" + (if (close) "}\n" else "\n")
+
+    @Test fun aBibWithABrokenEntryBringsTheRestAndSaysWhichCouldNotBeRead() {
+        // five entries, the third never closes its brace: the two after it are read all the same, and the third is said with its line
+        val text = bib("a", "Mud of the made-up estuary") + bib("b", "Silt of the made-up estuary") + bib("c", "Broken of the made-up estuary", close = false) + bib("d", "Salt of the made-up estuary") + bib("e", "Tide of the made-up estuary")
+        val g = Shelf.gathered("five.bib", text)
+        assertEquals(listOf("a", "b", "d", "e"), g.works.map { it.key }); assertEquals(1, g.unread); assertEquals(listOf(11), BibTex.unreadLines(text))
+        assertTrue(g.left.single(), g.left.single().startsWith("1 entry could not be read: the one that begins at line 11 is never closed"))
+        val b = shelf().bringIn(g, now); assertEquals("4 works added, 1 entry could not be read.", b.words()); assertEquals(g.left, b.left)
+        // a } missing inside a field closes the entry with the next one's brace: that one is not swallowed
+        val inner = bib("a", "Mud of the made-up estuary") + "@article{c,\n  title = {Broken of the made-up estuary,\n  year = {2019}\n}\n" + bib("d", "Salt of the made-up estuary")
+        Shelf.gathered("inner.bib", inner).let { assertEquals(listOf("a", "d"), it.works.map { w -> w.key }); assertEquals(1, it.unread) }
+        // the last entry cut off: the ones before it come, and it is said
+        Shelf.gathered("cut.bib", bib("a", "Mud of the made-up estuary") + bib("c", "Cut of the made-up estuary", close = false)).let { assertEquals(1, it.works.size); assertEquals(1, it.unread) }
+        // a whole file is said nothing of
+        Shelf.gathered("whole.bib", bib("a", "Mud of the made-up estuary") + "@comment{jabref-meta: x}\n" + bib("b", "Silt of the made-up estuary")).let { assertEquals(2, it.works.size); assertEquals(0, it.unread); assertTrue(it.left.isEmpty()) }
+    }
+
+    @Test fun aCutRisAListWithWhatIsNoWorkAndLinesThatAreNoReferenceAreSaid() {
+        val ris = "TY  - JOUR\nAU  - Berg, Ada\nTI  - Mud of the made-up estuary\nPY  - 2019\nER  - \nTY  - JOUR\nAU  - Berg, Ada\nTI  - Silt of the made-up estuary\nPY  - 2020\nER  - \nTY  - JOUR\nAU  - Berg, Ada\nTI  - Half a ti"
+        val g = Shelf.gathered("cut.ris", ris)
+        assertEquals(3, g.works.size); assertTrue(g.left.single(), g.left.single().startsWith("The last entry (it begins at line 11) has no end (ER)"))
+        assertTrue(Shelf.gathered("ok.ris", ris.substringBeforeLast("TY  -")).left.isEmpty())
+        // two entries run together: the first has no ER
+        assertTrue(Shelf.gathered("run.ris", "TY  - JOUR\nTI  - Mud of the made-up estuary\nTY  - JOUR\nTI  - Silt of the made-up estuary\nER  - \n").left.single().contains("begins at line 1 has no end"))
+        // CSL-JSON: what stands in the list and is no work
+        val j = Shelf.gathered("l.json", """[{"id": "a", "type": "book", "title": "Mud of the made-up estuary"}, "not a work", 7]""")
+        assertEquals(1, j.works.size); assertEquals(2, j.unread); assertTrue(j.left.single().startsWith("2 entries of the list are not works"))
+        // a pasted list: the lines that are no reference
+        val t = Shelf.gathered("", "Berg, A. (2019). Mud of the made-up estuary. Journal of Made-up Things, 3, 1-9.\nthis line is only some words with nothing of a reference in it\n")
+        assertEquals(1, t.works.size); assertEquals(1, t.unread); assertTrue(t.left.single().startsWith("1 line was not recognised as a reference"))
+    }
+
+    @Test fun aFileThatIsNotUtf8IsReadAsWindowsWroteItAndSaidAndWhatIsNoTextIsRefused() {
+        val text = "@article{l,\n  title = {Études sur la marée à Saint-Malo},\n  author = {Lefèvre, Zoë},\n  year = {1998}\n}\n"
+        val plain = FileText.read(text.toByteArray(Charsets.UTF_8), "u.bib"); assertEquals(text, plain.text); assertNull(plain.said)
+        assertEquals(text, FileText.read(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + text.toByteArray(Charsets.UTF_8), "bom.bib").text)
+        assertEquals(text, FileText.read(byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + text.toByteArray(Charsets.UTF_16LE), "w.bib").text)
+        val latin = FileText.read(text.toByteArray(Charsets.ISO_8859_1), "latin.bib")
+        assertEquals(text, latin.text); assertTrue(latin.said!!, latin.said!!.startsWith("“latin.bib” is not written in UTF-8: it was read as Windows-1252"))
+        // Windows' own quotes and dash, which Latin-1 has not
+        assertEquals("“Mud” – it’s here", FileText.read("“Mud” – it’s here".toByteArray(charset("windows-1252")), "q.bib").text)
+        assertEquals("Lefèvre", Shelf.gathered("latin.bib", latin.text).works.single().let { CslJson.sourced(listOf(it.csl)).first().first.authors[0].family })
+        try { FileText.read(byteArrayOf(0x50, 0x4B, 3, 4, 0, 0, 0, 0, 1, 2), "a.zip"); fail("a file that is no text was read") } catch (e: FileText.NotText) { assertTrue(e.message!!.startsWith("“a.zip” is not a text file")) }
+    }
+
+    @Test fun theLibrarysOwnFileCarriesTheDayEachWorkWasAdded() {
+        val s = shelf(); s.bringIn(listOf(zotero("AAAA1111", "Salt")), "2024-03-01T09:00:00Z"); s.bringIn(listOf(zotero("BBBB2222", "Tides")), "2025-07-09T09:00:00Z")
+        val file = s.export(Out.EVERYTHING); assertTrue("the file says when", file.contains("2024-03-01T09:00:00Z") && file.contains("2025-07-09T09:00:00Z"))
+        val other = Shelf(tmp.newFolder("phone")) { f, t -> f.writeText(t) }; other.bringIn(Shelf.gathered("library.json", file), now)
+        assertEquals(mapOf("Salt" to "2024-03-01T09:00:00Z", "Tides" to "2025-07-09T09:00:00Z"), other.all().associate { it.work.title to it.added })
+        // the file for other programs carries nothing of ours
+        assertFalse(s.export(Out.CSL).contains("2024-03-01T09:00:00Z"))
+    }
+
+    @Test fun theDatabasesWordsAreSaidWithoutItsCodeAndAWorksLabelHasNoLongDash() {
+        assertEquals("file is not a database", ZoteroData.plain(java.sql.SQLException("[SQLITE_NOTADB] File opened that is not a database file (file is not a database)")))
+        assertEquals("no such table: items", ZoteroData.plain(java.sql.SQLException("[SQLITE_ERROR] SQL error or missing database (no such table: items)")))
+        assertEquals("disk is full", ZoteroData.plain(java.sql.SQLException("disk is full")))
+        assertFalse(CslJson.sourced(listOf(zotero("AAAA1111", "Salt"))).first().first.label().contains("—"))
+    }
+
     @Test fun whatComesInIsKeptWholeAndReadBack() {
         val b = shelf().bringIn(listOf(zotero("AAAA1111", "Salt"), zotero("BBBB2222", "Tides"), mapOf("id" to "n", "type" to "document")), now)
         assertEquals(2, b.added); assertEquals(1, b.notWorks)

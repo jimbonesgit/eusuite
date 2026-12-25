@@ -301,11 +301,16 @@ internal fun ReaderScreen(store: Store, p: Page.Read, back: () -> Unit) {
     }
 }
 
+/** How long after the last letter the reader looks for what was typed, in ms. */
+internal const val FIND_PAUSE = 350L
+
 @Composable
 private fun FindRow(store: Store, r: Reading, close: () -> Unit) {
     var q by remember { mutableStateOf(r.query) }
     LayoutRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Line(q, { q = it }, "Find in this file", { r.search(q) }, Modifier.weight(1f))
+        // found as it is typed, a moment after the last letter (Jim, 2026-12-25); Enter is the next one, as the arrow beside it
+        LaunchedEffect(q) { if (q.trim() != r.query) { kotlinx.coroutines.delay(FIND_PAUSE); r.search(q) } }
+        FindField(q, { q = it }, "Find in this file", Modifier.weight(1f).testTag("line"), first = true, onEnter = { if (q.trim() != r.query) r.search(q) else if (r.hits.isNotEmpty()) r.show(r.hitAt + 1) })
         Spacer(Modifier.width(8.dp))
         Quiet(when { r.searching -> "Looking… ${r.hits.size}"; r.query.isEmpty() -> ""; r.hits.isEmpty() -> "Not in this file"; else -> "${r.hitAt + 1} of ${r.hits.size}" })
         EuIconAction(EuIcons.Previous, "The one before", { r.show(r.hitAt - 1) }, enabled = r.hits.isNotEmpty(), tooltip = tip(store))

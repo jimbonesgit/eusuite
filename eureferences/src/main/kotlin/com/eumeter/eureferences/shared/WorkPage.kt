@@ -101,7 +101,7 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // what a work is known by, in the order it is read: its title, who wrote it, when and where, what it says; then its file
-                SelectionContainer { Text(w.title.ifEmpty { "(no title)" }, style = MaterialTheme.typography.titleMedium) }
+                SelectionContainer { Text(w.title.ifEmpty { "(no title)" }, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium.byContent()) }
                 val people = remember(r) { Fields.show("author", r.item.csl["author"]).lines().filter { it.isNotBlank() } }
                 var everyone by remember(r.id) { mutableStateOf(false) }
                 // (a list of thousands opened whole: the way to fold it again is at its top too, not only below the last name)
@@ -186,7 +186,8 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                     Icon(if (link) Icons.Outlined.Link else Icons.Outlined.AttachFile, null, Modifier.size(18.dp), tint = c.onSurfaceVariant.copy(alpha = if (away == null) 1f else 0.38f)); Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f).padding(vertical = 4.dp)) { Text(f.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         when (at) {
-                            PdfAt.Plain -> if (away != null) SelectionContainer { Quiet(away) } else if (!f.path.startsWith("content:")) Text(f.path, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // (where the file is, whole and to be selected and copied: a path cut short in the middle of a folder's name tells nobody where it is)
+                            PdfAt.Plain -> if (away != null) SelectionContainer { Quiet(away) } else if (!f.path.startsWith("content:")) SelectionContainer { Text(f.path, Modifier.testTag("file-path"), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant) }
                             PdfAt.Unknown -> Quiet(if (store.carrying) "On your computer, where it was linked. It can be brought to this phone once “PDFs for the phone” is on in eureferences on the computer (Settings, Your library)." else "On your computer. Export the library there again and open that file here, and it can be asked for.")
                             is PdfAt.Away -> Quiet("On your computer, ${com.eumeter.eureferences.PdfCarry.size(at.size)}. Not on this phone.")
                             is PdfAt.Coming -> { Quiet(if (at.have == 0) "Asked for. eusync brings it: 0 of ${at.of} parts so far." else "Coming: ${at.have} of ${at.of} parts, ${com.eumeter.eureferences.PdfCarry.size(at.size)}."); androidx.compose.material3.LinearProgressIndicator({ at.have / at.of.coerceAtLeast(1).toFloat() }, Modifier.fillMaxWidth().padding(top = 4.dp)) }
@@ -253,10 +254,10 @@ internal fun NoteAsk(n: Note, close: () -> Unit, keep: (String) -> Unit) {
 internal fun WorkPick(store: Store, title: String, not: Set<String>, close: () -> Unit, pick: (String) -> Unit) = Small(title, null, {}, close, dismiss = "Cancel", scrolls = false) {
     var q by remember { mutableStateOf("") }
     // every word typed must be in it; a title that starts with what was typed first, then titles that have the words, then names, then the rest
-    val l = remember(q, store.rows) { val w = Placed.split(q); val hits = store.found(q).filter { it.id !in not }
+    val l = remember(q, store.rows) { val w = com.eumeter.eureferences.Finding.words(q); val hits = store.found(q).filter { it.id !in not }
         if (w.isEmpty()) hits.take(60) else { val whole = w.joinToString(" ")
             hits.sortedBy { r -> when { r.titled.startsWith(whole) -> 0; w.all { " ${r.titled}".contains(" $it") } -> 1; w.all { r.titled.contains(it) } -> 2; w.all { " ${r.who}".contains(" $it") } -> 3; else -> 4 } }.take(60) } }
-    Line(q, { q = it }, "Any word of it", { l.firstOrNull()?.let { if (q.isNotBlank()) pick(it.id) } })
+    FindField(q, { q = it }, "Any word of it", first = true, onEnter = { l.firstOrNull()?.let { if (q.isNotBlank()) pick(it.id) } })
     LazyColumn(Modifier.heightIn(max = 360.dp)) { items(l, key = { it.id }) { o -> Column(Modifier.fillMaxWidth().clickable { pick(o.id) }.padding(vertical = 6.dp)) { Text(o.work.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis); Quiet(listOf(names(o.work), o.work.year?.toString() ?: "").filter { it.isNotEmpty() }.joinToString(" · ")) } } }
 }
 
@@ -306,8 +307,7 @@ internal fun EditScreen(store: Store, id: String?, onDirty: (Boolean) -> Unit, b
 internal fun TagsScreen(store: Store, back: () -> Unit, show: () -> Unit) {
     var q by remember { mutableStateOf("") }; var ask by remember { mutableStateOf<Ask?>(null) }; val state = rememberLazyListState(); val c = MaterialTheme.colorScheme
     val zotero = remember(store.arrangement) { val own = HashSet<String>(); val all = HashSet<String>(); for (a in store.arrangement.about.values) for (t in a.tags) { all += t.name; if (!t.zotero) own += t.name }; all - own }
-    val words = com.eumeter.eureferences.Placed.split(q)
-    val tags = (store.arrangement.colours.keys.filter { it in store.uses } + store.uses.entries.sortedByDescending { it.value }.map { it.key }).distinct().filter { x -> com.eumeter.eureferences.Names.fold(x).let { f -> words.all { " $f".contains(" $it") } } }
+    val all = tagOrder(store); val tags = remember(all, q) { com.eumeter.eureferences.Finding.pick(all, com.eumeter.eureferences.Finding.words(q)) { it } }
     Column(Modifier.fillMaxSize()) {
         EuTopBar("Tags", back)
         SearchField(q, { q = it }, "Find a tag", Modifier.padding(horizontal = 16.dp).padding(top = 10.dp))

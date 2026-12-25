@@ -71,5 +71,21 @@ internal class Screen(val s: Store, val w: Int, val h: Int, val k: Float = 1f, d
     fun at(word: String, n: Int = 0): Offset = words().filter { it.first == word }.let { l -> (l.getOrNull(n) ?: throw AssertionError("“$word” is not there: ${words().map { it.first }}")).second.center / k }
     fun press(word: String, n: Int = 0) { val o = at(word, n); click(o.x, o.y) }
     fun has(word: String) = words().any { it.first == word }
-    fun <T> use(body: Screen.() -> T) = try { body() } finally { scene.close() }
+    /** What has the keyboard: the words on it (and in it) and where it stands; the innermost such thing, null when nothing has it. */
+    fun focused(): Pair<String, androidx.compose.ui.geometry.Rect>? { var out: Pair<String, androidx.compose.ui.geometry.Rect>? = null
+        fun text(n: androidx.compose.ui.semantics.SemanticsNode, to: ArrayList<String>) { val c = n.config; for (x in c.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }) to += x.text; for (x in c.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { emptyList() }) to += x; n.children.forEach { text(it, to) } }
+        fun go(n: androidx.compose.ui.semantics.SemanticsNode) { if (n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Focused) { false }) { val b = n.boundsInRoot; if (out == null || b.width * b.height <= out!!.second.width * out!!.second.height) out = ArrayList<String>().also { text(n, it) }.joinToString(" ") to b }; n.children.forEach(::go) }
+        for (o in owners.toList()) go(o.unmergedRootSemanticsNode); return out }
+    /**
+     * [body] with this screen, which is closed after it. It runs on the thread Compose itself tells of changes on (the
+     * window's own thread in the program): on the test's thread the two met now and then, a press was lost and once
+     * each held what the other waited for (2026-12-25, SpeedTest stood still for forty minutes).
+     */
+    fun <T> use(body: Screen.() -> T): T = try { onWindowThread { body() } } finally { onWindowThread { scene.close() } }
+    private fun <T> onWindowThread(f: () -> T): T {
+        if (java.awt.EventQueue.isDispatchThread()) return f()
+        var out: Result<T>? = null
+        java.awt.EventQueue.invokeAndWait { out = runCatching(f) }
+        return out!!.getOrThrow()
+    }
 }

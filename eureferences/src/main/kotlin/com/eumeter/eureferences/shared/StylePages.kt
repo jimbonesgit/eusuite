@@ -72,12 +72,31 @@ internal val LocalGo = staticCompositionLocalOf<(Page) -> Unit> { {} }
 /** Back, for what opens over a screen and must close first (a menu of the list: Escape closes it, not the work behind it). */
 internal val LocalBacks = staticCompositionLocalOf<Backs?> { null }
 
+private fun rtl(ch: Char) = ch in '\u0590'..'\u08FF' || ch in '\uFB1D'..'\uFDFF' || ch in '\uFE70'..'\uFEFC'
+/**
+ * Runs of a writing that goes from right to left (Hebrew, Arabic and their kin), each set apart FOR THE SCREEN (Unicode's
+ * isolates), so that what the style puts round it (the full stop after a title, a year in brackets) stays where the style
+ * put it and is not drawn into the run. A run is its letters and what stands between two of them. What is copied by the
+ * buttons is the text itself, without these marks.
+ */
+internal fun apart(text: String): String {
+    if (text.none(::rtl)) return text
+    val out = StringBuilder(); var i = 0
+    while (i < text.length) {
+        if (!rtl(text[i])) { out.append(text[i]); i++; continue }
+        var end = i; var j = i
+        while (j < text.length && (rtl(text[j]) || text[j] == ' ' || text[j].isDigit() || text[j] in "-'’\"،؛:,")) { if (rtl(text[j])) end = j; j++ }
+        out.append('\u2067').append(text, i, end + 1).append('\u2069'); i = end + 1
+    }
+    return out.toString()
+}
+
 /** A citation or an entry with every look its style gives it. */
 internal fun rich(r: Rich): AnnotatedString = buildAnnotatedString {
     for ((i, p) in r.parts.withIndex()) {
         if (i > 0 && (p.kind == "block" || p.kind == "indent")) append("\n") else if (i > 0 && r.parts[i - 1].kind == "left-margin" && !r.parts[i - 1].text.endsWith(" ")) append(" ")
         for (x in p.runs) withStyle(SpanStyle(fontStyle = if (x.look.italic) FontStyle.Italic else null, fontWeight = if (x.look.bold) FontWeight.Bold else null, fontFeatureSettings = if (x.look.smallCaps) "smcp" else null,
-            textDecoration = if (x.look.underline) TextDecoration.Underline else null, baselineShift = if (x.look.up > 0) BaselineShift.Superscript else if (x.look.up < 0) BaselineShift.Subscript else null, fontSize = if (x.look.up != 0) 0.75.em else androidx.compose.ui.unit.TextUnit.Unspecified)) { append(x.text) }
+            textDecoration = if (x.look.underline) TextDecoration.Underline else null, baselineShift = if (x.look.up > 0) BaselineShift.Superscript else if (x.look.up < 0) BaselineShift.Subscript else null, fontSize = if (x.look.up != 0) 0.75.em else androidx.compose.ui.unit.TextUnit.Unspecified)) { append(apart(x.text)) }
     }
 }
 
@@ -97,7 +116,7 @@ internal fun Cited(store: Store, r: Row) {
     val go = LocalGo.current; val s = remember(r, store.style) { store.shown(r) }
     StylePick(store)
     Copied(store, if (store.style.note) "In a note" else "In the text", { store.copy(s.inText, "Citation") }) { Text(rich(s.inText), style = MaterialTheme.typography.bodyMedium) }
-    if (s.inSentence.isNotEmpty() && !store.style.numeric) Copied(store, "In the sentence", { store.copy(s.inSentence, "Citation") }) { Text(s.inSentence, style = MaterialTheme.typography.bodyMedium) }
+    if (s.inSentence.isNotEmpty() && !store.style.numeric) Copied(store, "In the sentence", { store.copy(s.inSentence, "Citation") }) { Text(apart(s.inSentence), style = MaterialTheme.typography.bodyMedium) }
     s.entry?.let { e -> Copied(store, "In the list", { store.copyList(listOf(r.work)) }) { Text(rich(e), style = MaterialTheme.typography.bodyMedium) } }
     TextButton({ go(Page.Cite(listOf(r.id))) }) { EuLabel("With a page or other words…") }
 }

@@ -109,8 +109,12 @@ class MadeUpZotero(val home: File, val dir: File = File(home, "Zotero"), val use
             for (n in 0 until extraFolders) { val k = "X" + n.toString().padStart(7, '0'); val parent = if (n < 12) null else folders[(n * 7) % minOf(folders.size, n / 3 + 1)]; coll(c, k, "${TOPICS[n % TOPICS.size]} ${n / TOPICS.size + 1}", parent); folders += k }
             for (n in 0 until extra) {
                 val k = "W" + n.toString().padStart(7, '0'); val y = 1975 + n % 50; val fam = FAMILIES[n % FAMILIES.size]; val fam2 = FAMILIES[(n * 13 + 5) % FAMILIES.size]
-                item(c, k, if (n % 9 == 0) "book" else "journalArticle", mapOf("title" to "${ADJ[n % ADJ.size]} ${NOUNS[(n / 7) % NOUNS.size]} of the ${NOUNS[(n * 3) % NOUNS.size]}, part $n", "publicationTitle" to "Journal of ${TOPICS[n % TOPICS.size]}", "volume" to "${n % 90 + 1}",
-                    "pages" to "${n % 400 + 1}-${n % 400 + 12}", "date" to "$y-${(n % 12 + 1).toString().padStart(2, '0')}-00 $y", "DOI" to "10.5555/made.up.$n", "abstractNote" to "Made-up abstract number $n about ${NOUNS[n % NOUNS.size]} and ${NOUNS[(n + 4) % NOUNS.size]}."),
+                // (a book has the fields Zotero gives a book: a publisher and a place, and no journal, volume or pages. Until 2026-12-25 every
+                // ninth work was a "book" with a journal's fields, which Zotero cannot hold, and its entry came out in the form of a chapter:
+                // "In Journal of Shorelines (Vol. 46, pp. 186-197)", the oddity a walk saw on "part 585".)
+                val book = n % 9 == 0
+                item(c, k, if (book) "book" else "journalArticle", mapOf("title" to "${ADJ[n % ADJ.size]} ${NOUNS[(n / 7) % NOUNS.size]} of the ${NOUNS[(n * 3) % NOUNS.size]}, part $n") +
+                    (if (book) mapOf("publisher" to "${TOPICS[n % TOPICS.size]} Press", "place" to "Hull") else mapOf("publicationTitle" to "Journal of ${TOPICS[n % TOPICS.size]}", "volume" to "${n % 90 + 1}", "pages" to "${n % 400 + 1}-${n % 400 + 12}")) + mapOf("date" to "$y-${(n % 12 + 1).toString().padStart(2, '0')}-00 $y", "DOI" to "10.5555/made.up.$n", "abstractNote" to "Made-up abstract number $n about ${NOUNS[n % NOUNS.size]} and ${NOUNS[(n + 4) % NOUNS.size]}."),
                     listOf(Triple("author", fam, GIVEN[n % GIVEN.size]), Triple("author", fam2, GIVEN[(n + 3) % GIVEN.size])), added = "2025-${(n % 12 + 1).toString().padStart(2, '0')}-${(n % 28 + 1).toString().padStart(2, '0')} 10:${(n % 60).toString().padStart(2, '0')}:00")
                 if (folders.isNotEmpty() && n % 5 != 0) { put(c, k, folders[n % folders.size]); if (n % 11 == 0) put(c, k, folders[(n * 3 + 1) % folders.size]) }
                 if (n % 4 == 0) tag(c, k, TOPICS[n % TOPICS.size].lowercase(), n % 3 % 2)
