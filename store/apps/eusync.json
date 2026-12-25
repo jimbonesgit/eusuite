@@ -190,6 +190,14 @@
  ],
  "new": [
   {
+   "date": "2026-12-25",
+   "items": [
+    "What lies in the storage you sync with can no longer make eusync, or an app it carries for, read or send files that are not part of what is carried. Install this on the computer and the phone.",
+    "What someone in a shared room puts beside eusafe's collections is no longer fetched or kept, and never goes on into your other rooms. A room may hold at most 256 MB of shared collections on your device.",
+    "When eusafe leaves the vault behind for a trip, eusync forgets its files' names and sizes too."
+   ]
+  },
+  {
    "date": "2026-12-23",
    "items": [
     "On the computer: when a sync ends, the tray icon shows how it ended. It could stay on a half-drawn picture of the plane while the menu already said the record was carried, until the next sync.",

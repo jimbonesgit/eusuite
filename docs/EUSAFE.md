@@ -54,6 +54,12 @@ WebDAV server's operator; other phone apps reading shared storage; a stolen
 laptop's files; someone picking up an unlocked phone (locks); secrets
 leaking through invite codes.
 
+**The first of these is held for the rest of the device too since 2026-12-25** (the seventh read). What lies in the storage
+is data and never an instruction: it cannot make eusync, or an app it carries for, read files that are not part of
+what is carried (docs/EUSYNC_SPEC.md §17). Until then the vault itself was safe from the storage's holder, but other
+files of the computer's account were not. Whoever thinks someone else could write to their storage should, after
+updating, choose a new eusafe passphrase and replace keys that lay unprotected on the computer.
+
 **Does not protect against:** malware running as you on the desktop (on Linux
 any program you run can reach your files and talk to eusafe); a compromised
 eu app; someone who already holds a key; being forced to unlock. The app

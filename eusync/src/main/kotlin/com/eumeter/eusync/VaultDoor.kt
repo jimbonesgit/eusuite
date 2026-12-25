@@ -28,6 +28,11 @@ object VaultDoor {
         override fun elsewhere(): LocalTree = FileTree(java.io.File(ctx.filesDir, RoomSync.SUITE_ELSEWHERE_DIR).apply { mkdirs() })
         override fun agreed(stateKey: String): Map<String, FileState> = store.loadSyncState(stateKey)
         override fun forget(stateKey: String) = store.dropSyncState(stateKey)
+        override fun forgetVault(recordKey: String) {
+            val key = com.eumeter.eusync.core.SuitePass.stateKey(recordKey); val state = store.loadSyncState(key)
+            if (com.eumeter.eusync.core.VaultPass.forget(state)) store.saveSyncState(key, state)
+            store.setVault(recordKey, 0L, null); store.forgetHistoryPaths(com.eumeter.eusync.core.VaultPass::isVault)
+        }
         // A whole run of each such room (the people pass is never part of a pressed quick sync).
         override fun askRooms(keys: List<String>) { for (k in keys) EusyncWorker.syncRoomNow(ctx, k, thorough = true) }
         override fun roomsRunning(): Boolean = store.rooms().any { it.kind != "main" && it.mirrored && EusyncWorker.roomPending(ctx, it.key) }

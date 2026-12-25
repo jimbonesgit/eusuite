@@ -15,6 +15,16 @@ package com.eumeter.eusync.core
  * Counts are the record. Every screen renders from them, through here.
  */
 object SyncNote {
+    /** Takes the paths [which] picks out of the history's rows ([log]: the phone's and the computer's form alike); counts and words stay. True when there were any. */
+    fun forgetPaths(log: org.json.JSONArray, which: (String) -> Boolean): Boolean {
+        var any = false
+        for (i in 0 until log.length()) { val row = log.optJSONObject(i) ?: continue
+            for (k in listOf("pulled", "pushed", "deleted", "conflicts")) { val a = row.optJSONArray(k) ?: continue
+                val all = (0 until a.length()).map { a.optString(it) }; val keep = all.filterNot(which)
+                if (keep.size != all.size) { any = true; row.put(k, org.json.JSONArray().also { o -> keep.forEach { o.put(it) } }) } } }
+        return any
+    }
+
 
     /** Nothing moved, and we know that from the counts themselves. */
     fun isQuiet(pulled: Int, pushed: Int, conflicts: Int, deleted: Int): Boolean =

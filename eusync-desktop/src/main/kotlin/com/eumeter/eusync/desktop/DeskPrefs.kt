@@ -496,6 +496,14 @@ object DeskPrefs {
         }
     }.getOrDefault(emptyList())
 
+    /** The history keeps what each run did and how much, but no longer names the files [which] picks (eusafe's vault left this device). */
+    fun forgetHistoryPaths(which: (String) -> Boolean) {
+        runCatching {
+            val arr = JSONArray(logFile.readText())
+            if (com.eumeter.eusync.core.SyncNote.forgetPaths(arr, which)) com.eumeter.common.SafeFile.writeText(logFile, arr.toString())
+        }
+    }
+
     fun addSyncEvent(
         room: String,
         ok: Boolean,

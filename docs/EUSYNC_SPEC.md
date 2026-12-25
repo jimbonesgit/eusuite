@@ -792,3 +792,58 @@ classes and manifest; the debug ones hold both. On the emulator, `TestDrive` giv
 **Not tried.** The refusal on a real phone (it is three plain checks; no real phone was touched). A record's own
 run against the stand-in: the made-up record has no folder behind it, on purpose. eusync's screens, which still
 show Google's sign-in. A phone that holds expedited work back.
+
+## 17. What comes from the storage is data, never an instruction (2026-12-25)
+
+**Why.** eusafe's seventh read, by somebody set on breaking it, proved this against release 2026-12-23.3: whoever can write the
+storage a record is carried through put one file there, an app's list of lent files (`.lent`, docs/EUSUITE.md rule 8). It came
+down like any other, eusync on the computer went by it, and sent any file of the account whose length could be guessed. On a
+phone the same list made the app's own door read any file of that app. Closed as a class in release 2026-12-25.
+
+**The rule, for every pass and every app:**
+
+1. *A name is judged before it is a path* (eu-common `CarryNames`). In a record: nothing that steps out of the folder
+   (`..`, an empty part, a leading `/`, a NUL). In the family's carry (`eusuite/`) also no part that begins with a dot or
+   ends in `.part`, no backslash, no control character, nothing too long to write. Asked in `MirrorSync.inScope` of BOTH
+   sides, so such a file is neither fetched, sent nor deleted; again in `SuiteTree`, `CarryFolderTree` and `PortTree`;
+   and by the phone apps' own door (`CarryDoor`). eukeyboard's door is its own and has always taken only
+   `words/`, `mistakes/` and `japanese/<device>.jsonl`.
+2. *A dot-name is the app's own word on this device* (`.lent`, `.want`, `with/.on`). None is carried, in either direction.
+3. *A lent file is where that app's files are* (`CarryLent.From`), asked when the list is written, when it is read and at
+   every read of bytes, by its real path (no link out, no `..`). eubooks: its library folder, on the computer and on the
+   phone. eureferences on a computer lends PDFs from wherever the person linked them, so no folder holds them: the file
+   must BE a PDF and its content must be what its pieces are named by. Every other app lends nothing.
+4. *A list that is not the app's own is removed* as its folder is opened: `CarryFolderTree.mended` on the computer (said in
+   eusync's history), `CarryDoor.list` in the phone's apps. What an older eusync kept in `eusuite-elsewhere` for an app
+   that was not here is let go, never handed over.
+5. *A word out of a carried file that becomes part of a file's name is a plain word* (`CarryNames.word`): the vault
+   header's `keyId`, by which `SuiteTree.adopt` names the header it keeps aside.
+6. *Inside means inside*: `FileTree` compares with the separator (a folder beside the root whose name begins with the root's is not inside it).
+
+**A file linked on another device.** eureferences carries its library, and a linked file is a path that may have been
+written elsewhere. It keeps a list of its own (`links-elsewhere.txt`, beside the library, never carried) of the paths
+that came from other devices (`LinksFromElsewhere`): such a file is read out only when it is a PDF whose content the
+link already names, so the other side learns nothing. Not even its hash is written into the library.
+A library that was carried before the list existed starts it from who wrote each link.
+
+**A recording's place.** eumeter's backup on the phone copies, renames or moves a recording only by a path that is one of
+the places every version of eumeter has kept recordings in (`OwnRecordings`), and of several rows naming one recording
+only the one that was here first has it. A row's path that is none of these is left as it came.
+
+**What a shared room brings.** `PeoplePass` looks at `eusuite/eulock/<collection>/<file>.eushare` and nothing else, refuses
+before fetching, keeps 256 MB a room at most (beside the bounds of docs/EUSAFE.md §14.12), and keeps nothing in
+`people-elsewhere`: nothing of one room can go on into another. A room's name that is only dots is no folder's name.
+
+**Travel's leave** left the vault's file names, sizes and hashes in eusync's agreements and history. They go with the vault
+(`VaultPass.forget`, `VaultAsk.Host.forgetVault`), also at each run while it is left. When the vault was last carried goes too, so
+that eusafe hears "cannot say yet" until a whole pass has looked, never "the record holds none".
+
+**An older eusync or app beside a new one.** Nothing changes in what honest devices send: no app of the family writes a
+carried name the rule refuses. A new eusync hands no refused name to an older app, and on a phone it hears of lent files from
+eubooks alone (`SeamCarryPort`). An older eusync beside a newer phone app can stop its family pass with "the app didn't
+take" where the storage holds a refused name, until it is updated; the record itself is carried as before. What is
+refused is left in the storage where it is. The full protection is both eusyncs, eubooks and eumeter on the phone, and
+eureferences on the computer, updated together.
+
+Tests: `FromOutsideTest` (every point above),
+`CarryNamesTest`, `DeskSuiteTest`, `LinkFromElsewhereTest`, `OwnRecordingsTest`, `PeopleBoundTest`, `VaultAskTest`.

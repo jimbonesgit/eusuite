@@ -40,6 +40,11 @@ object DeskVault {
         override fun elsewhere(): LocalTree = this@DeskVault.elsewhere()
         override fun agreed(stateKey: String): Map<String, FileState> = DeskPrefs.loadSyncState(stateKey)
         override fun forget(stateKey: String) = DeskPrefs.dropSyncState(stateKey)
+        override fun forgetVault(recordKey: String) {
+            val key = com.eumeter.eusync.core.SuitePass.stateKey(recordKey); val state = DeskPrefs.loadSyncState(key)
+            if (com.eumeter.eusync.core.VaultPass.forget(state)) DeskPrefs.saveSyncState(key, state)
+            DeskPrefs.setVaultAt(recordKey, 0L); DeskPrefs.forgetHistoryPaths(com.eumeter.eusync.core.VaultPass::isVault)
+        }
         override fun askRooms(keys: List<String>) { peopleAsked = System.currentTimeMillis(); peopleRequests.update { it + 1 } }
         override fun roomsRunning(): Boolean = peopleRunning || peopleAsked > 0
         override fun askVault(recordKey: String) = synchronized(this@DeskVault) { asked = System.currentTimeMillis(); why = null; vaultRequests.update { it + 1 } }

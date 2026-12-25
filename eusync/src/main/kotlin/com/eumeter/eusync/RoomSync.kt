@@ -482,7 +482,7 @@ class RoomSync(
             store.saveSyncState(key, state)
             // in words a person can act on (no network, signed out), as the record's own failures are
             val said = outcome.error?.let { com.eumeter.eusync.core.SuitePass.Outcome(outcome.result, outcome.adopted, Exception(Net.describeFailure(context, it, background), it)) } ?: outcome
-            store.setVault(room.key, System.currentTimeMillis().takeIf { !outcome.failed }, said.error?.message)
+            store.setVault(room.key, System.currentTimeMillis().takeIf { !outcome.failed && !outcome.vaultLeft }, said.error?.message)
             outcome.error?.let { android.util.Log.w("eusync", "eusafe's vault was not carried", it) }
             if (outcome.moved || outcome.failed) store.addSyncEvent(
                 VAULT_SUBJECT_ROW, ok = !outcome.failed, note = com.eumeter.eusync.core.VaultPass.note(said).orEmpty(),

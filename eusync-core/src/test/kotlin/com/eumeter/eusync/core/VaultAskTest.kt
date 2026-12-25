@@ -42,7 +42,9 @@ class VaultAskTest {
         override fun roomsRunning() = running
         override fun askVault(recordKey: String) { askedVault += recordKey }
         override fun vaultRunning() = false
-        override fun vaultAt(recordKey: String) = 0L
+        var at = 0L
+        override fun vaultAt(recordKey: String) = at
+        override fun forgetVault(recordKey: String) { val k = SuitePass.stateKey(recordKey); states[k]?.let { had -> states[k] = HashMap(had).also { VaultPass.forget(it) } }; at = 0L }
         override fun vaultWhy(recordKey: String): String? = null
         override fun offline() = offlineWhy
         val ask = VaultAsk(this)
@@ -92,6 +94,26 @@ class VaultAskTest {
         d.rooms = listOf(VaultAsk.Room(room, false, true)); d.askedVault.clear()
         val s = d.ask.answer(VaultCarry.CARRY)
         assertTrue(d.askedVault.isEmpty()); assertFalse(s.carrying); assertNull(s.waiting)
+    }
+
+    /** What was agreed says which files the vault has and how large: it goes with the vault, and "forgotten" is never told as "the record holds none" (eusafe would then write a second header). */
+    @Test fun `leave forgets what was agreed about the vault, and nobody is told the record holds none`() {
+        val d = Dev(); val k = SuitePass.stateKey(record); val fs = FileState("r", "s", "m", "10:1")
+        d.states[k] = mapOf("eusuite/eulock/vault/x.eulock" to fs, "eusuite/eulock/eulock.json" to fs, "eusuite/eulock/backups/b.euc" to fs, "eusuite/euweather/places/p.jsonl" to fs); d.at = 7
+        assertEquals(true, d.ask.answer(VaultCarry.STATE).stored)
+        assertNull(d.ask.answer(VaultCarry.LEAVE).stored)
+        assertEquals(setOf("eusuite/eulock/backups/b.euc", "eusuite/euweather/places/p.jsonl"), d.states[k]!!.keys)
+        // a pass that was under way as eusafe asked ends after it and says when: still nothing is claimed, before or after the take
+        d.at = 9; assertNull(d.ask.answer(VaultCarry.STATE).stored)
+        val t = d.ask.answer(VaultCarry.TAKE); assertNull("not looked at yet, which is not none", t.stored); assertEquals(0L, t.at)
+        d.at = 10; assertEquals("a whole pass has looked", false, d.ask.answer(VaultCarry.STATE).stored)
+    }
+
+    @Test fun `the history no longer names the files of a vault that left`() {
+        val log = org.json.JSONArray("""[{"room":"eusafe's vault","pulled":["eusuite/eulock/vault/x.eulock"],"pushed":[],"nPulled":1},{"room":"r","pulled":["data.json","eusuite/eulock/files/f.eufile.0001"],"deleted":["eusuite/eulock/backups/b.euc"]}]""")
+        assertTrue(SyncNote.forgetPaths(log, VaultPass::isVault)); assertFalse(SyncNote.forgetPaths(log, VaultPass::isVault))
+        assertEquals(0, log.getJSONObject(0).getJSONArray("pulled").length()); assertEquals(1, log.getJSONObject(0).getInt("nPulled"))
+        assertEquals("""["data.json"]""", log.getJSONObject(1).getJSONArray("pulled").toString()); assertEquals(1, log.getJSONObject(1).getJSONArray("deleted").length())
     }
 
     @Test fun `leave sets the mark and take lifts it`() {

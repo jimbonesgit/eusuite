@@ -59,6 +59,12 @@ class InsideTree(private val inner: LocalTree, prefix: String, private val keep:
  * a room, [MAX_FILES] files a collection, [MAX_FILE] bytes a file and [MAX_TOTAL] bytes of new files a collection.
  * What is past that is left where it is, never deleted, and said in words ([run]'s `onRefused`). A file this
  * device already has is never left out (leaving it out would make the mirror send it again as new).
+ *
+ * AND NOTHING BUT THAT (2026-12-25, docs/EUSYNC_SPEC.md §17). The pass looked at all of `eusuite/`, so a member could
+ * put files of any number and size under `eusuite/<anything>/`, or in a folder inside a collection: every other member
+ * fetched them whole, kept them in eusync's own folder, and that folder being one for all rooms, sent them on into
+ * every other room they were in. Now the pass is `eusuite/eulock/<collection>/<file>.eushare` and a room holds at most
+ * [MAX_ROOM] bytes of it here; whatever else is there is not listed further, not fetched and not kept.
  */
 object PeoplePass {
     /** eusafe's carry name (the app was eulock when its files were first carried). */
@@ -69,7 +75,10 @@ object PeoplePass {
     /** A room's folder name in eusafe's carry folder: the same on every device and for every person in the room, and says nothing of where the room is. */
     fun tag(roomKey: String): String = java.security.MessageDigest.getInstance("SHA-256").digest(("eusafe-room v1\u0000$roomKey").toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }.take(24)
 
+    private val COLLECTION = Regex("[0-9a-f]{32}")
     private val COLLECTION_FILE = Regex("[0-9a-f]{32}/[^/]+")
+    /** A file of a collection: a device's sealed lines (eusafe-core Sharing.EXT), one or in numbered parts. */
+    private fun shared(name: String) = ".eushare" in name && com.eumeter.common.CarryNames.carried(name)
 
     /** eusafe's carry folder without what belongs to single rooms: what the person's own record carries. */
     fun own(eusafe: LocalTree): LocalTree = HidingTree(eusafe, WITH)
@@ -83,7 +92,8 @@ object PeoplePass {
 
     /**
      * One room's pass. [eusafe]: eusafe's whole carry folder on this device; [elsewhere]: eusync's own folder for
-     * this room (unused while eusafe is here; a [SuiteTree] needs one). [state]: this room's people agreements.
+     * what rooms bring. Nothing is kept there any more (this pass runs only while eusafe is here): what an older eusync
+     * let a room put into it is removed. [state]: this room's people agreements.
      */
     fun run(
         eusafe: LocalTree, roomKey: String, elsewhere: LocalTree, endpoint: Endpoint, state: MutableMap<String, FileState>,
@@ -91,9 +101,13 @@ object PeoplePass {
         /** In words, what of the room's storage was not brought in this pass and why ([Bounded]). */
         onRefused: (String) -> Unit = {},
     ): SuitePass.Outcome {
-        val part = InsideTree(eusafe, "$WITH/${tag(roomKey)}") { COLLECTION_FILE.matches(it) }
-        val bounded = Bounded(endpoint, { part.stat(it) != null }, onRefused)
-        return SuitePass(SuiteTree(mapOf(APP to part as LocalTree), elsewhere), bounded, onProgress, onCheckpoint).run(state)
+        val part = InsideTree(eusafe, "$WITH/${tag(roomKey)}") { COLLECTION_FILE.matches(it) && shared(it.substringAfter('/')) }
+        for (f in elsewhere.files()) elsewhere.delete(f)
+        val dir = "${MirrorSync.SUITE_DIR}/$APP/"
+        state.keys.removeAll { it.startsWith("${MirrorSync.SUITE_DIR}/") && !it.startsWith(dir) }
+        val bounded = Bounded(endpoint, { part.stat(it)?.substringBefore(':')?.toLongOrNull() }, onRefused)
+        // (each room its own part of the folder, so nothing of one room can ever be another's to send)
+        return SuitePass(SuiteTree(mapOf(APP to part as LocalTree), InsideTree(elsewhere, tag(roomKey))), bounded, onProgress, onCheckpoint, scope = dir.trimEnd('/')).run(state)
     }
 
     /**
@@ -137,49 +151,53 @@ object PeoplePass {
     const val MAX_FILES = 256
     const val MAX_FILE = 8L * 1024 * 1024
     const val MAX_TOTAL = 32L * 1024 * 1024
+    /** Bytes one room may keep on this device in all, what is here and what is new. */
+    const val MAX_ROOM = 256L * 1024 * 1024
 
     /**
      * The room's storage as the people pass may see it. The folders are known by where they are: the room's root,
      * `eusuite`, `eusuite/eulock`, then one folder per collection. Collections and files are taken in the order
-     * of their names, so every device leaves out the same ones. [has]: whether this device already has
-     * `<collection>/<file>`.
+     * of their names, so every device leaves out the same ones. [has]: how long `<collection>/<file>` is on this
+     * device; null: not here. Anything the pattern does not name is not in the listing: neither walked nor fetched.
      */
-    private class Bounded(private val inner: Endpoint, private val has: (String) -> Boolean, private val refused: (String) -> Unit) : Endpoint by inner {
+    private class Bounded(private val inner: Endpoint, private val has: (String) -> Long?, private val refused: (String) -> Unit) : Endpoint by inner {
         private val depth = HashMap<String, Int>().apply { put(inner.rootRef, 0) }
         private val collection = HashMap<String, String>()
         private val ours = HashSet<String>()
+        private var room = 0L
 
         override fun list(dirRef: String): List<Endpoint.Entry> {
             val all = inner.list(dirRef)
             when (depth[dirRef]) {
-                0 -> all.filter { it.isDir && it.name == MirrorSync.SUITE_DIR }.forEach { depth[it.ref] = 1 }
-                1 -> all.filter { it.isDir && it.name == APP }.forEach { depth[it.ref] = 2 }
+                0 -> return all.filter { it.isDir && it.name == MirrorSync.SUITE_DIR }.onEach { depth[it.ref] = 1 }
+                1 -> return all.filter { it.isDir && it.name == APP }.onEach { depth[it.ref] = 2 }
                 2 -> {
-                    val dirs = all.filter { it.isDir }.sortedBy { it.name }
+                    val dirs = all.filter { it.isDir && COLLECTION.matches(it.name) }.sortedBy { it.name }
                     val keep = dirs.take(MAX_COLLECTIONS)
                     if (dirs.size > keep.size) refused("${dirs.size - keep.size} shared collections in this room were left where they are: a room carries at most $MAX_COLLECTIONS for eusafe")
                     keep.forEach { depth[it.ref] = 3; collection[it.ref] = it.name }
-                    return all.filter { !it.isDir } + keep
+                    return keep
                 }
                 3 -> {
                     val c = collection[dirRef].orEmpty()
                     val out = ArrayList<Endpoint.Entry>()
                     var kept = 0; var fresh = 0L; var left = 0
                     for (e in all.sortedBy { it.name }) {
-                        if (e.isDir) { out += e; continue }
-                        val here = has("$c/${e.name}")
+                        if (e.isDir || !shared(e.name)) continue
+                        val had = has("$c/${e.name}"); val here = had != null
                         val size = e.size
-                        if (here || (kept < MAX_FILES && (size == null || (size <= MAX_FILE && fresh + size <= MAX_TOTAL)))) {
-                            out += e; kept++; ours += e.ref
+                        if (here || (kept < MAX_FILES && (size == null || (size <= MAX_FILE && fresh + size <= MAX_TOTAL && room + size <= MAX_ROOM)))) {
+                            out += e; kept++; ours += e.ref; room += size ?: had ?: 0
                             if (!here) fresh += size ?: 0
                         } else left++
                     }
                     if (left > 0) refused("$left ${if (left == 1) "file" else "files"} of a shared collection in this room ${if (left == 1) "was" else "were"} not brought in: too many or too large " +
-                        "(at most $MAX_FILES files a collection, ${MAX_FILE shr 20} MB a file, ${MAX_TOTAL shr 20} MB of new files a pass). Nothing was deleted.")
+                        "(at most $MAX_FILES files a collection, ${MAX_FILE shr 20} MB a file, ${MAX_TOTAL shr 20} MB of new files a pass, ${MAX_ROOM shr 20} MB a room). Nothing was deleted.")
                     return out
                 }
             }
-            return all
+            // a folder that is not one of these is not this pass's (it was not in the listing above it)
+            return emptyList()
         }
 
         /** Where the listing gave no size, or the file grew since: one that turns out too large stops this room's pass, in words, before it is written anywhere. */

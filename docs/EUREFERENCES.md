@@ -1875,6 +1875,14 @@ library) says so. `InText.read(text)` alone reads none of these;
   computer, in Crossref's shape.
   It uses `java.net.http`, which Android lacks: a phone passes its own fetch.
 
+## A link another device wrote (2026-12-25)
+
+A linked file is a path. With one library on every device that path may have been written by another device, or by whoever
+can write the storage. `LinksFromElsewhere` keeps, on this device alone, which paths came from outside; such a file is lent,
+copied into eureferences' own folder or named by its content only when it is a PDF whose content the link already says.
+Linking the same file here makes it the person's own word. What is called .pdf and is none is no longer lent. Settings says
+how many are not lent and why. docs/EUSYNC_SPEC.md §17.
+
 ## To settle when it is taken up
 
 - Which public sources to check against, and their terms (no automated hits

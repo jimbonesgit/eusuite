@@ -59,6 +59,13 @@ object VaultPass {
     /** The vault is carried on this device again. */
     fun take(elsewhere: LocalTree) { elsewhere.delete(LEFT) }
 
+    /**
+     * What this device agreed about the vault: its files' names, sizes, times and hashes. Gone with the vault when it
+     * leaves ([LEFT]; 2026-12-25: a device looked through on a trip still said which files the vault had and how
+     * large). Nothing is lost by it: carried again, the pass compares everything anew. True when there was any.
+     */
+    fun forget(state: MutableMap<String, FileState>): Boolean = state.keys.removeAll { isVault(it) }
+
     private fun turn(path: String): Int = when (path.removePrefix("$DIR/").substringBefore('/')) { "vault" -> 0; "files" -> 2; else -> 1 }
 
     /**

@@ -224,6 +224,8 @@ class SuitePass(
         /** Files handed from eusync's keeping to their app before the mirror. */
         val adopted: Int,
         val error: Throwable? = null,
+        /** This device did not carry eusafe's vault when the pass began ([VaultPass.LEFT]): nothing of it was looked at. */
+        val vaultLeft: Boolean = false,
     ) {
         val failed: Boolean get() = error != null
         val moved: Boolean get() = adopted > 0 || (result != null && !SyncNote.isQuiet(result.pulled, result.pushed, result.conflicts, result.deleted))
@@ -254,6 +256,7 @@ class SuitePass(
     fun run(state: MutableMap<String, FileState>): Outcome {
         var adopted = 0
         var mirror: MirrorSync? = null
+        var left = false
         // What a pass recorded with a size and time that cannot be believed yet is looked at once more, its tick
         // waited out (StatTrust), so the questions "does something wait here?" need not read it: also for a pass
         // that ended early (its time was up, a file did not come). Its own trouble is nobody's: the pass has counted.
@@ -261,7 +264,9 @@ class SuitePass(
         return try {
             adopted = suite.adopt()
             // (read once, as the pass starts: eusafe asks twice, around a pass that was already under way)
-            val left = suite.vaultLeft
+            left = suite.vaultLeft
+            // what an earlier pass, or one under way as eusafe asked, still says of the vault goes too
+            if (left) VaultPass.forget(state)
             val leaveOut: (String) -> Boolean = if (left) { p -> this.leaveOut(p) || VaultPass.isVault(p) } else this.leaveOut
             mirror = MirrorSync(
                 UnderTree(MirrorSync.SUITE_DIR, suite), endpoint,
@@ -275,14 +280,14 @@ class SuitePass(
             )
             val result = mirror.sync(state)
             settle()
-            Outcome(result, adopted)
+            Outcome(result, adopted, vaultLeft = left)
         } catch (e: SyncInterruptedException) {
             onCheckpoint(state)
             throw e
         } catch (e: Exception) {
             settle()
             onCheckpoint(state)
-            Outcome(null, adopted, e)
+            Outcome(null, adopted, e, left)
         }
     }
 

@@ -938,7 +938,8 @@ class SyncManager(
         DeskVault.why = outcome.error?.let { it.message ?: it.javaClass.simpleName }
         // (always later than the pass before: eusafe tells a new pass by its later time, and two passes that ended in
         // one millisecond read as "eusync hasn't said yet" until eusafe gave up waiting; 2026-12-25)
-        if (!outcome.failed) DeskPrefs.setVaultAt(room.key, maxOf(DeskPrefs.vaultAt(room.key) + 1, System.currentTimeMillis()))
+        // (a pass that ran while the vault had left this device looked at nothing of it, and says nothing of when)
+        if (!outcome.failed && !outcome.vaultLeft) DeskPrefs.setVaultAt(room.key, maxOf(DeskPrefs.vaultAt(room.key) + 1, System.currentTimeMillis()))
         outcome.error?.let { Forensics.note("eusafe's vault was not carried: ${it.stackTraceToString()}") }
         if (outcome.moved || outcome.failed) {
             val r = outcome.result
@@ -1207,6 +1208,8 @@ class SyncManager(
     private fun mirrorDirFor(name: String): File {
         val clean = name.replace(Regex("[\\/:*?\"<>|]"), " ")
             .replace(Regex("\\s+"), " ").trim().ifBlank { "room" }
+            // the name comes with an invite: "." is the folder of all rooms and ".." the record itself, never a room's
+            .let { if (it.all { c -> c == '.' }) "room" else it }
         return File(DeskPrefs.roomsDir(), clean).apply { mkdirs() }
     }
 

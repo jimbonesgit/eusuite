@@ -26,6 +26,8 @@ class VaultAsk(private val host: Host) {
         fun agreed(stateKey: String): Map<String, FileState>
         /** Forget a pass's agreements whole, file and all. */
         fun forget(stateKey: String)
+        /** Forget what was agreed about the vault ([VaultPass.forget]) in the record's family agreements, when it was last carried ([vaultAt] is 0 again: "cannot say", never "holds none"), and the vault's paths in the history. */
+        fun forgetVault(recordKey: String) {}
         /** Start a whole run of each of these rooms, now (the people pass is never part of a quick sync). */
         fun askRooms(keys: List<String>)
         /** A run asked for with [askRooms] has not ended. */
@@ -76,8 +78,9 @@ class VaultAsk(private val host: Host) {
 
     fun answer(act: String?): VaultCarry.State {
         // eusafe's Travel: this device stops carrying the vault and keeps nothing of it, or carries it again (VaultPass.LEFT)
-        if (act == VaultCarry.LEAVE) runCatching { VaultPass.leave(host.elsewhere()); forgetPeople() }
-        if (act == VaultCarry.TAKE) runCatching { VaultPass.take(host.elsewhere()) }
+        if (act == VaultCarry.LEAVE) runCatching { VaultPass.leave(host.elsewhere()); record()?.let { host.forgetVault(it.key) }; forgetPeople() }
+        // (once more before it is carried again: a pass that was under way at the leave may have said when it ended)
+        if (act == VaultCarry.TAKE) runCatching { record()?.let { host.forgetVault(it.key) }; VaultPass.take(host.elsewhere()) }
         if (act == VaultCarry.CARRY || act == VaultCarry.TAKE) record()?.let { host.askVault(it.key) }
         // eusafe's Travel, before it takes what is shared through rooms off this device: send what waits for them, now
         if (act == VaultCarry.PEOPLE) peopleRooms().filter { !it.revoked }.map { it.key }.takeIf { it.isNotEmpty() }?.let { host.askRooms(it) }
@@ -90,12 +93,14 @@ class VaultAsk(private val host: Host) {
         val room = record() ?: return VaultCarry.State(false, host.roomsRunning() && offline == null, null, 0, people = people)
         val agreed = runCatching { host.agreed(SuitePass.stateKey(room.key)) }.getOrNull()
         val at = host.vaultAt(room.key)
+        val left = runCatching { VaultPass.left(host.elsewhere()) }.getOrDefault(false)
         return VaultCarry.State(
             carrying = true, running = (host.vaultRunning() || host.roomsRunning()) && offline == null,
             waiting = runCatching { host.vault()?.let { v -> agreed?.let { VaultPass.waiting(v, it) } } }.getOrNull(), at = at,
             why = offline ?: "this device was removed from the record".takeIf { room.revoked } ?: host.vaultWhy(room.key),
             line = host.vaultLine(),
-            stored = agreed?.let { runCatching { VaultPass.stored(it, at) }.getOrNull() },
+            // (left: what was agreed is forgotten, so this device cannot say)
+            stored = agreed?.takeIf { !left }?.let { runCatching { VaultPass.stored(it, at) }.getOrNull() },
             left = runCatching { host.elsewhere().let { VaultPass.left(it) && !VaultPass.keeps(it) } }.getOrDefault(false),
             people = people,
         )

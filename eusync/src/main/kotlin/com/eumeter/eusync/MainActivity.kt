@@ -277,6 +277,8 @@ internal fun sanitizeDirName(name: String): String = name
     .replace(Regex("[\\\\/:*?\"<>|]"), " ")
     .replace(Regex("\\s+"), " ").trim()
     .ifBlank { "room" }
+    // (a name of dots alone is a place, not a name: an invite could carry one)
+    .let { if (it.all { c -> c == '.' }) "room" else it }
 
 @Composable
 private fun EusyncApp(store: EusyncStore) {

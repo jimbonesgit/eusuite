@@ -429,6 +429,11 @@ class EusyncStore private constructor(private val context: Context) {
         }
     }.getOrDefault(emptyList())
 
+    /** The history keeps what each run did and how much, but no longer names the files [which] picks (eusafe's vault left this device). */
+    fun forgetHistoryPaths(which: (String) -> Boolean) {
+        edit { root -> root.optJSONArray("syncLog")?.let { com.eumeter.eusync.core.SyncNote.forgetPaths(it, which) } }
+    }
+
     fun addSyncEvent(
         room: String,
         ok: Boolean,

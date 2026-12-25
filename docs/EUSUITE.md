@@ -94,6 +94,9 @@ Rules:
    content), so nothing is sent back. Taken away everywhere = the pieces go on **empty**, and an empty one wins over a full one when
    both changed. `BooksPass` looks at `eusuite/eubooks/` alone: at once when something waits here, otherwise every 14 minutes;
    lines before pieces; three minutes a run (twenty in a full check), then the next run goes on. A device without eubooks takes none.
+9. **What comes from the storage is data, never an instruction** (2026-12-25, docs/EUSYNC_SPEC.md §17). A name that begins with a dot
+   is an app's own word on its device: it is never carried, and refused from the storage and at every app's door (`CarryNames`). `.lent`
+   is believed only for eubooks (files of its library folder) and eureferences on a computer (PDFs that are what their pieces are named by).
 
 ## 3. What changes in code when it is wired
 
