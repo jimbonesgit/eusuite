@@ -222,6 +222,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-25",
+   "items": [
+    "A PDF that was linked on another device is shared from this computer only when it is the very file that device says it is. Settings says how many are not shared, and why."
+   ]
+  },
+  {
    "date": "2026-12-22",
    "items": [
     "On the computer, the button in eubrowser saves books too: a page that names a book by its ISBN is held against Open Library's record of that edition before you save it.",

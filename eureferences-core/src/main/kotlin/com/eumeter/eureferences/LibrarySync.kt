@@ -42,6 +42,8 @@ class LibrarySync(
     class News(val at: String, val lines: List<String>)
     class Device(val id: String, val name: String, /** Changes made here that it has not said it has. */ val waiting: Int, /** When its last change was made, by its own clock; 0: none yet. */ val heard: Long)
 
+    /** The linked files whose path came from another device: never lent on that word alone. */
+    private val links = LinksFromElsewhere(home, save)
     private val stateFile = File(home, "sync.json"); private val logDir = File(carry, DIR)
     val me: String
     private var joined = false
@@ -120,6 +122,8 @@ class LibrarySync(
         if (ownLines > wrote) joined = false
         for (r in fold.rows()) rowOf(r)?.let { base[r] = it }
         for (r in fold.rows()) differs(r)
+        // the first time the list is kept: of the links that are here, those another device wrote last
+        if (!links.begun) links.came(if (!joined) emptyList() else shelf.syncView().arranged.about.flatMap { (id, a) -> a.files.filter { f -> fold.top("w/$id", SyncShape.fileKey(f))?.by.let { it != null && it != me } }.map { it.path } })
         loaded = true   // last: a reading that stopped halfway is done again whole, never used as it is
         return true
     }
@@ -338,6 +342,9 @@ class LibrarySync(
         }
         for (d in differ) if (d.startsWith("l/")) seen.add(who(d), NOTE)
         for (d in differ) if (d.startsWith("m/")) { val (w, f) = d.substring(2).split('\t', limit = 2).let { it[0] to it.getOrElse(1) { "" } }; shelf.marks.put(w, f, SyncShape.marks(target[d].orEmpty())); seen.add(who(d), MARKS) }
+        // a path that was not in the library here, its bin included, came with these lines. Written down BEFORE it is in the library.
+        val had = (a.about.values + v.bin.values.map { it.about }).flatMapTo(HashSet()) { x -> x.files.map { it.path } }
+        links.came(about.values.flatMap { x -> x.files.map { it.path } }.filter { it !in had })
         shelf.synced(if (items == v.items && items.keys.toList() == v.items.keys.toList()) v.items else items, Arrangement(folders, about, colours, same, loose, tags.names), if (bin == v.bin) v.bin else bin, removed)
         return seen
     }

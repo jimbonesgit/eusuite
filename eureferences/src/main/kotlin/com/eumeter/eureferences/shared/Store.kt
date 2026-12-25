@@ -417,6 +417,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** Said while it goes, and after: "12 of 40, 80 MB of 310 MB". */
     var bringSaid by mutableStateOf(""); private set
     var bringing by mutableStateOf(false); private set
+    /** Which linked paths another device wrote: such a file leaves this computer only when it is what that device says it is. */
+    private val linksElsewhere = com.eumeter.eureferences.LinksFromElsewhere(dir) { f, t -> SafeFile.writeText(f, t) }
     private var bringGo: java.util.concurrent.atomic.AtomicBoolean? = null
     private val bringAside by lazy { side.worker("bring") }
     private fun own(f: Linked) = File(f.path).absoluteFile.parentFile == ownPdfs.absoluteFile
@@ -449,6 +451,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 if (!go.get()) break
                 try {
                     val from = File(f.path); val size = from.length(); ownPdfs.mkdirs()
+                    if (!linksElsewhere.mayLend(f)) throw java.io.IOException("not a PDF, or linked on another device and not the file named there")
                     val hash = PdfCarry.hash(from); val to = File(ownPdfs, "$hash.pdf")
                     if (!(to.isFile && to.length() == size)) {
                         val part = File(ownPdfs, "$hash.pdf.part"); from.inputStream().use { i -> part.outputStream().use { i.copyTo(it) } }
@@ -465,7 +468,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
             val stopped = !go.get(); val d = done; val b = bytes; val bad = failed
             ui.execute {
                 bringing = false; bringGo = null
-                bringSaid = (if (stopped) "Stopped. " else "") + "$d PDF${if (d == 1) "" else "s"} brought over, ${PdfCarry.size(b)}." + (if (stopped || bad > 0) " ${mine.size - d} still to bring; press again to go on." else "") + (if (bad > 0) " $bad could not be read." else "")
+                bringSaid = (if (stopped) "Stopped. " else "") + "$d PDF${if (d == 1) "" else "s"} brought over, ${PdfCarry.size(b)}." + (if (stopped || bad > 0) " ${mine.size - d} still to bring; press again to go on." else "") + (if (bad > 0) " $bad could not be brought: not to be read, not a PDF, or linked on another device and not known to be the same file here." else "")
                 // from here eusync can keep them where a phone gets one at a time
                 if (!lending) { lending = true; keepPref("lend", "true") }
                 lendNow { planPdfs() }
@@ -526,9 +529,12 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         work.execute {
             val s = shelf ?: return@execute
             try {
-                val lent = ArrayList<PdfLend.Lent>(); val all = s.all().flatMap { i -> s.arrangement.of(i.id).files.filter { it.name.endsWith(".pdf", ignoreCase = true) }.map { i.id to it } }
+                if (carrying) runCatching { syncOf(s).written }
+                var strange = 0; val lent = ArrayList<PdfLend.Lent>(); val all = s.all().flatMap { i -> s.arrangement.of(i.id).files.filter { it.name.endsWith(".pdf", ignoreCase = true) }.map { i.id to it } }
                 for ((n, x) in all.withIndex()) {
                     val (id, f) = x; val file = File(f.path); if (!file.isFile) continue
+                    // what another device calls a PDF of this work and is something else here is not read, named or lent
+                    if (!linksElsewhere.mayLend(f)) { strange++; continue }
                     val size = file.length(); var hash = f.hash
                     if (hash.isEmpty() || f.size != size) { ui.execute { lendSaid = "Reading ${n + 1} of ${all.size}…" }; hash = PdfCarry.hash(file); s.hashed(id, f.path, hash, size) }
                     lent += PdfLend.Lent(hash, size, file)
@@ -536,7 +542,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 val l = PdfLend(File(dir, "carry")) { f, t -> SafeFile.writeText(f, t) }
                 if (lending) l.lend(lent) else if (l.lent().isNotEmpty()) l.lend(emptyList())
                 val total = lent.sumOf { it.size }
-                show { lendSaid = if (!lending) "" else if (lent.isEmpty()) "No linked PDF is on this computer yet." else "${lent.size} PDF${if (lent.size == 1) "" else "s"}, ${PdfCarry.size(total)}, where eusync can lend them."; then() }
+                show { lendSaid = if (!lending) "" else if (lent.isEmpty()) "No linked PDF is on this computer yet." else "${lent.size} PDF${if (lent.size == 1) "" else "s"}, ${PdfCarry.size(total)}, where eusync can lend them." + (if (strange == 0) "" else " $strange ${if (strange == 1) "is" else "are"} not lent: not a PDF, or linked on another device and not known to be the same file here. Link it again here to lend it."); then() }
             } catch (e: Exception) { ui.execute { lendSaid = "The PDFs could not be read: ${e.message}" } }
         }
     }
@@ -750,7 +756,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** A work's note stands alone from now on. */
     fun freeNote(id: String, note: String) = arrange("Now a note on its own") { a -> val x = a.of(id); val n = x.notes.firstOrNull { it.id == note } ?: return@arrange a
         a.with(id, x.copy(notes = x.notes - n)).let { b -> b.withLoose("", Loose(n.copy(id = generateSequence(n.id) { it + "x" }.first { i -> b.looseNote(i) == null }))) } }
-    fun link(id: String, path: String, name: String) { arrange(null) { a -> val x = a.of(id); if (x.files.any { it.path == path }) a else a.with(id, x.copy(files = x.files + Linked(path, name))) }; if (lending) lendNow() }
+    fun link(id: String, path: String, name: String) { linksElsewhere.ours(path); arrange(null) { a -> val x = a.of(id); if (x.files.any { it.path == path }) a else a.with(id, x.copy(files = x.files + Linked(path, name))) }; if (lending) lendNow() }
     fun unlink(id: String, path: String) = arrange("No longer linked; the file itself stays where it is") { a -> val x = a.of(id); a.with(id, x.copy(files = x.files.filter { it.path != path })) }
     fun relate(id: String, others: Set<String>) = arrange(null) { a -> a.each(others - id) { it.copy(related = (it.related + id).distinct()) }.let { b -> b.with(id, b.of(id).let { it.copy(related = (it.related + (others - id)).distinct()) }) } }
     fun unrelate(id: String, other: String) = arrange("No longer related") { a -> a.each(listOf(other)) { it.copy(related = it.related - id) }.let { b -> b.with(id, b.of(id).let { it.copy(related = it.related - other) }) } }
