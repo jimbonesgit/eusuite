@@ -194,7 +194,9 @@
    "items": [
     "What lies in the storage you sync with can no longer make eusync, or an app it carries for, read or send files that are not part of what is carried. Install this on the computer and the phone.",
     "What someone in a shared room puts beside eusafe's collections is no longer fetched or kept, and never goes on into your other rooms. A room may hold at most 256 MB of shared collections on your device.",
-    "When eusafe leaves the vault behind for a trip, eusync forgets its files' names and sizes too."
+    "When eusafe leaves the vault behind for a trip, eusync forgets its files' names and sizes too.",
+    "A shared room you join is kept apart from every room of your own. Where eusync cannot be sure of that it joins nothing, says which room is in the way and what to do. Joining the same room again, or on a second device, finds its own folder.",
+    "A shared room that was not kept apart before stops and says so. Its history names the files that are in the shared room's storage too."
    ]
   },
   {
