@@ -18,7 +18,7 @@ import java.io.File
  * and one selection bar for the whole app; a host never cut from its end; another app's boxes cleaned at the one
  * door they are read at; the app that answered a scan named on the offer. (The wrong tries shared by two screens
  * and the hand-over's asks are the shared model's: eusafe-desktop PhoneFlowTest and HandoverFlowTest. The
- * keep-cleaner and the hosts themselves: eusafe-core ShownKeptTest.)
+ * keep-cleaner and the hosts themselves: eusafe-core ForeignWordsTest.)
  */
 class FifthReaderTest {
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "eusafe/src/main/AndroidManifest.xml").isFile }

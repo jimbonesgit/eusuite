@@ -3069,6 +3069,8 @@ class LockModel(
         internal var EUSYNC_WAIT_MS = 30_000L
         internal var EUSYNC_POLL_MS = 1_000L
         const val HIDDEN_GRACE_MS = 30_000L
+        /** How long after a question came in front its giving answers stay dead ([askArmed]). */
+        const val ASK_ARM_MS = 600L
         /** How long one fingerprint stands for showing and copying passwords. */
         const val CONFIRM_MS = 30_000L
         /** How long an errand eusafe itself started (camera, chooser) may take. */
@@ -3090,8 +3092,6 @@ class LockModel(
             " after ${waitWords(WAITING_MS)}: nothing was saved. Save again from the page."
 
         /** "40 s", "5 min": a wait as it is said. */
-        /** How long after a question came in front its giving answers stay dead ([askArmed]). */
-        const val ASK_ARM_MS = 600L
         fun waitWords(ms: Long): String = if (ms >= 120_000) "${(ms + 59_999) / 60_000} min" else "${(ms + 999) / 1000} s"
 
         /** "45 s", "2 min": a clearing time as it is said. */

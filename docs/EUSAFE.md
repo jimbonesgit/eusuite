@@ -7043,3 +7043,53 @@ write of the record; `giveToOtherDevice` counts its answers; `HAND_TOO_MANY`), `
 nothing a person sees changes), the hand-over's bound applies, a long host on the bridge's or the vault's
 screens that went through `Shown.host` is cut before its site, and every dialog is the shared one (which does
 nothing there until a root provides `OwnText`).
+
+**Seen on the emulator** (Android 17 image, airplane mode on and the network proved unreachable first, in a box
+with no network; the freshly built `eusafe-fast.apk`, a made-up vault with a PIN and one made-up login):
+- the built file, judged before it went on: five permissions, six parts other apps can reach, "every one in its
+  list, guarded as written, answering only what is written", not debuggable. (The file that lay in main's build
+  folder was an old one, with the two listeners of §14.46 still in it; the gate was right to be run on a fresh one.)
+- a revealed password, long-pressed: the selection and its bar came up (a bar about two words wide; eusafe's
+  windows cannot be pictured, and the bar's own words are not given to the tool that reads the screen); its
+  first item pressed: "Copied. eusafe clears it from the clipboard after 45 s.", the line only eusafe's own copy
+  of a secret says.
+- split screen, the browser with a made-up sign-in page above and eusafe's own screen below, both locked and both
+  in sight: five wrong PINs typed below ("Too many wrong tries: wait 30 s before the next"), then at once the
+  RIGHT PIN typed into the fill prompt above, which had been in sight throughout: "Too many wrong tries. Wait 3 s
+  and try again, or use the 24 words." After the wait the right PIN opened it.
+- that page was at a made-up host of 136 characters ending in `.evil.localhost` (the browser takes any such name
+  for this device, so nothing was looked up): the unlock card said "to fill
+  accounts.tidebank.example.sign-in.secure.aaaaaaaaaaaaaaaaaaaaaaa….evil.localhost, not secure (http)" and
+  "Site: evil.localhost"; the sheet's title was "Fill evil.localhost", with the same line under it.
+
+**`install-phone.sh`'s own path for eusafe, run once** with a stand-in for adb (it says one phone is there and
+notes what it is handed) in a home of its own, no device, no key: the build, the three judgements, the "install"
+and the check of the file's size ran, and the report's last lines were "eusafe installed, checked on the phone"
+(exit 0). With one line taken out of `eusafe/exported.allow` the same run ended "NOT INSTALLED: its built file
+leaves open what eusafe/exported.allow does not allow: … MainActivity answers "android.intent.action.VIEW
+otpauth", which eusafe/exported.allow does not name", exit 1, and nothing was handed to adb. (A first try in a
+home without the Android tools ended "NOT INSTALLED … no aapt2", exit 1: closed, and said.)
+
+**Not seen on any device:** the clipboard's own marks after the bar's Copy (the shell is not told what the
+clipboard holds; the model's test and the line on screen stand for it); a dialog's selection bar; Paste, Cut and
+Select all on the bar; the bar on Android 11 to 16; a passkey sheet beside the other two screens; the hand-over's
+fourth ask between two real devices (the model's test stands for it); a scanner app answering, so the offer
+that names it; the passkey sheets' new titles; a real phone.
+
+**By mutation** (a second copy with each fix taken out, the same tests run): with a selection's copy the
+system's plain one again, a dialog's text outside the clipboard, the app's root without it and the bar's menu
+not emptied; a host cut like a name, titles by the whole host, no site line for a subdomain; every ask answered;
+each model counting from its own copy and writing back what it holds; a box's value and a username as they came;
+the keep-cleaner by halves and without its list of what draws nothing; a scanner app's answer taken as the
+person's scan: seven of the phone's 104 tests fail, six of
+`FifthReaderTest`'s seven and the fourth read's test of another's words, and nothing else (the seventh,
+`noScreenCutsAHostLikeAName`, reads the sources for a pattern the mutation did not write, and passed); in eusafe-core 4 of 466 fail, all four the new ones in
+`ForeignWordsTest`'s second part (then still a file of their own); in eusafe-desktop the two new tests
+(`twoScreensInSightShareOneCountOfWrongTries`, `oneHandOverAnswersAFewAsksAndTheNextEndsIt`) fail and nothing
+else of the 32 in those two classes. With the gate as it was before this round, `test-apk-permissions.sh` fails
+13 of its 41. Not taken out: `FillPlan.typed`'s use on the sheet beyond the door test, `CodeDoor.scanner`'s words.
+*Proved in a clean copy of the commit:* `:eusafe:testDebugUnitTest` 104 tests, `:eusafe-core:test` 466, and the
+FULL `:eusafe-desktop:test`, 281 tests in 44 classes, all without a failure; `test-apk-permissions.sh` 41 of 41.
+(That copy stood two commits of other apps and one of eusafe-desktop's notes behind where it landed; after the
+move onto them, and after the cleaner's tests were put into `ForeignWordsTest`, the phone's and the core's tests
+were run again in a clean copy: 104 and 466, without a failure, and eusafe-desktop's tests compiled; its full run was not repeated there.)

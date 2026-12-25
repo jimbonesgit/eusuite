@@ -262,7 +262,8 @@
   "The key to lock and unlock sets itself up only on the GNOME desktop; elsewhere eusafe shows the command to give a key in your desktop's own settings. The tray icon needs a desktop that shows tray icons.",
   "The tray icon, its small unlock box and the key are new: tried on a stand-in desktop, not yet in everyday use.",
   "Trusted people's pieces work with no asking and no waiting time: enough of them together can open your vault at once. A piece cannot be taken back.",
-  "Codes from other apps, Travel, quick find, SSH keys, the terminal command, trusted people and letting a new device in are new: tested by program, not yet used on a real phone or seen on a real screen."
+  "Codes from other apps, Travel, quick find, SSH keys, the terminal command, trusted people and letting a new device in are new: tested by program, not yet used on a real phone or seen on a real screen.",
+  "The 25 December changes on the phone (copying by selection, long addresses, wrong PIN tries across two screens) have been seen on an emulator only, and the selection bar's own buttons could not be read there. Not yet tried on a real phone."
  ],
  "source": "eusafe",
  "builton": "",
