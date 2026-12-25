@@ -141,6 +141,7 @@
   "It does not read your contacts' names. Keep a name with the + the first time you type it.",
   "From Gboard it brings the words you added by hand, not their shortcuts, and nothing Gboard learnt from your typing.",
   "Emoji are searched by their names in English and French only; another language searches the first of those two you have on. Correcting your own repeated slips for you is new, and eusync carrying that list between two real devices has not been tried.",
+  "After a word and a space the strip offers the next word. In English that comes from the dictionary and from your own typing; in French only from your own typing so far, so it starts empty and fills as you write. Which word follows which is not on the Your words page and does not travel with eusync yet.",
   "eusafe's sealed backups do not include the words yet: use Save a copy.",
   "No voice typing of its own. There is no computer version."
  ],

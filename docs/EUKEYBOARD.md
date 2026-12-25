@@ -2339,3 +2339,54 @@ network permission …", `check-artifacts.py` exit 0; the APK holds the two dict
 **Not tried:** a real phone, the Galaxy A54, One UI; Japanese with the search (a release build has no Mozc for
 the emulator's processor; German stood in for "a language with no names"); "Forgotten" with a word beside it
 (the same code as "Kept", which was seen); "Suggest emojis" switched off; a hold for skin tones in the results.
+
+## 23. The next word: what is there already, and what is missing (2026-12-25)
+
+Jim: "eukeyboard could use next word prediction if straightforward but not worth a major delay of release for."
+Looked for before building anything. Nothing was built: most of it is there, and the missing part needs a file
+that is not on this computer.
+
+**Seen on the emulator** (the release build of §22, 1080 x 2340, airplane mode on and a ping shown to fail before
+anything was installed; made-up typing):
+
+| Typed | The strip after the space |
+|---|---|
+| `i am ` | I, a, not |
+| `how are ` | not, a, you |
+| `thank ` | God, you, goodness |
+| `good ` / `hello ` / `the ` / `see you ` | for, and, idea / Kitty, and, nasty / new, first, same / can, have, know |
+| `zorbly ` (a word no dictionary knows) | the toolbar: nothing to offer |
+| `tha`, then "that" pressed on the strip | I, is, they |
+| `purple giraffe ` three times, then `purple ` | and, **giraffe** (first place), America |
+| a word swiped (`how`, `are`) | the swipe's other readings (Joe, how, hot), not next words |
+| French: `je suis `, `merci `, `il y a `, `bonjour `, `nous avons ` | the toolbar each time |
+| French: `merci beaucoup ` three times, then `merci ` | beaucoup |
+
+**So:**
+- *The setting* (Text correction › "Next-word suggestions", HeliBoard's) is on from the start and shown; our
+  layer does not touch it.
+- *English* offers next words from the dictionary inside the app, which carries which word follows which, and
+  from the person's own typing.
+- *French* offers them only from the person's own typing. The French dictionary inside the app
+  (`main_fr.dict`, HeliBoard's, the open Android one of 2014, 1.3 MB) carries no pairs. This is the missing
+  part, and it is a file: no dictionary with French pairs is on this computer, and none may be fetched without
+  Jim's word. Whether HeliBoard's dictionaries source has one was not looked up (that is the network too).
+- *Learning from the person's typing* works in both, by HeliBoard's own history (seen above). It is kept in
+  HeliBoard's own binary file inside the app, not in the person's plain files: the pairs are not on the Your
+  words page, not in Save a copy and not carried by eusync (`pairs.csv` of §3.4 was never built; §9 says so).
+  Forgetting a word takes it out of that history too.
+- *After a swipe* the strip shows that swipe's other readings until something else is typed; HeliBoard's way.
+  The words before a swipe are used to choose among its readings (§8).
+- *Japanese*: Mozc is asked for what follows a word (`zero_query_suggestion` in its request) and the row shows
+  what it answers; what it learns stays inside Mozc. Not looked at again this round.
+
+**What it would take, not built:**
+1. French pairs from a dictionary: a file to fetch on Jim's word (a question in the decisions note, K6), then
+   one pinned asset like the emoji names. Small once the file is known.
+2. The learnt pairs as plain files the person owns, listed, forgotten one by one, carried by eusync: a store of
+   our own beside `WordStore`, written where HeliBoard learns a pair and given back to the engine as a
+   dictionary of ours (as the words are). About the size of the mistakes work (§17.2, §19): several days with
+   the tests and the walk. Not straightforward; left for Jim to ask for.
+
+**Not tried:** a real phone; French with a dictionary that has pairs; Japanese; next words after a swipe on
+Gboard for comparison.
