@@ -24,6 +24,9 @@ import com.eumeter.common.SafeFile
 import com.eumeter.eubooks.BooksApp
 import com.eumeter.eubooks.BooksHost
 import com.eumeter.eubooks.DoorFolder
+import com.eumeter.eubooks.EarlyKeys
+import com.eumeter.eubooks.HandOver
+import com.eumeter.eubooks.OutsideApp
 import com.eumeter.eubooks.FileFolder
 import com.eumeter.eubooks.KindleIn
 import com.eumeter.eubooks.LookPlace
@@ -97,8 +100,18 @@ class DeskHost(private val backs: DeskBack) : BooksHost {
     /**
      * A WORD'S MEANING, from a dictionary already on this computer and never from the internet: WordNet (`wn`), a dictd
      * server on this computer (`dict -h 127.0.0.1`), StarDict's files (`sdcv`). Their words are shown in eubooks. Where
-     * only GoldenDict is installed, the word is handed to it. None: said plainly, with what would make it work.
+     * only GoldenDict is installed, the word is handed to it, after the person was asked the first time (it is another
+     * program and may use the internet). None: said plainly, with what would make it work.
      */
+    override val handOver = HandOver { dataDir }
+    override val early = EarlyKeys()
+    /** Whether a program is on this computer, and the starting of one: a test puts its own in, so none of the person's is ever run by it. */
+    internal var programs: (String) -> Boolean = { cmd -> System.getenv("PATH").orEmpty().split(':').any { File(it, cmd).canExecute() } }
+    internal var start: (List<String>) -> Unit = { cmd -> runCatching { ProcessBuilder(cmd).start() } }
+    @Composable override fun Scrollbar(state: androidx.compose.foundation.lazy.LazyListState, modifier: Modifier) =
+        com.eumeter.look.desk.EuScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(state), modifier)
+    @Composable override fun Scrollbar(state: androidx.compose.foundation.lazy.grid.LazyGridState, modifier: Modifier) =
+        com.eumeter.look.desk.EuScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(state), modifier)
     override fun lookUp(word: String): String? {
         val w = word.trim().take(80)
         if (w.isEmpty() || w.startsWith("-")) return "There is no word to look up."
@@ -107,12 +120,13 @@ class DeskHost(private val backs: DeskBack) : BooksHost {
             val out = p.inputStream.bufferedReader().use { it.readText() }
             if (!p.waitFor(6, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); null } else out.trim().ifEmpty { null }
         }.getOrNull()
-        fun has(cmd: String) = System.getenv("PATH").orEmpty().split(':').any { File(it, cmd).canExecute() }
+        val has = programs
         var asked = false
         if (has("wn")) { asked = true; run("wn", w, "-over")?.takeIf { "Overview of" in it }?.let { return it } }
         if (has("dict")) { asked = true; run("dict", "-h", "127.0.0.1", w)?.takeIf { "definition" in it && "No definitions found" !in it }?.let { return it } }
         if (has("sdcv")) { asked = true; run("sdcv", "-n", w)?.takeIf { "Nothing similar" !in it && "-->" in it }?.let { return it } }
-        if (has("goldendict")) { runCatching { ProcessBuilder("goldendict", w).start() }; return null }
+        // GoldenDict is another program, and it may ask dictionaries on the internet: never opened unsaid (HandOver)
+        if (has("goldendict")) { handOver.through("Look up", w, listOf(OutsideApp("goldendict", "GoldenDict"))) { start(listOf("goldendict", w)) }; return null }
         return if (asked) "“$w” is not in the dictionary on this computer."
             else "No dictionary is installed on this computer, and eubooks never goes on the internet. With WordNet, a dictd server with a dictionary, sdcv or GoldenDict installed, Look up shows the meaning here."
     }
@@ -285,7 +299,9 @@ fun main(args: Array<String>) {
             // made where it was left, so its first frame is there (eu-desk WindowMemory.opening): given only the
             // default size, the window was first drawn there and then moved and resized to the kept place
             state = run { val o = remember { com.eumeter.desk.WindowMemory.opening("eubooks", 760, 980, decorated = true) }; rememberWindowState(placement = if (o.maximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating, position = if (o.x != null && o.y != null) androidx.compose.ui.window.WindowPosition((o.x ?: 0).dp, (o.y ?: 0).dp) else androidx.compose.ui.window.WindowPosition.PlatformDefault, size = DpSize(o.width.dp, o.height.dp)) },
-            onPreviewKeyEvent = { backs.key(it) },
+            // (every key is told to the keeper of early keys, before anything sees it and again when nothing took it)
+            onPreviewKeyEvent = { host.early.before(it); backs.key(it) },
+            onKeyEvent = { host.early.free(it); false },
         ) {
             DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eubooks"); onDispose { m.close() } }
             DisposableEffect(window) { host.window = window; onDispose { host.window = null } }

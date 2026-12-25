@@ -152,7 +152,7 @@ class ReaderHandsTest {
         wheel(1f, n = 9); wheel(1f, n = 9)
         drag(w - 40f, h * 0.9f, w * 0.3f, h * 0.85f)
         assertEquals("still the last page", end, place())
-        assertTrue("the end, said quietly: ${words().map { it.first }}", has("The end of the book") && has("Mark as read") && has("Back to the shelf"))
+        assertTrue("the end, said quietly: ${words().map { it.first }}", has("The end of the book") && has("Mark as read") && has("Back to your books"))
         shot("hands-5-the-end")
         press("Mark as read")
         assertEquals("read", store.stateOf(id())[BookState.READ]?.value)

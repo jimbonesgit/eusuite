@@ -48,7 +48,7 @@
     },
     {
      "title": "Look up a word",
-     "text": "In a dictionary already on your device: Android's own on the phone, WordNet or another installed one on the computer. eubooks brings none and fetches none."
+     "text": "In a dictionary already on your device; eubooks brings none and fetches none. On the phone that is another app, on most phones Google's, which may use the internet: eubooks tells you its name and asks before the first time, and you pick when there are several. On the computer WordNet or another installed one, shown inside eubooks."
     },
     {
      "title": "Library",
@@ -183,7 +183,7 @@
   }
  ],
  "needs": {
-  "internet": "None. The Kindle helper runs in your own browser, not in eubooks.",
+  "internet": "None. The Kindle helper runs in your own browser, not in eubooks. Look up can open another app that uses the internet, only after telling you which one and asking.",
   "permissions": [],
   "account": "None.",
   "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
@@ -201,7 +201,8 @@
   "On the computer words are not hyphenated at a line's end yet. A table's row that is taller than a whole page is set as paragraphs, one cell under the other.",
   "Words chosen can reach over a page's end (hold the drag at the foot of the page, or Shift and Page Down), but not over a chapter's end.",
   "A series is known only where the book's own file names it; you cannot yet name one yourself. Use a collection for that.",
-  "Look up needs a dictionary that is already on your device; eubooks has none of its own.",
+  "Look up needs a dictionary that is already on your device; eubooks has none of its own. On a phone that is another app, which may use the internet: eubooks names it and asks you before the first time.",
+  "Japanese and Chinese written top to bottom are set across the page, left to right. A reading over words (the small kana) that is wider than its words may lie over the letters beside it, and is not drawn inside a table.",
   "A cover you choose from your own pictures stays on that device; a cover chosen from inside the book goes to all of them.",
   "The reader's clicks, keys and choices were tried on made-up books in a window drawn for the tests, not yet on a real phone."
  ],
@@ -255,6 +256,23 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-25",
+   "items": [
+    "Look up never opens another app unsaid. The first time, it names the app that will open, says it may use the internet, and waits for Go on or Not now; with several apps you pick. Settings, Library, Look up takes a yes back.",
+    "The shelf's search looks through every book, whatever Read or Unread was chosen, and finds Kindle highlights that have no place in their book yet. When more than 200 are found it says how many there are.",
+    "A note you typed is kept when you press beside its box or press Back. Only Cancel gives it up.",
+    "While Back to where you were is on the page, Back and Escape go there and do not leave the book. The place stays at the head of Contents until you use it.",
+    "With a mouse, a click at the side of the page turns it at once, and two quick clicks turn two pages. A double click chooses a word in the middle of the page.",
+    "The shelf's head (how the books stand, All highlights, your collections) scrolls away with the books. On the computer the shelf and All highlights move by Page Down, Space, the arrows, Home and End, show a scrollbar, and typing begins a search.",
+    "All highlights opens with the books folded when there are many. No row of choices is cut unsaid: on the computer it wraps, on the phone the cut edge carries a mark. Escape empties a search before it leaves the page.",
+    "Words highlighted twice are one highlight: choosing over a highlight joins it, as on a Kindle.",
+    "Japanese readings (the small kana) stand over their words and no longer run into the text, so Find and Kindle highlights match such books.",
+    "What you type straight after opening Go to a page, a note, Find or the search is all there, the first letter too.",
+    "Find opens where you left it. After going to a place, the page says which place of how many it is, with the next and the one before a press away; F3 and Shift+F3 do the same.",
+    "Check details: All are right has Undo. Ctrl and + or - change the text size in a book. The way out of a book is called Back to your books everywhere."
+   ]
+  },
   {
    "date": "2026-12-24",
    "items": [

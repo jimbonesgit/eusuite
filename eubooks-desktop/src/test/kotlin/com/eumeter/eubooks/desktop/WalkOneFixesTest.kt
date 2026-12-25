@@ -43,27 +43,42 @@ class WalkOneFixesTest {
         open()
         key(Key.DirectionRight); key(Key.DirectionRight)
         val before = place(); assertEquals(0, before.first); assertTrue(before.second > 0)
-        // a jump by the contents: the way back is a chip, and only the chip
+        fun chip() = words().firstOrNull { it.first.startsWith("Back to ") && it.first != "Back to your books" }
+        // a jump by the contents: the way back is a chip
         key(Key.L, ctrl = true); until("contents") { has("Chapter 3") }
         press("Chapter 3"); until("at chapter 3") { place().first == 2 }
-        assertTrue("the way back to where one was is offered: ${words().map { it.first }}", words().any { it.first.startsWith("Back to ") && it.first != "Back to your books" })
+        assertTrue("the way back to where one was is offered: ${words().map { it.first }}", chip() != null)
         shot("walk-1-back-chip")
-        // Escape leaves the book, and the place is the one jumped to (it used to go back, and keep THAT as the place)
-        key(Key.Escape); until("the shelf, at one Escape") { onShelf() }
-        assertEquals("the place kept is where the person was when they left", 2, store.myPlace(id())!!.chapter)
-        assertEquals("and for a store opened afresh", 2, Store(host, "test").myPlace(id())!!.chapter)
+        // WHILE THE CHIP IS THERE, Escape is the way back and not the way out (the second walk: with "Back to 8%" in
+        // sight, Escape left the book). It goes back once; the next Escape leaves, and the place kept is where one is.
+        key(Key.Escape); until("back where one was, still in the book") { place() == before }
+        assertFalse("the book is still open", onShelf()); assertTrue("the offer is used up", chip() == null)
+        key(Key.Escape); until("the shelf, at the next Escape") { onShelf() }
+        assertEquals("the place kept is where the person was when they left", before, store.myPlace(id())!!.let { it.chapter to it.offset })
+        assertEquals("and for a store opened afresh", before, Store(host, "test").myPlace(id())!!.let { it.chapter to it.offset })
         // the chip itself goes back
-        press("A Sample"); until("the book again, with its bar") { has("Contents") }; assertEquals(2, place().first)
-        key(Key.L, ctrl = true); until("contents") { has("Chapter 1") }
-        press("Chapter 1"); until("at chapter 1") { place().first == 0 }
-        val chip = words().first { it.first.startsWith("Back to ") }
-        click(chip.second.center.x, chip.second.center.y); until("back in chapter 3") { place().first == 2 }
-        // and it is gone at the first page turned
+        press("A Sample"); until("the book again") { !onShelf() && store.myPlace(id()) != null }; pump(20)
+        key(Key.L, ctrl = true); until("contents") { has("Chapter 3") }
+        press("Chapter 3"); until("at chapter 3") { place().first == 2 }
+        val c = chip()!!
+        // (this press failed one run in three: the bar, brought by the mouse, went after its time while the chip stood
+        // over it, and the chip dropped to the page's foot from under the press. The bar now stays while a chip does.)
+        pump(10)
+        click(c.second.center.x, c.second.center.y); until("back in chapter 1") { place() == before }
+        // it is gone at the first page turned, and Escape then leaves the book where one is (it never jumps unseen);
+        // the place jumped from is still kept, at the head of Contents, until it is used
         key(Key.L, ctrl = true); until("contents") { has("Chapter 2") }
         press("Chapter 2"); until("at chapter 2") { place().first == 1 }
-        assertTrue(hasPart("Back to "))
+        assertTrue(chip() != null)
         key(Key.DirectionRight); pump(20)
-        assertFalse("a page turned: the offer is over", hasPart("Back to "))
+        assertFalse("a page turned: the chip is gone", chip() != null)
+        key(Key.L, ctrl = true); until("contents, with where one was") { hasPart("Where you were") }
+        shot("walk2-4-where-you-were")
+        press(words().first { it.first.startsWith("Where you were") }.first); until("back where the jump was made from") { place() == before }
+        key(Key.L, ctrl = true); until("contents") { has("Chapter 2") }
+        assertFalse("used: it is not offered twice", hasPart("Where you were"))
+        press("Chapter 2"); until("at chapter 2") { place().first == 1 }
+        key(Key.DirectionRight); pump(20)
         key(Key.Escape); until("the shelf") { onShelf() }
         assertEquals(1, store.myPlace(id())!!.chapter)
     }
@@ -77,10 +92,17 @@ class WalkOneFixesTest {
         press("Note"); until("the note's box") { has("Keep") && has("Cancel") }
         assertTrue("the words the note is about are shown: ${words().map { it.first }}", words().any { it.first.startsWith("“") && it.first.length > 3 })
         assertEquals("nothing is made by opening the box", 0, store.notes(id()).size)
-        type("typed at once"); assertTrue("the field had the keys with no click: ${words().map { it.first }}", has("typed at once"))
-        shot("walk-3-note")
+        // with nothing typed, Escape closes the box and nothing is made
         key(Key.Escape); pump(20)
         assertFalse("Escape closed the box", has("Keep")); assertFalse("and did not leave the book", onShelf())
+        assertEquals("an empty note given up leaves no highlight behind", 0, store.notes(id()).size)
+        assertTrue("the words stay chosen", has("Note"))
+        // typed and given up by Cancel, which says what it does: nothing is made
+        press("Note"); until("the note's box") { has("Keep") && has("Cancel") }
+        type("typed at once"); assertTrue("the field had the keys with no click: ${words().map { it.first }}", has("typed at once"))
+        shot("walk-3-note")
+        press("Cancel"); pump(20)
+        assertFalse("Cancel closed the box", has("Keep")); assertFalse("and did not leave the book", onShelf())
         assertEquals("a note given up leaves no highlight behind", 0, store.notes(id()).size)
         assertEquals(here, place())
         assertTrue("the words stay chosen: ${words().map { it.first }}", has("Highlight") && has("Note"))

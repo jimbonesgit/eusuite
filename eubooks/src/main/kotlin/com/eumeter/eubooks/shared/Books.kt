@@ -1,5 +1,10 @@
 package com.eumeter.eubooks
 
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -140,6 +146,8 @@ fun BooksApp(store: Store, kindle: KindleIn = run { val h = LocalHost.current; r
             onOpenAt = { b, c, p -> open = Opening(b, c to p) }, onNotes = { open = Opening(it, notes = true) },
             onSettings = { onSettings = true }, onAbout = { about = it }, view = view, onMarks = { onMarks = true })
     } }
+    // before a book's words go to another app, once: over whatever is open
+    HandOverAsk(host)
 }
 
 private class Shelf(val books: List<Shelved>, val read: Map<String, Place>)
@@ -154,6 +162,8 @@ class ShelfView {
     var collection by mutableStateOf("")
     /** One series' name: only its books, in the series' own order; empty: every book. */
     var series by mutableStateOf("")
+    /** Whether a text field was made once in this window already (the shelf does it out of sight, see there). */
+    internal var fieldWarmed = false
 }
 
 /** A collection being named: [id] the one renamed, or null for a new one that [books] then go into. */
@@ -219,10 +229,14 @@ fun LibraryScreen(
             fresh = withContext(Dispatchers.IO) { runCatching { store.shelf().map { it.id }.toSet() - before }.getOrDefault(emptySet()) }
         }
     }
-    host.Back(query != null) { onQuery(null) }
+    // Escape first empties the search, then closes it (one way in every search field of eubooks)
+    host.Back(query != null) { onQuery(if (query.isNullOrEmpty()) null else "") }
     host.Back(picked.active) { picked.clear() }
 
-    Box(Modifier.fillMaxSize()) {
+    // ON A COMPUTER THE SHELF ANSWERS THE KEYS (Keys.kt), from whatever on the page has them
+    Box(Modifier.fillMaxSize().listKeys(view.grid, free = naming == null && collecting == null && removing == null && removingCollection == null && !checking, typing = query == null,
+        toStart = { view.grid.scrollToItem(0) }, toEnd = { view.grid.scrollToItem((view.grid.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) },
+        onFind = { if (query == null) onQuery("") }, onType = { onQuery(it) })) {
     Column(Modifier.fillMaxSize().background(colors.background)) {
         // several books picked: what can be said of them at once
         if (picked.active) com.eumeter.look.EuSelectionBar(picked.size, onClose = { picked.clear() }) {
@@ -270,10 +284,21 @@ fun LibraryScreen(
             if (query != null) { before[0] = view.grid.firstVisibleItemIndex; before[1] = view.grid.firstVisibleItemScrollOffset }
             else if (before[0] >= 0) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; runCatching { view.grid.scrollToItem(before[0], before[1]) }; before[0] = -1 }
         }
+        // THE FIRST PRESS OF SEARCH IS AS QUICK AS THE NEXT (the second walk: 261 to 345 ms, a quarter of a second in
+        // which nothing answered): what a field needs the first time one is made in a window is made once, out of
+        // sight, a moment after the shelf is up and nobody is waiting; no words, no keys, and it is gone the next frame
+        var warming by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { if (!view.fieldWarmed) { kotlinx.coroutines.delay(700); warming = true; repeat(2) { androidx.compose.runtime.withFrameNanos { } }; warming = false; view.fieldWarmed = true } }
+        if (warming && query == null) Box(Modifier.requiredSize(0.dp).alpha(0f).clearAndSetSemantics { }.focusProperties { canFocus = false }) {
+            EuSearchField(fieldOf(""), { }, Modifier.requiredWidth(300.dp), placeholder = "", onClear = { }, closes = true)
+        }
         if (query != null) {
-            val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { if (query.isEmpty()) runCatching { focus.requestFocus() } }
-            EuSearchField(query, { onQuery(it) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
+            // what stands in the field, with its caret: a search begun by typing on the shelf goes on after its first
+            // letter, and what was typed before the field had the keys goes in at the caret (Keys.kt)
+            var field by remember { mutableStateOf(fieldOf(query)) }
+            if (field.text != query) field = fieldOf(query)
+            val begun = remember { query.length <= 1 }
+            EuSearchField(field, { field = it; if (it.text != query) onQuery(it.text) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).typedAtOnce(wanted = begun) { e -> field = field.typed(e); onQuery(field.text) },
                 placeholder = "A title, an author, words you highlighted", onClear = { onQuery(null) }, closes = true)
         }
         said?.let { s ->
@@ -314,21 +339,26 @@ fun LibraryScreen(
         val stands = remember(sh, store.stateVersion) { sh?.books.orEmpty().associate { it.id to store.stand(it.id, sh?.read?.get(it.id)?.percent) } }
         // the order is by what is really being read: a book only opened to look at does not jump the shelf
         val readPlaces = sh?.read.orEmpty().filterKeys { stands[it] == Stand.READING }
-        val books = sh?.let { s -> store.inOrder(s.books, readPlaces).filter { b -> val t = Fold.key(b.title + " " + b.authors.joinToString(" ") + " " + b.series); words.all { it in t } }
-            .filter { b -> view.filter.stand == null || stands[b.id] == view.filter.stand }
+        // (what a book is found by is made once for a shelf, not at every letter typed: at 423 books that was each letter's wait)
+        val foundBy = remember(sh) { sh?.books.orEmpty().associate { b -> b.id to Fold.key(b.title + " " + b.authors.joinToString(" ") + " " + b.series) } }
+        val books = sh?.let { s -> store.inOrder(s.books, readPlaces).filter { b -> val t = foundBy[b.id].orEmpty(); words.all { it in t } }
+            // (words typed look through every book: Read, a collection or a series chosen before are not shown while
+            // one searches, so they must not narrow what is found)
+            .filter { b -> words.isNotEmpty() || view.filter.stand == null || stands[b.id] == view.filter.stand }
             .filter { b -> words.isNotEmpty() || view.collection.isEmpty() || store.inCollection(b.id, view.collection) }
             .filter { b -> words.isNotEmpty() || view.series.isEmpty() || b.series == view.series }
             // a series is read in its own order
             .let { l -> if (view.series.isNotEmpty() && words.isEmpty()) l.sortedBy { it.seriesIndex.toFloatOrNull() ?: Float.MAX_VALUE } else l } }
         shownIds[0] = books.orEmpty().map { it.id }
-        if (sh != null && sh.books.isNotEmpty() && words.isEmpty()) {
+        // THE SHELF'S HEAD GOES WITH THE BOOKS (the second walk: on a phone it never scrolled away and grew with every
+        // collection, to more than a third of the screen at seven): it is the first thing IN the grid, so the first
+        // push on the shelf gives its room to the books, and the shelf's top has it again.
+        val head: (@Composable () -> Unit)? = if (sh == null || sh.books.isEmpty() || words.isNotEmpty()) null else ({ Column {
             // how the books stand: one line that fits a phone's width, clear of the bar's line above it
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (f in ShelfFilter.entries) androidx.compose.material3.FilterChip(view.filter == f, onClick = { view.filter = f }, label = { EuLabel(f.label) })
-            }
+            ChipLine { for (f in ShelfFilter.entries) androidx.compose.material3.FilterChip(view.filter == f, onClick = { view.filter = f }, label = { EuLabel(f.label) }) }
             // under it, on lines that wrap and never run off the side (on a phone "All highlights" was cut and "Check
             // details" out of sight): every highlight, names to check, a series being shown, the person's collections
-            androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 androidx.compose.material3.AssistChip(onClick = onMarks, label = { EuLabel("All highlights") }, leadingIcon = { androidx.compose.material3.Icon(BookGlyphs.Quote, null, Modifier.size(16.dp)) })
                 // names that look wrong, to put right in a row: only when there are some
                 val doubtful = sh.books.count { doubtfulName(it) != null }
@@ -339,17 +369,22 @@ fun LibraryScreen(
                 for ((id, name) in collections) androidx.compose.material3.FilterChip(view.collection == id, onClick = { view.collection = if (view.collection == id) "" else id }, label = { EuLabel(name) })
                 androidx.compose.material3.AssistChip(onClick = { naming = Naming(null, emptySet()) }, label = { EuLabel("New collection") }, leadingIcon = { androidx.compose.material3.Icon(EuIcons.Add, null, Modifier.size(16.dp)) })
             }
-        }
+        } })
         // the person's own highlights and notes, with the words in them
-        val marks by produceState<List<Annotation>>(emptyList(), query, sh) {
+        // (one from Kindle that has no place in the book yet is found by its own words as any other; how many there are
+        // is kept beside the ones shown, so a list that is cut says so)
+        val found by produceState(emptyList<Annotation>() to 0, query, sh) {
             val known = sh?.books.orEmpty().map { it.id }.toSet()
-            value = if (words.isEmpty()) emptyList() else {
+            value = if (words.isEmpty()) emptyList<Annotation>() to 0 else {
                 kotlinx.coroutines.delay(150)
-                withContext(Dispatchers.IO) { runCatching { store.allNotes() }.getOrDefault(emptyList()) }
-                    .filter { a -> a.book in known && a.anchor != null && Fold.key(a.quote + " " + a.anchor!!.exact + " " + a.note).let { t -> words.all { it in t } } }
-                    .sortedByDescending { it.updatedAt }.take(200)
+                withContext(Dispatchers.Default) {
+                    runCatching { store.allNotes() }.getOrDefault(emptyList())
+                        .filter { a -> a.book in known && Fold.key(a.quote + " " + a.anchor?.exact.orEmpty() + " " + a.note).let { t -> words.all { it in t } } }
+                        .sortedByDescending { it.updatedAt }.let { it.take(MARKS_SHOWN) to it.size }
+                }
             }
         }
+        val marks = found.first
         when {
             books == null || sh == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             sh.books.isEmpty() -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
@@ -365,10 +400,13 @@ fun LibraryScreen(
             // EVERYTHING THE GRID IS BUILT FROM IS READ HERE, while the shelf is composed, and handed to the grid as plain
             // values: the grid's own block is run while it measures, where a value written at that moment (the highlights
             // found, from the thread that read them) is either missed for good or met as two lengths in one frame
-            else -> { val marksNow = marks; val filterNow = view.filter; val collectionNow = view.collection; val seriesNow = view.series
+            else -> { val marksNow = marks; val marksAll = found.second; val filterNow = view.filter; val collectionNow = view.collection; val seriesNow = view.series
+            // (a bar at its edge shows where the shelf stands, on a computer: eu-look EuScrollbar)
+            Box(Modifier.fillMaxSize()) {
             LazyVerticalGrid(if (store.shelfList) GridCells.Fixed(1) else GridCells.Adaptive((if (host.pointer) intArrayOf(104, 132, 190) else intArrayOf(76, 100, 150))[store.coverSize].dp),   // by default three covers across a phone, as book shelves there are
                  Modifier.fillMaxSize(), state = view.grid, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(if (store.shelfList) 4.dp else 20.dp)) {
+                if (head != null) item(key = "head", span = { GridItemSpan(maxLineSpan) }) { head() }
                 // how many there are, said once and quietly: a long shelf is easier to trust when it is counted
                 val narrowed = filterNow != ShelfFilter.ALL || collectionNow.isNotEmpty() || seriesNow.isNotEmpty()
                 if (words.isEmpty() && (sh.books.size > 12 || collectionNow.isNotEmpty())) item(key = "count", span = { GridItemSpan(maxLineSpan) }) {
@@ -415,16 +453,19 @@ fun LibraryScreen(
                         onOpen = { if (b.trouble != null) said = "${b.title}: ${b.trouble}" else onOpen(b) }, onNotes = { onNotes(b) }, onStart = { onOpenAt(b, 0, 0) }, onRemove = { removing = b }, onAbout = { onAbout(b) })
                 }
                 if (words.isNotEmpty()) {
-                    if (marksNow.isNotEmpty()) item(key = "marks", span = { GridItemSpan(maxLineSpan) }) { Text("In your highlights", color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleSmall) }
+                    if (marksNow.isNotEmpty()) item(key = "marks", span = { GridItemSpan(maxLineSpan) }) {
+                        Text(if (marksAll > marksNow.size) "In your highlights: the newest ${marksNow.size} of $marksAll. Another word narrows them; All highlights has every one." else "In your highlights", color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
+                    }
                     items(marksNow, key = { it.uid }, span = { GridItemSpan(maxLineSpan) }) { a ->
                         val b = sh.books.first { it.id == a.book }
-                        Row(Modifier.fillMaxWidth().clickable { onOpenAt(b, a.anchor!!.chapter, a.anchor!!.start) }) {
+                        // one with a place opens the book there; one without opens the book's list, where its place can be found
+                        Row(Modifier.fillMaxWidth().clickable { val at = a.anchor?.takeIf { a.placement != com.eumeter.eubooks.core.Placement.UNPLACED }; if (at != null) onOpenAt(b, at.chapter, at.start) else onNotes(b) }) {
                             Box(Modifier.padding(top = 6.dp).size(10.dp).background(androidx.compose.ui.graphics.Color(Mark.of(a.colour).argb), androidx.compose.foundation.shape.CircleShape))
                             Spacer(Modifier.width(12.dp))
                             Column {
-                                Text(a.anchor!!.exact.ifBlank { a.quote }, color = colors.onSurface, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                                Text(a.anchor?.exact?.ifBlank { null } ?: a.quote, color = colors.onSurface, maxLines = 4, overflow = TextOverflow.Ellipsis)
                                 if (a.note.isNotBlank()) Text(a.note, color = colors.primary, style = MaterialTheme.typography.bodyMedium)
-                                Text(b.title, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                Text(if (a.placement == com.eumeter.eubooks.core.Placement.UNPLACED) b.title + " · not placed in the book yet" else b.title, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -432,6 +473,8 @@ fun LibraryScreen(
                         Text("Nothing here has those words. To look through a book's text, open it and use its search.", color = colors.onSurfaceVariant)
                     }
                 }
+            }
+            host.Scrollbar(view.grid, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
             }
             }
         }
@@ -441,18 +484,17 @@ fun LibraryScreen(
     }
 
     naming?.let { n ->
-        var name by remember(n) { mutableStateOf(n.was) }
-        val field = remember { FocusRequester() }
+        var box by remember(n) { mutableStateOf(fieldOf(n.was)) }
+        val name = box.text
         fun keep() {
             if (n.id != null) store.renameCollection(n.id, name)
             else store.makeCollection(name)?.let { id -> store.collect(n.books, id, true); if (n.books.isNotEmpty()) picked.clear() }   // (an empty new one is not shown at once: the books to put into it are on the shelf as it stands)
             naming = null
         }
         host.Back(true) { naming = null }
-        LaunchedEffect(n) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; runCatching { field.requestFocus() } }
         androidx.compose.material3.AlertDialog(onDismissRequest = { naming = null }, title = { Text(if (n.id != null) "Rename the collection" else "New collection") },
             text = { Column {
-                androidx.compose.material3.OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().focusRequester(field), singleLine = true, label = { Text("Its name") },
+                androidx.compose.material3.OutlinedTextField(box, { box = it }, Modifier.fillMaxWidth().typedAtOnce { box = box.typed(it) }, singleLine = true, label = { Text("Its name") },
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (name.isNotBlank()) keep() }),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done))
                 if (n.id == null) Text(if (n.books.isEmpty()) "A book can be in several collections. To put books in: hold a book (or right-click it) and choose Collections." else if (n.books.size == 1) "The book goes into it." else "The ${n.books.size} books go into it.",
@@ -589,6 +631,9 @@ internal fun doubtfulName(b: Shelved): String? = when {
     else -> null
 }
 
+/** How many highlights a search of the shelf shows at most; more are said to be there. */
+internal const val MARKS_SHOWN = 200
+
 /** A book's series and its place in it, as the shelf says it under the book; null where the book names none. */
 internal fun seriesWords(b: Shelved): String? = b.series.takeIf { it.isNotEmpty() }?.let { if (b.seriesIndex.isNotEmpty()) "$it · ${b.seriesIndex}" else it }
 
@@ -601,6 +646,8 @@ private fun CheckDetails(books: List<Shelved>, store: Store, onOpen: (Shelved) -
     // the list as it was when opened: a book put right stays in its place, said to be done
     val list = remember { books.filter { doubtfulName(it) != null } }
     var editing by remember { mutableStateOf<Shelved?>(null) }
+    // the books that "All are right" just settled, until it is taken back or the page is left
+    var settled by remember { mutableStateOf<List<String>>(emptyList()) }
     Surface(Modifier.fillMaxSize(), color = colors.background) {
         Column {
             EuTopBar("Check details", onBack = onClose, sub = "Names eubooks is not sure of. What you write stays yours.")
@@ -610,7 +657,12 @@ private fun CheckDetails(books: List<Shelved>, store: Store, onOpen: (Shelved) -
                     val left = list.count { l -> (books.firstOrNull { it.id == l.id } ?: l).from != BookNames.From.PERSON }
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(if (left == 0) "All ${list.size} settled." else "$left of ${list.size} to look at.", Modifier.weight(1f), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-                        if (left > 0) TextButton(onClick = { store.sayAll(list.map { l -> books.firstOrNull { it.id == l.id } ?: l }.filter { it.from != BookNames.From.PERSON }.map { Triple(it.id, com.eumeter.eubooks.core.BookState.TITLE, it.title) }) }) { EuLabel("All are right") }
+                        if (left > 0) TextButton(onClick = {
+                            val these = list.map { l -> books.firstOrNull { it.id == l.id } ?: l }.filter { it.from != BookNames.From.PERSON }
+                            store.sayAll(these.map { Triple(it.id, com.eumeter.eubooks.core.BookState.TITLE, it.title) }); settled = these.map { it.id }
+                        }) { EuLabel("All are right") }
+                        // said for many at one press: taken back at one press (each is the book's own again, to look at)
+                        else if (settled.isNotEmpty()) TextButton(onClick = { store.sayAll(settled.map { Triple(it, com.eumeter.eubooks.core.BookState.TITLE, "") }); settled = emptyList() }) { EuLabel("Undo") }
                     }
                 }
                 items(list.size, key = { list[it].id }) { i ->

@@ -109,6 +109,7 @@ private class PhoneHostLite(private val activity: ComponentActivity) : BooksHost
     override val pointer = false
     override val libraryDir = java.io.File(activity.filesDir, "books")
     override val dataDir: java.io.File = activity.filesDir
+    override val handOver = HandOver { dataDir }
     override val doorDir: java.io.File? = null
     override val pdf get() = PdfPhone(activity)
     override val carryDir: java.io.File get() = com.eumeter.seam.EuCarry.root(activity)

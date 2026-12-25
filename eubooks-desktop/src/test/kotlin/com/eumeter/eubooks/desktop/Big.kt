@@ -57,10 +57,11 @@ internal object Big {
     }
 
     /** About [perBook] highlights in each of the first [books] books, some with notes, in the four colours; a few bookmarks. Returns how many. */
-    fun highlights(store: Store, books: Int, perBook: Int): Int {
+    fun highlights(store: Store, books: Int, perBook: Int, first: Boolean = false): Int {
         var n = 0
         val colours = listOf("yellow", "blue", "pink", "orange")
-        for (b in store.shelf().sortedBy { it.file.name }.take(books)) {
+        // ([first]: the books the shelf shows first, so a test can press one without looking for it)
+        for (b in (if (first) store.shelf() else store.shelf().sortedBy { it.file.name }).take(books)) {
             val ready = store.ready(b)
             val texts = Epub.open(ready.read!!).use { e -> e.chapters.map { it.text } }
             for (k in 0 until perBook) {

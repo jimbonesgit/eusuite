@@ -45,6 +45,8 @@ class BigLibraryWalkTest {
         assertFalse("the count gives way to what was found", has("300 books"))
         assertTrue("every letter typed arrived in the field: ${words().map { it.first }.take(8)}", has(sought))
         assertTrue("found by a word of its title and its author's name ($sought): ${words().map { it.first }.take(12)}", hasPart(Big.author(40)))
+        // (Escape with words in the search empties it; the next one closes it)
+        key(Key.Escape); pump(6); assertTrue("one Escape only emptied the search", has("Close search") && !has(sought))
         key(Key.Escape); until("the search is closed") { has("300 books") }
         // a list, by author
         store.chooseShelfList(true); store.chooseOrder(ShelfOrder.AUTHOR); pump(40); shot("big-4-list-by-author")
@@ -76,7 +78,8 @@ class BigLibraryWalkTest {
         assertEquals(store.allNotes().count { it.note.isNotBlank() }, notes)
         press("All"); pump(10)
         // a hundred books: folded, they are a list of books with their counts; newest first, one list
-        press("Fold all"); pump(10); assertTrue(hasPart("folded away")); shot("big-8b-folded")
+        // (with so many books the page opened folded: the second walk)
+        assertTrue(hasPart("folded away")); shot("big-8b-folded")
         press("Open all"); pump(10); assertFalse(hasPart("folded away"))
         press("Newest first"); pump(20); assertFalse(has("Fold all")); shot("big-8c-newest-first")
         press("Newest first"); pump(10)
@@ -148,7 +151,7 @@ class BigLibraryWalkTest {
         key(Key.Escape); until("the shelf again") { has("60 books") }
         // every highlight of every book
         press("All highlights"); until("the page of all highlights") { hasPart("200 in 20 books") }; shot("phone-4-all-highlights")
-        press("Fold all"); pump(10); shot("phone-4b-folded")
+        assertTrue("twenty books: folded at opening", hasPart("folded away")); shot("phone-4b-folded")
         key(Key.Escape); until("the shelf again") { has("60 books") }
         // into a book: the bar is there with the way back; a tap in the middle puts it away and brings it
         press(first.title); until("the book is open") { store.myPlace(first.id) != null }; pump(20)

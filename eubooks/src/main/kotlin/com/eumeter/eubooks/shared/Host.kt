@@ -33,6 +33,19 @@ interface BooksHost {
     /** The meaning of [word] from a dictionary that is on this device already; eubooks itself has none and no internet. Null: shown by another program. Else the words to show (a meaning, or why there is none). */
     fun lookUp(word: String): String? = "No dictionary can be asked on this device."
 
+    /**
+     * The one way a book's words reach another app (HandOver.kt): a host that would open one for Look up never starts
+     * it itself, it goes [HandOver.through], where the person is asked once, by the app's name, before the first time.
+     */
+    val handOver: HandOver
+
+    /** Keys typed before a field has them are kept for it (Keys.kt); null where the keyboard only comes once it has (the phone). */
+    val early: EarlyKeys? get() = null
+
+    /** A list's bar at its edge, where a mouse is used (the family's, eu-look EuScrollbar); nothing on a phone. */
+    @Composable fun Scrollbar(state: androidx.compose.foundation.lazy.LazyListState, modifier: androidx.compose.ui.Modifier) {}
+    @Composable fun Scrollbar(state: androidx.compose.foundation.lazy.grid.LazyGridState, modifier: androidx.compose.ui.Modifier) {}
+
     /** The typefaces a book's text can be set in here: the three every device has ([FACES]) and those this one has besides. */
     fun typefaces(): List<Face> = FACES
     /** Whether this device can break a long word at a line's end. */

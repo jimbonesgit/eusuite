@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -64,14 +65,42 @@ internal object BookGlyphs {
     val Words by lazy { glyph("Words", "M2.5,4v3h5v12h3V7h5V4h-13zM21.5,9h-9v3h3v7h3v-7h3V9z") }
 }
 
-/** One of a few, as chips in a row that scrolls: the family's theme row, for any choice. */
+/**
+ * A LINE OF CHIPS THAT NEVER HIDES ONE UNSAID (the second walk: "Newest first" was off the right edge of All highlights,
+ * Paper after Sepia and Scroll in the View sheet, with nothing to say there was more). Where there is room to spare (a
+ * computer's window) the chips go on to a next line. On a phone they stay on one line that moves sideways, so the head
+ * of a list does not grow, and wherever chips lie beyond an edge that edge carries a small mark, which also moves the
+ * line on when pressed. Every row of chips in eubooks is this.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun ChipLine(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    val host = LocalHost.current
+    if (host.pointer) { androidx.compose.foundation.layout.FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }; return }
+    val scroll = rememberScrollState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    Box(modifier.fillMaxWidth()) {
+        Row(Modifier.horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { content() }
+        @Composable fun more(onward: Boolean) = Box(Modifier.align(if (onward) Alignment.CenterEnd else Alignment.CenterStart).size(22.dp, 32.dp).background(colors.surfaceVariant, MaterialTheme.shapes.small)
+            .clickable(onClickLabel = if (onward) "More choices" else "The choices before") { scope.launch { scroll.animateScrollTo((scroll.value + (if (onward) 1 else -1) * scroll.viewportSize * 2 / 3).coerceIn(0, scroll.maxValue)) } }
+            .drawBehind {
+                // a small arrowhead, pointing where more lies
+                val w = size.width; val h = size.height; val d = 4.dp.toPx(); val x = w / 2 + (if (onward) -d / 2 else d / 2); val to = if (onward) d else -d
+                drawLine(colors.onSurfaceVariant, androidx.compose.ui.geometry.Offset(x, h / 2 - d), androidx.compose.ui.geometry.Offset(x + to, h / 2), 1.6.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(colors.onSurfaceVariant, androidx.compose.ui.geometry.Offset(x + to, h / 2), androidx.compose.ui.geometry.Offset(x, h / 2 + d), 1.6.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+            })
+        if (scroll.canScrollForward) more(true)
+        if (scroll.canScrollBackward) more(false)
+    }
+}
+
+/** One of a few, as chips in a line ([ChipLine]): the family's theme row, for any choice. */
 @Composable
 internal fun <T> PickRow(label: String, options: List<T>, chosen: T, name: (T) -> String, onPick: (T) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (o in options) FilterChip(selected = o == chosen, onClick = { onPick(o) }, label = { EuLabel(name(o)) })
-        }
+        ChipLine { for (o in options) FilterChip(selected = o == chosen, onClick = { onPick(o) }, label = { EuLabel(name(o)) }) }
     }
 }
 
@@ -228,7 +257,7 @@ internal fun BooksSettings(store: Store, pages: EuSettingsState, onClose: () -> 
             EuSettingAnchor("Tones") { EuTonesRow() }
         },
         EuSettingsGroup("library", "Library", "The order of your books, and where they are kept.", EuIcons.GridView,
-            listOf(EuSetting("Order", "sort last read newest"), EuSetting("Where your books are", "folder files backup"))) {
+            listOf(EuSetting("Order", "sort last read newest"), EuSetting("Where your books are", "folder files backup"), EuSetting("Look up", "dictionary define meaning other app internet"))) {
             EuSettingAnchor("Order") { PickRow("Order", ShelfOrder.entries, store.order, { it.label }) { store.chooseOrder(it) } }
             Spacer(Modifier.height(8.dp))
             EuSettingAnchor("Where your books are") {
@@ -237,6 +266,17 @@ internal fun BooksSettings(store: Store, pages: EuSettingsState, onClose: () -> 
                     Quiet("In ${host.libraryDir.path}. A book put there by any program is in the library. eubooks never changes a book's file.")
                     TextButton(onClick = { host.libraryDir.mkdirs(); host.showFolder(host.libraryDir) }) { Text("Open the folder") }
                 } else Quiet("Inside eubooks on this phone, as copies: the files you added stay where they were. eubooks never changes a book's file.")
+            }
+            Spacer(Modifier.height(8.dp))
+            // what the person agreed to hand a book's words to (HandOver.kt), and the way to take that back
+            EuSettingAnchor("Look up") {
+                Text("Look up", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                val agreed = host.handOver.agreedTo()
+                if (agreed.isEmpty()) Quiet("eubooks itself never goes on the internet. Where Look up would open another app, it asks you first, naming the app.")
+                for ((kind, app) in agreed) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Quiet("$kind opens $app without asking, as you said. That app may use the internet; eubooks itself never does.") }
+                    TextButton(onClick = { host.handOver.forget(kind) }) { EuLabel("Ask again") }
+                }
             }
         },
         EuSettingsGroup("devices", "Your devices", "Books, highlights and places on all of them.", BookGlyphs.Devices,

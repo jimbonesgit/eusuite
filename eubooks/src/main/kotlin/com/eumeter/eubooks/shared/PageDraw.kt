@@ -49,6 +49,18 @@ fun DrawScope.drawPage(page: Page?, look: PageLook, marks: List<Marked>, selecti
                     // a list's mark stands before its words: at their right when they are written from the right
                     piece.marker?.let { mk -> drawText(mk, topLeft = Offset(if (piece.fromRight) piece.layout.size.width + 8f * density else -mk.size.width - 8f * density, piece.layout.getLineTop(0))) }
                 }
+                // READINGS OVER WORDS (ruby): small, over the middle of the words they are of, on that line (outside the
+                // clip: over a page's first line they stand in the margin). A reading wider than its words lies over
+                // their neighbours' room; vertical writing is not set.
+                for (r in piece.rubies) {
+                    val ln = piece.layout.getLineForOffset(r.start)
+                    if (ln < piece.fromLine || ln >= piece.toLine) continue
+                    val last = minOf(r.end, piece.layout.getLineEnd(ln, visibleEnd = true)).coerceAtLeast(r.start + 1)
+                    val a = piece.layout.getBoundingBox(r.start); val b = piece.layout.getBoundingBox(last - 1)
+                    val mid = (minOf(a.left, b.left) + maxOf(a.right, b.right)) / 2
+                    val glyph = piece.layout.layoutInput.style.fontSize.toPx()
+                    drawText(r.layout, topLeft = Offset(mid - r.layout.size.width / 2f, piece.layout.getLineBaseline(ln) - glyph * 0.9f - r.layout.size.height * 0.92f))
+                }
             }
         }
         is PicturePiece -> inBox(piece.box) { drawImage(piece.image, dstOffset = IntOffset(piece.x.toInt(), piece.y.toInt()), dstSize = IntSize(piece.w.toInt(), piece.h.toInt())) }

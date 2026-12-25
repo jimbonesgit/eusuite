@@ -1230,6 +1230,116 @@ not driven in a test, only the touch drag and the box's own moving. Tables insid
 a book read as one long column was laid out by the same code but not driven in the window.
 
 
+### What the second walk found, and what was done (2026-12-25)
+
+The second hostile walk (judged at 8a0eda1b) left nineteen findings; the reader's and the shelf's are below, each
+fixed as its class, each with a test that fails without the fix (`WalkTwoFixesTest`, `WalkTwoCoreTest`, and the
+first walk's `thePlaceIsKeptAfterAJump` and `escapeClosesWhatIsOnTopAndNothingMore` changed where the decision
+changed). The PDF's and the Kindle page's own lines are those helpers'.
+
+- **1. Words of a book leave eubooks only after a yes (`HandOver.kt`).** Look up on a phone started whichever app
+  answers Android's "define", on a stock phone Google's, with up to 80 characters of the book, unsaid. Now a host
+  never starts another app with a book's words itself: it lists the apps that could take them and goes
+  `HandOver.through`, which asks once, plainly, before the first time: "Look up opens <the app's name>, which is not
+  eubooks and may use the internet", with the words that would go, Go on / Not now. Where several apps answer the
+  person picks; none is first by eubooks' choice and Go on does nothing until one is picked. After a yes that one app
+  is remembered (`handover.properties` in eubooks' own folder) and started by its own name, never "whichever
+  answers"; when it is gone from the device the question comes again. Settings › Library › Look up shows what was
+  agreed to, with Ask again. On the phone the apps are those that answer `DEFINE` and those that take chosen text
+  (`PROCESS_TEXT`); to see them the manifest gained a `<queries>` block, which is no permission. On the computer
+  WordNet, a dictd on 127.0.0.1 and sdcv are still asked and shown inside eubooks; only GoldenDict, another program
+  that may ask dictionaries on the internet, goes through the question. Every way a book's words can go to another
+  app was looked for: Look up is the only one (there is no Share, Translate or web search of chosen words; Copy puts
+  them on the clipboard, a link in a book is the book's own address and not its words, Save as Markdown writes a file
+  where the person says). The PDF's Look up calls the same host and so has the question too. No test starts a
+  program: the stage's host finds none, and a test that wants one hands in a made-up name and a "start" that only
+  writes it down.
+- **2, 11. The shelf's search looks through everything.** Words typed are looked for in every book, whatever
+  Read / Reading / Unread was chosen before (the chips are not shown while one searches, so they must not narrow
+  it). A highlight with no place in the book (from Kindle) is found by its words like any other and says "not placed
+  in the book yet"; a press opens the book's list, where its place can be found. More than 200 found: the line says
+  "the newest 200 of N".
+- **3. A typed note is not lost.** A press beside the note's box, or Escape / Back, keeps what was typed exactly as
+  Keep does and says "Note kept."; with nothing typed nothing is made. Only Cancel, which says what it does, gives
+  typed words up. (The PDF's note box is the PDF helper's.)
+- **4. The way back after a jump.** While "Back to 24%" is on the page, Escape / Back takes it and does not leave the
+  book; the next one leaves. The chip still goes at the first page turned or after a few seconds, but the place
+  jumped from is kept at the head of Contents ("Where you were: 24%") until it is used. A jump made while a page is
+  turning or being laid out (Home straight after a turn) takes the place last read at, where it used to find no page
+  to ask and offered no way back. A book only opened at a place from All highlights is left by Back as before. Not
+  kept across closing the book.
+- **6. A mouse's clicks.** Where a click turns the page it turns at once, each click a page: two quick ones are two
+  pages and choose no word. In the middle the click does its small thing (the bar) at once and a second one chooses
+  the word. The 0.4 s wait is gone from the reader; `PageTurner` keeps it only where no zones are given (the PDF's).
+- **8, 9. The shelf.** Its head (how the books stand, All highlights, Check details, the collections) is the first
+  thing in the grid and goes with the books; it never stays over them. On a computer the shelf and All highlights
+  answer the keys with no click first (`listKeys`, `Keys.kt`): Page Down / Up, Space / Shift+Space, Down / Up, Home /
+  End; Ctrl+F opens the search; a letter typed begins a search with that letter. Both show the family's scrollbar
+  (eu-look `EuScrollbar`, through the host) and its focus ring.
+- **10. All highlights at 5,000.** With more than twelve books it opens with every book folded once (the books
+  alone, each with its count; what the person folds or opens after that stands). Chips are one component
+  (`ChipLine`): on a computer they wrap, on a phone they stay one line whose cut edge carries a mark that also moves
+  the line on; the shelf's filters and every row of choices in View and Settings (`PickRow`) are that. Escape with
+  words in a search empties it first and leaves at the next one, on the shelf and in All highlights. (Find in a book
+  keeps its words on purpose: they are what the next and previous place go by.)
+- **12. Presses at a Kindle life.** See the figures under Tried. What was slow and why: a book's place and notes
+  were read on the window's thread at opening (now with the book, off it); what each book is found by was made
+  again for all 423 at every letter typed (now once for a shelf); the first search field made in a window cost a
+  quarter of a second whatever it held (now made once out of sight, a moment after the shelf is up); marking many
+  read wrote them one by one (the leftovers round's `sayAll`).
+- **13. One stretch of words, one highlight.** Words chosen over a highlight join it (core `Highlights.join`): the
+  same words again change its colour and make no second one; a run over one or several makes one highlight from the
+  first word of any to the last, notes kept one under the other. Two that only touch end to start stay two.
+  Highlights made twice over the very same words before this go together when one is removed. Overlapping ones made
+  before stay as they are until one is highlighted over again.
+- **15. Readings over words (ruby).** The small kana over a kanji ran into the text ("漢字かんじ"). They are no
+  longer part of the chapter's text: `Para.rubies` holds each reading with the words it stands over, and the page
+  draws it small above them, a paragraph that has any being set a little wider apart. So Find and a highlight from
+  Kindle (whose words carry no readings) now match such a book. Not done: a reading wider than its words lies over
+  its neighbours' room; readings in a table's cell are not drawn; vertical writing is still set across (the store
+  page says so). A highlight made earlier in a chapter with readings was counted with the readings in the text: it
+  is looked for again by its own words (core Refind, as a PDF's are), and is found unless its words themselves held
+  a reading, in which case it stands some letters off until it is made again.
+- **17. Keys typed before a field has them are kept (`EarlyKeys`, `typedAtOnce`).** The window tells every key to a
+  small keeper before anything sees it and again when nothing took it; a field that is opened asks for the keys the
+  moment it is placed, asks until they have landed, and then takes what was typed since it began to open. Go to a
+  page, the note's box, Find, the shelf's search, a collection's name are that one way. (The PDF's own Go to box is
+  the PDF helper's; `typedAtOnce` is there for it.)
+- **18. Find.** The list opens where it was left, the place gone to last marked. After going to a place the page
+  says "Place 6 of 41" with the one before and the next a press away; F3 and Shift+F3 do the same.
+- **19.** "All are right" in Check details has Undo. Ctrl and +, Ctrl and -, Ctrl+0 make the text larger, smaller
+  and as it came. The way out of a book is "Back to your books" everywhere.
+
+Found while doing this, same classes: the bar a mouse brings went after its time while the way back's chip (or
+Undo) stood over it, so the chip dropped to the page's foot from under the pointer reaching for it (this was
+`thePlaceIsKeptAfterAJump` failing one run in three: the press landed where the chip had been); the bar now stays
+while such a chip does, and the keys are the page's again when the chip goes. A page that answers the keys
+(`listKeys`) takes Space and letters only while the page itself has them, never from its own search field (a space
+typed in All highlights' search was taken for a screen down).
+
+**Tried** (2026-12-25, made-up books, the real screens drawn off-screen at a computer's size, clicked, keyed and
+typed; no window, no phone): `WalkTwoFixesTest` (15), `KindleLifeSpeedTest`, `WalkTwoCoreTest` (5), and the tests the
+walk changed (`WalkOneFixesTest`, `BigLibraryWalkTest`, `ReaderHandsTest`); `:eubooks-core:test` and
+`:eubooks-desktop:test` whole, none failed; the phone app compiles. At 423 books and 5,010 highlights, one book
+holding 334, the longest stretch in which the window does not answer, in milliseconds: the first press of Search 16
+to 75 (was 247 to 354 before the field was made ahead); a letter typed in the search 7 to 78; 423 books marked as
+read 23 to 76 (the walk: 736); taken back 18 to 34 (1,174); put in a collection 22 to 30 (295); the book with 334
+highlights opened 20 to 33 (222); Find opened 21 to 43 (308); a letter in Find 18 to 38; a page turned 21 to 29;
+All highlights opened 20 to 34; every book opened in it 52 to 73; a screen down 17 to 32. The ranges are over six
+runs, some beside other builds. One press stays over a tenth of a second on this stage: the first book opened after
+the program starts, 88 to 163 whatever the book (the reading page is made for the first time); the test holds it
+to a quarter of a second.
+
+**Never tried**: a real phone or window, an emulator, a book of Jim's. The phone's list of apps that take a word
+(`MainActivity.lookUpApps`) and the start of the one chosen by its own name are compiled only, as is the phone's
+side of the one line of chips. `EarlyKeys` is tried on the stage, which hands keys as the window does, not in the
+window. Readings were looked at in one picture of one made-up line (`walk2-15-readings`), with no Japanese book.
+Not done: the way back is not kept across closing the book; the "Place 6 of 41" chip stands over the page's last
+line while the way back's chip is under it. In PDFs the same findings (the click that waits, the note box and Go
+to, the same words twice, the way back) are the PDF work's, done there with these pieces (`PageTurner(onZone)`,
+`typedAtOnce`, `Highlights.join`, `HandOver`); see the PDF section.
+
+
 ### Open for Jim
 
 - The desktop library's place: `~/Documents/eubooks/` proposed (taken unless Jim says otherwise).

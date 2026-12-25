@@ -90,6 +90,12 @@ class TableBox(val x: Float, val y: Float, val w: Float, val full: Float, val rt
     }
 }
 
+/** A reading drawn small over the words from [start] until [end] of its paragraph (core Ruby), measured once. */
+class RubyMark(val layout: TextLayoutResult, val start: Int, val end: Int)
+
+/** The least room between the lines of a paragraph that carries readings over its words, in em. */
+internal const val RUBY_LINE = 1.75f
+
 class TextPiece(
     override val block: Int,
     override val y: Float,
@@ -111,6 +117,8 @@ class TextPiece(
     /** A head row shown again at the top of a later page: the same words as on the table's first page. */
     val repeat: Boolean = false,
 ) : Piece {
+    /** The readings over this paragraph's words; each is drawn by the piece that holds its line. */
+    var rubies: List<RubyMark> = emptyList()
     val x: Float get() = x0 - (box?.shift ?: 0f)
     /** Its words are written from the right (Arabic, Hebrew): what stands before them stands at their right. */
     val fromRight: Boolean get() = layout.layoutInput.text.isNotEmpty() && layout.getParagraphDirection(0) == androidx.compose.ui.text.style.ResolvedTextDirection.Rtl
@@ -165,7 +173,11 @@ object Paginator {
 
         fun para(i: Int, block: Para) {
             val blockStart = chapter.starts[i]
-                    val (text, style, indent) = styled(block, spec)
+                    val (text, style0, indent) = styled(block, spec)
+                    // READINGS OVER WORDS (ruby) need room over the line: a paragraph that has them is set a little wider apart
+                    val style = if (block.rubies.isNotEmpty() && style0.lineHeight.isEm && style0.lineHeight.value < RUBY_LINE) style0.copy(lineHeight = RUBY_LINE.em) else style0
+                    val readings = block.rubies.filter { it.end <= text.length }.map { r ->
+                        RubyMark(measurer.measure(AnnotatedString(r.text), style.copy(fontSize = style.fontSize * 0.5f, textIndent = null, textAlign = TextAlign.Start, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), softWrap = false, maxLines = 1, density = Density(spec.density)), r.start, r.end) }
                     val layout = measurer.measure(text, style, constraints = Constraints(maxWidth = (spec.textWidth - indent).toInt().coerceAtLeast(40)), density = Density(spec.density))
                     val marker = block.marker.takeIf { it.isNotEmpty() }?.let { measurer.measure(AnnotatedString(it), style.copy(textIndent = null, textAlign = TextAlign.Start), density = Density(spec.density)) }
                     val before = if (cur.isEmpty()) 0f else gap * spaceFactor(block.kind) * (if (block.kind == ParaKind.BODY) spec.paraGap else 1f)
@@ -183,7 +195,7 @@ object Paginator {
                             if (cur.isEmpty()) k = line + 1 else { newPage(blockStart + layout.getLineStart(line)); space = 0f; continue }
                         }
                         // a list or a quote is set in from the side its words start at
-                        cur += TextPiece(i, y + space, spec.marginX + (if (fromRight) 0f else indent), layout, line, k, blockStart, if (line == 0) marker else null, block)
+                        cur += TextPiece(i, y + space, spec.marginX + (if (fromRight) 0f else indent), layout, line, k, blockStart, if (line == 0) marker else null, block).also { it.rubies = readings }
                         y += space + (layout.getLineBottom(k - 1) - top0)
                         space = 0f
                         line = k

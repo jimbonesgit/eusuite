@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -108,6 +109,15 @@ internal class OpenBook(val book: Book, val id: String, /** The same book set as
     fun pageLabel(c: Int, o: Int): String? = if (pictures) "${c + 1}" else book.pages.lastOrNull { it.chapter < c || it.chapter == c && it.offset <= o }?.label
     val pages = mutableStateMapOf<Int, ChapterPages>()
     var specKey: PageSpec? = null
+    /**
+     * WHAT THE BOOK'S FIRST FRAME NEEDS FROM THE DISK, read while the book is being opened (off the thread that draws)
+     * and handed over here: this device's place in it and its highlights. They were read as the book was first drawn,
+     * every place and every highlight of every book on the drawing thread: with a Kindle life on the disk that one
+     * frame took a fifth of a second (the second walk, a book with 330 highlights among 5,000).
+     */
+    var first: Pair<Place?, List<Annotation>>? = null
+    /** The chapters that carry readings over words (ruby). Their text no longer holds the readings, so a highlight made when it did is looked for by its words (core Refind). */
+    val readings: Set<Int> by lazy { base.chapters.indices.filter { c -> base.chapters[c].blocks.any { it is Para && it.rubies.isNotEmpty() } }.toSet() }
     val lengths: IntArray by lazy { IntArray(book.chapters.size) { book.chapters[it].text.length } }
     val total: Int by lazy { lengths.sum().coerceAtLeast(1) }
     fun percent(ch: Int, off: Int): Int = ((lengths.take(ch).sum() + off).toLong() * 100 / total).toInt().coerceIn(0, 100)
@@ -147,7 +157,10 @@ fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onN
             val pdf = b.pdf; val by = host.pdf
             both = !set.fixed && pdf != null && by != null
             val pages = if (pdf != null && by != null && (set.fixed || own)) PrintedPages(by.open(pdf)) else null
-            OpenBook(pages ?: set, b.id, if (set.fixed || pages == null) pages ?: set else set)
+            OpenBook(pages ?: set, b.id, if (set.fixed || pages == null) pages ?: set else set).also { o ->
+                // (and how long the book is, which the page's foot and the bar ask at once: every chapter's length)
+                o.first = store.myPlace(b.id) to store.notes(b.id); o.total; o.readings
+            }
         } }.onSuccess { opened = it }.onFailure { failed = it.message ?: "This book couldn't be opened." }
     }
     androidx.compose.runtime.DisposableEffect(opened) { val o = opened; onDispose { (o?.book as? PrintedPages)?.close() } }
@@ -157,7 +170,7 @@ fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onN
         failed != null -> Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 SelectionContainer { Text(failed!!, color = MaterialTheme.colorScheme.onBackground) }
-                Spacer(Modifier.height(12.dp)); FilledTonalButton(onClick = onClose) { Text("Back to the library") }
+                Spacer(Modifier.height(12.dp)); FilledTonalButton(onClick = onClose) { Text("Back to your books") }
             }
         }
         ob == null -> Box(Modifier.fillMaxSize(), Alignment.Center) {
@@ -203,17 +216,24 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     val turnTimes = remember { ArrayList<Long>() }
 
     // where we are: this device's own place, never another's unasked
-    val start = remember { store.myPlace(ob.id) }
+    val start = remember { ob.first.let { if (it != null) it.first else store.myPlace(ob.id) } }
     var pos by remember { mutableStateOf<Pos?>(null) }
     var pendingOffset by remember { mutableStateOf<Pair<Int, Int>?>((at ?: start?.let { it.chapter to it.offset })?.let { (c, o) -> ob.fromBase(c, o) } ?: (0 to 0)) }
     // The very place read at. Laying the book out again (the keyboard over Find, another text size, the phone turned) keeps THIS,
     // not the start of whichever page it fell on: that start lies a little earlier each time, so the book slipped back a page.
     var kept by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    // WHERE THE PERSON WAS BEFORE A JUMP (a link, the contents, a search, the slider). Only the "Back to 12%" chip goes
-    // there, and it is offered until the first page turned or for a few seconds. Back and Escape NEVER jump: they used
-    // to, for the next five turns, so leaving a book after Contents threw the person back and kept that as the place.
+    // WHERE THE PERSON WAS BEFORE A JUMP (a link, the contents, a search, the slider, Home). The "Back to 12%" chip goes
+    // there, and while that chip is on the page Back and Escape go there too (the second walk: with the way back in
+    // sight, Escape left the book). The chip is offered until the first page turned or for a few seconds; the place
+    // itself is kept after that, at the head of Contents ("Where you were"), until it is used. Back and Escape never
+    // jump once the chip is gone: they used to, for the next five turns, so leaving a book after Contents threw the
+    // person back and kept that as the place.
     var cameFrom by remember { mutableStateOf(start?.takeIf { at != null && (it.chapter to it.offset) != at }?.let { ob.fromBase(it.chapter, it.offset) }) }
-    LaunchedEffect(cameFrom) { if (cameFrom != null) { kotlinx.coroutines.delay(8000); cameFrom = null } }
+    var backOffered by remember { mutableStateOf(cameFrom != null) }
+    // (a jump made inside the book; a book only opened at a place, from the library's highlights, is left by Back as ever)
+    var jumped by remember { mutableStateOf(false) }
+    var offers by remember { mutableStateOf(0) }
+    LaunchedEffect(offers) { if (backOffered) { kotlinx.coroutines.delay(8000); backOffered = false } }
     // THIS SITTING: pages turned onward and since when the book is open. Opening a book is not yet reading it (core Reading)
     var turnsOn by remember { mutableStateOf(0) }
     val openedAt = remember { System.currentTimeMillis() }
@@ -227,6 +247,10 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     var placingRow by remember { mutableStateOf(placing?.takeIf { ob.base === ob.book }) }
     var words by remember { mutableStateOf(placingRow?.let { firstWords(it.quote) }.orEmpty()) }
     var found by remember { mutableStateOf<com.eumeter.eubooks.core.BookFind.Hit?>(null) }
+    // every place the words were found, and which of them was gone to last: Find opens there again, and the next and the
+    // one before are a press (or F3) away without the list
+    var hits by remember { mutableStateOf<List<com.eumeter.eubooks.core.BookFind.Hit>>(emptyList()) }
+    var hitAt by remember { mutableStateOf(-1) }
     // THE READER'S BAR: shown when a book opens and whenever the pointer moves, fading while one reads; a tap or a click
     // in the middle of the page shows it to stay ([pinned]) or puts it away
     var chrome by remember { mutableStateOf(true) }
@@ -247,8 +271,8 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     LaunchedEffect(said) { if (said != null) { kotlinx.coroutines.delay(5000); said = null } }
     val rtl = ob.book.rtl
     var other by remember { mutableStateOf(store.otherPlace(ob.id)) }
-    var notes by remember { mutableStateOf(store.notes(ob.id)) }
-    LaunchedEffect(store.notesVersion) { notes = withContext(Dispatchers.IO) { store.notes(ob.id).map { a -> if (moves && a.anchor != null) a.copy(anchor = com.eumeter.eubooks.core.Refind.at(a.anchor!!, ob.base.chapters)) else a } } }
+    var notes by remember { mutableStateOf(ob.first?.second ?: store.notes(ob.id)) }
+    LaunchedEffect(store.notesVersion) { notes = withContext(Dispatchers.IO) { store.notes(ob.id).map { a -> if ((moves || a.anchor?.chapter in ob.readings) && a.anchor != null) a.copy(anchor = com.eumeter.eubooks.core.Refind.at(a.anchor!!, ob.base.chapters)) else a } } }
     var large by remember { mutableStateOf<String?>(null) }
     var selection by remember { mutableStateOf<IntRange?>(null) }
     var selAnchor by remember { mutableStateOf<IntRange?>(null) }
@@ -259,12 +283,19 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     var noteFor by remember { mutableStateOf<Annotation?>(null) }
     // the note asked for on words only chosen: its highlight is made when the note is kept, so leaving the note leaves nothing
     var noteFresh by remember { mutableStateOf<String?>(null) }
+    // the highlights such a fresh one takes in (words chosen over ones already highlighted): they go when the note is kept
+    var noteJoins by remember { mutableStateOf<List<Annotation>>(emptyList()) }
     var sheet by remember { mutableStateOf(if (onNotes) "notes" else if (placingRow != null) "find" else null) }   // "contents" | "notes" | "look" | "find"
     val onClose = { if (looking && start != null) store.savePlace(ob.id, start.chapter, start.offset, start.percent); close() }
     host.Back(true, onClose)
     // Escape (Back on the phone) first lets go of what is chosen, with nothing made
     host.Back(selection != null || active != null) { selection = null; active = null }
-    LaunchedEffect(chrome, pinned, stir) { if (chrome && !pinned) { kotlinx.coroutines.delay(if (stir == 0) 3500 else 2600); if (!overBars) chrome = false } }
+    // (the bar does not go by itself while a small chip stands over it, the way back after a jump or an Undo: the chip
+    // stands lower without the bar, so it dropped away from under the pointer reaching for it. Found by a test that
+    // failed one run in three: the press went where the chip had been. The chip has its own few seconds; then the bar's
+    // time begins again.)
+    val chipOverBar = backOffered || removed.isNotEmpty()
+    LaunchedEffect(chrome, pinned, stir, chipOverBar) { if (chrome && !pinned && !chipOverBar) { kotlinx.coroutines.delay(if (stir == 0) 3500 else 2600); if (!overBars) chrome = false } }
     LaunchedEffect(removed) { if (removed.isNotEmpty()) { kotlinx.coroutines.delay(9000); removed = emptyList() } }
     LaunchedEffect(limit) { if (limit == Dir.PREV) { kotlinx.coroutines.delay(2600); limit = null } }
     val turn = remember { TurnState() }
@@ -333,7 +364,8 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         // Asked once, the keys did not always land (seen in a test: Ctrl+L straight after a book opened did nothing, and
         // nothing asked again until the bar went, seconds later): so it is asked until the page is seen to have them,
         // for a second at most, and a key pressed in that second is not lost for longer than a frame.
-        LaunchedEffect(limit, sheet, noteFor, meaning, goingTo, large, active == null, selection == null, chrome, removed.isEmpty()) {
+        // (the way back's chip too: pressed with the mouse it had the keys, and went)
+        LaunchedEffect(limit, sheet, noteFor, meaning, goingTo, large, active == null, selection == null, chrome, removed.isEmpty(), backOffered) {
             if (sheet == null && noteFor == null && meaning == null && !goingTo && large == null) {
                 var tries = 0
                 while (tries++ < 60) { runCatching { focus.requestFocus() }; if (hasKeys[0]) break; androidx.compose.runtime.withFrameNanos { } }
@@ -363,14 +395,19 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             carrySel = false
             active = null; found = null; looking = false; limit = null
             if (d == Dir.NEXT && pos != p) turnedOn()
-            // a page turned: the person reads here now, and the place left behind is no longer offered
-            cameFrom = null
+            // a page turned: the person reads here now, and the chip goes. The place left behind stays in Contents.
+            backOffered = false
         }
         fun here(): Pair<Int, Int>? = pos?.let { p -> ob.pages[p.chapter]?.pages?.getOrNull(p.page)?.let { p.chapter to it.start } }
         fun jump(ch: Int, off: Int, keep: Boolean = true) {
-            // several jumps in a row go back to where the reading was, not to the jump before
-            if (keep) { if (cameFrom == null) cameFrom = here(); looking = false } else cameFrom = null
-            turn.finishNow(); pendingOffset = ch to off; pos = null; selection = null; active = null; sheet = null }
+            // several jumps in a row go back to where the reading was, not to the jump before. (While a page is turning or
+            // being laid out there is no page to ask: the place last read at is the one, or Home straight after a turn
+            // left no way back at all.)
+            // (a page still turning lands first: its landing is a page turned, which takes the chip away, so it must not
+            // come after the chip is offered)
+            turn.finishNow()
+            if (keep) { if (cameFrom == null || !backOffered) cameFrom = here() ?: kept ?: pendingOffset; backOffered = cameFrom != null; jumped = true; offers++; looking = false } else { cameFrom = null; backOffered = false }
+            pendingOffset = ch to off; pos = null; selection = null; active = null; sheet = null }
 
         fun marksIn(ch: Int): List<Marked> = if (ob.base !== ob.book) emptyList() else notes.filter { it.kind == Kind.HIGHLIGHT && it.placement != Placement.UNPLACED && it.anchor?.chapter == ch }
             .map { Marked(it.anchor!!.start, it.anchor!!.end, Color(Mark.of(it.colour).argb).copy(alpha = if (dark) 0.36f else 0.42f)) } +
@@ -541,13 +578,25 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         }
         /** THE ONLY WAY A HIGHLIGHT IS MADE: the person chose words and then chose Highlight (a colour), or Note. */
         fun highlightChosen(m: Mark, note: Boolean = false) {
-            val (s, e, words) = chosenWords() ?: return
-            val a = Annotation(uid = UUID.randomUUID().toString(), book = ob.id, kind = Kind.HIGHLIGHT,
-                anchor = Anchor.of(selChapter, ob.book.chapters[selChapter].text, s, e), placement = Placement.PLACED, quote = words,
-                colour = m.key, source = "eubooks")
-            if (note) { noteFresh = a.uid; noteFor = a; return }
+            val (s0, e0, _) = chosenWords() ?: return
+            // WORDS ALREADY HIGHLIGHTED ARE NOT HIGHLIGHTED TWICE (the second walk: the same words chosen again made a
+            // second highlight, a run over them a third row, and Remove took one while the words stayed marked). As
+            // Kindle does: what is chosen joins the highlights it touches into ONE, from the first word of any of them
+            // to the last, in the colour just chosen, with their notes kept (one under the other).
+            val text = ob.book.chapters[selChapter].text
+            val (s, e, joined) = if (ob.base === ob.book) com.eumeter.eubooks.core.Highlights.join(notes, selChapter, s0, e0) else Triple(s0, e0, emptyList<Annotation>())
+            val same = joined.singleOrNull()?.takeIf { it.anchor?.start == s && it.anchor?.end == e }
+            val a = same?.copy(colour = m.key) ?: Annotation(uid = UUID.randomUUID().toString(), book = ob.id, kind = Kind.HIGHLIGHT,
+                anchor = Anchor.of(selChapter, text, s, e), placement = Placement.PLACED, quote = text.substring(s, e),
+                colour = m.key, note = joined.map { it.note.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n"), source = "eubooks")
+            if (note) {
+                // (the note's box: of the one highlight these words already are, or of a new one made when the note is kept)
+                if (same != null) { selection = null; active = same; noteFor = same } else { noteFresh = a.uid; noteFor = a; noteJoins = joined }
+                return
+            }
+            if (same == null) joined.forEach { store.write(it.copy(deleted = true)) }
             store.write(a); store.chooseMark(m)
-            notes = notes + a
+            notes = notes.filter { n -> joined.none { it.uid == n.uid } } + a
             selection = null; active = a
         }
         /** Removed at once, with a way back for a few seconds; kept across restarts and carried as every row is. */
@@ -568,6 +617,14 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             while (ch < ob.lengths.size - 1 && acc + ob.lengths[ch] < target) { acc += ob.lengths[ch]; ch++ }
             jump(ch, (target - acc).toInt().coerceIn(0, (ob.lengths.getOrElse(ch) { 1 } - 1).coerceAtLeast(0)))
         }
+        /** The next place the words were found at ([step] 1), or the one before (-1), without the list. */
+        fun toHit(step: Int) {
+            if (hits.isEmpty()) { sheet = "find"; return }
+            val i = if (hitAt < 0) (if (step > 0) 0 else hits.size - 1) else hitAt + step
+            if (i !in hits.indices) { said = if (step > 0) "That was the last place with those words." else "That was the first place with those words."; return }
+            val h = hits[i]; hitAt = i
+            ob.fromBase(h.chapter, h.start).let { (c, o) -> jump(c, o) }; found = h.takeIf { ob.base === ob.book }
+        }
         fun toEnd() { val c = (ob.lengths.indices.lastOrNull { ob.lengths[it] > 0 } ?: 0); jump(c, (ob.lengths.getOrElse(c) { 1 } - 1).coerceAtLeast(0)) }
 
         Box(host.pageEdges(Modifier.fillMaxSize()).focusRequester(focus).onFocusChanged { hasKeys[0] = it.hasFocus }.focusable().onPreviewKeyEvent { e ->
@@ -582,6 +639,11 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                 e.key == Key.F1 || (e.key == Key.Slash && e.isShiftPressed) -> { sheet = "keys"; return@onPreviewKeyEvent true }
                 e.key == Key.F11 -> { host.fullScreen?.invoke(); return@onPreviewKeyEvent host.fullScreen != null }
                 e.key == Key.G && ctrl -> { goingTo = true; return@onPreviewKeyEvent true }
+                e.key == Key.F3 -> { toHit(if (e.isShiftPressed) -1 else 1); return@onPreviewKeyEvent true }
+                // THE TEXT LARGER AND SMALLER, as Ctrl + and Ctrl - make a PDF's page larger and smaller (they did nothing here)
+                ctrl && (e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd) && !ob.pictures -> { turn.finishNow(); store.chooseTextSize(store.textSize + 1); said = "Text size ${store.textSize.toInt()}"; return@onPreviewKeyEvent true }
+                ctrl && (e.key == Key.Minus || e.key == Key.NumPadSubtract) && !ob.pictures -> { turn.finishNow(); store.chooseTextSize(store.textSize - 1); said = "Text size ${store.textSize.toInt()}"; return@onPreviewKeyEvent true }
+                ctrl && (e.key == Key.Zero || e.key == Key.NumPad0) && !ob.pictures -> { turn.finishNow(); store.chooseTextSize(19f); said = "Text size 19"; return@onPreviewKeyEvent true }
                 e.key == Key.MoveHome -> { jump(0, 0); return@onPreviewKeyEvent true }
                 e.key == Key.MoveEnd -> { toEnd(); return@onPreviewKeyEvent true }
             }
@@ -624,7 +686,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                     if (ev.type == PointerEventType.Move && !c.pressed) {
                         // while a small chip waits at the foot (the way back after a jump, Undo), the pointer going to it does
                         // not bring the bar over it: only the very top does
-                        val chipWaits = !chrome && (cameFrom != null || removed.isNotEmpty() || said != null)
+                        val chipWaits = !chrome && (backOffered || removed.isNotEmpty() || said != null)
                         overBars = c.position.y < 64 * density.density || (c.position.y > size.height - 132 * density.density && !chipWaits)
                         val far = last == Offset.Unspecified || (c.position - last).getDistance() > 24 * density.density
                         if ((overBars || (far && now - busy > BAR_REST_MS && !chipWaits)) && !hint && selection == null && active == null) { if (!chrome) { pinned = false; movedIn[0] = now }; chrome = true; stir++ }
@@ -674,6 +736,8 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                     onDouble = { p -> selectWord(cur, p) }, onTriple = { p -> selectParagraph(cur, p) },
                     onGrab = { p -> grab(cur, p) },
                     onSide = { p -> cur?.wideTableAt(p) },
+                    // where a click turns the page: there each click turns at once, and no second one chooses a word
+                    onZone = { p -> val x = if (rtl) wPx - p.x else p.x; x < wPx * zoneBack(host.pointer) || x > wPx * (1 - ZONE_NEXT) },
                     onPress = { p -> pressStart(cur, p) }, onPressMove = { p -> pressMove(cur, p) },
                     onPressEnd = { pressEnd() },
                     modifier = Modifier.fillMaxSize().pointerInput(Unit) {
@@ -731,10 +795,25 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             val chipFoot = if (chrome) 156.dp else 14.dp
             // the way back after a jump
             // (in a book read from the right the chip is its mirror: its words at the right, its cross at the left)
-            if (active == null && selection == null && removed.isEmpty() && limit == null) cameFrom?.let { (c, o) ->
+            val wayBack = cameFrom?.takeIf { backOffered && active == null && selection == null && removed.isEmpty() && limit == null }
+            // while it is offered, Back (Escape) is the way back and not the way out of the book
+            host.Back(wayBack != null && jumped) { wayBack?.let { (c, o) -> jump(c, o, keep = false) } }
+            wayBack?.let { (c, o) ->
                 androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else LocalLayoutDirection.current) {
-                com.eumeter.look.EuChip(ob.percent(c, o).let { if (it > 0) "Back to $it%" else "Back to the beginning" }, onDismiss = { cameFrom = null }, onText = { jump(c, o, keep = false) },
+                com.eumeter.look.EuChip(ob.percent(c, o).let { if (it > 0) "Back to $it%" else "Back to the beginning" }, onDismiss = { backOffered = false }, onText = { jump(c, o, keep = false) },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = chipFoot))
+                }
+            }
+
+            // THE PLACE FOUND, AMONG THE OTHERS: which of them this is, with the one before and the next a press away
+            if (found != null && hitAt in hits.indices && active == null && selection == null && limit == null) {
+                Surface(Modifier.align(Alignment.BottomCenter).padding(bottom = chipFoot + (if (wayBack != null || removed.isNotEmpty() || said != null) 52.dp else 0.dp)), shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceVariant, tonalElevation = 4.dp) {
+                    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        EuIconAction(EuIcons.Previous, "The place before", onClick = { toHit(-1) }, enabled = hitAt > 0)
+                        Text("Place ${hitAt + 1} of ${hits.size}", Modifier.padding(horizontal = 6.dp), color = colors.onSurface, style = MaterialTheme.typography.labelLarge)
+                        EuIconAction(EuIcons.Next, "The next place", onClick = { toHit(1) }, enabled = hitAt < hits.size - 1)
+                        EuIconAction(EuIcons.Close, "Done with these places", onClick = { found = null })
+                    }
                 }
             }
 
@@ -747,7 +826,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                             Spacer(Modifier.width(8.dp))
                             if (store.stateOf(ob.id)[com.eumeter.eubooks.core.BookState.READ]?.value != "read")
                                 TextButton(onClick = { store.say(ob.id, com.eumeter.eubooks.core.BookState.READ, "read"); limit = null }) { com.eumeter.look.EuLabel("Mark as read") }
-                            TextButton(onClick = onClose) { com.eumeter.look.EuLabel("Back to the shelf") }
+                            TextButton(onClick = onClose) { com.eumeter.look.EuLabel("Back to your books") }
                         }
                     }
                 }
@@ -785,7 +864,8 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                     onColour = { m -> val n = a.copy(colour = m.key); store.write(n); store.chooseMark(m); notes = notes.map { if (it.uid == n.uid) n else it }; active = n },
                     onNote = { noteFor = a },
                     onCopy = { host.copy(a.anchor?.exact ?: a.quote); active = null },
-                    onRemove = { remove(listOf(a)) })
+                    // (highlights made twice over the very same words, before they were joined, go together: the words are unmarked)
+                    onRemove = { remove(listOf(a) + com.eumeter.eubooks.core.Highlights.twins(notes, a)) })
             }
 
             // a highlight just removed can be brought back
@@ -813,26 +893,31 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         }
         large?.let { src -> LargePicture(ob.book, src) { large = null } }
         noteFor?.let { a ->
-            var text by remember(a.uid) { mutableStateOf(a.note) }
-            val field = remember { FocusRequester() }
+            var field by remember(a.uid) { mutableStateOf(fieldOf(a.note)) }
             val fresh = noteFresh == a.uid
-            // Cancel, Escape, a click beside it: nothing is made and nothing is lost. Words only chosen stay chosen.
-            fun leave() { noteFresh = null; noteFor = null }
+            // Cancel: nothing is made and nothing is lost. Words only chosen stay chosen.
+            fun leave() { noteFresh = null; noteFor = null; noteJoins = emptyList() }
             fun keep() {
-                val n = a.copy(note = text.trim()); store.write(n)
-                if (fresh) { store.chooseMark(Mark.of(n.colour)); notes = notes + n; selection = null } else notes = notes.map { if (it.uid == n.uid) n else it }
-                active = n; noteFresh = null; noteFor = null
+                val n = a.copy(note = field.text.trim()); store.write(n)
+                if (fresh) {
+                    val joined = noteJoins; joined.forEach { store.write(it.copy(deleted = true)) }
+                    store.chooseMark(Mark.of(n.colour)); notes = notes.filter { x -> joined.none { it.uid == x.uid } } + n; selection = null
+                } else notes = notes.map { if (it.uid == n.uid) n else it }
+                active = n; noteFresh = null; noteFor = null; noteJoins = emptyList()
             }
-            host.Back(true) { leave() }
-            // the field has the keys the moment it is there: one types at once
-            LaunchedEffect(a.uid) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; runCatching { field.requestFocus() } }
-            AlertDialog(onDismissRequest = { leave() },
+            // WHAT WAS TYPED IS NEVER LOST BY A PRESS BESIDE THE BOX, OR BY BACK (the second walk): those keep the note as
+            // Keep does, and say so. Only Cancel, which says what it does, lets typed words go. With nothing typed (or
+            // a note emptied, which may be a slip) they leave all as it was.
+            fun dismiss() { if (field.text.isNotBlank() && field.text.trim() != a.note.trim()) { keep(); said = "Note kept." } else leave() }
+            host.Back(true) { dismiss() }
+            AlertDialog(onDismissRequest = { dismiss() },
                 title = { Text(if (a.note.isBlank()) "Note" else "Edit note") },
                 text = { Column {
                     // the words the note is about
                     Text("“" + (a.anchor?.exact?.ifBlank { null } ?: a.quote).replace('\n', ' ').trim() + "”", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().focusRequester(field), minLines = 3, placeholder = { Text("Your note") })
+                    // the field has the keys the moment it is there, and what was typed before they landed (Keys.kt)
+                    OutlinedTextField(field, { field = it }, Modifier.fillMaxWidth().typedAtOnce { field = field.typed(it) }, minLines = 3, placeholder = { Text("Your note") })
                 } },
                 confirmButton = { FilledTonalButton(onClick = { keep() }) { Text("Keep") } },
                 dismissButton = { TextButton(onClick = { leave() }) { Text("Cancel") } })
@@ -840,10 +925,10 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
 
         if (goingTo) {
             // A PLACE BY ITS NUMBER: a printed page where the book has them, or how far through ("40%")
-            var text by remember { mutableStateOf("") }
+            var field by remember { mutableStateOf(fieldOf("")) }
             val printed = remember { ob.base.pages.isNotEmpty() || ob.pictures }
             fun there(): Boolean {
-                val t = text.trim()
+                val t = field.text.trim()
                 val pct = t.removeSuffix("%").trim().toFloatOrNull()?.takeIf { t.endsWith("%") || !printed }
                 if (pct != null) { toPercent(pct.coerceIn(0f, 100f)); return true }
                 if (ob.pictures) { t.toIntOrNull()?.let { n -> jump((n - 1).coerceIn(0, ob.book.chapters.size - 1), 0); return true }; return false }
@@ -852,11 +937,10 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             }
             var wrong by remember { mutableStateOf(false) }
             host.Back(true) { goingTo = false }
-            val goField = remember { FocusRequester() }
-            LaunchedEffect(Unit) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; runCatching { goField.requestFocus() } }
             AlertDialog(onDismissRequest = { goingTo = false }, title = { Text("Go to a page") },
                 text = { Column {
-                    OutlinedTextField(text, { text = it; wrong = false }, Modifier.fillMaxWidth().focusRequester(goField), singleLine = true, isError = wrong,
+                    // (a number typed straight after Ctrl+G is whole: keys that came before the field had them are kept, Keys.kt)
+                    OutlinedTextField(field, { field = it; wrong = false }, Modifier.fillMaxWidth().typedAtOnce { field = field.typed(it) }, singleLine = true, isError = wrong,
                         label = { Text(if (printed) "A page's number, or 40%" else "How far through, as in 40") },
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (there()) goingTo = false else wrong = true }),
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done))
@@ -874,7 +958,15 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                 // where one is now is marked, and the list opens there
                 val hereAt = here()
                 val current = hereAt?.let { (c, o) -> ob.book.toc.indices.filter { i -> ob.book.toc[i].let { it.chapter < c || (it.chapter == c && it.offset <= o) } }.maxWithOrNull(compareBy({ ob.book.toc[it].chapter }, { ob.book.toc[it].offset })) } ?: -1
+                val was = cameFrom
                 ListSheet("Contents", onClose = { sheet = null }, state = rememberLazyListState((current - 3).coerceAtLeast(0))) {
+                    // the place a jump was made from stays here until it is used, long after its chip went
+                    if (was != null) item(key = "was") {
+                        Row(Modifier.fillMaxWidth().clickable { jump(was.first, was.second, keep = false) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(ob.percent(was.first, was.second).let { if (it > 0) "Where you were: $it%" else "Where you were: the beginning" }, Modifier.weight(1f), color = colors.primary)
+                            chapterName(ob, was.first, was.second).takeIf { it.isNotBlank() }?.let { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                    }
                     items(ob.book.toc.size) { i ->
                         val t = ob.book.toc[i]
                         // a book read from the right: its contents start at the right, set in from there, how far at the left
@@ -948,7 +1040,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                 Text("eubooks itself", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
                 com.eumeter.look.EuThemeRow(device = host.device)
             }
-            "find" -> FindSheet(finder, words, { words = it }, place = { h -> ob.fromBase(h.chapter, h.start).let { (c, o) -> chapterName(ob, c, o) } }, onClose = { sheet = null; placingRow = null },
+            "find" -> FindSheet(finder, words, { words = it; hitAt = -1 }, at = hitAt, onHits = { hits = it }, place = { h -> ob.fromBase(h.chapter, h.start).let { (c, o) -> chapterName(ob, c, o) } }, onClose = { sheet = null; placingRow = null },
                 title = if (placingRow != null) "Find its place" else "Find in this book",
                 above = placingRow?.let { p -> "Press the place where these words stand, and the highlight is put there. Take words away if nothing is found.\n“" + p.quote.replace('\n', ' ').trim().take(300) + "”" }) { h ->
                 val p = placingRow
@@ -959,7 +1051,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                     val n = p.copy(anchor = Anchor.of(h.chapter, text, h.start, end), placement = Placement.PLACED, colour = p.colour.ifEmpty { store.lastMark.key })
                     store.write(n); notes = notes.filter { it.uid != n.uid } + n; placingRow = null
                     ob.fromBase(h.chapter, h.start).let { (c, o) -> jump(c, o, keep = false) }; active = n; said = "The highlight is placed here."
-                } else { ob.fromBase(h.chapter, h.start).let { (c, o) -> jump(c, o) }; found = h.takeIf { ob.base === ob.book } }
+                } else { ob.fromBase(h.chapter, h.start).let { (c, o) -> jump(c, o) }; found = h.takeIf { ob.base === ob.book }; hitAt = hits.indexOf(h) }
             }
         }
     }
@@ -1082,7 +1174,10 @@ private fun chapterName(ob: OpenBook, chapter: Int, offset: Int): String {
 /** Find in the book: every place, in reading order, with the line around it; a tap goes there and the way back is offered. */
 @Composable
 internal fun FindSheet(finder: com.eumeter.eubooks.core.BookFind, words: String, onWords: (String) -> Unit, place: (com.eumeter.eubooks.core.BookFind.Hit) -> String,
-                      onClose: () -> Unit, title: String = "Find in this book", /** Said over the field: what is being looked for and why. */ above: String? = null, onPick: (com.eumeter.eubooks.core.BookFind.Hit) -> Unit) {
+                      onClose: () -> Unit, title: String = "Find in this book", /** Said over the field: what is being looked for and why. */ above: String? = null,
+                      /** Which of the places was gone to last: the list opens there, and it is marked. */ at: Int = -1,
+                      /** The places, once they are found (for the next one and the one before, without the list). */ onHits: (List<com.eumeter.eubooks.core.BookFind.Hit>) -> Unit = {},
+                      onPick: (com.eumeter.eubooks.core.BookFind.Hit) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val hits by androidx.compose.runtime.produceState<List<com.eumeter.eubooks.core.BookFind.Hit>?>(null, words) {
         value = null
@@ -1090,14 +1185,23 @@ internal fun FindSheet(finder: com.eumeter.eubooks.core.BookFind, words: String,
         kotlinx.coroutines.delay(200)
         value = withContext(Dispatchers.Default) { val job = coroutineContext; finder.find(words, limit = 500) { !job.isActive } }
     }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (words.isEmpty()) runCatching { focus.requestFocus() } }
     // read here, while the sheet is composed: the list's own block runs while it measures, where places found just then
     // (on the thread that looked for them) would be missed or met as two lengths at once
     val h = hits
-    ListSheet(title, onClose, top = {
+    // THE LIST OPENS WHERE IT WAS LEFT: at the place gone to last, not at its top each time
+    val list = rememberLazyListState()
+    val opened = remember { booleanArrayOf(false) }
+    LaunchedEffect(h) {
+        if (h != null) { onHits(h); if (!opened[0] && at in h.indices) runCatching { list.scrollToItem((at - 1).coerceAtLeast(0)) }; opened[0] = true }
+    }
+    // what stands in the field, with its caret (words typed before the field had the keys go in at the caret, Keys.kt)
+    var field by remember { mutableStateOf(fieldOf(words)) }
+    if (field.text != words) field = fieldOf(words)
+    val empty = remember { words.isEmpty() }
+    ListSheet(title, onClose, state = list, top = {
         if (above != null) SelectionContainer { Text(above, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 6, overflow = TextOverflow.Ellipsis) }
-        OutlinedTextField(words, onWords, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus), singleLine = true,
+        OutlinedTextField(field, { field = it; if (it.text != words) onWords(it.text) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            .typedAtOnce(wanted = empty) { e -> field = field.typed(e); onWords(field.text) }, singleLine = true,
             placeholder = { Text("Words in the book") }, leadingIcon = { Icon(EuIcons.Search, null) },
             trailingIcon = { if (words.isNotEmpty()) EuIconAction(EuIcons.Close, "Clear", onClick = { onWords("") }) })
     }) {
@@ -1105,13 +1209,13 @@ internal fun FindSheet(finder: com.eumeter.eubooks.core.BookFind, words: String,
             Text(when { h == null -> "Looking…"; h.isEmpty() -> "Not in this book."; h.size == 1 -> "1 place"; h.size >= 500 -> "The first 500 places"; else -> "${h.size} places" },
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
         }
-        items(h.orEmpty()) { x ->
-            Column(Modifier.fillMaxWidth().clickable { onPick(x) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        itemsIndexed(h.orEmpty()) { i, x ->
+            Column(Modifier.fillMaxWidth().background(if (i == at) colors.surfaceVariant else Color.Transparent).clickable { onPick(x) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Text(androidx.compose.ui.text.buildAnnotatedString {
                     append(x.line)
                     addStyle(androidx.compose.ui.text.SpanStyle(color = colors.primary, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), x.from, x.to)
                 }, color = colors.onSurface)
-                Text(place(x), color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                Text(if (i == at) listOfNotNull(place(x).ifBlank { null }, "you went here last").joinToString(" · ") else place(x), color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -1124,6 +1228,8 @@ internal val KEYS = listOf(
     "Left, Up, Page Up, Shift+Space" to "Back a page",
     "Home, End" to "The beginning, the end of the book",
     "Ctrl+F" to "Find in this book",
+    "F3, Shift+F3" to "The next place found, the one before",
+    "Ctrl and +, Ctrl and -, Ctrl+0" to "The text larger, smaller, as it came",
     "Ctrl+L" to "Contents",
     "Ctrl+G" to "Go to a page, or how far through",
     "F11" to "Full screen, and back",
@@ -1131,10 +1237,10 @@ internal val KEYS = listOf(
     "Ctrl+C" to "Copy the chosen words",
     "F1 or ?" to "These keys",
     "The wheel" to "One push, one page",
-    "A click at the page's edge" to "Turns the page",
+    "A click at the page's side" to "Turns the page, each click at once",
     "A click in the middle" to "Shows or hides the bar",
     "A drag over words" to "Chooses them: Highlight, Note, Copy, Look up, Search",
-    "A double click, a third click" to "Chooses a word, its paragraph",
+    "A double click, a third click" to "In the middle of the page: chooses a word, its paragraph",
     "Shift and a click" to "Chooses up to there",
     "Shift and Page Down, with words chosen" to "Turns the page and keeps them chosen: Shift and a click then reaches over the page's end",
     "A drag from the page's edge" to "Turns the page as paper",

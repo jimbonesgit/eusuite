@@ -65,7 +65,8 @@ internal class Stage(val w: Int = 720, val h: Int = 1000, val touch: Boolean = f
         System.setProperty("eubooks.library", lib.path)
         System.setProperty("eubooks.data", data.path)
         books(lib)
-        host = DeskHost(backs)
+        // no program of this computer is ever run by a test: none is found unless a test puts its own in
+        host = DeskHost(backs).apply { programs = { false }; start = { } }
         store = Store(host, "test").apply { chooseCarrying(false) }
         scene = CanvasLayersComposeScene(Density(1f), size = IntSize(w, h), coroutineContext = kotlinx.coroutines.Dispatchers.Unconfined,
             composeSceneContext = object : ComposeSceneContext { override val platformContext: PlatformContext get() = ctx })
@@ -75,6 +76,10 @@ internal class Stage(val w: Int = 720, val h: Int = 1000, val touch: Boolean = f
     private fun draw() { surface.canvas.clear(0); scene.render(surface.canvas.asComposeCanvas(), t * 1_000_000) }
     /** Frames drawn, each a real moment long: what waits on the clock (a double click's time, a fade) passes. */
     fun pump(n: Int = 30) = repeat(n) { draw(); Thread.sleep(12); t += 16 }
+    /** How long [act] and the frame that shows what it did take, in thousandths of a second: what a press costs the person. No waiting is counted. */
+    fun cost(act: () -> Unit): Long { val t0 = System.nanoTime(); act(); draw(); t += 16; return (System.nanoTime() - t0) / 1_000_000 }
+    /** A press and its release at a point, with nothing drawn between: for [cost]. */
+    fun tap(x: Float, y: Float) { if (!touch) send(PointerEventType.Move, x, y); send(PointerEventType.Press, x, y, true); send(PointerEventType.Release, x, y, false) }
     /** The window's picture now, as bytes: two of them tell whether anything on it moved. */
     fun picture(): ByteArray { pump(2); return org.jetbrains.skia.Bitmap.makeFromImage(surface.makeImageSnapshot()).readPixels()!! }
     fun shot(name: String) { pump(4); val i = surface.makeImageSnapshot(); shots?.let { File(it, "$name.png").writeBytes(i.encodeToData(EncodedImageFormat.PNG)!!.bytes) } }
@@ -106,19 +111,21 @@ internal class Stage(val w: Int = 720, val h: Int = 1000, val touch: Boolean = f
     fun key(k: Key, ctrl: Boolean = false, shift: Boolean = false, alt: Boolean = false, wait: Int = 50) {
         val down = KeyEvent(k, KeyEventType.KeyDown, isCtrlPressed = ctrl, isShiftPressed = shift, isAltPressed = alt)
         // the window hands every key to the family's Back first, as Main.kt does
-        if (!backs.key(down)) scene.sendKeyEvent(down)
+        sendKey(down)
         scene.sendKeyEvent(KeyEvent(k, KeyEventType.KeyUp, isCtrlPressed = ctrl, isShiftPressed = shift, isAltPressed = alt)); pump(wait)
     }
-    /** Words typed into whatever has the keyboard. */
+    /** A key as the window gives it (Main.kt): told to the keeper of early keys, then Back's, then the page's; one nothing took is told again. */
+    private fun sendKey(e: KeyEvent) { host.early.before(e); if (!backs.key(e) && !scene.sendKeyEvent(e)) host.early.free(e) }
+    /** Words typed into whatever has the keyboard; [between]: frames from one key to the next (0: faster than the window draws). */
     private val keySource = object : java.awt.Component() {}
     private val toCompose = Class.forName("androidx.compose.ui.input.key.KeyEvent_desktopKt").getMethod("toComposeEvent", java.awt.event.KeyEvent::class.java)
     private fun awt(id: Int, code: Int, ch: Char) = KeyEvent(toCompose.invoke(null, java.awt.event.KeyEvent(keySource, id, System.currentTimeMillis(), 0, code, ch))!!)
-    fun type(words: String) {
+    fun type(words: String, between: Int = 1, after: Int = 20) {
         for (ch in words) { val code = java.awt.event.KeyEvent.getExtendedKeyCodeForChar(ch.code)
-            scene.sendKeyEvent(awt(java.awt.event.KeyEvent.KEY_PRESSED, code, ch))
+            sendKey(awt(java.awt.event.KeyEvent.KEY_PRESSED, code, ch))
             scene.sendKeyEvent(awt(java.awt.event.KeyEvent.KEY_TYPED, java.awt.event.KeyEvent.VK_UNDEFINED, ch))
-            scene.sendKeyEvent(awt(java.awt.event.KeyEvent.KEY_RELEASED, code, ch)); pump(1) }
-        pump(20)
+            scene.sendKeyEvent(awt(java.awt.event.KeyEvent.KEY_RELEASED, code, ch)); pump(between) }
+        pump(after)
     }
     /** The mouse's right button. */
     fun rightClick(x: Float, y: Float) {

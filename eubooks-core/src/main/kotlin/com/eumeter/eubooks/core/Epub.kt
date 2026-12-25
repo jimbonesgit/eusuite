@@ -423,6 +423,9 @@ internal object XhtmlReader {
         val ids = HashMap<String, Int>()
         val text = StringBuilder()
         val styles = ArrayList<Style>()
+        // readings over words (ruby), at their place in the paragraph being gathered; where the words they stand over begin
+        val rubies = ArrayList<Ruby>()
+        var rubyFrom = -1
         var open: Open? = null
         var chapterLength = 0                       // length of text of blocks already closed, with their "\n"s
         // ids met inside the paragraph being gathered, at their place in its untrimmed text; settled by flush()
@@ -463,12 +466,13 @@ internal object XhtmlReader {
                     while (b > a && (t[b - 1] == ' ' || t[b - 1] == '\n')) b--
                     if (b > a) c.parts += CellPart(blocks.size, a, b)
                 }
-                val p = Para(t, st, o.kind, o.depth, o.center, o.marker)
+                val rb = rubies.mapNotNull { r -> val a = (r.start - s).coerceIn(0, t.length); val b = (r.end - s).coerceIn(0, t.length); if (b > a) Ruby(a, b, r.text) else null }
+                val p = Para(t, st, o.kind, o.depth, o.center, o.marker, rb)
                 chapterLength = at + t.length
                 blocks += p
             }
             // an empty paragraph's ids wait for whatever comes next
-            text.setLength(0); styles.clear(); open = null
+            text.setLength(0); styles.clear(); rubies.clear(); rubyFrom = -1; open = null
             pendingParts.clear(); cellFrom = 0
         }
 
@@ -510,6 +514,17 @@ internal object XhtmlReader {
                     when {
                         n == "br" -> { if (open == null) open = Open(ctx.kind, ctx.depth, ctx.center, ""); text.append('\n'); return }
                         n == "hr" -> { addBlock(Rule); return }
+                        // A READING OVER WORDS (ruby): the reading (rt) is kept beside the text, over the words since the
+                        // ruby began or since the reading before it; the brackets a book gives for readers that cannot
+                        // draw it (rp) are not words of the book
+                        n == "rp" || n == "rtc" && rubyFrom < 0 -> return
+                        n == "rt" -> {
+                            val reading = node.text().trim()
+                            if (rubyFrom in 0 until text.length && reading.isNotEmpty()) rubies += Ruby(rubyFrom, text.length, reading)
+                            if (rubyFrom >= 0) rubyFrom = text.length
+                            // (a reading outside any ruby is not a reading of anything: it is left out rather than run into the words)
+                            return
+                        }
                         n == "svg" -> {
                             // a cover page is often an <svg> holding one <image>: the picture is what counts
                             node.allElements.firstOrNull { name(it) == "image" }?.let { im ->
@@ -544,7 +559,10 @@ internal object XhtmlReader {
                             cell = mine; cellFrom = text.length
                         }
                     }
+                    val rubyWas = rubyFrom
+                    if (n == "ruby") rubyFrom = text.length
                     for (ch in node.childNodes()) walk(ch, inner)
+                    if (n == "ruby") rubyFrom = rubyWas
                     if (mine != null) {
                         pendingParts += Triple(mine, cellFrom, text.length)
                         rows?.lastOrNull()?.first?.add(mine); cell = null

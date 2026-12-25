@@ -207,6 +207,13 @@ fun PageTurner(
      * page is turned beside the table, by a tap at the page's edge, or by a key.
      */
     onSide: (Offset) -> TableBox? = { null },
+    /**
+     * Whether a click at a point turns the page (the sides of the page) or not (its middle). Given, a mouse's click never
+     * waits to see whether a second one follows: at the sides every click turns at once, two quick ones two pages, and
+     * a double click chooses a word only in the middle, where the single click has already done its small thing (the
+     * bar). Not given (null), a click on words waits a double click's time before it acts, as it always did.
+     */
+    onZone: ((Offset) -> Boolean)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val turned by rememberUpdatedState(onTurned)
@@ -226,6 +233,7 @@ fun PageTurner(
     val triple by rememberUpdatedState(onTriple)
     val grab by rememberUpdatedState(onGrab)
     val sideAt by rememberUpdatedState(onSide)
+    val zone by rememberUpdatedState(onZone)
     val mirrored by rememberUpdatedState(rtl)
 
     Canvas(modifier.pointerInput(Unit) {
@@ -273,9 +281,14 @@ fun PageTurner(
                     when {
                         // at the very edge clicks are for turning, one page each however fast: a second one chooses no word there
                         edge -> tap(down.position, shift)
+                        // where a click turns the page it turns, at once and each time (the second walk: a click waited
+                        // 0.4 s there, and two quick ones chose a word instead of turning twice)
+                        zone?.invoke(down.position) == true -> { clicks = 0; tap(down.position, shift) }
                         clicks == 2 -> double(down.position)
                         clicks >= 3 -> { triple(down.position); clicks = 0 }
-                        // on words a second click may follow (a word is chosen): the single click acts when it has not
+                        // in the middle the click acts at once too; a second one then chooses the word under it
+                        zone != null -> tap(down.position, shift)
+                        // (no zones given) on words a second click may follow (a word is chosen): the single click acts when it has not
                         onText && !edge && !shift -> waiting = scope.launch { kotlinx.coroutines.delay(viewConfiguration.doubleTapTimeoutMillis); waiting = null; tap(down.position, false) }
                         else -> tap(down.position, shift)
                     }

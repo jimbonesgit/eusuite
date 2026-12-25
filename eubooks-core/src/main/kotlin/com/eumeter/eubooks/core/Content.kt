@@ -77,7 +77,16 @@ data class Para(
     val center: Boolean = false,
     /** A list item's marker ("•", "3.") drawn before it; not part of [text]. */
     val marker: String = "",
+    /** Readings written small over words (Japanese furigana); not part of [text]. */
+    val rubies: List<Ruby> = emptyList(),
 ) : Block
+
+/**
+ * A READING OVER WORDS (HTML's ruby: the small kana over a kanji). [text] is the reading; [start] until [end] are the
+ * words in the paragraph it stands over. It is NOT in the paragraph's text: it ran into it ("漢字かんじ"), so the words
+ * could not be read, found by Find, or matched by a highlight from Kindle, whose words carry no readings.
+ */
+data class Ruby(val start: Int, val end: Int, val text: String)
 
 /** A picture: [src] is the path inside the book. */
 data class Picture(val src: String, val alt: String = "") : Block {

@@ -8,7 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,12 +68,17 @@ class MarksView {
     var book by mutableStateOf("")
     /** Books whose rows are folded away. */
     var folded by mutableStateOf<Set<String>>(emptySet())
+    /** Whether the books were folded once at opening because there are many ([FOLD_ABOVE]); after that the person's own folding stands. */
+    internal var foldedAtOpening = false
     /** One list of all of them, the one made last first, in place of book by book. */
     var newest by mutableStateOf(false)
     val list = androidx.compose.foundation.lazy.LazyListState()
     /** What was last read from the store: shown at once on the way back from a book, so the list stands where it was left (read anew behind it). */
     internal var kept: Pair<List<Shelved>, List<Annotation>>? = null
 }
+
+/** With more books than this, the list of all highlights opens with every book folded: the books alone, each with its count. */
+internal const val FOLD_ABOVE = 12
 
 /** Over the list of all highlights when any row from Kindle has no date: said once for all of them. */
 internal const val NO_DATE = "Where no date is shown, there is no date from Kindle: its apps' export and its website give none."
@@ -132,6 +141,8 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val picked = rememberEuSelection<String>()
     host.Back(true) { if (picked.active) picked.clear() else onClose() }
+    // Escape first empties the search, then leaves the page (one way in every search field of eubooks)
+    host.Back(view.query.isNotEmpty() && !picked.active) { view.query = "" }
     var removed by remember { mutableStateOf<List<Annotation>>(emptyList()) }
     LaunchedEffect(removed) { if (removed.isNotEmpty()) { kotlinx.coroutines.delay(9000); removed = emptyList() } }
     var said by remember { mutableStateOf<String?>(null) }
@@ -162,6 +173,13 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
             if (rows.isEmpty()) null else b to rows
         }
     }
+    // A KINDLE LIFE OPENS AS ITS BOOKS (the second walk: 5,000 highlights opened with all 250 books unfolded, a list no
+    // one finds a book in). Above a dozen books they are folded once, at the first opening: the books alone, each with
+    // its count, one press opens one, "Open all" all. What the person then folds or opens stands.
+    if (all != null && !view.foldedAtOpening) {
+        view.foldedAtOpening = true
+        if (groups.size > FOLD_ABOVE && view.folded.isEmpty() && view.book.isEmpty()) view.folded = groups.map { it.first.id }.toSet()
+    }
     val shown = groups.sumOf { it.second.size }
     // newest first: by when each was made; those Kindle gave no date for come after all that have one, in the book's order
     val flat = remember(groups, view.newest) { if (!view.newest) emptyList() else groups.flatMap { (b, rs) -> rs.map { b to it } }.sortedByDescending { whenMade(it.second) } }
@@ -185,7 +203,17 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
     fun open(b: Shelved, a: Annotation) { if (a.placement == Placement.UNPLACED || a.anchor == null || a.anchor!!.chapter < 0) onPlace(b, a) else onOpenAt(b, a.anchor!!.chapter, a.anchor!!.start) }
     fun settle(a: Annotation) = store.write(a.copy(placement = Placement.PLACED))
 
-    Column(Modifier.fillMaxSize().background(colors.background)) {
+    // what stands in the search, with its caret; whether the search has the keys (then a letter is its own)
+    var field by remember { mutableStateOf(fieldOf(view.query)) }
+    if (field.text != view.query) field = fieldOf(view.query)
+    val search = remember { FocusRequester() }
+    var searching by remember { mutableStateOf(false) }
+    // ON A COMPUTER THE LIST ANSWERS THE KEYS (Keys.kt), from whatever on the page has them
+    Column(Modifier.fillMaxSize().background(colors.background).listKeys(view.list, free = true, typing = !searching,
+        toStart = { view.list.scrollToItem(0) }, toEnd = { view.list.scrollToItem((view.list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) },
+        onFind = { runCatching { search.requestFocus() } },
+        // a letter typed on the list begins a search with it: it goes in at the caret, and the field has the keys for the next
+        onType = { field = field.typed(it); view.query = field.text; runCatching { search.requestFocus() } })) {
         if (picked.active) EuSelectionBar(picked.size, onClose = { picked.clear() }) {
             TextButton(onClick = { host.copy(text(rows(picked.keys))); picked.clear() }) { EuLabel("Copy") }
             var colour by remember { mutableStateOf(false) }
@@ -221,8 +249,11 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
                 }
             }
         }
-        EuSearchField(view.query, { view.query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), placeholder = "Words in a highlight, a note, a book's name")
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // (Ctrl+F and a letter typed on the list go here)
+        EuSearchField(field, { field = it; if (it.text != view.query) view.query = it.text }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            .onFocusChanged { searching = it.hasFocus }.focusRequester(search), placeholder = "Words in a highlight, a note, a book's name")
+        // on lines that wrap on a computer; on a phone one line that moves sideways, its cut marked (ChipLine)
+        ChipLine(Modifier.padding(horizontal = 16.dp)) {
             FilterChip(view.only == "" && view.from == "", onClick = { view.only = ""; view.from = "" }, label = { EuLabel("All") })
             // where they are from and how they stand: offered only where there are such rows
             @Composable fun from(key: String, label: String) = FilterChip(view.from == key, onClick = { view.from = if (view.from == key) "" else key }, label = { EuLabel(label) })
@@ -287,6 +318,7 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
                 }
                 item { Spacer(Modifier.size(72.dp)) }
             }
+            host.Scrollbar(view.list, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
             // far down a long list: one press back to its top
             val far by remember { androidx.compose.runtime.derivedStateOf { view.list.firstVisibleItemIndex > 12 } }
             if (far && removed.isEmpty() && said == null) androidx.compose.material3.AssistChip(onClick = { scope.launch { view.list.scrollToItem(0) } }, label = { EuLabel("To the top") },

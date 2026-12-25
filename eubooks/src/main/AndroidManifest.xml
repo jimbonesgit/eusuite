@@ -6,6 +6,13 @@
      Only the family seam's own, which every family app carries (eu-seam). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- No permission: this only lets eubooks SEE which apps on the phone take a word to look up, so it can name the
+         one that would open and ask the person before the first time (shared/HandOver.kt). None is started unasked. -->
+    <queries>
+        <intent><action android:name="android.intent.action.DEFINE" /></intent>
+        <intent><action android:name="android.intent.action.PROCESS_TEXT" /><data android:mimeType="text/plain" /></intent>
+    </queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"

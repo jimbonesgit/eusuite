@@ -67,6 +67,8 @@ class TreeFolder(private val cr: android.content.ContentResolver, private val tr
     }
 }
 
+private const val DEFINE = "android.intent.action.DEFINE"
+
 /** What only the phone does: the system's file chooser, the clipboard, Back. */
 class PhoneHost(private val activity: MainActivity) : BooksHost {
     override val device = "phone"
@@ -116,18 +118,51 @@ class PhoneHost(private val activity: MainActivity) : BooksHost {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
     }.getOrNull()
 
+    override val handOver = HandOver { dataDir }
+
     /**
-     * A WORD'S MEANING: handed to whatever dictionary the person has on the phone (Android's own "define", then any app
-     * that takes chosen words). eubooks holds no dictionary and has no internet; no app is named or forced.
+     * THE APPS ON THIS PHONE THAT TAKE A WORD TO LOOK UP: those that answer Android's own "define", then those that take
+     * chosen words. Only listed here (the manifest's `queries` lets them be seen; that is no permission): none is
+     * started. On a stock phone the first is Google's app, which goes on the internet; so the person is told its name
+     * and asked before the first time, and picks where there are several ([HandOver]).
+     */
+    private fun lookUpApps(): List<OutsideApp> {
+        val pm = activity.packageManager
+        val out = ArrayList<OutsideApp>()
+        fun add(action: String, i: Intent) {
+            for (r in runCatching { pm.queryIntentActivities(i, 0) }.getOrDefault(emptyList())) {
+                val a = r.activityInfo ?: continue
+                if (a.packageName == activity.packageName || !a.exported) continue
+                val id = action + "|" + a.packageName + "/" + a.name
+                if (out.any { it.id.substringAfter('|') == id.substringAfter('|') }) continue
+                val app = runCatching { a.applicationInfo.loadLabel(pm).toString() }.getOrNull()?.ifBlank { null } ?: a.packageName
+                val what = runCatching { r.loadLabel(pm).toString() }.getOrNull()?.ifBlank { null }
+                out += OutsideApp(id, if (what != null && what != app) "$app ($what)" else app)
+            }
+        }
+        add(DEFINE, Intent(DEFINE))
+        add(Intent.ACTION_PROCESS_TEXT, Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain"))
+        return out
+    }
+
+    /**
+     * A WORD'S MEANING: eubooks holds no dictionary and has no internet, so the word can only be shown by another app
+     * on the phone. It never goes there unsaid: the first time, the person is told which app opens and that it may use
+     * the internet, and says go on or not now; with several, they pick. Then only that one app is started, by its own
+     * name (never whichever answers).
      */
     override fun lookUp(word: String): String? {
         val w = word.trim().take(80)
         if (w.isEmpty()) return "There is no word to look up."
-        val define = Intent("android.intent.action.DEFINE").putExtra(Intent.EXTRA_TEXT, w)
-        if (runCatching { activity.startActivity(define) }.isSuccess) return null
-        val process = Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain").putExtra(Intent.EXTRA_PROCESS_TEXT, w).putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
-        if (runCatching { activity.startActivity(Intent.createChooser(process, "Look up")) }.isSuccess) return null
-        return "No app on this phone takes a word to look up. With a dictionary app installed, Look up opens it. eubooks itself never goes on the internet."
+        val apps = lookUpApps()
+        if (apps.isEmpty()) return "No app on this phone takes a word to look up. With a dictionary app installed, Look up can open it, after asking you. eubooks itself never goes on the internet."
+        handOver.through("Look up", w, apps) { app ->
+            val action = app.id.substringBefore('|'); val (pkg, cls) = app.id.substringAfter('|').let { it.substringBefore('/') to it.substringAfter('/') }
+            val i = if (action == DEFINE) Intent(DEFINE).putExtra(Intent.EXTRA_TEXT, w)
+                else Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain").putExtra(Intent.EXTRA_PROCESS_TEXT, w).putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+            runCatching { activity.startActivity(i.setClassName(pkg, cls)) }
+        }
+        return null
     }
 
     override fun chooseBooks(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) = activity.choose(onChosen)
