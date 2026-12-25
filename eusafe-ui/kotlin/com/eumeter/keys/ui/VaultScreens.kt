@@ -38,7 +38,6 @@ import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -1030,8 +1029,8 @@ internal object CodeWords {
     const val MAX_LINES = 6
 
     /** [from]: who handed it over, in words ([LockModel.codeFrom]). */
-    fun linked(from: String) = "This did not come from a scan of yours inside eusafe: it was handed to eusafe by a link, from $from. " +
-        "A link can come from any app or page. If you did not ask for it just now, don't take it."
+    fun linked(from: String) = "eusafe did not read this code itself: it was handed to eusafe by $from. " +
+        "Another app or a page can hand over any key it likes. If you did not ask for it just now, or it is not the code you expected, don't take it."
 
     fun offered(named: String) = if (named.isEmpty()) "It is a key for an authenticator code, with no name." else "It names itself: $named."
 

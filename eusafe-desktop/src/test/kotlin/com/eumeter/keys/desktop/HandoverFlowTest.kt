@@ -288,6 +288,36 @@ class HandoverFlowTest {
         assertNull(got()); assertNull(got2()); assertNull(got3()); assertNull(got4())
     }
 
+    /**
+     * Someone in the middle who has seen the new device's figures asks the device that has the vault again and
+     * again, never revealing, until an ask's figures happen to be the same. Each answer is one blind try in a
+     * million, so one hand-over answers [Handover.MAX_ASKS] asks and the next ends it, said in words (2026-12-25,
+     * the fifth read's finding 3; it used to answer every ask, about three hundred in a session).
+     */
+    @Test fun oneHandOverAnswersAFewAsksAndTheNextEndsIt() {
+        val cloud = Cloud(); val c = computer(cloud)
+        c.m.handPollMs = 30
+        give(c)
+        val dir = File(c.data, "carry/" + Handover.DIR).also { it.mkdirs() }
+        val answers = HashSet<String>()
+        repeat(Handover.MAX_ASKS) { i ->
+            val ask = Handover.begin(System.currentTimeMillis())
+            File(dir, Handover.NEW).writeText(ask.ask)
+            until("ask $i answered") { Handover.parse(c.file(Handover.HAVE))?.let { it.optString("id") == ask.id && it.optString("t") != "end" } == true }
+            answers += c.file(Handover.HAVE)!!
+            assertEquals("still waiting, no figures were revealed", LockModel.HandHave.Waiting, c.m.handHave)
+        }
+        assertEquals("a fresh key each time", Handover.MAX_ASKS, answers.size)
+        val further = Handover.begin(System.currentTimeMillis())
+        File(dir, Handover.NEW).writeText(further.ask)
+        until("ended") { c.m.handHave is LockModel.HandHave.Failed }
+        assertEquals(LockModel.HAND_TOO_MANY, (c.m.handHave as LockModel.HandHave.Failed).why)
+        until("said to the other side") { Handover.parse(c.file(Handover.HAVE))?.optString("t") == "end" }
+        Thread.sleep(200)
+        assertFalse("the further ask is never answered", Handover.parse(c.file(Handover.HAVE))?.optString("id") == further.id)
+        assertFalse("and takes no figures", c.m.handFigures("123456"))
+    }
+
     @Test fun onlyWhereEusyncCarriesTheVault() {
         val d = Device("alone", Cloud(), phone = false)
         until("welcome") { d.m.screen == LockModel.Screen.Welcome }

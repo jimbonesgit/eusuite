@@ -111,23 +111,23 @@ object Authenticators {
             val id = sha256(k.spec.secret).toHex()
             if (!seen.add(id)) return
             require(items.size < MAX_KEYS) { "this file holds more than $MAX_KEYS codes, which no authenticator's export does" }
-            items += Import.Item(sourceKey = "otp:$id", draft = EntryDraft(title = k.title.take(MAX_NAME), user = k.account.take(MAX_NAME), totp = k.text), category = WHAT,
-                marks = tags.map { it.trim().take(MAX_NAME) }.filter { it.isNotEmpty() }.distinct().takeIf { it.isNotEmpty() }?.let { Marks(tags = it) })
+            items += Import.Item(sourceKey = "otp:$id", draft = EntryDraft(title = Shown.kept(k.title, MAX_NAME), user = Shown.kept(k.account, MAX_NAME), totp = k.text), category = WHAT,
+                marks = tags.map { Shown.kept(it, MAX_NAME) }.filter { it.isNotEmpty() }.distinct().takeIf { it.isNotEmpty() }?.let { Marks(tags = it) })
         }
 
         /** One key as an app's file says it: taken if it is time-based and of a make eusafe knows, else named with why. */
         fun add(type: String, issuer: String, account: String, secret: String, algorithm: String, digits: Any?, period: Any?, tags: List<String> = emptyList()) {
-            val shown = listOf(issuer, account).map { it.trim().take(80) }.filter { it.isNotEmpty() }.joinToString(" · ").ifBlank { "(no name)" }
+            val shown = listOf(issuer, account).map { Shown.name(it, 80) }.filter { it.isNotEmpty() }.joinToString(" · ").ifBlank { "(no name)" }
             val bytes = Totp.base32(secret)
             val alg = algorithm.trim().uppercase().replace("-", "").removePrefix("HMAC").ifEmpty { "SHA1" }
             val d = num(digits) ?: 6; val p = num(period) ?: 30
             when {
                 type.trim().lowercase() == "hotp" -> skipped += "$shown: a counter-based key (eusafe makes time-based codes only)"
-                type.trim().lowercase() != "totp" -> skipped += "$shown: a ${type.trim().take(20).ifEmpty { "nameless" }} key, a kind eusafe doesn't make codes for"
+                type.trim().lowercase() != "totp" -> skipped += "$shown: a ${Shown.name(type, 20).ifEmpty { "nameless" }} key, a kind eusafe doesn't make codes for"
                 bytes == null || bytes.isEmpty() -> skipped += "$shown: no usable key in it"
                 alg !in setOf("SHA1", "SHA256", "SHA512") || d !in 6..8 || p !in 1..300 -> skipped += "$shown: made in a way eusafe doesn't know"
                 else -> {
-                    val spec = Totp.Spec(bytes, d, p, alg, issuer.trim().take(MAX_NAME).ifEmpty { null }, account.trim().take(MAX_NAME).ifEmpty { null })
+                    val spec = Totp.Spec(bytes, d, p, alg, Shown.kept(issuer, MAX_NAME).ifEmpty { null }, Shown.kept(account, MAX_NAME).ifEmpty { null })
                     val link = Totp.link(spec)
                     // (what is kept is the link: one that does not read back as this key is not kept)
                     if (Totp.parse(link)?.secret?.contentEquals(bytes) == true) key(OtpScan.Result.Key(link, spec), tags)
@@ -256,7 +256,7 @@ object Authenticators {
         val b = Builder("Proton Authenticator")
         for (i in 0 until entries.length()) {
             val c = entries.optJSONObject(i)?.optJSONObject("content") ?: continue
-            val name = c.optString("name").trim().take(80).ifEmpty { "(no name)" }
+            val name = Shown.name(c.optString("name"), 80).ifEmpty { "(no name)" }
             when (val r = OtpScan.read(c.optString("uri").take(MAX_LINK))) {
                 is OtpScan.Result.Key -> b.key(r, emptyList())
                 is OtpScan.Result.Many -> r.keys.forEach { b.key(it, emptyList()) }

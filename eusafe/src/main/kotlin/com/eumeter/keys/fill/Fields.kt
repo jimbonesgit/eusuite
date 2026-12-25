@@ -466,13 +466,29 @@ object FormParser {
                 v.isList -> node.autofillOptions?.getOrNull(v.listValue)?.toString()
                 else -> null
             }?.trim().orEmpty()
-            if (text.isNotEmpty() && box.name !in out) out[box.name] = text.take(Forms.MAX_VALUE)
+            // THE DOOR (2026-12-25, docs/EUSAFE.md §14.47): what another app's boxes hold is cleaned here, once, as it
+            // is read ([Shown.kept]: by code point, no marks that steer the text), so no screen can show it raw
+            // whatever it calls the value. A list's options are the page's own words as well.
+            val kept = com.eumeter.keys.core.Shown.kept(text, Forms.MAX_VALUE, lines = true)
+            if (kept.isNotEmpty() && box.name !in out) out[box.name] = kept
         }
         return out
     }
 
-    /** The text the person typed into [id], for saving. */
-    fun valueOf(structure: AssistStructure, id: AutofillId): String? {
+    /**
+     * The WORDS typed into [id] (a username), for saving and for a name on a row: read through the door, as
+     * [valuesOf] reads ([Shown.kept]; 2026-12-25, §14.47). Until then a page's "username" went as it came into
+     * the Username box, was saved, and was drawn on the rows and chips eusafe shows over other apps.
+     */
+    fun wordsOf(structure: AssistStructure, id: AutofillId): String? = valueOf(structure, id)?.let { com.eumeter.keys.core.Shown.kept(it, MAX_WORDS) }
+
+    /** The SECRET typed into [id] (a password): exactly as typed, never cleaned, and never shown but hidden or by the person's own press. */
+    fun secretOf(structure: AssistStructure, id: AutofillId): String? = valueOf(structure, id)
+
+    /** No username is near this long. */
+    const val MAX_WORDS = 256
+
+    private fun valueOf(structure: AssistStructure, id: AutofillId): String? {
         var found: String? = null
         for (i in 0 until structure.windowNodeCount) walk(structure.getWindowNodeAt(i).rootViewNode) { node ->
             if (node.autofillId == id) found = node.autofillValue?.takeIf { it.isText }?.textValue?.toString()

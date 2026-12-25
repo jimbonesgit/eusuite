@@ -166,7 +166,7 @@ class FillActivity : ComponentActivity() {
         // password can be suggested. The username already typed on that screen, for "Save as a login".
         val fresh = form?.fresh.orEmpty()
         val rules = form?.rules ?: SiteRules()
-        val typedUser = runCatching { structure?.let { st -> users.firstNotNullOfOrNull { FormParser.valueOf(st, it) } } }.getOrNull().orEmpty()
+        val typedUser = runCatching { structure?.let { st -> users.firstNotNullOfOrNull { FormParser.wordsOf(st, it) } } }.getOrNull().orEmpty()
         // The boxes of a card and of an identity on that screen (FormParser; none beside a password box).
         // LOOKED AT AGAIN at the pick (docs/EUSAFE.md §14.13): Android hands the screen's structure over with the tap; a box
         // that is no longer there, in view and what it said it was gets nothing. (Where Android hands over the earlier
@@ -210,7 +210,8 @@ class FillActivity : ComponentActivity() {
             val m = model ?: return@setContent
             // eusafe's own screen's vault locked meanwhile (its half minute away is over): the fill prompt's own takes over, locked.
             if (m !== own && !m.isOpen) androidx.compose.runtime.SideEffect { model = own }
-            EuLockTheme {
+            // one clipboard and one selection bar for the whole app (OwnToolbar.kt)
+            EuLockTheme { com.eumeter.keys.OwnTextRoot({ m.copy(it, sensitive = true) }) {
                 if (save != null) {
                     // the bars' icons follow eusafe's own dark or light from the first frame (eu-look EuBars)
                     com.eumeter.look.EuBars(this@FillActivity, com.eumeter.look.euDark())
@@ -227,7 +228,7 @@ class FillActivity : ComponentActivity() {
                             Notice(m)
                         }
                     }
-                    return@EuLockTheme
+                    return@OwnTextRoot
                 }
                 asked!!; form!!; offer!!
                 val open = m.screen == LockModel.Screen.Open
@@ -290,7 +291,7 @@ class FillActivity : ComponentActivity() {
                     Notice(m)
                 }
             }
-        }
+        } }
     }
 
     private sealed interface Stage {
@@ -484,7 +485,7 @@ private fun SuggestedCard(model: LockModel, app: AppSites.App, s: AppSites.Sugge
         Text("Fill this login into the app?", style = MaterialTheme.typography.titleMedium)
         androidx.compose.foundation.text.selection.SelectionContainer {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val saved = e.urls.mapNotNull { u -> if (u.trim().startsWith(Matching.APP_SCHEME, true)) null else com.eumeter.keys.core.Import.hostOf(u) }.distinct()
+                val saved = e.urls.mapNotNull { u -> if (u.trim().startsWith(Matching.APP_SCHEME, true)) null else com.eumeter.keys.core.Import.hostOf(u)?.let { com.eumeter.keys.core.Shown.hostShown(it, 40) } }.distinct()
                 Text("The login: ${FillPlan.name(s.login)}" + (if (e.user.isNotBlank()) ", ${e.user}" else "") + (if (saved.isNotEmpty()) ", saved for ${saved.joinToString()}" else "") + ".", style = MaterialTheme.typography.bodyMedium)
                 Text(AppSites.appWords(app), style = MaterialTheme.typography.bodyMedium)
                 Text("App id: ${app.pkg}", style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
@@ -568,7 +569,7 @@ private fun PickScreen(model: LockModel, asked: Asked, where: String, site: Stri
             "If you did not expect $where here, stop.", "Fill anyway") { go() }
     }
     val guarded = { go: () -> Unit -> if (inside != null) ask = framed(go) else go() }
-    fun savedFor(e: EntryVersion) = e.urls.mapNotNull { u -> if (u.trim().startsWith(Matching.APP_SCHEME, true)) null else com.eumeter.keys.core.Import.hostOf(u) }.distinct().joinToString().ifBlank { "no site" }
+    fun savedFor(e: EntryVersion) = e.urls.mapNotNull { u -> if (u.trim().startsWith(Matching.APP_SCHEME, true)) null else com.eumeter.keys.core.Import.hostOf(u)?.let { com.eumeter.keys.core.Shown.hostShown(it, 40) } }.distinct().joinToString().ifBlank { "no site" }
     // A PAGE THAT IS NOT SECURE, OR AT A NUMBER ADDRESS (2026-12-24, §14.45): the place's own login is asked about too,
     // but for one whose own saved line says http for exactly this host ([FillPlan.tapFills]).
     val own = { h: EntryHistory ->
@@ -602,7 +603,7 @@ private fun PickScreen(model: LockModel, asked: Asked, where: String, site: Stri
         }
     }
     ask?.let { a -> AskPane(a, onNo = { ask = null }); return }
-    Page(if (unproven) "Fill with eusafe" else "Fill $where", onBack = onCancel) {
+    Page(if (unproven) "Fill with eusafe" else FillPlan.title(where, form.webDomain, unproven), onBack = onCancel) {
         if (idLine != null) IdLine(idLine)
         if (numbers) Warning("This page is at a number address or this device's own name. eusafe is not told which port it is on, so it asks before every fill here.")
         else if (plain) Warning("This page is not secure (http): what is filled here can be read on its way. eusafe asks before it fills a login that was not saved for this http address.")
@@ -776,7 +777,7 @@ private fun FormPickScreen(model: LockModel, domain: String?, pkg: String, label
             "If you did not expect ${claimed ?: where} here, stop.", "Fill") { framed = null; onFill(e) }, onNo = { framed = null })
         return
     }
-    Page("Fill $where", onBack = onCancel) {
+    Page(FillPlan.title(where, domain, domain == null), onBack = onCancel) {
         if (inside != null) Warning("These boxes are in a part of the page that ${if (domain != null) "belongs to" else "says it belongs to"} ${claimed ?: where}. The page around it is $inside.")
         if (idLine != null) IdLine(idLine)
         // WHOSE PAGE IT IS, SAID AS FOR LOGINS (2026-12-24, §14.45): an identity's boxes in a page with no address were
@@ -847,8 +848,8 @@ private fun FormSaveScreen(model: LockModel, p: SaveStash.Pending, t: SaveStash.
                         val held = (update?.entry ?: shared?.entry)?.current
                         if (changes != null && held != null) for (n in changes) {
                             val was = held.field(n)
-                            Text("$n: " + (if (was.isNotBlank()) "$was → " else "") + read[n].orEmpty(), style = MaterialTheme.typography.bodyMedium)
-                        } else for ((name, value) in plain) if (name != "cc-number") Text(value, style = MaterialTheme.typography.bodyMedium)
+                            Text("$n: " + (if (was.isNotBlank()) "$was → " else "") + FillPlan.typed(read[n]), style = MaterialTheme.typography.bodyMedium)
+                        } else for ((name, value) in plain) if (name != "cc-number") Text(FillPlan.typed(value), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 Hint("Kept: ${words(plain.keys)}.")

@@ -3800,8 +3800,10 @@ choosing** (both devices would have to see it at once; with such a folder the wo
 
 **Hostile pass, the protocol.** *Whoever holds the storage* reads and may rewrite every message. Its own keys in
 the middle give each side different figures (test: 200 runs, never equal; one blind try in a million by
-construction, since the commitment is fixed before the answer's random bytes exist and the answer's before the
-reveal). A reveal that is not what was committed to ends it and is said as "changed on the way". A second,
+construction FOR EACH ASK THAT IS ANSWERED, since the commitment is fixed before the answer's random bytes exist
+and the answer's before the reveal; one hand-over answers at most three asks, so at worst three in a million.
+Until 2026-12-25 every newer ask was answered, about 300 in a session, and this line said one in a million:
+§14.47, 3). A reveal that is not what was committed to ends it and is said as "changed on the way". A second,
 different key for the same hand-over is not taken by the new device; a sealed message changed in any byte, from
 another key, for another hand-over, or replayed to a later one does not open. A public key chosen to give the
 all-zero secret is refused. *An abandoned hand-over* cannot be finished by anybody: the keys were never on a disk.
@@ -6918,3 +6920,126 @@ by the phone's tests, which call the core's functions, and by none in eusafe-cor
 *Proved in a clean copy of the commit (8a0eda1b):* `:eusafe:testDebugUnitTest` 97 tests, `:eusafe-core:test` 455
 tests, `:eusafe-desktop:test` for `PhoneFlowTest` (23) and `BridgeTest`, all without a failure; and
 `test-apk-permissions.sh` 27 of 27.
+
+### 14.47 The phone, read a fifth time by somebody hostile: a copy by selection, a host cut at its end, the hand-over's odds, two screens' wrong tries, 2026-12-25
+
+A fifth fresh reader of the committed phone app (at d6fd0b79) found nothing high: no way for a hostile app,
+page, link, file or family app to get a secret without the person. It found eight things, six of them proved
+by probes. Each is closed here as its class, with the places beside it.
+
+**1. A secret copied by selecting it was an ordinary clip.** Everything eusafe shows can be selected and copied,
+and stays so. But the Copy of Android's selection bar went through Compose's own clipboard: no "sensitive" mark
+(the system's preview showed it whole), another label (so eusafe's clearing, which touches only its own clip,
+never cleared it, not at a lock either), kept by a keyboard's history without limit; eusafe's copy icon beside
+the same text did all three. Now there is ONE CLIPBOARD FOR THE WHOLE APP (`eusafe-ui/…/OwnClipboard.kt`):
+the root of each of the three activities (`MainActivity`, `FillActivity`, `PasskeyActivity`) stands inside
+`OwnTextRoot`, and whatever is copied under it, by the selection bar or a text box's Copy or Cut, goes through
+the model's own `copy(sensitive = true)`: marked, labelled "eusafe", cleared after the person's own time, and
+said ("Copied."). A selection cannot say whether it is a secret, so every one is taken as one: a username copied
+by selection is cleared too. Pasting into eusafe reads the system's clipboard as before. THE BAR is eusafe's own
+as well (`eusafe/…/OwnToolbar.kt`): Copy, Paste, Cut, Select all, each where the text allows it, the menu emptied
+and filled again each time it shows, so no Share, Web search or Translate can stand over a secret whatever a
+later Compose or Android adds to its own bar. (The Compose this build uses offers those four only; the reader
+could not see the bar either. The bar is now ours by construction rather than by that version's habit.)
+*The sibling found while fixing:* A DIALOG IS A WINDOW OF ITS OWN, and Compose gives each such window the
+system's clipboard and bar afresh, so a provider at the root does not reach a dialog's text. eusafe's 27 dialogs
+are now all its own `AlertDialog` (same file; Material's, with its title, text and buttons inside
+`OwnTextHere`), which carries Material's name on purpose so that a dialog written the ordinary way in the
+shared screens IS this one; a test reads the sources for Material's own, for any other window with text in it
+(`Dialog`, `Popup`, a bottom sheet) and for a clipboard reached directly. The drop-down of the gear menu is a
+popup too; it holds menu lines only, nothing selectable.
+*The computer is a sibling and is NOT changed here* (for the desktop helper): the windows of eusafe-desktop
+provide no clipboard of their own either, so a selection's Ctrl+C there goes through Compose Desktop's (AWT's
+system clipboard): never cleared by eusafe's timer, and kept by a desktop clipboard history (GNOME's own has
+none; an extension or KDE's Klipper does). `OwnText(copy) { … }` and the shared `AlertDialog` are written for
+both; the computer's roots (`Main.kt`'s four `Window(` and whatever opens beside them) would stand inside
+`OwnText({ model.copy(it, sensitive = true) })`. Whether a dialog on the computer is a window of its own for
+this purpose was not looked at.
+
+**2. A long address was cut at its END, which is where the real site is.** `Shown.host` cut a host like a name:
+of `accounts.tidebank.example.sign-in.secure.aaaa….evil.example` eusafe's sheets showed the part the attacker
+wrote and "…" where the owner stood. Now A HOST IS NEVER CUT FROM ITS END (`Shown.hostShown`, eusafe-core): what
+is cut is the labels before its site, marked "…", and the site (`Shown.site`: the registrable domain by the list
+eusafe carries; the host itself for a number address or a single name) stands whole whatever the room. Every
+user goes through it: `Shown.host` (the claimed address, the page around a frame), `FillPlan.place`,
+`whereWords`, `promptWords` (Android's fingerprint prompt: the host in 60, then "Site: …" on its own line),
+`savedElsewhere` and the "saved for" lists (40 a host). A TITLE is one line that Compose cuts at its end, so a
+title names the site alone ("Fill evil.example", "Sign in to evil.example?", "Make a passkey for …"), and the
+sheet says "Site: evil.example" on a line of its own where the host is more than its site (`FillPlan.siteLine`,
+now also what `idLine` gives for a believed browser's page). The passkey sheets keep the whole id the passkey is
+bound to on its line ("Site: " and the rpId, uncut, as before) and now show it on the first sheet too.
+
+**3. The hand-over's six figures could be made equal by asking again.** The header of `Handover.kt` and §14.24
+said someone in the middle had "one blind try in a million". That is true for each ask that is ANSWERED, and the
+device that has the vault answered every newer ask: one every two seconds for ten minutes. Someone holding the
+storage between the devices could let the new device show its figures, then ask the other device again and
+again with fresh ids, working out each ask's figures before revealing and revealing only for the one that
+matched: about 300 tries a hand-over, 3 in 10 000 (the reader made them equal after 203 083 asks with the real
+`Handover`). Now ONE HAND-OVER ANSWERS AT MOST THREE ASKS (`Handover.MAX_ASKS`: the first, and the person
+starting again on the new device twice); the next different ask ends it on both sides and says so ("The other
+device asked again too many times for one hand-over. Nothing was handed over. Start again on both devices, with
+only the one device asking."). The true odds, now written in the header, §14.24 and docs/EUSAFE_HANDOVER.md:
+at worst three in a million for a hand-over the person started. The rule is in the shared model
+(`LockModel.giveToOtherDevice`), so THE COMPUTER HAS IT TOO, giving to a phone or to another computer.
+*Siblings for the desktop helper, not changed here:* `revealIsFalse` already ends it at the first false reveal;
+the NEW device's side takes one key and reveals once (read, not changed); "first one wins" exchanges elsewhere
+were not read by this job: a shared room's joining, and the pairing of eubrowser with eusafe on the computer
+(`Bridge`), should be read for the same shape (an answer that costs the asker nothing and can be asked for
+again until it suits).
+
+**4. Two eusafe screens in sight each had their own count of wrong tries.** The app's screen, the fill prompt
+and each passkey sheet are three models on one record. Each counted from its own copy, re-read only when its
+screen came into sight; side by side in split screen a model that still held "no wrong tries" gave five more
+with no wait, and its first wrong try wrote 1 over 5. Now there is ONE SOURCE OF TRUTH, the record on disk:
+`tryTyped` runs under one lock for the whole program (`TRIES`), reads the record there (`triedRecord`: the
+count, and the PIN's wrap, so a PIN changed on one screen is the one that opens on the other), judges the wait
+from it (the time of the last wrong try is shared by the program's screens; where it cannot be known the wait
+counts from now, never from earlier), and writes the count as what is on disk + 1. AND NO MODEL WRITES BACK
+WHAT IT HAPPENED TO HOLD: all 37 places that wrote the record now go through `saveRecord`, which writes only
+the parts this model changed over the record as the disk has it. A stale screen can no longer put back an old
+PIN or fingerprint wrap, a setting, or a smaller count. The right PIN, or the words, clear the count on disk
+whatever the model thought it was.
+
+**5. Words a page chose reached eusafe's screens raw under names the source-reading test did not know.** The
+test of §14.46 read the screens for a list of field names; `values`, `read`, `user` were not on it, so a page's
+text (line breaks, direction marks, 400 characters a box) stood in "Update the address?" and its "username" went
+as it came into the Username box, was saved, and was drawn on rows shown over other apps. Now it is cleaned AT
+THE DOOR, once, where another app's boxes are read (`FormParser.valuesOf`, and `wordsOf` for a username:
+`Shown.kept`), so no screen can show it raw whatever it calls the value; a password is asked for by a name of
+its own (`secretOf`) and is kept exactly as typed. On a sheet's line a typed value also loses its line breaks
+and its length (`FillPlan.typed`, 80). The test now asserts the door, not names: only `Fields.kt` reads a box's
+value, only in three functions, what leaves them is the cleaner's, and `secretOf` is only ever a password.
+
+**6. `Passkeys.clean` kept what it said it removed.** It looked at each half of a pair, and a half is of no
+class: the invisible "tag" characters (U+E0000 to U+E007F) and a lone half passed, and `take(n)` could leave
+half a character. Now there is ONE CLEANER FOR WHAT IS KEPT (`Shown.kept`, eusafe-core), by code point: control
+characters, marks that only steer the text, a half without its other half and line or paragraph separators go;
+quotes, spaces and every real character stay (it is what the person will see in their own entry, not a line in
+a warning); the cut never leaves half a character, and what draws nothing without being of those classes goes too (the tag block whole, the fillers that are letters by class: `Shown.unseen`, which the shown names obey as well). `Passkeys.clean`, the two cuts of a form's values in `Forms`, and the
+names an authenticator's file gives (`Authenticators`) use it, so the computer has it too.
+
+**7. The release gate did not judge what a guard is worth.** `check-apk-permissions.py --exported` took a part
+as guarded if it named any permission. Now it reads the built file's `<permission>` elements: a guard of ours
+must be declared in the same file at signature level (and every permission the file declares must be); an
+`exported` value it cannot read counts as open; a provider that names read or write permissions of its own, or
+path permissions, fails (the list knows one guard a part); and what each open part ANSWERS is in the list
+(`+ part action scheme` lines in `eusafe/exported.allow`), so a share target or another link scheme on a part
+that is already open is a new door and fails until written down.
+
+**8. "The scanner app" was whichever app answers.** With no camera permission eusafe asks a scanner app on the
+phone, and what came back was offered as the person's own scan. Now it is offered as handed over, like a link,
+and the offer names who: the app's name and id when exactly one app answers the scan request, else that Android
+does not say which one answered (`CodeDoor.scanner`; `CodeWords.linked` now reads "eusafe did not read this
+code itself: it was handed to eusafe by …"). A key from a scanner app is therefore never put into an open
+login's editor by itself; it is offered there with "Don't take it" as the button.
+
+**What changed in the shared code**, for whoever works on the computer's side. eusafe-core: `Shown.kt` (`kept`,
+`site`, `hostShown`; `host` now cuts before the site), `Passkey.kt` (`clean` through `kept`), `Forms.kt` and
+`Authenticators.kt` (kept and shown names through the two cleaners), `Handover.kt` (`MAX_ASKS`, the header).
+eusafe-ui: `Model.kt` (`tryTyped` under `TRIES` with `triedRecord`; `saveRecord` in place of every direct
+write of the record; `giveToOtherDevice` counts its answers; `HAND_TOO_MANY`), `VaultScreens.kt`
+(`CodeWords.linked`'s words), the new `OwnClipboard.kt`, and seven files that no longer import Material's
+`AlertDialog`. On the computer: wrong tries and the record's writes behave as described (one model there, so
+nothing a person sees changes), the hand-over's bound applies, a long host on the bridge's or the vault's
+screens that went through `Shown.host` is cut before its site, and every dialog is the shared one (which does
+nothing there until a root provides `OwnText`).

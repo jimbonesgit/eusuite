@@ -688,7 +688,11 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
     }
 
     @Composable
-    override fun codeScanner(onScanned: (String) -> Unit): (() -> Unit)? = rememberCodeScanner(ctx, errand, { problem(it) }, onScanned)
+    override fun codeScanner(onScanned: (String) -> Unit): (() -> Unit)? =
+        rememberCodeScanner(ctx, errand, { problem(it) }, onScanned) { text, from -> handedOver?.invoke(text, from) ?: onScanned(text) }
+
+    /** What another app handed over in answer to a scan request, with who it was in words; set by the screen that has a model ([MainActivity]). */
+    var handedOver: ((text: String, from: String) -> Unit)? = null
 
     @Composable
     override fun ExtraSettings(model: com.eumeter.keys.ui.LockModel) { activity?.let { AutofillSettings(it); com.eumeter.keys.passkey.PasskeySettings(it) } }

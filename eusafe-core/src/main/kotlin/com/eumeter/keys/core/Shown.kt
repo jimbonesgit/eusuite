@@ -23,9 +23,77 @@ object Shown {
     const val HOST = 80
 
     /** The host of an address someone else wrote, fit to show; null where it names no host ([Import.hostOf]). */
-    fun host(address: String?): String? = address?.let { Import.hostOf(it) }?.let { name(it, HOST) }?.takeIf { it.isNotEmpty() }
+    fun host(address: String?): String? = address?.let { Import.hostOf(it) }?.let { hostShown(it) }?.takeIf { it.isNotEmpty() }
+
+    /**
+     * THE SITE OF A HOST: its registrable domain (the public suffix and one label more), which is the part its
+     * owner had to register and nobody else can write; the host itself for a number address, a single name or a
+     * public suffix. Never cut, wherever it is shown.
+     */
+    fun site(host: String): String {
+        val h = host.trim().lowercase().removeSuffix(".")
+        if (h.isEmpty() || ':' in h || h.all { it.isDigit() || it == '.' }) return h
+        return Psl.registrable(h) ?: h
+    }
+
+    /**
+     * A HOST IS NEVER CUT FROM ITS END (2026-12-25, docs/EUSAFE.md §14.47). The end is where the site is: of
+     * "accounts.tidebank.example.sign-in.secure.aaaa.evil.example" the owner is evil.example, and everything
+     * before it is the owner's to write. Until this date a long host was cut like a name, keeping its beginning:
+     * eusafe's own sheets named a page by the part its attacker chose. Now what is cut is the labels BEFORE the
+     * site ([site]), marked "…", and the site stands whole whatever [max] is.
+     */
+    fun hostShown(host: String, max: Int = HOST): String {
+        val h = name(host, 300)
+        if (h.codePointCount(0, h.length) <= max) return h
+        val site = site(h)
+        if (site.length >= h.length || !h.endsWith(".$site")) return h
+        val front = h.removeSuffix(".$site")
+        val room = max - site.length - 2
+        return (if (room > 0) front.substring(0, front.offsetByCodePoints(0, minOf(room, front.codePointCount(0, front.length)))) else "") + "…." + site
+    }
 
     private const val QUOTES = "\"\u201c\u201d\u201e\u201f\u00ab\u00bb\u2033\u2036\uff02"
+
+    /**
+     * ANOTHER'S WORDS AS THEY ARE KEPT (2026-12-25, docs/EUSAFE.md §14.47): a passkey's account as a site names it, a
+     * name in an authenticator's file, what was typed into another app's form. Read by CODE POINT, as [name] is:
+     * the rule before this looked at each half of a pair, and a half is of no class, so the invisible "tag"
+     * characters (U+E0000 to U+E007F) and a lone half passed, and a cut by length could leave half a character.
+     * What goes: control characters, marks that only steer the text (the "format" class), a half without its
+     * other half, and line or paragraph separators; with [lines], a line feed stays (an address has lines) and
+     * a carriage return goes. What stays, unlike [name]: quotes, the spaces as written, every character with a
+     * meaning or none yet (a newer emoji), the whole of it up to [max] in stored length, a pair never cut in two.
+     * Also gone: what draws nothing without being of those classes ([unseen]). The ends are trimmed.
+     * NEVER FOR A PASSWORD: a secret is kept as it was typed.
+     */
+    fun kept(raw: String?, max: Int, lines: Boolean = false): String {
+        val out = StringBuilder()
+        val text = raw.orEmpty()
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i); i += Character.charCount(cp)
+            val type = Character.getType(cp)
+            val keep = (cp == '\n'.code && lines) || !(type == Character.CONTROL.toInt() || type == Character.FORMAT.toInt() ||
+                type == Character.SURROGATE.toInt() || type == Character.LINE_SEPARATOR.toInt() || type == Character.PARAGRAPH_SEPARATOR.toInt() || unseen(cp))
+            if (!keep) continue
+            // (the length is the stored one, in halves, as every limit beside this one counts; a pair is never cut in two)
+            if (out.length + Character.charCount(cp) > max) break
+            out.appendCodePoint(cp)
+        }
+        return out.toString().trim()
+    }
+
+    /**
+     * Characters that draw nothing and are of no class [kept] or [name] drops by its class: the ones Unicode itself
+     * says to ignore when drawing that are not of the "format" class. The whole block of the tag characters and
+     * what is not yet given a meaning beside them (U+E0000 to U+E0FFF: only some are assigned, and the rest are
+     * as invisible), the fillers that are letters by class (Hangul's, U+115F, U+1160, U+3164, U+FFA0), the joiner
+     * that is a mark (U+034F), the Khmer and Mongolian ones, and the few unassigned places among the steering marks.
+     * A variation selector stays: it is part of the character before it (an emoji's colour form).
+     */
+    internal fun unseen(cp: Int): Boolean = cp in 0xE0000..0xE0FFF || cp == 0x034F || cp == 0x115F || cp == 0x1160 || cp == 0x17B4 || cp == 0x17B5 ||
+        cp in 0x180B..0x180F || cp == 0x2065 || cp == 0x3164 || cp == 0xFFA0 || cp in 0xFFF0..0xFFF8
 
     fun name(raw: String?, max: Int = MAX): String {
         val out = StringBuilder()
@@ -38,7 +106,7 @@ object Shown {
             when {
                 Character.isWhitespace(cp) || Character.isSpaceChar(cp) || cp == 0x85 -> gap = true
                 type == Character.CONTROL.toInt() || type == Character.FORMAT.toInt() || type == Character.UNASSIGNED.toInt() ||
-                    type == Character.SURROGATE.toInt() || type == Character.PRIVATE_USE.toInt() -> Unit
+                    type == Character.SURROGATE.toInt() || type == Character.PRIVATE_USE.toInt() || unseen(cp) -> Unit
                 else -> {
                     if (gap && out.isNotEmpty()) out.append(' ')
                     gap = false

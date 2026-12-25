@@ -531,8 +531,14 @@ class LockModel(
      * else null with the reason said — and counted, so a PIN can't be tried
      * through. Runs the slow stretching; never on the main thread's time.
      */
-    private suspend fun tryTyped(secret: CharArray): ByteArray? {
-        val r = record ?: run { secret.fill(' '); return null }
+    private suspend fun tryTyped(secret: CharArray): ByteArray? = TRIES.withLock { tryTypedAlone(secret) }
+
+    private suspend fun tryTypedAlone(secret: CharArray): ByteArray? {
+        // One source of truth for wrong tries (2026-12-25, docs/EUSAFE.md §14.47): the record ON DISK, read here,
+        // inside the one lock every screen of this program tries under. Two eusafe screens in sight (the app and a
+        // fill prompt in split screen) are two models; each used to count from its own copy, so each had its own
+        // five tries and the later wrote its smaller count over the other's.
+        val r = triedRecord() ?: run { secret.fill(' '); return null }
         if (typedOf(r) == null) { secret.fill(' '); return null }
         val wait = waitLeft()
         if (wait > 0) {
@@ -551,20 +557,62 @@ class LockModel(
         val e = try { openTyped(r, secret) } catch (x: Throwable) { secret.fill(' '); throw x }
         if (e != null && VaultKeys.keyIdOf(e) == r.keyId) {
             try {
-                if (r.fails != 0) (record ?: r).copy(fails = 0).let { platform.saveDevice(it); record = it }
+                record = saveRecord((record ?: r).copy(fails = 0), clearTries = true)
                 restretch(e, secret)
             } finally { secret.fill(' ') }
             return e
         }
         secret.fill(' ')
         e?.fill(0)
+        // written as what is on disk + 1 (r was read from the disk a moment ago, under the same lock)
         val updated = (record ?: r).copy(fails = r.fails + 1)
-        runCatching { platform.saveDevice(updated) }
-        record = updated
+        record = runCatching { saveRecord(updated) }.getOrDefault(updated)
         lastFailAt = clock()
+        LAST_FAIL[r.deviceId] = lastFailAt
         val next = com.eumeter.keys.core.Tries.waitMs(updated.fails)
         fail("That $typedWord didn't open it." + if (next > 0) " Too many wrong tries: wait ${waitWords(next)} before the next." else "")
         return null
+    }
+
+    /**
+     * The record as it stands on disk, taken as this model's own before a try is judged: the count of wrong tries,
+     * and the PIN's wrap (a PIN changed on another screen is the one that opens here too). A count that grew
+     * elsewhere starts this model's wait at that try's time when another screen of this program made it, and now
+     * when it cannot be known (never earlier: a wait is never made shorter by guessing).
+     */
+    private suspend fun triedRecord(): DeviceRecord? {
+        val mine = record ?: return null
+        val disk = withContext(Dispatchers.IO) { runCatching { platform.loadDevice() }.getOrNull() } ?: return mine
+        if (disk.deviceId != mine.deviceId || disk.keyId != mine.keyId) return mine
+        if (disk.toJson() == mine.toJson()) return mine
+        if (disk.fails > mine.fails) lastFailAt = (LAST_FAIL[disk.deviceId] ?: clock()).coerceAtMost(clock())
+        val now = withContext(Dispatchers.IO) { withoutDeadQuick(disk) }
+        record = now
+        return now
+    }
+
+    /**
+     * The one way this model writes the record (2026-12-25, docs/EUSAFE.md §14.47). A model may be stale: another
+     * screen of eusafe (the app, a fill prompt, a passkey sheet: three models on a phone) may have written since
+     * this one read. So only what this model CHANGED is written: every part of [updated] that differs from the
+     * record this model holds goes to disk, every other part stays as the disk has it. A stale model can no longer
+     * write an old PIN or fingerprint wrap back, nor a smaller count of wrong tries. [clearTries]: the right PIN or
+     * the words were just given, the count is nought whatever this model thought it was.
+     */
+    private fun saveRecord(updated: DeviceRecord, clearTries: Boolean = false): DeviceRecord {
+        val base = record
+        val disk = runCatching { platform.loadDevice() }.getOrNull()
+        if (base == null || disk == null || disk.deviceId != updated.deviceId || disk.keyId != updated.keyId) {
+            platform.saveDevice(updated)
+            return updated
+        }
+        val u = org.json.JSONObject(updated.toJson()); val b = org.json.JSONObject(base.toJson())
+        val d = org.json.JSONObject(disk.toJson())
+        for (k in u.keys().asSequence().toList()) if (u.get(k).toString() != b.opt(k)?.toString()) d.put(k, u.get(k))
+        if (clearTries) d.put("fails", 0)
+        val merged = DeviceRecord.parse(d.toString()) ?: updated
+        if (merged.toJson() != disk.toJson()) platform.saveDevice(merged)
+        return merged
     }
 
     /**
@@ -584,7 +632,7 @@ class LockModel(
             val back = openTyped(with, secret) ?: return
             val same = back.contentEquals(e); back.fill(0)
             if (!same || platform.typedStale(again)) return
-            platform.saveDevice(with); record = with
+            saveRecord(with); record = with
         } catch (x: kotlinx.coroutines.CancellationException) {
             throw x
         } catch (_: Exception) {
@@ -626,14 +674,14 @@ class LockModel(
             s.refresh()
             val canFinger = !platform.quickNeedsSecret && platform.quickAvailable()
             var r = DeviceRecord(deviceId, keys.keyId, quickOffered = canFinger, wordsKept = false, lockMinutes = platform.lockMinutesFirst).withTyped(typed)
-            platform.saveDevice(r)
+            saveRecord(r)
             record = r
             protect?.started(deviceId)
             adopt(s)
             confirmedAt = clock(); freshAt = clock()
             if (finger && canFinger) {
                 val q = platform.enrolQuick(e, deviceId, null)
-                if (q != null) { r = r.copy(quick = q, wordsByChoice = false); platform.saveDevice(r); record = r }
+                if (q != null) { r = r.copy(quick = q, wordsByChoice = false); saveRecord(r); record = r }
                 else notice = "Fingerprint wasn't turned on. Your $typedWord opens eusafe; the fingerprint can be turned on in Settings › This ${platform.deviceWord}."
             }
             p.wipe()
@@ -686,7 +734,7 @@ class LockModel(
 
     private fun wordsAreKept() = work {
         val r = record ?: return@work
-        if (!r.wordsKept) r.copy(wordsKept = true).let { platform.saveDevice(it); record = it }
+        if (!r.wordsKept) r.copy(wordsKept = true).let { saveRecord(it); record = it }
     }
 
     /** Set (or change) the PIN or passphrase, given a fresh proof ([fresh]); [e] is wiped here. */
@@ -699,7 +747,7 @@ class LockModel(
             if (w == null) { fail("That couldn't be set on this ${platform.deviceWord}. Nothing was changed."); return@work }
             val old = typedOf(r)
             val updated = (record ?: r).withTyped(w).copy(fails = 0)
-            platform.saveDevice(updated); record = updated
+            saveRecord(updated); record = updated
             if (!platform.quickNeedsSecret && old != null && old.optString("alias") != w.optString("alias")) platform.dropPin(old)
             notice = "Your $typedWord is set."
         } finally { e.fill(0) }
@@ -714,7 +762,7 @@ class LockModel(
         if (!r.wordsKept) { fail("Not yet: write down your recovery words first. Without them, your $typedWord is the only way into this vault."); return@work }
         val old = typedOf(r) ?: return@work
         val updated = r.withTyped(null).copy(fails = 0, wordsByChoice = r.quick == null || platform.quickNeedsSecret)
-        platform.saveDevice(updated); record = updated
+        saveRecord(updated); record = updated
         if (platform.quickNeedsSecret) platform.dropQuick(old) else platform.dropPin(old)
         notice = "Off. " + (if (hasFinger) "The fingerprint and the 24 words open eusafe" else "The 24 words open eusafe") + " on this ${platform.deviceWord}."
     }
@@ -728,7 +776,7 @@ class LockModel(
             val q = platform.enrolQuick(e, r.deviceId, null)
             if (q == null) { fail("${platform.quickSwitchLabel} wasn't turned on."); return@work }
             val updated = (record ?: r).copy(quick = q, quickOffered = true, wordsByChoice = false)
-            platform.saveDevice(updated); record = updated
+            saveRecord(updated); record = updated
             confirmedAt = clock()
             notice = "${platform.quickSwitchLabel} is on."
         } finally { e.fill(0) }
@@ -743,7 +791,7 @@ class LockModel(
         if (platform.quickNeedsSecret || r.quick == null) return@work
         if (r.pin == null && !r.wordsKept) { fail("Not yet: write down your recovery words first, or set a PIN. The fingerprint is the only way into this vault."); return@work }
         platform.dropQuick(r.quick)
-        val updated = r.copy(quick = null, quickOffered = true, wordsByChoice = r.pin == null); platform.saveDevice(updated); record = updated
+        val updated = r.copy(quick = null, quickOffered = true, wordsByChoice = r.pin == null); saveRecord(updated); record = updated
         confirmedAt = null
         notice = "${platform.quickSwitchLabel} is off. " + (if (r.pin != null) "Your PIN or passphrase opens eusafe." else "The 24 words open eusafe.")
     }
@@ -800,7 +848,7 @@ class LockModel(
         val offer = platform.quickAvailable() || platform.offersPin
         var r = DeviceRecord(deviceId, keys.keyId, folderRef, folderLabel, quickOffered = platform.quickAvailable(), lockMinutes = platform.lockMinutesFirst)
             .let { if (typedWrap != null) it.withTyped(typedWrap) else it }
-        platform.saveDevice(r)
+        saveRecord(r)
         record = r
         val s = VaultSession(keys, deviceId, platform.localFolder(), folder).also { it.roomsDir = platform.roomsDir() }
         s.refresh()
@@ -822,7 +870,7 @@ class LockModel(
         if (typedWrap != null && finger && !platform.quickNeedsSecret && platform.quickAvailable()) {
             val e = p.entropy()
             val q = try { platform.enrolQuick(e, deviceId, null) } finally { e.fill(0) }
-            if (q != null) { r = r.copy(quick = q, wordsByChoice = false); platform.saveDevice(r); record = r }
+            if (q != null) { r = r.copy(quick = q, wordsByChoice = false); saveRecord(r); record = r }
             else notice = "Fingerprint wasn't turned on. Your $typedWord opens eusafe; the fingerprint can be turned on in Settings › This ${platform.deviceWord}."
         }
         if (folderRef == EUSYNC_REF) sendWithEusync()   // this device has joined: the others hear of it, and what was still on its way comes
@@ -853,7 +901,7 @@ class LockModel(
             fail("${platform.quickSwitchLabel} wasn't turned on. " + (if (stuck) "Try again, or choose a PIN above." else "You can turn it on later in Settings › This ${platform.deviceWord}.")); return@work
         }
         val updated = (record ?: r).copy(quick = quick, quickOffered = true, wordsByChoice = false)
-        platform.saveDevice(updated); record = updated
+        saveRecord(updated); record = updated
         confirmedAt = clock()
         if (screen is Screen.Quick) { p.wipe(); screen = Screen.Open }
         else { p.wipe(); notice = "${platform.quickSwitchLabel} is on." }
@@ -869,12 +917,12 @@ class LockModel(
             if (w == null) { fail("That couldn't be set on this ${platform.deviceWord}. Nothing was changed."); return@work }
             val old = (record ?: r).pin
             var updated = (record ?: r).withTyped(w).copy(fails = 0)
-            platform.saveDevice(updated); record = updated
+            saveRecord(updated); record = updated
             pinDead = false
             if (old != null && old.optString("alias") != w.optString("alias")) runCatching { platform.dropPin(old) }
             if (finger && !platform.quickNeedsSecret && platform.quickAvailable() && updated.quick == null) {
                 val q = platform.enrolQuick(e, r.deviceId, null)
-                if (q != null) { updated = updated.copy(quick = q, quickOffered = true, wordsByChoice = false); platform.saveDevice(updated); record = updated }
+                if (q != null) { updated = updated.copy(quick = q, quickOffered = true, wordsByChoice = false); saveRecord(updated); record = updated }
                 else notice = "Fingerprint wasn't turned on. Your $typedWord opens eusafe; the fingerprint can be turned on in Settings › This ${platform.deviceWord}."
             }
             confirmedAt = clock()
@@ -896,7 +944,7 @@ class LockModel(
         if (q != null && !platform.quickUsable(q)) {
             platform.dropQuick(q)
             now = now.copy(quick = null, quickOffered = false)
-            platform.saveDevice(now)
+            saveRecord(now)
             fail("This ${platform.deviceWord} reset ${platform.quickName} unlock (a fingerprint was added, or the screen lock changed). " +
                 (if (now.pin != null) "Open with your PIN or passphrase; eusafe will offer it again."
                  else if (now.wordsByChoice) "Open with the 24 words; eusafe will offer it again."
@@ -908,7 +956,7 @@ class LockModel(
             if (now.quick != null || now.wordsKept) {
                 platform.dropPin(pin)
                 now = now.copy(pin = null, fails = 0)
-                platform.saveDevice(now)
+                saveRecord(now)
             }
             if (now.pin != null) pinDead = true
             fail("This ${platform.deviceWord} lost the key that guards your PIN or passphrase. " +
@@ -1029,7 +1077,7 @@ class LockModel(
         val folder = if (carried) platform.openFolder(EUSYNC_REF) else null
         var r = DeviceRecord(deviceId, keys.keyId, if (carried) EUSYNC_REF else "", if (carried) EUSYNC_LABEL else "", quickOffered = platform.quickAvailable(), lockMinutes = platform.lockMinutesFirst)
             .let { if (typedWrap != null) it.withTyped(typedWrap) else it }
-        platform.saveDevice(r)
+        saveRecord(r)
         record = r
         var s = VaultSession(keys, deviceId, local, folder).also { it.roomsDir = platform.roomsDir() }
         s.refresh()
@@ -1037,7 +1085,7 @@ class LockModel(
         if (carried && s.folderStatus !is VaultSession.FolderStatus.Ok) {
             // changed under us: never said to be "kept in step" with a folder that refused it
             carried = false; otherThere = s.folderStatus is VaultSession.FolderStatus.OtherVault
-            s.lock(); r = r.copy(folderRef = "", folderLabel = ""); platform.saveDevice(r); record = r
+            s.lock(); r = r.copy(folderRef = "", folderLabel = ""); saveRecord(r); record = r
             s = VaultSession(keys, deviceId, local, null).also { it.roomsDir = platform.roomsDir() }
             s.refresh()
         }
@@ -1048,7 +1096,7 @@ class LockModel(
         if (typedWrap != null && finger && !platform.quickNeedsSecret && platform.quickAvailable()) {
             val e = p.entropy()
             val q = try { platform.enrolQuick(e, deviceId, null) } finally { e.fill(0) }
-            if (q != null) { r = r.copy(quick = q, wordsByChoice = false); platform.saveDevice(r); record = r }
+            if (q != null) { r = r.copy(quick = q, wordsByChoice = false); saveRecord(r); record = r }
         }
         if (carried) sendWithEusync()
         if (otherThere) { notice = "Opened. What you kept is here, but the copy in eusync now holds a different vault (other 24 words), so this one is not kept with eusync."
@@ -1092,7 +1140,7 @@ class LockModel(
         if (change != null) notice = "Opened, one slip fixed: $change."
         // Typed whole and right, the words are plainly kept; the PIN's wrong tries count for nothing after them.
         val now = record ?: r
-        if (now.fails != 0 || !now.wordsKept) now.copy(fails = 0, wordsKept = true).let { platform.saveDevice(it); record = it }
+        record = saveRecord(now.copy(fails = 0, wordsKept = true), clearTries = true)
         lastFailAt = 0
         openWith(p.entropy(), p, byWords = true)
     }
@@ -1109,7 +1157,7 @@ class LockModel(
         val found = phraseFor(text, setOf(r.keyId))
         if (found == null) { fail("Those words don't open this vault."); return@work }
         val (p, change) = found
-        (record ?: r).copy(wordsByChoice = true, fails = 0, wordsKept = true).let { platform.saveDevice(it); record = it }
+        record = saveRecord((record ?: r).copy(wordsByChoice = true, fails = 0, wordsKept = true), clearTries = true)
         if (change != null) notice = "Opened, one slip fixed: $change."
         openWith(p.entropy(), null)
     }
@@ -1125,10 +1173,10 @@ class LockModel(
             val w = try { wrapTyped(e, r.deviceId, secret) } finally { secret.fill(' ') }
             if (w == null) { fail("That $typedWord couldn't be set on this ${platform.deviceWord}. Try again."); return@work }
             var updated = (record ?: r).withTyped(w).copy(fails = 0, wordsKept = true)
-            platform.saveDevice(updated); record = updated
+            saveRecord(updated); record = updated
             if (finger && !platform.quickNeedsSecret && platform.quickAvailable()) {
                 val q = platform.enrolQuick(e, r.deviceId, null)
-                if (q != null) { updated = updated.copy(quick = q, quickOffered = true, wordsByChoice = false); platform.saveDevice(updated); record = updated }
+                if (q != null) { updated = updated.copy(quick = q, quickOffered = true, wordsByChoice = false); saveRecord(updated); record = updated }
                 else notice = "Fingerprint wasn't turned on; it can be turned on in Settings › This ${platform.deviceWord}."
             }
             notice = listOfNotNull("Your $typedWord is set: from now on it opens eusafe here, not the 24 words.", notice,
@@ -1173,7 +1221,7 @@ class LockModel(
         else if (typed != null && byWords && offersQuick && typedOf(r) != null && (platform.quickNeedsSecret || platform.offersPin)) {
             // (the fingerprint is offered on the same page, beside the new PIN: that counts as its one offer)
             if (!r.quickOffered && r.quick == null && !platform.quickNeedsSecret && platform.quickAvailable()) {
-                val updated = (record ?: r).copy(quickOffered = true); platform.saveDevice(updated); record = updated
+                val updated = (record ?: r).copy(quickOffered = true); saveRecord(updated); record = updated
             }
             screen = Screen.Quick(typed, renew = true)
         }
@@ -1182,7 +1230,7 @@ class LockModel(
         // Accepted or not, it is never offered by itself again (Settings has the switch).
         else if (typed != null && offersQuick && r.quick == null && !r.quickOffered && !platform.quickNeedsSecret && platform.quickAvailable()) {
             val updated = r.copy(quickOffered = true)
-            platform.saveDevice(updated); record = updated
+            saveRecord(updated); record = updated
             screen = Screen.Quick(typed)
         } else {
             typed?.wipe()
@@ -1484,7 +1532,7 @@ class LockModel(
     fun setHealthOldYears(y: Int) = work {
         val r = record ?: return@work
         if (y !in com.eumeter.keys.core.Health.OLD_CHOICES) return@work
-        val updated = r.copy(healthOldYears = y); platform.saveDevice(updated); record = updated
+        val updated = r.copy(healthOldYears = y); saveRecord(updated); record = updated
     }
 
     /** The known-breach check (docs/EUSAFE.md §14.9): its switch is this device's, off until the person turns it on. */
@@ -1492,14 +1540,14 @@ class LockModel(
 
     fun setBreachOn(on: Boolean) = work {
         val r = record ?: return@work
-        val updated = r.copy(breachOn = on); platform.saveDevice(updated); record = updated
+        val updated = r.copy(breachOn = on); saveRecord(updated); record = updated
         if (!on) breach.off()
     }
 
     /** A run of the check began here at [at]: kept in this device's record, so a quiet run starts at most once a day. */
     internal fun breachRan(at: Long) = work {
         val r = record ?: return@work
-        val updated = r.copy(breachRunAt = at); platform.saveDevice(updated); record = updated
+        val updated = r.copy(breachRunAt = at); saveRecord(updated); record = updated
     }
 
     /** A Wi-Fi network read from a QR code, waiting to be opened in a new entry's editor; memory only. */
@@ -1584,7 +1632,7 @@ class LockModel(
             return
         }
         val updated = (record ?: r).copy(folderRef = ref, folderLabel = label)
-        platform.saveDevice(updated); record = updated
+        saveRecord(updated); record = updated
         session = s
         adopt(s)
         // (eusync: nothing is "kept" until eusync says it took it; the page follows that, [EusyncStanding])
@@ -1783,6 +1831,7 @@ class LockModel(
         handHaveJob = scope.launch {
             val h = com.eumeter.keys.core.Handover
             var mine: com.eumeter.keys.core.Handover.Have? = null
+            var answered = 0
             var leftWhy: String? = "left"
             // an ask or an ending already lying there was not made for this: only one that comes, or one fresh enough
             val before = withContext(Dispatchers.IO) { handRead(dir, h.NEW) }?.takeIf { it.optString("t") != "ask" }?.optString("id")
@@ -1796,16 +1845,20 @@ class LockModel(
                     val cur = mine
                     if (cur == null) {
                         if (m != null && m.optString("id") != before) h.answer(m, System.currentTimeMillis())?.let { a ->
-                            mine = a
+                            mine = a; answered = 1
                             withContext(Dispatchers.IO) { handWrite(dir, h.HAVE, a.key) }
                             carried = 0; news = clock()
                         }
                     } else {
-                        // Before any figures are on a screen, a newer ask simply takes the place of the one answered (the
-                        // person started again on the new device; answering is always safe: fresh keys, nothing given).
-                        if (m != null && m.optString("id") != cur.id && m.optString("t") == "ask" && figuresAt == 0L) {
+                        // Before any figures are on a screen, a newer ask takes the place of the one answered (the person
+                        // started again on the new device), but only Handover.MAX_ASKS times in one hand-over: every answer
+                        // is one more blind try for someone in the middle, who reveals only for the ask whose figures
+                        // suit them (2026-12-25, the fifth read's finding 3; docs/EUSAFE.md §14.47).
+                        if (m != null && m.optString("id") != cur.id && m.optString("t") == "ask" && figuresAt == 0L && answered >= h.MAX_ASKS) {
+                            leftWhy = "other"; handHave = HandHave.Failed(HAND_TOO_MANY); return@launch
+                        } else if (m != null && m.optString("id") != cur.id && m.optString("t") == "ask" && figuresAt == 0L) {
                             h.answer(m, System.currentTimeMillis())?.let { a ->
-                                cur.wipe(); mine = a
+                                cur.wipe(); mine = a; answered++
                                 withContext(Dispatchers.IO) { handWrite(dir, h.HAVE, a.key) }
                                 carried = 0; news = clock()
                             }
@@ -2059,9 +2112,9 @@ class LockModel(
         if (eusyncToo && wasOn) eusyncAct(com.eumeter.common.VaultCarry.LEAVE)
         val again = if (r.folderRef == EUSYNC_REF || (eusyncToo && r.folderRef.isEmpty())) "Keep it with eusync again (Home › Your other devices)" else "Choose the folder again (Settings › Recovery)"
         val away = r.copy(folderRef = "", folderLabel = "", recent = r.recent.filter { it in keep })
-        platform.saveDevice(away); record = away
+        saveRecord(away); record = away
         val t = try { s.travel(keep) } catch (e: IllegalStateException) {
-            platform.saveDevice(r); record = r
+            saveRecord(r); record = r
             if (wasOn) { roomsBack(s); adopt(s) }
             if (eusyncToo) eusyncAct(com.eumeter.common.VaultCarry.TAKE)
             fail("Not done, and nothing was taken off: ${e.message}."); return@work
@@ -2146,19 +2199,19 @@ class LockModel(
     /** Filling in other apps was offered on home and answered (taken or not): not offered there again. */
     fun fillAnswered() = work {
         val r = record ?: return@work
-        if (!r.fillAsked) r.copy(fillAsked = true).let { platform.saveDevice(it); record = it }
+        if (!r.fillAsked) r.copy(fillAsked = true).let { saveRecord(it); record = it }
     }
 
     fun setLockMinutes(m: Int) = work {
         val r = record ?: return@work
-        val updated = r.copy(lockMinutes = m); platform.saveDevice(updated); record = updated
+        val updated = r.copy(lockMinutes = m); saveRecord(updated); record = updated
     }
 
     /** How long a copied secret stays on the clipboard; one of [DeviceRecord.CLIP_CHOICES]. */
     fun setClipSeconds(s: Int) = work {
         val r = record ?: return@work
         if (s !in DeviceRecord.CLIP_CHOICES) return@work
-        val updated = r.copy(clipSeconds = s); platform.saveDevice(updated); record = updated
+        val updated = r.copy(clipSeconds = s); saveRecord(updated); record = updated
     }
 
     /**
@@ -2171,7 +2224,7 @@ class LockModel(
         work {
             val now = record ?: return@work
             val updated = now.copy(recent = (listOf(uid) + (now.recent - uid)).take(DeviceRecord.RECENT_KEPT))
-            platform.saveDevice(updated); record = updated
+            saveRecord(updated); record = updated
         }
     }
 
@@ -2243,7 +2296,7 @@ class LockModel(
         platform.copy(text, sensitive, seconds)
         if (sensitive && r != null && !r.clipTold) {
             notice = "$what. eusafe clears it from the clipboard after ${clipWords(seconds)}."
-            work { (record ?: r).copy(clipTold = true).let { platform.saveDevice(it); record = it } }
+            work { (record ?: r).copy(clipTold = true).let { saveRecord(it); record = it } }
         } else notice = "$what."
     }
 
@@ -3005,6 +3058,13 @@ class LockModel(
         /** The vault's folder when eusync carries it: eusafe's own carry folder ([LockPlatform.openFolder]). */
         const val EUSYNC_REF = "eusync:"
         const val EUSYNC_LABEL = "eusync"
+        /** The device that has the vault was asked more often than one hand-over answers ([com.eumeter.keys.core.Handover.MAX_ASKS]). */
+        const val HAND_TOO_MANY = "The other device asked again too many times for one hand-over. Nothing was handed over. " +
+            "Start again on both devices, with only the one device asking."
+        /** One typed try at a time in this program, whichever screen it is typed on ([tryTyped]). */
+        private val TRIES = Mutex()
+        /** When the last wrong try was typed on any screen of this program, by device (each model's own clock). */
+        private val LAST_FAIL = java.util.concurrent.ConcurrentHashMap<String, Long>()
         /** How long eusafe waits for eusync's pass before writing nothing into eusync's place ([freshEusync]). */
         internal var EUSYNC_WAIT_MS = 30_000L
         internal var EUSYNC_POLL_MS = 1_000L

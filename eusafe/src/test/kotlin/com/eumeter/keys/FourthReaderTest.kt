@@ -2,7 +2,6 @@ package com.eumeter.keys
 
 import com.eumeter.keys.core.Import
 import com.eumeter.keys.core.OtpScan
-import com.eumeter.keys.core.Shown
 import com.eumeter.keys.fill.FillPlan
 import com.eumeter.keys.fill.Unproven
 import com.eumeter.keys.passkey.PasskeyIntro
@@ -39,9 +38,9 @@ class FourthReaderTest {
     }
 
     @Test fun whoSentALinkIsNamedOnlyAsAndroidNamesItAndCleaned() {
-        assertEquals("another app or a page (Android does not say which)", CodeDoor.from(null, "com.eumeter.keys"))
-        assertEquals("another app or a page (Android does not say which)", CodeDoor.from("", "com.eumeter.keys"))
-        assertEquals("the app net.madeup.evil", CodeDoor.from("net.madeup.evil", "com.eumeter.keys"))
+        assertEquals("a link from another app or a page (Android does not say which)", CodeDoor.from(null, "com.eumeter.keys"))
+        assertEquals("a link from another app or a page (Android does not say which)", CodeDoor.from("", "com.eumeter.keys"))
+        assertEquals("a link from the app net.madeup.evil", CodeDoor.from("net.madeup.evil", "com.eumeter.keys"))
         assertFalse('\n' in CodeDoor.from("a\nb\u202E", "com.eumeter.keys"))
     }
 
@@ -70,7 +69,7 @@ class FourthReaderTest {
         assertTrue(said.lines().last().endsWith("and ${40 - CodeWords.MAX_LINES} more"))
         assertTrue("the lines are said to be the export's own", "the export's own words" in said.lines().first())
         assertNull(CodeWords.notTaken(emptyList()))
-        assertTrue("a link is said to be one, and from whom", "from the app net.madeup.evil" in CodeWords.linked("the app net.madeup.evil") && "by a link" in CodeWords.linked("x"))
+        assertTrue("a link is said to be one, and from whom", CodeWords.linked(CodeDoor.from("net.madeup.evil", "com.eumeter.keys")).let { "by a link from the app net.madeup.evil" in it && "did not read this code itself" in it })
     }
 
     @Test fun wordsAnotherAppOrAPageChoseAreCleanedOnTheirWayToAScreen() {
@@ -85,7 +84,7 @@ class FourthReaderTest {
         val longHost = "a".repeat(60) + "." + "b".repeat(60) + ".example"
         assertEquals("a host name of the longest kind is still one", longHost, Import.hostOf("https://$longHost/"))
         assertNull("and one longer than any host is none", Import.hostOf("https://" + (1..60).joinToString(".") { "abcde" } + ".example/"))
-        assertTrue("shown, it is cut", FillPlan.says("https://$longHost/")!!.let { it.length <= Shown.HOST && it.endsWith("…") })
+        assertTrue("shown, it is cut before its site, never at its end (the fifth read)", FillPlan.says("https://$longHost/")!!.let { it.startsWith("a") && it.endsWith("…." + "b".repeat(60) + ".example") })
         assertNull("and what cannot be shown whole is not offered for the address box", Unproven.offered("https://$longHost/"))
         assertEquals("tidebank.example", Unproven.offered("https://tidebank.example/x"))
         assertEquals("tidebank.example", FillPlan.around("https://tidebank.example/frame"))
@@ -149,7 +148,8 @@ class FourthReaderTest {
 
     @Test fun whatIsWrittenAsOpenIsWhatTheSourceLeavesOpenPlusTheTwoThatAreBrought() {
         // (the BUILT file is judged by scripts/release/check-apk-permissions.py --exported; this holds the list to the source)
-        val listed = File(root, "eusafe/exported.allow").readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+        // (the lines that begin with "+" say what each open part answers: the gate holds the built file to them)
+        val listed = File(root, "eusafe/exported.allow").readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("+") }
             .associate { l -> l.split(Regex("\\s+")).let { it[0] to it[1] } }
         val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File(root, "eusafe/src/main/AndroidManifest.xml"))
         val own = HashMap<String, String>()

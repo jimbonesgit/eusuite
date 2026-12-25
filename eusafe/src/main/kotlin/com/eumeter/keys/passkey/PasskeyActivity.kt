@@ -134,7 +134,8 @@ class PasskeyActivity : ComponentActivity() {
         com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         setContent {
             com.eumeter.look.EuBars(this@PasskeyActivity, com.eumeter.look.euDark())
-            EuLockTheme {
+            // one clipboard and one selection bar for the whole app (OwnToolbar.kt)
+            EuLockTheme { com.eumeter.keys.OwnTextRoot({ model.copy(it, sensitive = true) }) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.safeDrawingPadding().fillMaxSize()) {
                         when {
@@ -164,7 +165,7 @@ class PasskeyActivity : ComponentActivity() {
                     }
                 }
             }
-        }
+        } }
     }
 
     // A PROMPT NOBODY CAN DRAW OVER (2026-12-24, docs/EUSAFE.md §14.41): a tap that came through another app's window, or
@@ -266,6 +267,7 @@ class PasskeyActivity : ComponentActivity() {
         }
         Page(PasskeyIntro.title(kind, rpId), onBack = { cancel(errand) }) {
             Hint(PasskeyIntro.words(kind, rpId, a.named, a.pkg, a.web?.host))
+            SiteLine(rpId)
             FilledTonalButton(onClick = { told = true }, modifier = Modifier.fillMaxWidth()) { Label("Unlock eusafe") }
             TextButton(onClick = { cancel(errand) }) { Label("Not now") }
         }
@@ -333,7 +335,7 @@ class PasskeyActivity : ComponentActivity() {
             Passkeys.UvNeed.NONE -> {}
             Passkeys.UvNeed.PROOF -> { LaunchedEffect(Unit) { prove(e, "${e.get.rpId} asks eusafe to check it is you. Unlock again to sign in.") }; return }
             Passkeys.UvNeed.PROOF_OR_WITHOUT -> if (!without) {
-                Page("Sign in to ${e.get.rpId}?", onBack = { no(e) }) {
+                Page("Sign in to ${PasskeyIntro.site(e.get.rpId)}?", onBack = { no(e) }) {
                     Hint("${e.get.rpId} would like eusafe to check it is you before it signs in" + (said(h.passkey.account).takeIf { it.isNotBlank() }?.let { " as $it" } ?: "") + ".")
                     SiteLine(e.get.rpId)
                     FilledTonalButton(onClick = { prove(e, "Unlock again to sign in to ${e.get.rpId}.") }, modifier = Modifier.fillMaxWidth()) { Label("Check it is me") }
@@ -347,7 +349,7 @@ class PasskeyActivity : ComponentActivity() {
             }
         }
         if (a.web != null || h.passkey.allows(a.pkg, a.cert)) { LaunchedEffect(Unit) { sign(e, h.passkey, h.entry.uid, allowApp = false) }; return }
-        Page("Sign in to ${e.get.rpId}?", onBack = { no(e) }) {
+        Page("Sign in to ${PasskeyIntro.site(e.get.rpId)}?", onBack = { no(e) }) {
             Hint("The app \"${a.named}\" (${a.pkg}) asks to sign in to ${e.get.rpId} as ${said(h.passkey.account).ifBlank { "you" }} with the passkey eusafe keeps.")
             SiteLine(e.get.rpId)
             Warning("eusafe cannot check that this app belongs to ${e.get.rpId}: that takes the internet, which eusafe does not have. The site is told which app asked, " +
@@ -380,7 +382,7 @@ class PasskeyActivity : ComponentActivity() {
         var working by remember { mutableStateOf(false) }
         // (the yes was given before the proof was asked for: with the proof, the making goes on)
         if (makeAfterProof && !working && model.provedWithin(Passkeys.UV_FRESH_PHONE_MS)) LaunchedEffect(Unit) { makeAfterProof = false; working = true; make(e) }
-        Page("Make a passkey for ${c.rpId}?", onBack = { no(e) }) {
+        Page("Make a passkey for ${PasskeyIntro.site(c.rpId)}?", onBack = { no(e) }) {
             Hint((if (a.web != null) "${a.named} asks eusafe" else "The app \"${a.named}\" (${a.pkg}) asks eusafe") + " to make a passkey" +
                 (said(c.userName).ifBlank { said(c.displayName) }.takeIf { it.isNotBlank() }?.let { " for $it" } ?: "") + " at ${c.rpId}. From then on you sign in there with eusafe instead of typing a password.")
             SiteLine(c.rpId)
@@ -457,7 +459,9 @@ internal object PasskeyIntro {
     /** The one true thing on the sheet, on a line of its own: the id the passkey is bound to. */
     fun siteLine(rpId: String) = "Site: $rpId"
 
-    fun title(kind: Kind, rpId: String) = if (kind == Kind.MAKE) "A passkey for $rpId?" else "Sign in to $rpId with a passkey?"
+    /** A title is one line, cut at its end: it names the site alone ([com.eumeter.keys.core.Shown.site]); the id the passkey is bound to stands whole on [siteLine]. */
+    fun site(rpId: String) = com.eumeter.keys.core.Shown.site(rpId)
+    fun title(kind: Kind, rpId: String) = if (kind == Kind.MAKE) "A passkey for ${site(rpId)}?" else "Sign in to ${site(rpId)} with a passkey?"
 
     /** [page]: the host of the page a browser says asks; null for an app, which is then named with its id (a name can be anything). */
     fun words(kind: Kind, rpId: String, label: String, pkg: String, page: String?): String {

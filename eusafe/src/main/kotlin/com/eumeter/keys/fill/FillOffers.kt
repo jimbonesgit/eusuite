@@ -77,7 +77,7 @@ object FillPlan {
         val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }?.lowercase()?.removePrefix("www.") ?: return null
         val hosts = urls.filter { !it.trim().startsWith(Matching.APP_SCHEME, true) && Matching.matchesUrl(it, webDomain, null) }
             .mapNotNull { com.eumeter.keys.core.Import.hostOf(it)?.lowercase()?.removePrefix("www.") }.distinct()
-        return if (hosts.isEmpty() || host in hosts) null else hosts.joinToString()
+        return if (hosts.isEmpty() || host in hosts) null else hosts.joinToString { com.eumeter.keys.core.Shown.hostShown(it, 40) }
     }
 
     /** What a login's line says beside the account (2026-12-24, §14.45: a subdomain got its parent's login at one tap with nothing said). */
@@ -186,16 +186,36 @@ object FillPlan {
     /** An app's name as Android gives it, fit to show; null where it has none. */
     fun appName(label: String?): String? = com.eumeter.keys.core.Shown.name(label).takeIf { it.isNotBlank() }
 
+    /** What was read from another app's box, on one line of a sheet (it is cleaned at the door, [FormParser.valuesOf]; here it loses its line breaks and its length). */
+    fun typed(value: String?): String = com.eumeter.keys.core.Shown.name(value, 80)
+
     /** A place as a title names it: the page's host, else the app's id. */
-    fun place(webDomain: String?, pkg: String?): String = com.eumeter.keys.core.Shown.name(Matching.label(webDomain, pkg), com.eumeter.keys.core.Shown.HOST)
+    fun place(webDomain: String?, pkg: String?): String = com.eumeter.keys.core.Shown.hostShown(Matching.label(webDomain, pkg))
+
+    /**
+     * THE SITE, WHOLE, ON A LINE OF ITS OWN (2026-12-25, §14.47), as the app's id is ([idLine]): for a page a
+     * believed browser shows at a host that is more than its site (a subdomain) or too long for a title. The
+     * title above it names the site only ([title]); the line is never cut.
+     */
+    fun siteLine(webDomain: String?): String? {
+        val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) } ?: return null
+        val site = com.eumeter.keys.core.Shown.site(host)
+        return if (host == site && host.length <= 28) null else "Site: $site"
+    }
+
+    /** A sheet's title, which is one line and cut at its end: for a believed browser's page it names the site alone, so the cut never takes it. */
+    fun title(where: String, webDomain: String?, unproven: Boolean): String {
+        val host = if (unproven) null else webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }
+        return "Fill " + (if (host != null) com.eumeter.keys.core.Shown.site(host) else where)
+    }
 
     fun whereWords(webDomain: String?, pkg: String, label: String?, unproven: Boolean, named: Boolean, claimed: String?, browser: Boolean = false): String {
-        val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }
+        val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }?.let { com.eumeter.keys.core.Shown.hostShown(it) }
         if (host != null && !unproven) return if (plain(webDomain)) "$host, $PLAIN" else host
         // (the name is someone else's to choose: cleaned and cut by the one rule, [com.eumeter.keys.core.Shown]; the id is ALSO shown on a line of its own, [idLine])
         val app = "the app \"${com.eumeter.keys.core.Shown.name(label).ifBlank { "(no name)" }}\" ($pkg)"
         if (!unproven) return app
-        val says = claimed?.let { com.eumeter.keys.core.Import.hostOf(it) }?.let { com.eumeter.keys.core.Shown.name(it, 80) }
+        val says = claimed?.let { com.eumeter.keys.core.Shown.host(it) }
         // (a browser eusafe believes, and boxes at no address: a frame written by another page, or the browser's own screen)
         if (browser) return "a part of the browser " + app.removePrefix("the app ") + " that has no address"
         return (if (named) "a page in the browser " + app.removePrefix("the app ") else "a page inside $app") + (if (says != null) ", which says the page is $says" else "")
@@ -209,7 +229,7 @@ object FillPlan {
      * the host is the place, and the browser's id says nothing.
      */
     fun idLine(webDomain: String?, pkg: String, unproven: Boolean): String? =
-        if ((webDomain != null && !unproven) || pkg.isBlank()) null else "App id: $pkg"
+        if (webDomain != null && !unproven) siteLine(webDomain) else if (pkg.isBlank()) null else "App id: $pkg"
 
     /**
      * What Android's own fingerprint prompt says under its title (2026-12-24, §14.45): the prompt comes up over the
@@ -217,9 +237,9 @@ object FillPlan {
      * in a few words, then the id on its own line.
      */
     fun promptWords(webDomain: String?, pkg: String, label: String?, unproven: Boolean, claimed: String?): String {
-        val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }
-        if (host != null && !unproven) return "To fill " + (if (plain(webDomain)) "$host, $PLAIN" else host)
-        val says = claimed?.let { com.eumeter.keys.core.Import.hostOf(it) }?.let { com.eumeter.keys.core.Shown.name(it, 80) }
+        val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }?.let { com.eumeter.keys.core.Shown.hostShown(it, 60) }
+        if (host != null && !unproven) return "To fill " + (if (plain(webDomain)) "$host, $PLAIN" else host) + (siteLine(webDomain)?.let { "\n$it" } ?: "")
+        val says = claimed?.let { com.eumeter.keys.core.Shown.host(it) }
         return "To fill " + (if (unproven) "a page in " else "") + "the app \"${com.eumeter.keys.core.Shown.name(label).ifBlank { "(no name)" }}\"" +
             (if (unproven) (if (says != null) ". It says the page is $says; eusafe cannot check that." else ". eusafe cannot tell whose page it is.") else ".") + "\nApp id: $pkg"
     }

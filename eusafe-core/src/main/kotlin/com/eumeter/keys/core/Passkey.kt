@@ -431,10 +431,8 @@ object Passkeys {
      * than [MAX_NAME]. Where it is SHOWN it goes through [Shown.name] as every foreign name does (quotes, length;
      * 2026-12-24, docs/EUSAFE.md §14.46): until then the sheet showed it as kept, zero-width marks and 256 characters and all.
      */
-    fun clean(text: String): String = text.filter { c ->
-        val t = Character.getType(c)
-        !c.isISOControl() && t != Character.FORMAT.toInt() && t != Character.LINE_SEPARATOR.toInt() && t != Character.PARAGRAPH_SEPARATOR.toInt()
-    }.trim().take(MAX_NAME)
+// (by code point since 2026-12-25, §14.47: [Shown.kept]; the rule here looked at halves of pairs and let the tag characters and a lone half through)
+    fun clean(text: String): String = Shown.kept(text, MAX_NAME)
 
     // ---- the vault --------------------------------------------------------------------------
 

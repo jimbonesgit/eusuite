@@ -18,7 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material3.AlertDialog
+import com.eumeter.keys.ui.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,7 +65,7 @@ import java.io.File
  * The choice is always the person's: nothing is launched unasked.
  */
 @Composable
-fun rememberCodeScanner(ctx: Context, errand: () -> Unit, say: (String) -> Unit, onScanned: (String) -> Unit): () -> Unit {
+fun rememberCodeScanner(ctx: Context, errand: () -> Unit, say: (String) -> Unit, onScanned: (String) -> Unit, handedOver: (text: String, from: String) -> Unit = { t, _ -> onScanned(t) }): () -> Unit {
     var asking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -84,11 +84,22 @@ fun rememberCodeScanner(ctx: Context, errand: () -> Unit, say: (String) -> Unit,
         if (taken) readPicture(Uri.fromFile(shot), shot) else shot.delete()
     }
     val picture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) readPicture(uri, null) }
+    val zxing = remember { Intent("com.google.zxing.client.android.SCAN").putExtra("SCAN_MODE", "QR_CODE_MODE") }
+    // (who answers the scan request: named only when it is one app; with several Android asks the person, and does not say whom they chose)
+    val answers = remember {
+        runCatching {
+            ctx.packageManager.queryIntentActivities(zxing, 0).singleOrNull()?.activityInfo?.let { a ->
+                (runCatching { a.loadLabel(ctx.packageManager).toString() }.getOrNull() to a.packageName)
+            }
+        }.getOrNull()
+    }
     val scannerApp = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        if (r.resultCode == Activity.RESULT_OK) r.data?.getStringExtra("SCAN_RESULT")?.let(onScanned)
+        // WHAT A SCANNER APP ANSWERS IS THAT APP'S WORD, NOT THE PERSON'S OWN SCAN (2026-12-25, docs/EUSAFE.md §14.47):
+        // "the scanner app" is whichever app on the phone answers the scan request, and what it returns it chose.
+        // It is offered like a key from a link, naming the app that answered ([CodeDoor.scanner]), never put in unasked.
+        if (r.resultCode == Activity.RESULT_OK) r.data?.getStringExtra("SCAN_RESULT")?.take(CodeDoor.MAX)?.let { handedOver(it, CodeDoor.scanner(answers)) }
     }
 
-    val zxing = remember { Intent("com.google.zxing.client.android.SCAN").putExtra("SCAN_MODE", "QR_CODE_MODE") }
     val hasScannerApp = remember { zxing.resolveActivity(ctx.packageManager) != null }
     val own = remember {
         runCatching { Settings.Secure.getString(ctx.contentResolver, "show_qr_code_scanner_setting") }.getOrNull()

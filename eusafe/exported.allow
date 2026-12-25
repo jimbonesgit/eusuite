@@ -13,3 +13,11 @@ com.eumeter.keys.LockTileService                                 android.permiss
 com.eumeter.keys.passkey.PasskeyProviderService                  android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE   passkeys: only Android itself holds this
 com.eumeter.seam.EuFamilyProvider                                com.eumeter.permission.FAMILY_SEAM                the family door: held only by apps signed as the family, and each caller is checked again by name
 androidx.work.impl.background.systemjob.SystemJobService         android.permission.BIND_JOB_SERVICE               the sealed backups' timetable (WorkManager): only Android itself holds this
+
+# WHAT EACH OPEN PART ANSWERS: "+ part action scheme" ("-": no scheme). A new action or scheme on a part that is
+# already open (a share target, another link) is a new door, and is not allowed until it is written here.
++ com.eumeter.keys.MainActivity                    android.intent.action.MAIN                                 -
++ com.eumeter.keys.MainActivity                    android.intent.action.VIEW                                 otpauth
++ com.eumeter.keys.fill.FillService                android.service.autofill.AutofillService                   -
++ com.eumeter.keys.LockTileService                 android.service.quicksettings.action.QS_TILE               -
++ com.eumeter.keys.passkey.PasskeyProviderService  android.service.credentials.CredentialProviderService      -

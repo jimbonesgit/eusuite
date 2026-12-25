@@ -301,9 +301,9 @@ object Forms {
      */
     fun read(kind: String, form: Map<String, String>, code: Boolean = false): Map<String, String>? {
         val f = HashMap<String, String>()
-        for ((k, v) in form.entries.take(MAX_FIELDS)) if (k in namesOf(kind)) v.trim().take(MAX_VALUE).takeIf { it.isNotEmpty() }?.let { f[k] = it }
+        for ((k, v) in form.entries.take(MAX_FIELDS)) if (k in namesOf(kind)) Shown.kept(v, MAX_VALUE, lines = true).takeIf { it.isNotEmpty() }?.let { f[k] = it }
         val out = LinkedHashMap<String, String>()
-        fun put(name: String, value: String?) { value?.trim()?.take(MAX_VALUE)?.trim()?.takeIf { it.isNotEmpty() }?.let { out[name] = it } }
+        fun put(name: String, value: String?) { value?.let { Shown.kept(it, MAX_VALUE, lines = true) }?.takeIf { it.isNotEmpty() }?.let { out[name] = it } }
         when (kind) {
             CARD -> {
                 val number = Kinds.bare(f["cc-number"].orEmpty())

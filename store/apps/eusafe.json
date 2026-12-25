@@ -300,6 +300,19 @@
  ],
  "new": [
   {
+   "date": "2026-12-25",
+   "items": [
+    "On the phone, anything you copy in eusafe by selecting it is now treated like a copied password: hidden from the phone's copy preview and cleared after your set time, in eusafe's questions too. Before, only eusafe's own copy button did that.",
+    "The bar over selected text in eusafe on the phone offers Copy, Paste, Cut and Select all, and nothing that hands the text to another app.",
+    "A long web address is now shortened before its site, never at its end, so the site that owns a page always shows whole. A sheet's title names the site alone, and a line Site: says it where the address is longer. Before, a long address could show only the part its writer chose.",
+    "Letting another device in with six figures: the device that has the vault now answers at most three asks and a further one ends it, with a message. Before, someone able to change the files eusync carries could keep asking: about 3 chances in 10 000, where three in a million was meant.",
+    "Wrong PIN tries are counted once for all of eusafe. Before, eusafe's own screen and a fill prompt side by side each allowed five tries before the wait, and one could lower the other's count.",
+    "What a page's form holds is cleaned of hidden marks as eusafe reads it, before it is shown or saved. A password is kept exactly as typed.",
+    "A code read by another scanner app is now offered as handed over by that app, named where Android tells, with Don't take it as the button. Before, it was treated as your own scan.",
+    "A release is now also stopped when a part of the app other apps can reach is guarded by a permission that is not the family's own, or starts answering a new kind of request."
+   ]
+  },
+  {
    "date": "2026-12-24",
    "items": [
     "After this update, eusafe on the computer starts once with filling in eubrowser, the SSH agent, the terminal command and the close switch off, and says so. What it keeps about other programs is now sealed with your vault's key. Switch on again what you use; eubrowser asks to be allowed again.",
@@ -437,7 +450,7 @@
     "Bringing your vault to a phone or another computer asks for its PIN or passphrase (and the fingerprint) before the 24 words, and sets both in one step: you type the words once, never at every opening.",
     "Already brought here with only the words? The next time they open eusafe it asks for a PIN or fingerprint first, until you choose one.",
     "The locked page says your vault is on this device and how it is kept in step with your others, as eusync says it.",
-    "The first page knows when your vault is already in eusync and leads with \u201cOpen your vault on this phone\u201d: no more set-up pages for something you already set up, and no second vault made by a tap.",
+    "The first page knows when your vault is already in eusync and leads with “Open your vault on this phone”: no more set-up pages for something you already set up, and no second vault made by a tap.",
     "Bringing your vault here opens by itself once the PIN is chosen and the 24 words fit: nothing left to press under the keyboard.",
     "Forgot your PIN? The 24 words always open eusafe, and right after they offer a new PIN.",
     "Your vault is never written into eusync on a guess: until eusync says plainly that your record holds no vault, eusafe asks first and makes no second vault."

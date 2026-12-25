@@ -68,7 +68,8 @@ class MainActivity : ComponentActivity() {
                         androidx.compose.foundation.layout.Column(Modifier.safeDrawingPadding()) {
                             // (a build that can be read over USB says so, always: DebugBuild)
                             DebugBuild.words(this@MainActivity)?.let { DebugBuild.Banner(it) }
-                            Box(Modifier.weight(1f)) { EulockApp(model) }
+                            // one clipboard and one selection bar for the whole app (OwnToolbar.kt)
+                            Box(Modifier.weight(1f)) { OwnTextRoot({ model.copy(it, sensitive = true) }) { EulockApp(model) } }
                         }
                     }
                 }
@@ -163,6 +164,7 @@ object Held {
             it.launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { p.breachLoop(it) } }
         }
         p.errand = { m.expectBack() }
+        p.handedOver = { text, from -> m.offerCode(text, from) }
         // (what did not happen ends the errand it was: the next absence is an ordinary one, [LockModel.errandOver])
         p.problem = { m.errandOver(); m.fail(it) }
         return m
@@ -220,9 +222,14 @@ internal object CodeDoor {
     fun takes(action: String?, scheme: String?, length: Int): Boolean =
         action == "android.intent.action.VIEW" && scheme.equals("otpauth", ignoreCase = true) && length in 1..MAX
 
-    /** Who handed the link over, as the screens say it after "from": the app's id where Android says it, else only that it came from outside. */
+    /** Who handed the link over, as the screens say it after "handed to eusafe by": the app's id where Android says it, else only that it came from outside. */
     fun from(sender: String?, own: String): String = when {
-        sender.isNullOrBlank() || sender == own -> "another app or a page (Android does not say which)"
-        else -> "the app " + com.eumeter.keys.core.Shown.name(sender, 80)
+        sender.isNullOrBlank() || sender == own -> "a link from another app or a page (Android does not say which)"
+        else -> "a link from the app " + com.eumeter.keys.core.Shown.name(sender, 80)
     }
+
+    /** The scanner app that answered, as the screens say it: its name (cleaned) and its id; where several apps could answer, only that it was one of them. */
+    fun scanner(app: Pair<String?, String>?): String =
+        if (app == null) "a scanner app on this phone (Android does not say which one answered)"
+        else "the scanner app \"" + com.eumeter.keys.core.Shown.name(app.first).ifBlank { "(no name)" } + "\" (" + com.eumeter.keys.core.Shown.name(app.second, 80) + ")"
 }

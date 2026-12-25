@@ -54,7 +54,10 @@ Then, without the person doing anything:
    set, and the vault opens. The one-time keys are thrown away on both sides.
 
 One try per hand-over: a wrong figure ends it and a new one must be started on the computer. It ends by itself after
-two minutes. So someone in the middle has one chance in a million, and only at a moment you chose to start one.
+two minutes. The device that has the vault answers at most three asks in one hand-over (the new device starting
+again twice) and a further ask ends it. So someone in the middle has at worst three chances in a million, and only
+at a moment you chose to start one. (Until 2026-12-25 it answered every ask, which made that about 3 in 10 000
+while this page said one in a million: docs/EUSAFE.md §14.47.)
 
 **How the messages travel.** They are tiny and need no secrecy of their own (everything secret is sealed), so they
 can go either way eusync already has: over the Bluetooth link between your devices when it is set up (seconds), or

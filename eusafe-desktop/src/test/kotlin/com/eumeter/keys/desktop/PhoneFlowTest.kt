@@ -518,6 +518,63 @@ class PhoneFlowTest {
         assertEquals(0, m.record!!.fails)
     }
 
+    /**
+     * Two screens of eusafe in sight at once (the app and a fill prompt, side by side) are two models on one
+     * record. They share one count of wrong tries, the one on disk: the second has no tries of its own, its wrong
+     * try is written as what is on disk + 1, and neither writes back what it happened to hold (2026-12-25, the
+     * fifth read's finding 4; docs/EUSAFE.md §14.47).
+     */
+    @Test fun twoScreensInSightShareOneCountOfWrongTries() {
+        val free = com.eumeter.keys.core.Tries.FREE
+        val p = phone("two").apply { hasFinger = false }
+        val (a, _) = setUp(p, accept = false)
+        lock(a)
+        // the second screen came into sight before the first one's wrong tries: what it holds says nought
+        val b = modelOn(p, offersQuick = false)
+        waitFor("locked") { b.screen == LockModel.Screen.Locked && b.record != null }
+        repeat(free) { i ->
+            a.notice = null
+            a.unlockTyped("00000$i".toCharArray())
+            waitFor("refused $i") { a.record!!.fails == i + 1 && a.notice != null }
+        }
+        assertTrue(a.waitLeft() > 0)
+        assertEquals("the second screen was not told", 0, b.record!!.fails)
+
+        // even the right PIN waits there: the count is the disk's, read inside the try
+        b.notice = null
+        b.unlockTyped(pin.toCharArray())
+        waitFor("made to wait") { b.notice != null }
+        assertTrue(b.notice!!, b.notice!!.contains("Too many"))
+        assertEquals(LockModel.Screen.Locked, b.screen)
+        assertEquals("a refused try is not a wrong one, and nothing was written over", free, p.loadDevice()!!.fails)
+        assertTrue("its wait is the other screen's", b.waitLeft() in 1..a.waitLeft())
+
+        // a setting changed on the first screen while the second holds the old one
+        a.setLockMinutes(15)
+        waitFor("kept") { p.loadDevice()!!.lockMinutes == 15 }
+
+        // after the wait a wrong try on the second screen is the sixth, not the first
+        now.addAndGet(com.eumeter.keys.core.Tries.waitMs(free) + 1)
+        b.notice = null
+        b.unlockTyped("999999".toCharArray())
+        waitFor("refused on the second") { b.notice != null }
+        assertEquals(free + 1, p.loadDevice()!!.fails)
+        assertEquals("what the second screen held is not written back", 15, p.loadDevice()!!.lockMinutes)
+        // and the first screen, which still holds five, waits for the sixth's longer time
+        a.notice = null
+        a.unlockTyped(pin.toCharArray())
+        waitFor("the first waits too") { a.notice != null }
+        assertTrue(a.notice!!, a.notice!!.contains("Too many"))
+        assertEquals(free + 1, p.loadDevice()!!.fails)
+
+        // the right PIN, after the wait, clears the count whichever screen takes it
+        now.addAndGet(com.eumeter.keys.core.Tries.waitMs(free + 1) + 1)
+        b.notice = null
+        b.unlockTyped(pin.toCharArray())
+        waitFor("open") { b.screen == LockModel.Screen.Open }
+        assertEquals(0, p.loadDevice()!!.fails)
+    }
+
     /** An authenticator app's export: its codes are added as logins once, and a second scan adds nothing. */
     @Test fun anAuthenticatorExportIsAddedOnce() {
         val p = phone("batch")

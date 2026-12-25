@@ -55,8 +55,8 @@ class FillService : AutofillService() {
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onFailure(null)
         val form = FormParser.parse(structure) { Browsers.isBrowser(this, it) }
-        val password = form.passwords.firstNotNullOfOrNull { FormParser.valueOf(structure, it) }.orEmpty()
-        val user = form.usernames.firstNotNullOfOrNull { FormParser.valueOf(structure, it) }.orEmpty()
+        val password = form.passwords.firstNotNullOfOrNull { FormParser.secretOf(structure, it) }.orEmpty()
+        val user = form.usernames.firstNotNullOfOrNull { FormParser.wordsOf(structure, it) }.orEmpty()
         // a card or an address the person typed (only where the screen has no password box): the card first, as the desktop's bar
         val typed = if (password.isEmpty() && form.hasForms) {
             val card = FormParser.valuesOf(structure, form.card)

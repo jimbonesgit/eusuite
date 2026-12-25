@@ -30,7 +30,13 @@ import javax.crypto.spec.SecretKeySpec
  * WHY IT HOLDS. Someone in the middle must talk to each side with keys of their own, so each side works out
  * different figures. To make them equal they would have to choose their key after seeing the other side's number;
  * the new device's commitment (sent before the answer exists) and the answer's number (made after the commitment
- * arrived) leave them one blind try in a million, at a moment the person chose.
+ * arrived) leave them one blind try in a million FOR EACH ASK THAT IS ANSWERED, at a moment the person chose.
+ * So the device that has the vault answers at most [MAX_ASKS] asks in one hand-over the person started, and a
+ * further ask ends it: at worst [MAX_ASKS] in a million for that hand-over. (Until 2026-12-25 it answered every
+ * newer ask, one every two seconds for ten minutes: someone in the middle who had seen the new device's figures
+ * could ask again and again, reveal only for the ask whose figures were the same, and so had about three hundred
+ * tries, 3 in 10 000, where this header said one in a million. Nothing here can count the asks, an ask binding
+ * nothing to a session: whoever answers must, as [com.eumeter.keys.ui.LockModel.giveToOtherDevice] does.)
  *
  * WHY THE FIGURES ARE TYPED INTO THE DEVICE THAT HAS THE VAULT (the proposal said the other way round). That
  * device is the one that gives the secret away, so it is the one that must be sure. Typed into the new device,
@@ -48,6 +54,11 @@ object Handover {
     const val FIGURES_MS = 2 * 60_000L
     /** An ask older than this by the reader's clock was left behind by something that ended; it is not answered. */
     const val STALE_MS = 15 * 60_000L
+    /**
+     * How many asks one hand-over answers: the first, and the person starting again on the new device twice. Each
+     * answer is one blind try in a million for someone in the middle; the ask after these ends the hand-over.
+     */
+    const val MAX_ASKS = 3
     /** No message is longer; a longer file is not read. */
     const val MAX_FILE = 4096
 
