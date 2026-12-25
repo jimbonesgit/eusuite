@@ -6,8 +6,10 @@ https://codeberg.org/Helium314/aosp-dictionaries (folder dictionaries; dated 202
 the words that follow one another, which the keyboard uses to offer the next word).
 
 That source marks it "experimental" (its word list is not checked by hand) and states its licence as:
-source lists under CC BY 4.0. The dictionary is made from word lists put together by the makers of that
-source, who name the lists and their authors there. Credit for the words goes to them.
+source lists under CC BY 4.0. Its page for this file says the words come from the word lists of Wortschatz Leipzig,
+the Leipzig Corpora Collection of Leipzig University: https://wortschatz.uni-leipzig.de/en/download/
+HeliBoard's makers turned those lists into this dictionary with scripts of their own (wordlist.py,
+wordlist_combined.py, in the same source). Credit for the words goes to the Leipzig Corpora Collection.
 
 Creative Commons Attribution 4.0 International: https://creativecommons.org/licenses/by/4.0/
 (the whole licence: https://creativecommons.org/licenses/by/4.0/legalcode). It is offered without warranties of

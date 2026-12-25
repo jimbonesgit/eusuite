@@ -2418,6 +2418,9 @@ version number changes, so an update brings the new one by itself.
 (word lists under CC BY 4.0)": what the file is and where from, that its source calls it experimental and
 states the lists' licence as CC BY 4.0, the licence's address, no warranty, no endorsement. The names of the
 lists and their authors are on that source's pages, which were not read here; the notice points there.
+**Read since** (once, on Jim's word, 2026-12-25): the words come from Wortschatz Leipzig, the Leipzig Corpora
+Collection of Leipzig University (https://wortschatz.uni-leipzig.de/en/download/), made into a dictionary by
+HeliBoard's own scripts. The notice now credits it by name.
 
 **In place of the old one, not beside it.** Two French dictionaries with a choice would add 1.3 MB and a
 setting for a list that corrected less and offered no next word. A person who wants another French dictionary
