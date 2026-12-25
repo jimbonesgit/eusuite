@@ -30,7 +30,9 @@ for i in $(seq 1 100); do
   if curl -s --max-time 2 --cacert "$TMP/cert/eureferences-local-ca.crt" -o "$TMP/pane.html" "https://localhost:$SPORT/taskpane.html" 2>/dev/null; then ok=1; break; fi
   sleep 0.3
 done
-if [ $ok = 1 ] && grep -q 'id="eu-pane"' "$TMP/pane.html" && curl -s --cacert "$TMP/cert/eureferences-local-ca.crt" "https://localhost:$SPORT/manifest.xml" | grep -q "https://localhost:$SPORT/taskpane.html"; then
+# (the manifest goes to a file first: a grep that has found its line leaves, and under pipefail the curl it cut off would fail the check)
+[ $ok = 1 ] && curl -s --max-time 10 --cacert "$TMP/cert/eureferences-local-ca.crt" -o "$TMP/manifest.xml" "https://localhost:$SPORT/manifest.xml"
+if [ $ok = 1 ] && grep -q 'id="eu-pane"' "$TMP/pane.html" && grep -q "https://localhost:$SPORT/taskpane.html" "$TMP/manifest.xml"; then
   echo "serve-local: the pane and its manifest served over https, trusted through its own authority"
 else echo "FAIL serve-local"; cat "$TMP/serve.log"; bad=1; fi
 kill $SPID 2>/dev/null; wait $SPID 2>/dev/null

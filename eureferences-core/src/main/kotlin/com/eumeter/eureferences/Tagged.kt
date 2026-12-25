@@ -19,7 +19,14 @@ object EndNote {
         "film or broadcast" to "motion_picture", "audiovisual material" to "motion_picture", "map" to "map", "encyclopedia" to "entry-encyclopedia", "dictionary" to "entry-dictionary", "personal communication" to "personal_communication",
         "statute" to "legislation", "case" to "legal_case", "bill" to "bill", "hearing" to "hearing", "standard" to "standard", "preprint" to "article", "artwork" to "graphic", "figure" to "figure", "pamphlet" to "pamphlet", "classical work" to "classic", "serial" to "periodical", "music" to "song")
     private val HELD = setOf("article-journal", "article-magazine", "article-newspaper", "chapter", "paper-conference", "entry-encyclopedia", "entry-dictionary", "webpage", "post-weblog")
-    private val line = Regex("""^%(\S)\s?(.*)$""")
+    // (a line of an abstract may begin with a per cent sign: a tag is one sign and then a blank, or nothing)
+    private val line = Regex("""^%(\S)(?:\s(.*))?$""")
+    /** Fields that are the person's own, or a number to find a work by, and that nothing here has a place for: each a line of the note, under its name. */
+    private val EXTRA = mapOf('F' to "Label", 'M' to "Accession number", '1' to "Custom 1", '2' to "Custom 2", '3' to "Custom 3", '4' to "Custom 4", '#' to "Custom 5", '$' to "Custom 6", '<' to "Research notes", 'O' to "Alternate magazine")
+    private val LEFT = mapOf('+' to "the author's address", '~' to "the database's name", 'W' to "the database's provider", '=' to "the date it was changed", '^' to "the caption", '(' to "the original publication", ')' to "the reprint edition")
+    private val XML_LEFT = mapOf("auth-address" to "the author's address", "remote-database-name" to "the database's name", "remote-database-provider" to "the database's provider", "caption" to "the caption", "orig-pub" to "the original publication", "reprint-edition" to "the reprint edition", "reviewed-item" to "the reviewed item", "modified-date" to "the date it was changed", "section" to "the section")
+    /** What stood in the file and was left there, by name, with how many works had it. */
+    private fun leftOut(n: Map<String, Int>): List<String> = if (n.isEmpty()) emptyList() else listOf("Not brought in: " + n.entries.joinToString(", ") { (k, v) -> "$k ($v ${if (v == 1) "work" else "works"})" } + ".")
 
     /** Whether [text] sets out to be EndNote's tagged export: a line that begins a work. */
     fun looksTagged(text: String): Boolean = Regex("""(?m)^%0 \S""").containsMatchIn(text)
@@ -31,7 +38,11 @@ object EndNote {
     internal fun person(n: String): Map<String, Any?> {
         val s = n.trim()
         if (s.endsWith(",")) return mapOf("literal" to s.trimEnd(',').trim())
-        if (',' in s) { val p = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }; return if (p.size < 2) mapOf("literal" to s.trim(',', ' ')) else linkedMapOf<String, Any?>("family" to p[0], "given" to p[1]).also { if (p.size > 2) it["suffix"] = p[2] } }
+        if (',' in s) { val p = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }; if (p.size < 2) return mapOf("literal" to s.trim(',', ' '))
+            // "King, Martin L., Jr." and "King, Jr., Martin L."; "Okafor, Jim 3rd"
+            if (p.size > 2) return if (Names.isLineage(p[1])) Names.csl(p[0], p[2], p[1]) else Names.csl(p[0], p[1], p[2])
+            val (given, after) = Names.lineage(p[1]); return Names.csl(p[0], given, after) }
+        val (bare, after) = Names.lineage(s); if (after.isNotEmpty() && ' ' in bare) { val y = Names.natural(bare); return Names.csl(y.family, y.given, after) }
         val x = Names.natural(s); return if (x.literal || x.given.isBlank()) mapOf("literal" to s) else mapOf("family" to x.family, "given" to x.given)
     }
     /** A date as CSL keeps it; where only its year can be read ("2019 Mar-Apr"), the year. */
@@ -61,6 +72,8 @@ object EndNote {
         put("volume", s.one("volume")); put(if (type in HELD) "issue" else "number", s.one("issue")); put(if (type == "book" || type == "thesis") "number-of-pages" else "page", s.one("pages"))
         put("publisher", s.one("publisher")); put("publisher-place", s.one("place")); put("edition", s.one("edition")); put("DOI", bareDoi(s.one("doi"))); put("URL", s.one("url")); put("abstract", s.all("abstract").joinToString("\n"))
         put("language", s.one("language")); put("genre", s.one("genre")); put("call-number", s.one("call")); put("number-of-volumes", s.one("volumes")); put("PMID", s.one("pmid")); put("PMCID", s.one("pmcid")); put("accessed", s.one("accessed"))
+        // what CSL has no field for and a person may have written: lines of the note ("Extra", as Zotero calls it), never dropped unsaid
+        (s.all("extra") + s.all("url").drop(1).map { "URL: $it" }).let { l -> if (l.isNotEmpty()) o["note"] = l.joinToString("\n") }
         for (n in s.all("number")) number(n).let { (k, v) -> put(k, v) }
         if ("accessed" in o) (o["accessed"] as? String)?.let { a -> o["accessed"] = date(a) ?: a }
         if ("title" !in o && "author" !in o && "editor" !in o) return null
@@ -76,28 +89,35 @@ object EndNote {
     /** EndNote's tagged export. */
     fun tagged(text: String): Gathered {
         val out = ArrayList<Gathered.One>(); val left = ArrayList<String>(); var unread = 0
-        var s = Said(); var type = ""; var began = 0; var last: Pair<String, Int>? = null
+        var s = Said(); var type = ""; var began = 0; var last: Pair<String, Int>? = null; var gap = false; val not = LinkedHashMap<String, Int>()
         fun end() { if (!s.empty || type.isNotEmpty()) { val w = work(s, type(type), "enw"); if (w != null) out += w else { unread++; left += "The entry that begins at line $began has neither a title (%T) nor a name (%A): it was left out." } }; s = Said(); type = ""; last = null }
         for ((n, raw) in text.lines().withIndex()) {
-            val l = raw.trimEnd().removePrefix("\uFEFF"); val m = line.find(l)
-            if (m == null) { /* a line that goes on (an abstract in several lines) */ if (l.isNotBlank()) last?.let { (k, i) -> s.f[k]?.let { v -> v[i] = v[i] + (if (k == "tag") "\n" else " ") + l.trim() } }; continue }
+            val l = raw.trimEnd().removePrefix("\uFEFF"); if (l.isBlank()) { gap = true; continue }
+            val m = line.find(l)
+            if (m == null) { /* a line that goes on (an abstract in several lines), of whatever field came last: of none, where that is not read */ last?.let { (k, i) -> s.f[k]?.let { v -> v[i] = v[i] + (if (k == "tag") "\n" else " ") + l.trim() } }; continue }
             val tag = m.groupValues[1][0]; val v = m.groupValues[2].trim()
-            if (tag == '0') { end(); type = v.ifEmpty { "Generic" }; began = n + 1; continue }
-            if (s.empty && type.isEmpty()) began = n + 1
-            val k = ENW[tag] ?: continue
-            s.add(k, v); last = s.f[k]?.let { k to it.lastIndex }
+            if (tag == '0') { end(); type = v.ifEmpty { "Generic" }; began = n + 1; gap = false; continue }
+            // a work whose %0 line is missing: after an empty line another begins with its names or its title, where this one has both or its title
+            if (gap && (tag == 'A' || tag == 'T') && s.one("title").isNotEmpty()) end()
+            gap = false; if (s.empty && type.isEmpty()) began = n + 1
+            val k = ENW[tag] ?: if (tag in EXTRA) "extra" else null
+            if (k == null) { last = null; if (v.isNotEmpty()) (LEFT[tag] ?: "%$tag").let { not[it] = (not[it] ?: 0) + 1 }; continue }
+            if (v.isEmpty()) { last = null; continue }
+            s.add(k, if (k == "extra") EXTRA.getValue(tag) + ": " + v else v); last = s.f[k]?.let { k to it.lastIndex }
         }
         end()
-        return Gathered(out, left = left, unread = unread)
+        return Gathered(out, left = left + leftOut(not), unread = unread)
     }
 
     /** EndNote's XML export. Throws [XmlTree.Bad] when it is not XML, and [Json.Bad] when it is XML of another kind. */
     fun xml(text: String): Gathered {
         val root = XmlTree.parse(text)
-        fun deep(n: XmlTree.Node?): String { if (n == null) return ""; val sb = StringBuilder(n.text); for (c in n.children) sb.append(deep(c)); return sb.toString().replace(Regex("\\s+"), " ").trim() }
+        // (a title in several styles stands in several pieces, each with the blanks between it and the next)
+        fun pieces(n: XmlTree.Node, sb: StringBuilder) { val t = n.text; if (n.children.isEmpty() || t.isNotBlank()) sb.append(t); for (c in n.children) pieces(c, sb) }
+        fun deep(n: XmlTree.Node?): String { if (n == null) return ""; val sb = StringBuilder(); pieces(n, sb); return sb.toString().replace(Regex("\\s+"), " ").trim() }
         val records = (if (root.local == "records") root else root.children.firstOrNull { it.local == "records" })?.children?.filter { it.local == "record" }
             ?: throw Json.Bad("it is XML, but not an EndNote export (that has <records> with a <record> for each work)")
-        val out = ArrayList<Gathered.One>(); val left = ArrayList<String>(); var unread = 0
+        val out = ArrayList<Gathered.One>(); val left = ArrayList<String>(); var unread = 0; val not = LinkedHashMap<String, Int>()
         for (r in records) {
             val s = Said()
             fun c(n: XmlTree.Node?, vararg path: String): List<XmlTree.Node> { var l = listOfNotNull(n); for (p in path) l = l.flatMap { x -> x.children.filter { it.local == p } }; return l }
@@ -107,11 +127,13 @@ object EndNote {
             put("year", "dates", "year"); put("date", "dates", "pub-dates", "date"); put("volume", "volume"); put("issue", "number"); put("pages", "pages"); put("publisher", "publisher"); put("place", "pub-location"); put("edition", "edition")
             put("number", "isbn"); put("doi", "electronic-resource-num"); put("url", "urls", "related-urls", "url"); put("file", "urls", "pdf-urls", "url"); put("abstract", "abstract"); put("tag", "keywords", "keyword"); put("note", "notes")
             put("language", "language"); put("genre", "work-type"); put("call", "call-num"); put("volumes", "num-vols"); put("accessed", "access-date")
+            for ((k, what) in listOf("research-notes" to "Research notes", "label" to "Label", "accession-num" to "Accession number") + (1..7).map { "custom$it" to "Custom $it" }) for (x in c(r, k)) deep(x).let { if (it.isNotEmpty()) s.add("extra", "$what: $it") }
+            for (x in r.children) if (deep(x).isNotEmpty()) XML_LEFT[x.local]?.let { not[it] = (not[it] ?: 0) + 1 }
             val type = c(r, "ref-type").firstOrNull()?.get("name").orEmpty()
             val w = work(s, type(type), "endnote")
             if (w != null) out += w else { unread++; left += "The record that begins at line ${r.line} has neither a title nor a name: it was left out." }
         }
-        return Gathered(out, left = left, unread = unread)
+        return Gathered(out, left = left + leftOut(not), unread = unread)
     }
 }
 
@@ -130,7 +152,7 @@ object Medline {
             val s = EndNote.Said(); val kinds = all("PT").map { it.lowercase() }
             val book = v("BTI").isNotEmpty(); val type = when { book && v("TI").isNotEmpty() && v("TI") != v("BTI") -> "chapter"; book -> "book"; kinds.any { it == "preprint" } -> "article"; else -> "article-journal" }
             // the whole name where it is given ("Okafor, Jane A"), else the short one ("Okafor JA")
-            val whole = all("FAU"); for (a in whole.ifEmpty { all("AU").map { n -> n.substringBeforeLast(' ', n).let { fam -> if (fam == n) n else "$fam, ${n.substringAfterLast(' ')}" } } }) s.add("author", a)
+            val whole = all("FAU"); for (a in whole.ifEmpty { all("AU").map { whole -> val (n, after) = Names.lineage(whole); n.substringBeforeLast(' ', n).let { fam -> if (fam == n) n else "$fam, ${n.substringAfterLast(' ')}" + if (after.isEmpty()) "" else ", $after" } } }) s.add("author", a)
             for (a in all("FED").ifEmpty { all("ED") }) s.add("editor", a); for (a in all("CN")) s.add("author", "$a,")
             s.add("title", v("TI").ifEmpty { v("BTI") }.removeSuffix(".").let { if (it.startsWith("[") && it.endsWith("]")) it.substring(1, it.length - 1) else it })
             s.add("container", if (type == "chapter") v("BTI") else v("JT")); s.add("container-short", v("TA")); s.add("date", v("DP")); s.add("year", v("DP").take(4)); s.add("volume", v("VI")); s.add("issue", v("IP")); s.add("pages", v("PG"))
