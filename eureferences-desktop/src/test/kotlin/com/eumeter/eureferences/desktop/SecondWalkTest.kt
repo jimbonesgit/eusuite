@@ -234,8 +234,9 @@ class SecondWalkTest {
         assertTrue(bring("other.json", "{\"name\": \"not a library\"}"), bring("other.json", "{\"name\": \"not a library\"}").contains("reads as JSON but not as a library"))
         assertTrue(st.rows.isEmpty())
         val one = "@article{okafor2019,\n  title = {Tidal memory in estuarine sediments},\n  author = {Okafor, Jane A.},\n  journal = {Journal of Coastal Studies},\n  year = {2019}\n}\n"
-        val said = bring("thrice.bib", one + one.replace("okafor2019", "okafor2019b") + one.replace("okafor2019", "okafor2019c"))
-        assertEquals("1 work added, 2 appeared more than once in the file.", said); assertEquals(1, st.rows.size)
+        val said = bring("thrice.bib", one + one + one.replace("okafor2019", "okafor2019c"))
+        // (the very same entry is taken once; under another key it is a work of its own, and Duplicates has the two)
+        assertEquals("2 works added, 1 of them kept apart because it may be a work you have (see Duplicates), 1 appeared more than once in the file.", said); assertEquals(2, st.rows.size); assertTrue(st.doubles.single().sure)
     }
 
     @Test fun `what the second reader could not try, the folder's menu, a work deleted and back, a file unlinked and back, the reader's find and contents`() {

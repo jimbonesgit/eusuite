@@ -32,12 +32,15 @@ class Gathered(
      * added as a work, unseen).
      */
     val guessed: Boolean = false,
+    /** The kind of file it was, for [Shelf.bringIn]: what a format cannot hold is no news when our own file of it comes back. */
+    val how: Out? = null,
 ) {
     class Holder(val key: String, val name: String, val parent: String = "", val find: Find? = null)
     class One(val csl: Map<String, Any?>, val key: String = Json.text(csl["id"]), val folders: List<String> = emptyList(), val tags: List<Tag> = emptyList(), val notes: List<Note> = emptyList(), val files: List<Linked> = emptyList(), /** Keys of other works. */ val related: List<String> = emptyList(), /** What that place marked in each file ([MarkFile.key]): shown here, never changed. */ val marks: Map<String, List<Mark>> = emptyMap())
 
     /** The same with more said of what was left out, and [more] entries that could not be read. */
-    fun with(said: List<String>, more: Int = 0): Gathered = Gathered(works, folders, whole, left + said, colours, loose, looseWhole, versions, apart, covers, unread + more, guessed)
+    fun with(said: List<String>, more: Int = 0): Gathered = Gathered(works, folders, whole, left + said, colours, loose, looseWhole, versions, apart, covers, unread + more, guessed, how)
+    fun of(how: Out): Gathered = Gathered(works, folders, whole, left, colours, loose, looseWhole, versions, apart, covers, unread, guessed, how)
 
     companion object {
         fun of(items: List<Map<String, Any?>>): Gathered = Gathered(items.map { One(it) })
@@ -46,8 +49,10 @@ class Gathered(
 
 /** Zotero's notes are web pages in small; the same as plain text, with its lines and lists. */
 object NoteText {
+    private val PAGE = Regex("""<[A-Za-z/!]|&(#\d+|#[xX][0-9a-fA-F]+|[A-Za-z]+);""")
     fun plain(html: String): String {
-        if ('<' !in html && '&' !in html) return html.trim()
+        // (words with a "<" or an "&" in them are no page: their lines stay)
+        if (!PAGE.containsMatchIn(html)) return html.trim()
         var s = html.replace(Regex("""<(style|script)\b[\s\S]*?</\1>""", RegexOption.IGNORE_CASE), "").replace(Regex("""\s+"""), " ")
         s = s.replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n").replace(Regex("""<li\b[^>]*>""", RegexOption.IGNORE_CASE), "\n• ").replace(Regex("""</(p|div|h[1-6]|blockquote|ul|ol|tr|pre)>""", RegexOption.IGNORE_CASE), "\n").replace(Regex("""<hr\s*/?>""", RegexOption.IGNORE_CASE), "\n")
         s = s.replace(Regex("<[^>]*>"), "")
@@ -67,10 +72,15 @@ object NoteText {
  */
 object Carried {
     internal const val OURS = "eureferences"
+    /** What stays in the work itself: the day it was added, that the person changed it, Zotero's address for it, and what Zotero said where they changed it. */
+    private val OWN_MARKS = listOf("added", "edited", "zotero", "zotero-said")
+    /** Whether a file is one of ours with everything in it. */
+    fun ofOurs(items: List<Map<String, Any?>>): Boolean = items.any { ours(it) != null }
 
-    fun write(items: List<Map<String, Any?>>, a: Arrangement, /** The day each work was added, which Recently added and the first order stand on. */ added: (String) -> String = { "" }, marks: (String) -> Map<String, List<Mark>> = { emptyMap() }): List<Map<String, Any?>> = items.mapIndexed { i, csl ->
+    fun write(items: List<Map<String, Any?>>, a: Arrangement, /** The day each work was added, which Recently added and the first order stand on. */ added: (String) -> String = { "" }, /** What else our own file says of a work ([OWN_MARKS]). */ more: (String) -> Map<String, Any?> = { emptyMap() }, marks: (String) -> Map<String, List<Mark>> = { emptyMap() }): List<Map<String, Any?>> = items.mapIndexed { i, csl ->
         val id = Json.text(csl["id"]); val mine = LinkedHashMap<String, Any?>()
         added(id).let { if (it.isNotEmpty()) mine["added"] = it }
+        mine.putAll(more(id))
         if (i == 0 && (a.folders.isNotEmpty() || a.colours.isNotEmpty() || a.loose.isNotEmpty() || a.versions.isNotEmpty() || a.apart.isNotEmpty())) mine["library"] = a.copy(about = emptyMap(), same = emptyMap()).json() - "works"
         Arrangement.about(a.of(id)).let { mine.putAll(it) }
         // what was marked in its files, under each file's name ([MarkFile.key]), so it travels with the library
@@ -99,7 +109,7 @@ object Carried {
         val a = arrangement(items)
         // a file of another program's: CSL's own `keyword` is the one place it has for tags (Better BibTeX writes them there)
         // (the day a work was added is the one thing of ours that stays in the work itself, where [Shelf.bringIn] reads it: the earlier day stands)
-        fun day(c: Map<String, Any?>): Map<String, Any?> = Json.text(ours(c)?.get("added")).let { if (it.isEmpty()) emptyMap() else mapOf(OURS to mapOf("added" to it)) }
+        fun day(c: Map<String, Any?>): Map<String, Any?> = OWN_MARKS.mapNotNull { k -> ours(c)?.get(k)?.let { k to it } }.toMap().let { if (it.isEmpty()) emptyMap() else mapOf(OURS to it) }
         if (a.folders.isEmpty() && a.about.isEmpty() && a.loose.isEmpty() && a.versions.isEmpty() && a.apart.isEmpty() && items.none { ours(it)?.get("marks") != null }) return Gathered(items.map { c -> Gathered.One(c, tags = keywords(Json.text(c["keyword"]))) })
         return Gathered(items.map { c ->
             val id = Json.text(c["id"]); val x = a.of(id); val custom = (Json.obj(c["custom"])?.let { LiveField.strings(it) - OURS } ?: emptyMap()) + day(c)
@@ -108,4 +118,14 @@ object Carried {
         }, a.folders.map { Gathered.Holder(it.id, it.name, it.parent, it.find) }, colours = a.colours,
             loose = a.loose.map { it.copy(note = it.note.copy(from = it.note.from.ifEmpty { it.note.id })) }, versions = a.versions, apart = a.apart)
     }
+}
+
+/** The kinds of file a library is written as. */
+enum class Out(val label: String, val ending: String, val about: String) {
+    EVERYTHING("eureferences, everything", "json", "With folders, tags, notes and links to files, for eureferences on another device. Other programs read the works in it."),
+    RDF("Zotero, with folders", "rdf", "Zotero RDF: Zotero brings it in with its folders, tags and notes."),
+    CSL("CSL JSON", "json", "The works alone, with tags as keywords, for Zotero, Pandoc and others."),
+    BIBLATEX("BibLaTeX", "bib", "For LaTeX with biber, with tags as keywords."),
+    BIBTEX("BibTeX", "bib", "For older LaTeX and older programs."),
+    RIS("RIS", "ris", "For EndNote, Mendeley and databases."),
 }

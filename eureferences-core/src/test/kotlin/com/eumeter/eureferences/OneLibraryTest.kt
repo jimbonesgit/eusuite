@@ -27,6 +27,7 @@ class OneLibraryTest {
         fun did(act: (Shelf) -> Unit) { time += 1000; act(s); sync.note() }
         fun step(): LibrarySync.News? { time += 1000; return sync.step() }
         fun own(): List<File> = File(carry, "log").listFiles { f -> f.name.startsWith(sync.me + ".") }.orEmpty().sortedBy { it.name }
+        fun key(k: String) = s.all().single { it.work.key == k }.id
         fun paths(id: String) = s.arrangement.of(id).folders.map { s.arrangement.path(it).joinToString(" / ") }.toSet()
     }
     private fun carry(a: Dev, b: Dev) { for ((x, y) in listOf(a to b, b to a)) { val to = File(y.carry, "log").apply { mkdirs() }; for (f in x.own()) File(to, f.name).let { t -> if (!t.exists() || t.length() != f.length()) f.copyTo(t, overwrite = true) } } }
@@ -82,8 +83,8 @@ class OneLibraryTest {
         // the phone's own copy, with things done to it there
         p.s.bringIn(Shelf.gathered("My Library.bib", phoneBib), "2026-12-20T10:00:00Z"); assertEquals(5, p.s.size)
         val mine = p.s.newFolder("Phone reading").first
-        p.s.arrange { a -> a.each(listOf("okafor2019")) { o -> o.copy(folders = o.folders + mine.id, tags = o.tags + Tag("on the train"), notes = o.notes + Note("n-phone", "Compare with the preprint")) } }
-        p.s.keepCsl("brandt2021", p.s.item("brandt2021")!!.csl + ("edition" to "2"), "2026-12-20T11:00:00Z")
+        p.s.arrange { a -> a.each(listOf(p.key("okafor2019"))) { o -> o.copy(folders = o.folders + mine.id, tags = o.tags + Tag("on the train"), notes = o.notes + Note("n-phone", "Compare with the preprint")) } }
+        p.s.keepCsl(p.key("brandt2021"), p.s.item(p.key("brandt2021"))!!.csl + ("edition" to "2"), "2026-12-20T11:00:00Z")
         // sync switched on, on the phone
         carry(c, p); val n = p.step()!!; settle(c, p)
         // one library: Zotero's ten and the one only the phone had; not fourteen

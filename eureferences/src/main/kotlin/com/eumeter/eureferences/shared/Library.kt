@@ -168,13 +168,13 @@ internal sealed interface Ask {
 
 /**
  * "Merge into one" on what is selected, wherever it is pressed: at once where the works are known to be one work that is
- * here twice ([Store.doubles]); else asked first, with what differs between them (a walk of 2026-12-25: two unrelated
+ * certainly here twice ([Store.doubles]); else asked first, with what differs between them (a walk of 2026-12-25: two unrelated
  * works were made one on a single press, the selection gone with it).
  */
 internal fun mergeAsked(store: Store, rows: List<Row>, selection: EuSelection<String>, ask: (Ask) -> Unit) {
     if (rows.size < 2) return
     val ids = rows.map { it.id }.toSet(); val best = rows.maxBy { it.item.csl.size }
-    if (store.doubles.any { g -> g.size >= ids.size && g.map { it.id }.containsAll(ids) }) { store.merge(best.id, ids - best.id); selection.clear(); return }
+    if (store.doubles.any { g -> g.sure && g.rows.size >= ids.size && g.rows.map { it.id }.containsAll(ids) }) { store.merge(best.id, ids - best.id); selection.clear(); return }
     val titles = rows.map { it.titled }.distinct().size; val years = rows.map { it.work.year }.distinct().size; val firsts = rows.map { it.work.authors.firstOrNull()?.family.orEmpty().lowercase() }.distinct().size
     ask(Ask.Merge(best.id, ids, listOfNotNull(if (titles > 1) "$titles different titles" else null, if (years > 1) "$years different years" else null, if (firsts > 1) "$firsts different first authors" else null).joinToString(", ").ifEmpty { "nothing says they are one work that is here twice" }))
 }
@@ -946,25 +946,31 @@ private fun BinList(store: Store) {
 
 @Composable
 private fun DoublesList(store: Store, open: (Page) -> Unit) {
-    val groups = store.doubles; val state = store.listState("doubles"); var all by remember { mutableStateOf(false) }
+    val groups = store.doubles; val sure = groups.count { it.sure }; val state = store.listState("doubles"); var all by remember { mutableStateOf(false) }
     LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Quiet(if (groups.isEmpty()) "No work is here twice, as far as DOI, ISBN, title, name and year can tell." else "Merging keeps the one you choose and gives it what only the others know: fields, folders, tags, notes. The others go to the bin.", Modifier.weight(1f))
-        if (groups.size > 1) TextButton({ all = true }, enabled = store.busy == null) { EuLabel("Merge all ${groups.size}…") }
+        if (sure > 1) TextButton({ all = true }, enabled = store.busy == null) { EuLabel("Merge all $sure…") }
     }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state) {
-            items(groups, key = { it[0].id }) { g ->
+            itemsIndexed(groups, key = { _, g -> (if (g.sure) "sure " else "maybe ") + g.rows[0].id }) { i, g ->
+                if (!g.sure && (i == 0 || groups[i - 1].sure)) Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
+                    Text("May be the same work", style = MaterialTheme.typography.titleSmall)
+                    Quiet("They are alike, and something is missing or differs: a letter in the title, the year, a volume only one of them names. Only you can say.")
+                }
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(vertical = 6.dp)) {
-                    for (r in g) LayoutRow(Modifier.fillMaxWidth().clickable { open(Page.Work(r.id)) }.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    for (r in g.rows) LayoutRow(Modifier.fillMaxWidth().clickable { open(Page.Work(r.id)) }.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) { SelectionContainer { Text(r.work.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                            Quiet(listOf(names(r.work), r.work.year?.toString() ?: "no date", r.work.container, "${r.item.csl.size - 2} fields", r.item.added.take(10).replace('-', '/')).filter { it.isNotEmpty() }.dotted()) }
-                        TextButton({ store.merge(r.id, g.map { it.id }.toSet() - r.id) }, enabled = store.busy == null) { EuLabel("Keep this one") }
+                            // (what tells them apart is what is looked for here: the volume, the issue, the pages, the edition)
+                            Quiet(listOf(names(r.work), r.work.year?.toString() ?: "no date", r.work.container, if (r.work.volume.isEmpty()) "" else "vol. ${r.work.volume}", if (r.work.issue.isEmpty()) "" else "no. ${r.work.issue}", if (r.work.pages.isEmpty()) "" else "pp. ${r.work.pages}", if (r.work.edition.isEmpty()) "" else "ed. ${r.work.edition}", "${r.item.csl.size - 2} fields", r.item.added.take(10).replace('-', '/')).filter { it.isNotEmpty() }.dotted()) }
+                        TextButton({ store.merge(r.id, g.rows.map { it.id }.toSet() - r.id) }, enabled = store.busy == null) { EuLabel("Keep this one") }
                     }
+                    if (!g.sure) LayoutRow(Modifier.fillMaxWidth().padding(end = 6.dp)) { Spacer(Modifier.weight(1f)); TextButton({ store.different(g.rows.map { it.id }) }, enabled = store.busy == null) { EuLabel(if (g.rows.size == 2) "These are two works" else "These are ${g.rows.size} works") } }
                 }
             }
         }
         SideBar(state)
     }
-    if (all) EuConfirm("Merge all ${groups.size} groups?", "Merge", { all = false; store.mergeAll() }, { all = false }, text = "In each, the work with the most in it is kept and takes over what only the others know. The others go to the bin, and Undo takes all of it back.")
+    if (all) EuConfirm("Merge all $sure groups?", "Merge", { all = false; store.mergeAll() }, { all = false }, text = "These are certainly the same work. In each group, the work with the most in it is kept and takes over what only the others know. The others go to the bin, and Undo takes all of it back.")
 }
 

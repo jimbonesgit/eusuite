@@ -274,7 +274,6 @@ class Placed(val csl: Map<String, Any?>, val work: Work, val about: About) {
     }
 }
 
-/** Works that look like the same work twice (docs/EUREFERENCES.md "The library"). */
 /**
  * THE ONE RULE BY WHICH ANYTHING TYPED FINDS ANYTHING NAMED: works, folders, tags, wherever a field says "Find" or "Search".
  * What is typed is folded ([Names.fold]) and split into words ([Placed.split]; quotes make a phrase). A name has it when
@@ -300,43 +299,45 @@ object Finding {
     }
 }
 
+/**
+ * Works that stand here twice, or may (docs/EUREFERENCES.md "The library"), by the one rule there is ([Same.judge]).
+ */
 object Doubles {
-    /** Groups of two or more, each in the order given. Same DOI or ISBN; or the same title, the same first author, years no more than one apart. */
-    fun of(works: List<Placed>): List<List<Placed>> {
-        val parent = IntArray(works.size) { it }
-        fun root(i: Int): Int { var x = i; while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x] }; return x }
-        fun join(a: Int, b: Int) { val x = root(a); val y = root(b); if (x != y) parent[maxOf(x, y)] = minOf(x, y) }
-        val doi = HashMap<String, Int>(); val isbn = HashMap<String, Int>(); val title = HashMap<String, ArrayList<Int>>()
-        for ((i, p) in works.withIndex()) {
-            val w = p.work
-            if (w.doi.isNotEmpty()) doi.getOrPut(normalDoi(w.doi)) { i }.let { join(it, i) }
-            // chapters of one book share its ISBN and are not one work
-            val n = Json.text(p.csl["ISBN"]).filter { it.isDigit() || it == 'X' }
-            if (w.kind() == "book" && n.length >= 10) isbn.getOrPut(n.take(13) + "|" + w.volume) { i }.let { join(it, i) }
-            val t = Names.fold(w.title); if (t.length < 4) continue
-            val seen = title.getOrPut(t) { ArrayList() }
-            for (j in seen) { val o = works[j].work
-                if (o.doi.isNotEmpty() && w.doi.isNotEmpty() && normalDoi(o.doi) != normalDoi(w.doi)) continue
-                if (o.kind() != w.kind() || o.volume != w.volume && o.volume.isNotEmpty() && w.volume.isNotEmpty()) continue
-                if (o.year != null && w.year != null && kotlin.math.abs(o.year - w.year) > 1) continue
-                val a = o.authors.firstOrNull()?.family; val b = w.authors.firstOrNull()?.family
-                if (a != null && b != null && !Names.sameFamily(a, b)) continue
-                // a preprint and an article of one title are two versions of a work ([Preprints]), not the same work twice
-                if ((Preprints.sign(works[j].csl) == null) != (Preprints.sign(p.csl) == null)) continue
-                join(j, i); break }
-            seen += i
-        }
-        val groups = LinkedHashMap<Int, ArrayList<Placed>>()
-        for (i in works.indices) groups.getOrPut(root(i)) { ArrayList() } += works[i]
-        return groups.values.filter { it.size > 1 }
+    /** [sure]: each of them is certainly each other of them, and "Merge all" may take them. Else they are only likely, and each is the person's to settle. */
+    class Group(val works: List<Placed>, val sure: Boolean)
+
+    /** Every group of two or more, the sure ones first, each in the order given. [apart]: pairs the person said are two works ([Version.apart]), never shown again. */
+    fun groups(works: List<Placed>, apart: Set<String> = emptySet()): List<Group> {
+        val by = HashMap<String, ArrayList<Int>>(works.size * 4); val side = arrayOfNulls<Same.Side>(works.size)
+        for ((i, p) in works.withIndex()) { val s = Same.Side(p.csl, p.work); side[i] = s; for (n in s.names()) by.getOrPut(n) { ArrayList(1) } += i }
+        val said = HashMap<Long, Same.Is>()
+        fun judged(i: Int, j: Int): Same.Is { val a = minOf(i, j); val b = maxOf(i, j); return said.getOrPut(a.toLong() * works.size + b) {
+            if (apart.isNotEmpty() && Version.apart(works[a].id, works[b].id) in apart) Same.Is.TWO else if (Same.entry(works[a].csl) == Same.entry(works[b].csl)) Same.Is.SAME else Same.judge(side[a]!!, side[b]!!) } }
+        val same = ArrayList<IntArray>(); val maybe = ArrayList<IntArray>(); val seen = HashSet<Long>()
+        for ((n, l) in by) { if (l.size < 2 || Same.crowded(n, l.size)) continue
+            for (x in l.indices) for (y in x + 1 until l.size) { val i = l[x]; val j = l[y]; if (!seen.add(i.toLong() * works.size + j)) continue
+                when (judged(i, j)) { Same.Is.SAME -> same += intArrayOf(i, j); Same.Is.MAYBE -> maybe += intArrayOf(i, j); Same.Is.TWO -> {} } } }
+        // a group is sure only while every one of it is the same as every other: a poor record that fits two unlike works joins neither to the other
+        val home = HashMap<Int, ArrayList<Int>>()
+        for (e in same.sortedWith(compareBy({ it[0] }, { it[1] }))) { val a = home[e[0]] ?: arrayListOf(e[0]); val b = home[e[1]] ?: arrayListOf(e[1]); if (a === b) continue
+            if (a.all { i -> b.all { j -> judged(i, j) == Same.Is.SAME } }) { a += b; for (i in a) home[i] = a } else maybe += e }
+        val parent = HashMap<Int, Int>(); fun root(i: Int): Int { var x = i; while (true) { val p = parent[x] ?: return x; x = p } }
+        for (e in maybe) { if (home[e[0]] != null && home[e[0]] === home[e[1]]) continue; val a = root(e[0]); val b = root(e[1]); if (a != b) parent[maxOf(a, b)] = minOf(a, b) }
+        val open = LinkedHashMap<Int, MutableSet<Int>>()
+        for (e in maybe) { if (home[e[0]] != null && home[e[0]] === home[e[1]]) continue; open.getOrPut(root(e[0])) { LinkedHashSet() }.also { it += e[0]; it += e[1] } }
+        return home.values.distinctBy { it[0] }.map { it.sorted() }.sortedBy { it[0] }.map { g -> Group(g.map { works[it] }, true) } + open.values.sortedBy { it.min() }.map { g -> Group(g.sorted().map { works[it] }, false) }
     }
+    /** The works of every group, sure or not. */
+    fun of(works: List<Placed>): List<List<Placed>> = groups(works).map { it.works }
 
     /** [into] with what only [others] know: a field it lacks, and everything arranged about them. */
     fun merged(into: Placed, others: List<Placed>): Pair<Map<String, Any?>, About> {
         val csl = LinkedHashMap(into.csl); var a = into.about; val gone = (others.map { it.id } + into.id).toSet()
         for (o in others) {
             for ((k, v) in o.csl) if (k != "custom" && k != "id" && k !in csl && v != null && v != "") csl[k] = v
-            a = About((a.folders + o.about.folders).distinct(), (a.tags + o.about.tags).distinctBy { it.name }, a.notes + o.about.notes.filter { n -> a.notes.none { it.text == n.text } },
+            // (each note keeps a name of its own: two that are called alike are still two)
+            val taken = a.notes.mapTo(HashSet()) { it.id }
+            a = About((a.folders + o.about.folders).distinct(), (a.tags + o.about.tags).distinctBy { it.name }, a.notes + o.about.notes.filter { n -> a.notes.none { it.text == n.text } }.map { n -> val i = generateSequence(n.id) { it + "x" }.first(taken::add); if (i == n.id) n else n.copy(id = i) },
                 (a.files + o.about.files).distinctBy { it.path }, (a.related + o.about.related).distinct())
         }
         return csl to a.copy(related = a.related.filter { it !in gone })

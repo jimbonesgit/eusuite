@@ -940,6 +940,79 @@ the same answers at each step, every press timed between 16 and 93 ms but the ve
 (199 ms, the first work drawn beside the list), "Put all 5010 back" 0.71 s, and Ctrl+G past the end says "This file
 has 1 page."
 
+### What a work is, and who said what of it (2026-12-25)
+
+Five rounds of narrow rules for "is this the same work?" each left holes beside them. This is the model they were
+replaced by. Where a rule elsewhere in these notes says otherwise, this one holds.
+
+**A false split is a nuisance, a false join is a loss.** Where it is not certain, there are two works and the person is
+asked.
+
+**An identity.** A work has an id made by chance when it comes in (`eureferences/` and sixteen letters), for good. No
+file's key, DOI or title is ever it; a file's key is kept as `citation-key`, the name the work is cited by. An item of
+Zotero's keeps Zotero's own address as its id: it is made by chance too, once, for that one item, and two devices that
+read the same Zotero agree on it without asking each other.
+
+- *A library from before* keeps the ids it has, and nothing is changed in it. An old id that is a file's key is from now
+  on only a name that happens to look like one: a file is never matched to it by that alone.
+- *Two devices that share a library already* have agreed on `w/<id>`; those ids stay.
+- *A library that begins to be shared* first gives each work that stands under a file's key (or under an old
+  `eureferences/` id made of what a file said) an identity of its own (`LibrarySync.identities`), unless the carried
+  library has that very name for a work that is certainly the same. So two smith2020 never meet in one row. Works both
+  have are found by what they are, with the rule below (`twins`).
+- *Beside an older device* the lines are the same: an id is any text to it, and its own ids are any text to us. What an
+  older version does on its own side it still does (it joins by DOI alone, and mixes two works of one key when it begins
+  to share), so every device is updated before the switch is turned on. The settings page's words did not change.
+
+**Who said what** (`brought.json`, form 2). Apart, always:
+
+- *Zotero*, by its address for the item: each field as it said it last, and the folders, tags, notes, files and related
+  works it named, with which of the folders and related works its saying PUT here.
+- *Files*, by the work here: each field as a file said it last under that key, and the folders, tags, notes and files
+  that came in one.
+
+A source can take back only what it said itself, and only while nobody changed it here. Zotero no longer naming a folder
+takes the work out of it only where Zotero had put it in. What came in a file, the person's own "everything" export
+included, is never Zotero's, and a file takes nothing back at all. What the person took off stays off, whoever says it
+again. Our own export says of each work which fields the person changed and what Zotero had said of them, so on a second
+computer Zotero's own changes still come and theirs stand.
+
+**One work, or two** (`Same.judge`, the only place it is decided: files, devices, Zotero, Duplicates, "Merge all").
+Zotero's own items are never joined with each other, whatever they share. For the rest nothing may speak against it: not
+the year, volume, issue, edition, kind, pages, a report's or a part's number, a number in the title, the first author's
+given name, the second author. Then it is one work when
+
+1. the DOI (or PubMed number) and the title are the same;
+2. for a book, an ISBN and the title are the same;
+3. title, first author and year are the same. A title many works have ("Editorial", "Introduction") needs its journal's
+   volume and issue, or its pages, as well; a book whose volume only one side names is not certain;
+4. both came under one key, with one title and the same first author or none, and one side only leaves out what the other says;
+5. nobody is named, and title and address are the same, or title, year and where it appeared;
+6. the title differs in a letter or a subtitle, and an article's DOI is the same; or key, first author, journal, volume,
+   first page and year all are.
+
+The very same entry again is the work it gave (each entry a file gave is remembered by twelve letters), and so is an entry
+that says just what our own file of that kind would say of a work here (`Taking.echoes`), whatever the format cannot hold.
+An entry that is certainly each of two works that are not one another is neither. Whatever is only likely is kept as a work of its
+own, counted and named when it is brought in, and shown in Duplicates under "May be the same", which "Merge all" does not touch and
+"These are two works" settles for good.
+
+**A file brings a work up to date** field by field (`FileWay`): what it does not say it does not take away; what it says
+more poorly ("Okafor, J." for "Okafor, Jane A.", 2019 for 2019/03/04, a cut abstract) changes nothing; what it knows
+more is added; a field changed here stays, and is said with both values, and the rest still comes. Each work brought up to
+date is named with its fields and what they were.
+
+**What earlier versions lost.**
+
+- *Works of Zotero's left out as "the same"*: the next reading brings them, each with its own tags, notes, files and
+  folders, says how many ("3 of them left out by an earlier version") and names them, and takes off the other work what had been put on
+  it in their name, where nobody had changed it.
+- *Notes and filings a reading of Zotero took away*: nothing on one computer alone kept them. Where the library was
+  carried, the lines did: Settings offers them back (`LibrarySync.lost`), because a line does not say whether a reading
+  or a person took a note off. An "everything" export that still has them brings them back when it is brought in.
+- *Works replaced by another of the same key, or mixed on two devices*: they cannot be told apart again. The file they
+  came from, brought in once more, adds the one that is missing.
+
 ### The library of our own (`Shelf`, `Arrangement`)
 
 `library.json` in one folder: CSL-JSON, each item whole as it came, our own

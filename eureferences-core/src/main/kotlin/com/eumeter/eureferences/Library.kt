@@ -97,18 +97,35 @@ class ListLibrary(
 
 /** BibTeX and BibLaTeX files, as reference managers export them. */
 object BibTex {
-    fun parse(text: String): List<Work> = entries(text).map { (type, key, f) -> work(type, key, f) }
+    fun parse(text: String): List<Work> = inherited(entries(text)).map { (type, key, f) -> work(type, key, f) }
+
+    /** An entry that points at another (`crossref`, BibLaTeX's `xdata`) has what that one says and it does not: the proceedings' year, publisher and editors; their title is the book the paper is in. */
+    private fun inherited(all: List<Triple<String, String, Map<String, String>>>): List<Triple<String, String, Map<String, String>>> {
+        if (all.none { "crossref" in it.third || "xdata" in it.third }) return all
+        val by = all.associateBy { it.second.lowercase() }
+        return all.filter { it.first != "xdata" }.map { e -> val out = LinkedHashMap(e.third)
+            for (from in listOf("xdata", "crossref")) for (k in e.third[from].orEmpty().split(',')) { val p = by[k.trim().lowercase()]?.takeIf { it !== e } ?: continue
+                for ((n, v) in p.third) { if (from == "xdata") { if (n != "crossref" && n != "xdata") if (n !in out) out[n] = v; continue }
+                    when (n) { "title" -> if (e.first in HELD) { if ("booktitle" !in out && "maintitle" !in out) out["booktitle"] = v }; "subtitle", "shorttitle", "author", "doi", "url", "abstract", "keywords", "file", "crossref", "xdata", "annotation", "annote", "note", "groups", "pages", "ids" -> {}; else -> if (n !in out && !(n == "year" && "date" in out) && !(n == "date" && "year" in out)) out[n] = v } } }
+            Triple(e.first, e.second, out) }
+    }
+    private val HELD = setOf("inproceedings", "conference", "incollection", "inbook", "inreference", "suppbook", "bookinbook")
 
     /** The same with every field a .bib entry has, its keywords as tags, its files, its annotation as a note, and JabRef's groups as folders. */
     fun gathered(text: String, beside: String = ""): Gathered {
         val groups = LinkedHashSet<String>(); val bad = ArrayList<Int>()
-        val works = entries(text, bad).map { (type, key, f) ->
+        val works = inherited(entries(text, bad)).map { (type, key, f) ->
             val w = work(type, key, f); val o = LinkedHashMap(CslJson.item(w)); if (key.isEmpty()) o.remove("id")
             fun v(l: List<String>) = l.firstNotNullOfOrNull { f[it]?.takeIf { x -> x.isNotBlank() } }?.let(::plain) ?: ""
             o["type"] = BibFields.TYPES[type] ?: if (w.type == "web") "webpage" else "document"
             if (type == "misc" && f.containsKey("eprint") && o["type"] == "document") o["type"] = "article"
             for ((ours, theirs) in BibFields.PLAIN) if (ours !in o) v(theirs).let { if (it.isNotEmpty()) o[ours] = it }
             for ((ours, theirs) in BibFields.PEOPLE) if (ours !in o) f[theirs]?.let { names(it).first }?.takeIf { it.isNotEmpty() }?.let { l -> o[ours] = l.map { p -> if (p.literal) mapOf("literal" to p.family) else if (p.given.isBlank()) mapOf("family" to p.family) else mapOf("family" to p.family, "given" to p.given) } }
+            for ((ours, theirs) in BibFields.PEOPLE) f[theirs]?.let { v -> val after = lineages(v); if (after.any { it.isNotEmpty() }) Json.list(o[ours]).mapNotNull { Json.obj(it) }.let { l -> if (l.size == after.size) o[ours] = l.mapIndexed { i, p -> if (after[i].isEmpty()) p else LiveField.strings(p) + ("suffix" to after[i]) } } }
+            // a year that is words ("in press") is kept as they stand
+            if ("issued" !in o) v(listOf("year", "date")).let { y -> if (y.isNotEmpty()) CslDate.of(y)?.let { o["issued"] = it } }
+            // BibTeX's month and day, each a field
+            v(listOf("day")).toIntOrNull()?.takeIf { it in 1..31 }?.let { d -> CslDate.parts(o["issued"]).singleOrNull()?.takeIf { it.size == 2 }?.let { p -> o["issued"] = mapOf("date-parts" to listOf(p + d)) } }
             // arXiv's own BibTeX says where a preprint was published in a field of its own: kept as a line of the note, where pairing reads it
             v(listOf("journal-ref", "journalref", "journal_ref")).let { j -> if (j.isNotEmpty()) o["note"] = listOf(Json.text(o["note"]), "Journal reference: $j").filter { it.isNotEmpty() }.joinToString("\n") }
             CslDate.of(v(listOf("date")))?.takeIf { "date-parts" in it }?.let { o["issued"] = it }
@@ -120,12 +137,21 @@ object BibTex {
             v(listOf("howpublished")).let { h -> if (h.isNotEmpty()) { if (Regex("^https?://\\S+$").matches(h)) { if ("URL" !in o) o["URL"] = h } else if ("container-title" !in o) o["container-title"] = h } }
             v(listOf("eprint")).let { if (it.isNotEmpty() && "number" !in o) { o["number"] = it; v(listOf("eprinttype", "archiveprefix")).let { a -> if (a.isNotEmpty() && "publisher" !in o) o["publisher"] = a } } }
             val tags = v(listOf("keywords", "keyword")).split(if (';' in (f["keywords"] ?: "")) ';' else ',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().map { Tag(it) }
-            val notes = v(listOf("annotation", "annote", "review")).let { if (it.isEmpty()) emptyList() else listOf(Note("", it, from = "bib/annotation")) }
+            // an abstract and a note keep their paragraphs (an empty line, as TeX has it); several notes stand apart by a line of three stars
+            (f["abstract"] ?: "").let { a -> if (Regex("\\n[ \\t]*\\r?\\n").containsMatchIn(a)) o["abstract"] = paragraphs(a).joinToString("\n\n") }
+            val notes = ArrayList<Note>().also { l -> var one = ArrayList<String>()
+                fun end() { val t = one.joinToString("\n\n"); one = ArrayList(); if (t.isNotEmpty()) l += Note("", t, from = "bib/" + Platform.sha256(t).take(6).joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }) }
+                for (p in paragraphs(listOf("annotation", "annote", "review").firstNotNullOfOrNull { f[it]?.takeIf { x -> x.isNotBlank() } } ?: "")) if (p == STARS) end() else one += p
+                end() }
             val own = v(listOf("groups")).split(',').map { it.trim() }.filter { it.isNotEmpty() }; groups += own
             Gathered.One(o, key, own.map { "path/$it" }, tags, notes, f["file"]?.let { BibFields.files(it.replace("{", "").replace("}", ""), beside) } ?: emptyList())
         }
         return Gathered(works, groups.map { Gathered.Holder("path/$it", it) }, left = unread(bad), unread = bad.size)
     }
+
+    /** What stands between two notes of one work in its annotation. */
+    internal const val STARS = "* * *"
+    private fun paragraphs(value: String): List<String> = value.split(Regex("\\n[ \\t]*\\r?\\n\\s*")).map(::plain).filter { it.isNotEmpty() }
 
     /** The entries of a .bib that could not be read, as a sentence for the person: how many, and at which lines they begin. */
     internal fun unread(bad: List<Int>): List<String> = when {
@@ -241,9 +267,24 @@ object BibTex {
     private val accents = mapOf('"' to '\u0308', '\'' to '\u0301', '`' to '\u0300', '^' to '\u0302', '~' to '\u0303', 'c' to '\u0327', 'v' to '\u030C', '=' to '\u0304', '.' to '\u0307', 'u' to '\u0306', 'H' to '\u030B', 'k' to '\u0328', 'r' to '\u030A')
     private val letters = mapOf("ss" to "ß", "o" to "ø", "O" to "Ø", "ae" to "æ", "AE" to "Æ", "oe" to "œ", "OE" to "Œ", "aa" to "å", "AA" to "Å", "l" to "ł", "L" to "Ł", "i" to "ı", "j" to "ȷ")
 
+    private val GREEK = ("alpha α beta β gamma γ delta δ epsilon ε varepsilon ε zeta ζ eta η theta θ iota ι kappa κ lambda λ mu μ nu ν xi ξ pi π rho ρ sigma σ tau τ upsilon υ phi φ varphi φ chi χ psi ψ omega ω Gamma Γ Delta Δ Theta Θ Lambda Λ Xi Ξ Pi Π Sigma Σ Phi Φ Psi Ψ Omega Ω " +
+        "times × pm ± mp ∓ cdot · circ ° degree ° leq ≤ le ≤ geq ≥ ge ≥ neq ≠ approx ≈ sim ~ infty ∞ rightarrow → to → leftarrow ← partial ∂ sum ∑ int ∫ ldots … dots … textellipsis … textendash – textemdash — textquoteleft ‘ textquoteright ’ textquotedblleft “ textquotedblright ” textdegree ° textmu µ texttimes × textperiodcentered · slash / copyright © textregistered ® texttrademark ™ S § P ¶ pounds £ euro €").split(' ').chunked(2).associate { it[0] to it[1] }
+    private val WORD = Regex("""\\([A-Za-z]+)(?:\{\}|\\ |\s|(?=[^A-Za-z]|$))""")
+    /** What is set between $ signs, Greek letters, signs with names of their own, quotes, and the old commands for a letter's style ("{\\it Homo}"). A raised or lowered figure is written as CSL has it. */
+    private fun maths(value: String): String {
+        var s = value.replace("\\$", "\uE010").replace(Regex("""\\text(sub|super)script\s*\{([^{}]*)\}""")) { m -> val t = if (m.groupValues[1] == "sub") "sub" else "sup"; "<$t>${m.groupValues[2]}</$t>" }
+        s = Regex("""\$\$?([^$]*)\$\$?""").replace(s) { m -> var x = m.groupValues[1].replace(Regex("""\\(?:mathrm|mathit|mathbf|text|rm|it)\s*\{([^{}]*)\}""")) { it.groupValues[1] }.replace(Regex("""\^\s*(?:\{\s*\\(?:circ|degree)\s*\}|\\(?:circ|degree)\b)"""), "°")
+            x = x.replace(Regex("""_\s*(?:\{([^{}]*)\}|(\\[A-Za-z]+|[^\s{}\\]))""")) { "<sub>" + it.groupValues[1] + it.groupValues[2] + "</sub>" }.replace(Regex("""\^\s*(?:\{([^{}]*)\}|(\\[A-Za-z]+|[^\s{}\\]))""")) { "<sup>" + it.groupValues[1] + it.groupValues[2] + "</sup>" }
+            signs(x) }
+        s = signs(s).replace(Regex("""\\(?:it|bf|em|sc|rm|tt|sl|sf|itshape|bfseries|scshape|upshape)\b\s*"""), "").replace(Regex("""\\text(?:tt|sf|rm|sl|up|md)\s*\{([^{}]*)\}""")) { it.groupValues[1] }
+        return s.replace("``", "“").replace("''", "”").replace("\uE010", "\\$")
+    }
+    private fun signs(s: String): String = if ('\\' !in s) s else WORD.replace(s) { m -> GREEK[m.groupValues[1]]?.let { it + if (m.value.endsWith("\\ ")) " " else "" } ?: m.value }
+
     /** LaTeX as it appears in .bib values turned into plain text: accents, special letters, braces, dashes. */
     fun plain(value: String): String {
         var s = value.replace(Regex("\\s+"), " ")
+        if ('\\' in s || '$' in s || '`' in s || "''" in s) s = maths(s)
         // {\"u}  \"{u}  \"u  \c{c}  \v s
         s = Regex("""\{?\\(["'`^~=.]|[cvuHkr](?=[\s{]))\s*\{?\\?([A-Za-zıȷ])\}?\}?""").replace(s) { m ->
             Platform.nfc(m.groupValues[2] + accents[m.groupValues[1][0]])
@@ -254,32 +295,40 @@ object BibTex {
         return s.replace("{", "").replace("}", "").replace(Regex("\\s+"), " ").trim()
     }
 
-    /** "Last, First and First von Last and {A Body}" — BibTeX's own name rules. */
-    fun names(value: String): Pair<List<Person>, Boolean> {
-        val out = ArrayList<Person>()
-        var cut = false
-        // split on " and " outside braces
-        val parts = ArrayList<String>()
-        var depth = 0; var from = 0; var i = 0
-        val v = value.replace(Regex("\\s+"), " ")
+    /** The names of [value], split on " and " outside braces. */
+    private fun split(value: String): List<String> { val parts = ArrayList<String>(); var depth = 0; var from = 0; var i = 0; val v = value.replace(Regex("\\s+"), " ")
         while (i < v.length) {
             if (v[i] == '{') depth++ else if (v[i] == '}') depth--
             else if (depth == 0 && v.startsWith(" and ", i)) { parts += v.substring(from, i); from = i + 5; i += 4 }
             i++
         }
-        parts += v.substring(from)
-        for (raw in parts.map { it.trim() }.filter { it.isNotEmpty() }) {
+        parts += v.substring(from); return parts.map { it.trim() }.filter { it.isNotEmpty() } }
+    /** BibLaTeX's names in parts: "given=Jane, family=Okafor, prefix=van". */
+    private fun parts(raw: String): Map<String, String>? = if (!Regex("""\bfamily\s*=""").containsMatchIn(raw)) null else raw.split(Regex(""",\s*(?=[a-z-]+\s*=)""")).mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to plain(it[1]) } }.toMap()
+    private fun extended(raw: String): Person? = parts(raw)?.let { m -> Person(listOf(m["prefix"].orEmpty(), m["family"].orEmpty()).filter { it.isNotEmpty() }.joinToString(" "), m["given"] ?: m["given-i"] ?: "") }
+    /** The "Jr." of each name of [value], where it has one: a [Person] has no place for it. */
+    private fun lineages(value: String): List<String> = split(value).filter { it != "others" }.map { raw -> parts(raw)?.let { return@map it["suffix"].orEmpty() }; if (raw.startsWith("{") && raw.endsWith("}") && raw.count { it == '{' } == 1) return@map ""
+        val c = plain(raw).split(',').map { it.trim() }; if (c.size >= 3) (if (Names.isLineage(c[2]) && !Names.isLineage(c[1])) c[2] else c[1]) else if (c.size == 1) Names.lineage(c[0]).let { if (' ' in it.first) it.second else "" } else "" }
+
+    /** "Last, First and First von Last and {A Body}" — BibTeX's own name rules. */
+    fun names(value: String): Pair<List<Person>, Boolean> {
+        val out = ArrayList<Person>()
+        var cut = false
+        val parts = split(value)
+        for (raw in parts) {
             if (raw == "others") { cut = true; continue }
             if (raw.startsWith("{") && raw.endsWith("}") && raw.count { it == '{' } == 1) { out += Person(plain(raw), literal = true); continue }
+            val inParts = extended(raw); if (inParts != null) { out += inParts; continue }
             val p = plain(raw)
             // a comma inside braces belongs to the name: "{Northern Rivers, Ltd}, A."
             val held = Regex("""^\{([^{}]*)\}\s*,\s*(.*)$""").find(raw)
             if (held != null) { out += Person(plain(held.groupValues[1]), plain(held.groupValues[2])); continue }
             val commas = p.split(',').map { it.trim() }
             out += when {
-                commas.size >= 3 -> Person(commas[0], commas[2])          // Last, Jr, First
+                // "King, Jr., Martin L.", as BibTeX has it, and "King, Martin L., Jr.", as people write it
+                commas.size >= 3 -> if (Names.isLineage(commas[2]) && !Names.isLineage(commas[1])) Person(commas[0], commas[1]) else Person(commas[0], commas[2])
                 commas.size == 2 -> Person(commas[0], commas[1])
-                else -> Names.natural(p)
+                else -> Names.natural(Names.lineage(p).let { if (' ' in it.first) it.first else p })
             }
         }
         return out to cut

@@ -17,9 +17,14 @@ object ThreeWay {
 
     /** What Zotero says of a work, kept with it under `custom.eureferences`. */
     val MARKS = listOf("modified", "zotero")
+    /** Under our marks: what Zotero said of each field the person changed, for a file of our own ([Carried]); "" for a field Zotero left empty. */
+    const val SAID = "zotero-said"
+    /** What Zotero said last of [mine], where the file it came in told: [mine] with the person's changes put back. Null when nothing is known. */
+    fun told(mine: Map<String, Any?>): Map<String, Any?>? { val o = Json.obj(Json.obj(Json.obj(mine["custom"])?.get(Carried.OURS))?.get(SAID)) ?: return null
+        val out = LinkedHashMap(mine - "custom"); for ((k, v) in o) if (v == null || v == "") out.remove(k.toString()) else out[k.toString()] = v; return out }
     private val NOT = setOf("id", "custom")
 
-    fun merge(base: Map<String, Any?>?, theirs: Map<String, Any?>, mine: Map<String, Any?>, edited: Boolean): Out {
+    fun merge(base: Map<String, Any?>?, theirs: Map<String, Any?>, mine: Map<String, Any?>, edited: Boolean, /** Say a difference though it is not known what Zotero said before. */ tell: Boolean = false): Out {
         val out = LinkedHashMap<String, Any?>(); val kept = ArrayList<String>()
         fun l(v: Any?) = if (v == null) "" else Json.line(v)
         // (in the order the work has here, so a work that did not change is written the same and is not taken for changed)
@@ -33,12 +38,11 @@ object ThreeWay {
             if (v != null) out[k] = v
         }
         // (where nothing is known of last time, a difference is not a change there: only what both truly changed is said)
-        return Out(out, if (base == null) emptyList() else kept)
+        return Out(out, if (base == null && !tell) emptyList() else kept)
     }
 
     /** A work as one line whatever order its fields stand in: two that say the same are the same line. */
-    fun line(v: Any?): String = Json.line(sorted(v))
-    private fun sorted(v: Any?): Any? = when (v) { is Map<*, *> -> v.entries.sortedBy { it.key.toString() }.associateTo(LinkedHashMap()) { it.key.toString() to sorted(it.value) }; is List<*> -> v.map(::sorted); else -> v }
+    fun line(v: Any?): String = Same.line(v)
 
     /** [raw] with Zotero's address for it among our marks: it is kept here under another id. */
     fun marked(raw: Map<String, Any?>, uri: String): Map<String, Any?> {
@@ -61,44 +65,112 @@ object ThreeWay {
 }
 
 /**
- * WHICH WORK HERE IS THIS ONE OF ZOTERO'S: for a library that was brought in before Zotero's folder was read, whose
- * works may stand under other ids (a citation key, an address from another account, a name made here). By Zotero's own
- * address kept with the work, by the item's key, by DOI, by ISBN, then by title with year and first name. A work that is
- * itself one of the items Zotero has now is never taken for another.
+ * A WORK THAT COMES IN A FILE AGAIN, FIELD BY FIELD (the fifth walk: a co-author's three-line .bib took the abstract, the
+ * DOI and the second author with it, and a work edited here was closed to every file for good). As [ThreeWay], but a file
+ * is not a whole library: WHAT IT DOES NOT SAY IT DOES NOT TAKE AWAY, and what it says more poorly ("Okafor, J." for
+ * "Okafor, Jane A.", 2019 for 2019/03/04, a cut abstract) changes nothing.
+ *
+ * [base] is what a file said last of the work under this key (null: none did), [echo] what this library itself would
+ * have written of the work into a file of this kind ([Shelf.echoes]): a field that comes back as we wrote it is no news,
+ * however much the format lost.
  */
-internal class ZoteroKnown(items: Collection<Shelf.Item>, private val coming: Set<String>) {
-    private val byMark = HashMap<String, Shelf.Item>(); private val byKey = HashMap<String, ArrayList<Shelf.Item>>()
-    private val byDoi = HashMap<String, ArrayList<Shelf.Item>>(); private val byIsbn = HashMap<String, ArrayList<Shelf.Item>>(); private val byTitle = HashMap<String, ArrayList<Shelf.Item>>()
+object FileWay {
+    class Out(val csl: Map<String, Any?>, /** Fields taken from the file. */ val took: List<String>, /** Fields that stand as they are here though the file says something else. */ val kept: List<String>)
+    private val NOT = setOf("id", "custom", "citation-key")
+
+    fun merge(base: Map<String, Any?>?, echo: List<Map<String, Any?>>, theirs: Map<String, Any?>, mine: Map<String, Any?>): Out {
+        val out = LinkedHashMap(mine); val took = ArrayList<String>(); val kept = ArrayList<String>()
+        fun l(v: Any?) = if (v == null) "" else Same.line(v)
+        for ((k, t) in theirs) {
+            if (k in NOT || t == null || t == "") continue
+            val m = mine[k]; val b = base?.get(k)
+            if (l(m) == l(t) || echo.any { it.containsKey(k) && l(it[k]) == l(t) }) continue
+            fun take() { out[k] = t; took += k }
+            when {
+                // never said here, or taken off here since the file said it (then it stays off, unless the file has something new to say)
+                m == null || m == "" -> if (b == null) take() else if (l(b) != l(t)) kept += k
+                base != null && b != null && l(m) == l(b) -> if (!poorer(k, t, m)) take()
+                b != null && l(t) == l(b) -> {}
+                poorer(k, t, m) -> {}
+                poorer(k, m, t) -> take()
+                m is String && t is String && (Names.fold(m) == Names.fold(t) || k == "DOI" && normalDoi(m) == normalDoi(t)) -> {}      // (capitals alone: as they are here)
+                else -> kept += k
+            }
+        }
+        if ("citation-key" !in mine) theirs["citation-key"]?.let { out["citation-key"] = it }
+        return Out(out, took, kept)
+    }
+
+    private val TAGS = Regex("</?[A-Za-z][^>]*>")
+    private fun bare(s: String) = s.filter { it.isLetterOrDigit() }
+    /** Whether [t] says the same of field [key] as [m] does, and no more: then [m] stands. */
+    fun poorer(key: String, t: Any?, m: Any?): Boolean {
+        if (key == "type") { val a = Json.text(t); val b = Json.text(m); return a == "document" || a.isEmpty() || Same.Side(mapOf("type" to a)).kind == Same.Side(mapOf("type" to b)).kind }
+        if (t is List<*> && t.any { it is Map<*, *> } || m is List<*> && m.any { it is Map<*, *> }) return names(t, m)
+        if (t is Map<*, *> || m is Map<*, *>) { val a = CslDate.parts(t); val b = CslDate.parts(m)
+            if (b.isEmpty()) return a.isEmpty() && Names.fold(CslDate.show(t)) == Names.fold(CslDate.show(m))
+            if (a.isEmpty()) return true
+            return a.size <= b.size && a.indices.all { i -> val x = a[i].dropLastWhile { it == 0 }; b[i].take(x.size) == x } }
+        val a = Json.text(t).trim(); val b = Json.text(m).trim(); if (a.isEmpty()) return true
+        if (a == b) return true
+        if ('<' in b && '<' !in a && bare(TAGS.replace(b, "")) == bare(a)) return true
+        val x = bare(a); val y = bare(b)
+        // the same letters: the one with more between them (a comma put in, paragraphs) says more
+        if (x == y) return a.count { !it.isLetterOrDigit() && !it.isWhitespace() } <= b.count { !it.isLetterOrDigit() && !it.isWhitespace() } && a.count { it == '\n' } <= b.count { it == '\n' }
+        if (key == "container-title" && x.length < y.length && Same.container(a, b)) return true
+        // cut short: the beginning of it, the same letters in the same writing
+        return x.length < y.length && y.startsWith(x)
+    }
+    private fun names(t: Any?, m: Any?): Boolean {
+        val a = CslJson.people(t); val b = CslJson.people(m); if (a.size > b.size) return false
+        val ra = Json.list(t).mapNotNull { Json.obj(it) }; val rb = Json.list(m).mapNotNull { Json.obj(it) }
+        for (i in a.indices) { val x = a[i]; val y = b[i]
+            if (Names.familyFull(x.family) != Names.familyFull(y.family) || x.family.count { it.code > 127 } > y.family.count { it.code > 127 }) return false
+            if (!Same.given(x, y) || x.given.count { it.isLetter() } > y.given.count { it.isLetter() }) return false
+            val gx = Names.fold(x.given); val gy = Names.fold(y.given); if (gx.length == gy.length && gx != gy) return false
+            if (Json.text(ra.getOrNull(i)?.get("suffix")).length > Json.text(rb.getOrNull(i)?.get("suffix")).length) return false }
+        return true
+    }
+
+    /** "“Tidal memory”: Publisher stays “Hull Press”, the file says “Quay Books”." */
+    fun words(w: Work, mine: Map<String, Any?>, theirs: Map<String, Any?>, kept: List<String>): String { val type = Json.text(mine["type"])
+        return "“${w.title.ifEmpty { "(no title)" }.take(80)}”: " + kept.joinToString("; ") { k -> "${Fields.label(type, k)} stays “${Fields.show(k, mine[k]).take(60)}” as you have it, the file says “${Fields.show(k, theirs[k]).take(60)}”" } + "." }
+}
+
+/**
+ * WHICH WORK HERE IS THIS ONE OF ZOTERO'S: by Zotero's own address for it, its id here or kept with the work; by the
+ * item's key where Zotero's account changed; else a work here that is no item of Zotero's at all (typed, or from a file)
+ * and is certainly this one ([Same.judge]). A work that is itself another item of Zotero's is never taken for it: Zotero's
+ * own items are never joined with each other, whatever they share.
+ */
+internal class ZoteroKnown(items: Collection<Shelf.Item>, private val coming: Set<String>, private val side: (Shelf.Item) -> List<Same.Side>) {
+    private val byMark = HashMap<String, Shelf.Item>(); private val byKey = HashMap<String, ArrayList<Shelf.Item>>(); private val byName = HashMap<String, ArrayList<Shelf.Item>>()
 
     init {
         for (i in items) {
             if (i.id in coming) continue
             val m = marked(i); if (m.isNotEmpty()) { byMark[m] = i; if (m in coming) continue }
-            ZoteroAddress.key(i.id)?.let { byKey.getOrPut(it) { ArrayList() } += i }
-            if (i.work.doi.isNotEmpty()) byDoi.getOrPut(normalDoi(i.work.doi)) { ArrayList() } += i
-            for (n in Isbn.all(Json.text(i.csl["ISBN"]))) byIsbn.getOrPut(n) { ArrayList() } += i
-            if (i.work.title.isNotEmpty()) byTitle.getOrPut(Names.fold(i.work.title)) { ArrayList() } += i
+            val k = ZoteroAddress.key(i.id) ?: ZoteroAddress.key(m)
+            if (k != null) { byKey.getOrPut(k) { ArrayList() } += i; continue }
+            for (s in side(i)) for (n in s.names()) byName.getOrPut(n) { ArrayList(1) }.let { if (i !in it) it += i }
         }
     }
 
-    fun marked(i: Shelf.Item): String = Json.text(Json.obj(Json.obj(i.csl["custom"])?.get(Carried.OURS))?.get("zotero"))
+    fun marked(i: Shelf.Item): String = markOf(i)
 
-    fun find(uri: String, w: Work, raw: Map<String, Any?>): Shelf.Item? {
+    fun find(uri: String, raw: Map<String, Any?>, w: Work, taken: Set<String>): Shelf.Item? {
         byMark[uri]?.let { return it }
         ZoteroAddress.key(uri)?.let { k -> byKey[k]?.singleOrNull()?.let { return it } }
-        if (w.doi.isNotEmpty()) byDoi[normalDoi(w.doi)]?.singleOrNull()?.let { return it }
-        val kind = Json.text(raw["type"])
-        fun fits(i: Shelf.Item) = i.work.year == w.year && (i.work.doi.isEmpty() || w.doi.isEmpty())
-        // an ISBN names an edition, and a chapter carries its book's: only works of the same kind and title are one
-        for (n in Isbn.all(Json.text(raw["ISBN"]))) byIsbn[n]?.filter { fits(it) && Json.text(it.csl["type"]) == kind && Names.fold(it.work.title) == Names.fold(w.title) }?.singleOrNull()?.let { return it }
-        if (w.title.isEmpty() || w.authors.isEmpty()) return null
-        return byTitle[Names.fold(w.title)]?.filter { fits(it) && Works.same(it.work, w, 0.95) }?.singleOrNull()
+        if (byName.isEmpty()) return null
+        val me = Same.Side(raw, w)
+        return me.names().flatMap { n -> byName[n].orEmpty().let { l -> if (Same.crowded(n, l.size)) emptyList() else l } }.distinct().firstOrNull { i -> i.id !in taken && side(i).any { Same.entry(it.csl) == Same.entry(raw) || Same.judge(it, me) == Same.Is.SAME } }
     }
 
     companion object {
+        fun markOf(i: Shelf.Item): String = Json.text(Json.obj(Json.obj(i.csl["custom"])?.get(Carried.OURS))?.get("zotero"))
         /** Zotero's address of [i], when it is one of Zotero's: its id, or the address kept with it. */
         fun address(i: Shelf.Item?): String? { if (i == null) return null
             if (ZoteroAddress.key(i.id) != null && i.id.startsWith("http")) return i.id
-            return Json.text(Json.obj(Json.obj(i.csl["custom"])?.get(Carried.OURS))?.get("zotero")).takeIf { it.isNotEmpty() } }
+            return markOf(i).takeIf { it.isNotEmpty() } }
     }
 }

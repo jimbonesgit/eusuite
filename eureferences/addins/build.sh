@@ -34,7 +34,7 @@ fi
 # EditorHelper.kt, StyleFolder.kt, and Marks.kt and PdfCarry.kt (what the rules name of them is kotlin/Marks.kt). A new
 # core file the rules need goes here.
 CORE="$REPO/eureferences-core/src/main/kotlin/com/eumeter/eureferences"
-RULES=(Arrangement Capitals Corrections CslDate CslEngine CslItem CslLocale CslStyle CslText EditorRules Exchange Fields Format Gathered Hand InText Json Library LiveCitations LiveStyle Lookup Matcher Model Names Preprints RefList Resolver StyleEdit Styles XmlTree ZoteroRdf)
+RULES=(Arrangement Capitals Corrections CslDate CslEngine CslItem CslLocale CslStyle CslText EditorRules Exchange Fields Format Gathered Hand InText Json Library LiveCitations LiveStyle Lookup Matcher Model Names Preprints RefList Resolver Same StyleEdit Styles XmlTree ZoteroRdf)
 SRC=()
 for f in "${RULES[@]}"; do SRC+=("$CORE/$f.kt"); done
 SRC+=("$HERE/kotlin/Platform.kt" "$HERE/kotlin/Marks.kt" "$HERE/kotlin/Api.kt")

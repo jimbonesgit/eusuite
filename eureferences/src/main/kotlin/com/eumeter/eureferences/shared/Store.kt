@@ -155,6 +155,9 @@ class Row(val item: Shelf.Item, val about: About) {
     internal val kind: String by lazy { Names.fold(com.eumeter.eureferences.Fields.kind(type).label) }
 }
 
+/** Works that look like one work: [sure], they certainly are, and "Merge all" takes them; else it is the person's to say. The one with the most in it first. */
+class Twice(val rows: List<Row>, val sure: Boolean)
+
 /** What the list shows. */
 sealed interface Place {
     /** The name it is remembered by: each place keeps its own order and columns. */
@@ -207,7 +210,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     var arrangement by mutableStateOf(Arrangement()); private set
     var bin by mutableStateOf<List<Shelf.Binned>>(emptyList()); private set
     /** Works that look like one work twice, worked out after every change. */
-    var doubles by mutableStateOf<List<List<Row>>>(emptyList()); private set
+    var doubles by mutableStateOf<List<Twice>>(emptyList()); private set
     /** Preprints kept inside their published version: the preprint's id, and the published work's. A list shows the published one. */
     var folded by mutableStateOf<Map<String, String>>(emptyMap()); private set
     /** What looks like a preprint and its published version, to be asked about; worked out after every change. */
@@ -309,6 +312,10 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     var carryDevices by mutableStateOf<List<LibrarySync.Device>>(emptyList()); private set
     /** Fields that stand one way and were another on two devices: shown until the person settles each. */
     var carryDiffers by mutableStateOf<List<LibrarySync.Differ>>(emptyList()); private set
+    /** Notes and filings of the person's that a reading of Zotero took away in an earlier version, and that the carried lines still hold; offered once. */
+    var carryLost by mutableStateOf<List<LibrarySync.Lost>>(emptyList()); private set
+    private var lostLooked = false
+    fun lostBack(yes: Boolean) { carryLost = emptyList(); act("Putting back…", if (yes) "Your notes and filings are back" else null) { s -> syncOf(s).settleLost(yes) ?: s.arrange { it } } }
     /** When this device last looked, as 2026-12-22T10:20:30Z. */
     var carryLooked by mutableStateOf(""); private set
     /** What stands in the way or stays behind, in words; empty when nothing does. */
@@ -361,6 +368,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
             val held = listOfNotNull(
                 if (y.waitingForFile) "Waiting for eusync: a file from another device is only partly here. Nothing is written until it is whole." else null,
                 if (y.tooLarge == 1) "1 note is too large to be carried (a picture inside it, most likely). It stays on this device." else if (y.tooLarge > 1) "${y.tooLarge} notes are too large to be carried (pictures inside them, most likely). They stay on this device." else null).joinToString("\n")
+            if (!lostLooked) { lostLooked = true; val lost = y.lost(); if (lost.isNotEmpty()) ui.execute { carryLost = lost } }
             ui.execute { carryDevices = d; carryDiffers = c; carryNews = news; carryLooked = at; carrySaid = ""; carryHeld = held }
         } catch (e: Throwable) { ui.execute { carrySaid = "The library could not be carried just now (${e.message ?: e.javaClass.simpleName}). Nothing was changed." } }
     } }
@@ -414,8 +422,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 // (and what the columns are ordered by, so the first press of a heading is as quick as the second)
                 now.forEach { it.placed.words; it.who; it.titled; it.where; it.kind }
                 // (the same works as before: the groups stand, each row as it is now)
-                if (!doublesDue) { val by = now.associateBy { it.id }; ui.execute { doubles = doubles.map { g -> g.mapNotNull { by[it.id] } }.filter { it.size > 1 } } }
-                else { val row = now.associateBy { it.placed }; val d = Doubles.of(now.map { it.placed }).map { g -> g.map { row.getValue(it) }.sortedByDescending { it.item.csl.size } }
+                if (!doublesDue) { val by = now.associateBy { it.id }; ui.execute { doubles = doubles.map { g -> Twice(g.rows.mapNotNull { by[it.id] }, g.sure) }.filter { it.rows.size > 1 } } }
+                else { val row = now.associateBy { it.placed }; val d = Doubles.groups(now.map { it.placed }, a.apart).map { g -> Twice(g.works.map { row.getValue(it) }.sortedByDescending { it.item.csl.size }, g.sure) }
                     // (set whatever was shown since: a later change of where works are filed gives each group its rows as they are then)
                     doublesDue = false; ui.execute { doubles = d } }
                 // a preprint and the article it became: what the works themselves state is made one at once, said, and taken back by the chip;
@@ -940,8 +948,10 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         } }
     }
 
-    /** Every group of doubles at once, each into the one with the most in it: one change, taken back whole. */
-    fun mergeAll() { val groups = doubles; act("Merging…", "${groups.size} groups merged") { s -> s.mergeAll(groups.map { g -> val best = g.maxBy { it.item.csl.size }; best.id to g.map { it.id }.filter { it != best.id } }, now()) } }
+    /** [ids] are different works, whatever they look like: the pairs are not shown as possible doubles again. */
+    fun different(ids: List<String>) = act("Keeping it…", if (ids.size == 2) "Kept as two works, and not asked again" else "Kept as ${ids.size} works, and not asked again") { s -> s.arrange { a -> a.copy(apart = a.apart + ids.flatMapIndexed { i, x -> ids.drop(i + 1).map { y -> Version.apart(x, y) } }) } }
+    /** Every group of works that are certainly one at once, each into the one with the most in it: one change, taken back whole. What is only likely is left for the person. */
+    fun mergeAll() { val groups = doubles.filter { it.sure }.map { it.rows }; act("Merging…", "${groups.size} groups merged") { s -> s.mergeAll(groups.map { g -> val best = g.maxBy { it.item.csl.size }; best.id to g.map { it.id }.filter { it != best.id } }, now()) } }
     fun row(id: String): Row? = byId[id]
     private var byId by mutableStateOf<Map<String, Row>>(emptyMap())
     /** Works with every word of [q], wherever they stand. */
@@ -1023,7 +1033,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         Place.Recent -> rows.sortedByDescending { it.item.added }.take(RECENT)
         Place.Loose -> rows.filter { it.about.folders.isEmpty() }
         Place.Notes -> emptyList()
-        Place.Doubles -> doubles.flatten()
+        Place.Doubles -> doubles.flatMap { it.rows }.distinctBy { it.id }
         Place.Bin -> emptyList()
         Place.Gone -> rows.filter { it.id in gone }
         is Place.In -> arrangement.folder(p.folder)?.let { f -> val t = Placed.test(f, arrangement, below); rows.filter { t(it.placed) } } ?: emptyList()

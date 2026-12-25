@@ -289,6 +289,7 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
                 SelectionContainer { Text(b.words(), style = MaterialTheme.typography.bodyLarge) }
                 // what changed, thing by thing: which folder, which work
                 Changed(b.details)
+                if (b.yours.isNotEmpty() && b.yours !== store.zoteroYours) { Quiet("What stands as you have it here:"); Changed(b.yours) }
                 for (l in b.left) SelectionContainer { Quiet(l) }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(back) { EuLabel("See the library") }
@@ -556,6 +557,14 @@ private fun CarryPart(store: Store) {
             if (store.carryLooked.isNotEmpty()) append("\nLooked ${day(store.carryLooked)}.")
             store.carryNews?.let { n -> append("\nLast brought, ${day(n.at)}: " + n.lines.joinToString(" ")) }
         }) }
+        val lost = store.carryLost
+        if (lost.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(top = 6.dp).background(MaterialTheme.colorScheme.surfaceVariant, com.eumeter.look.EuShapes.Card).padding(start = 12.dp, top = 8.dp, bottom = 4.dp, end = 4.dp)) {
+            val notes = lost.sumOf { it.notes.size }; val filed = lost.sumOf { it.folders.size }
+            Text(listOfNotNull(if (notes == 0) null else if (notes == 1) "1 note" else "$notes notes", if (filed == 0) null else if (filed == 1) "1 filing in a folder" else "$filed filings in folders").joinToString(" and ") + " that went missing can come back", style = MaterialTheme.typography.bodyMedium)
+            Quiet("An earlier version could take your own notes, and works out of your own folders, when it read Zotero. What your devices carried still holds these. Some of them you may have taken off yourself: look, and say. You are asked once.")
+            SelectionContainer { Column { for (x in lost.take(20)) Quiet((store.row(x.work)?.work?.title ?: "").take(90).ifEmpty { "(no title)" } + ": " + (x.notes.map { "“${it.text.take(80)}”" } + x.folders.mapNotNull { f -> store.arrangement.folder(f)?.let { "in “${it.name}”" } }).joinToString(", ")); if (lost.size > 20) Quiet("And ${lost.size - 20} more works.") } }
+            LayoutRow(verticalAlignment = Alignment.CenterVertically) { Spacer(Modifier.weight(1f)); TextButton({ store.lostBack(false) }, enabled = store.busy == null) { EuLabel("Leave them") }; TextButton({ store.lostBack(true) }, enabled = store.busy == null) { EuLabel("Bring them back") } }
+        }
         val l = store.carryDiffers
         if (l.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))

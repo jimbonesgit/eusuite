@@ -31,10 +31,20 @@ internal object BibFields {
     }
 }
 
+/** What a file of ours calls each work: the key it is cited by, else its first author and year; numbered where two would be called alike. */
+internal class EntryKeys {
+    private val used = HashSet<String>()
+    fun of(csl: Map<String, Any?>, w: Work): String { val id = Json.text(csl["id"])
+        var key = Json.text(csl["citation-key"]).ifEmpty { if ("/" in id || id.startsWith("work-")) "" else id }.filter { !it.isWhitespace() && it !in ",{}()\\\"#%~" }
+        if (key.isEmpty()) key = (w.authors.firstOrNull()?.family?.let(Names::familyFull)?.filter { it.code < 128 } ?: "").ifEmpty { "work" } + (w.year ?: "")
+        if (!used.add(key.lowercase())) { var n = 2; while (!used.add("$key-$n".lowercase())) n++; key = "$key-$n" }
+        return key }
+}
+
 object BibLatex {
     /** The works as a .bib file: BibLaTeX's fields, or with [old] BibTeX's. Tags go as keywords, files as `file`, notes as `annotation`; a folder as `groups` (JabRef's word for it). */
     fun write(items: List<Map<String, Any?>>, a: Arrangement, old: Boolean = false): String {
-        val sb = StringBuilder(); val used = HashSet<String>()
+        val sb = StringBuilder(); val keys = EntryKeys()
         for (csl in items) {
             val id = Json.text(csl["id"]); val type = Json.text(csl["type"]); val x = a.of(id); val w = CslJson.sourced(listOf(csl)).first().first
             fun t(k: String) = Fields.show(k, csl[k])
@@ -42,18 +52,17 @@ object BibLatex {
                 "article-journal", "article-magazine", "article-newspaper", "review", "review-book" -> "article"; "book", "classic" -> "book"; "chapter" -> "incollection"; "paper-conference" -> "inproceedings"; "entry-encyclopedia", "entry-dictionary", "entry" -> if (old) "incollection" else "inreference"
                 "thesis" -> if (old) (if (t("genre").contains("master", true)) "mastersthesis" else "phdthesis") else "thesis"; "report" -> if (old) "techreport" else "report"; "webpage", "post-weblog", "post" -> if (old) "misc" else "online"; "manuscript" -> "unpublished"; "pamphlet" -> "booklet"; "periodical" -> if (old) "misc" else "periodical"
                 "patent", "software", "dataset" -> if (old) "misc" else type; else -> "misc" }
-            var key = t("citation-key").ifEmpty { if ("/" in id || id.startsWith("work-")) "" else id }.filter { !it.isWhitespace() && it !in ",{}()\\\"#%~" }
-            if (key.isEmpty()) key = (w.authors.firstOrNull()?.family?.let(Names::familyFull)?.filter { it.code < 128 } ?: "").ifEmpty { "work" } + (w.year ?: "")
-            if (!used.add(key.lowercase())) { var n = 2; while (!used.add("$key-$n".lowercase())) n++; key = "$key-$n" }
+            val key = keys.of(csl, w)
             sb.append('@').append(kind).append('{').append(key)
             fun put(name: String, v: String) { if (v.isNotEmpty()) sb.append(",\n  ").append(name).append(" = {").append(v).append('}') }
-            fun name(p: Person) = if (p.literal || p.given.isBlank()) "{" + BibTex.tex(p.family) + "}" else BibTex.tex(p.family) + ", " + BibTex.tex(p.given)
+            fun name(p: Person, after: String) = if (p.literal || p.given.isBlank()) "{" + BibTex.tex(p.family) + "}" else BibTex.tex(p.family) + ", " + (if (after.isEmpty()) "" else BibTex.tex(after) + ", ") + BibTex.tex(p.given)
+            fun names(v: Any?): List<String> = Json.list(v).mapNotNull { Json.obj(it) }.flatMap { o -> CslJson.people(listOf(o)).map { name(it, Json.text(o["suffix"])) } }
             fun e(s: String) = s.replace("\\", "\\\\").replace(":", "\\:").replace(";", "\\;").replace("{", "").replace("}", "")
-            for ((ours, theirs) in BibFields.PEOPLE) CslJson.people(csl[ours]).let { l -> if (l.isNotEmpty()) put(theirs, l.joinToString(" and ", transform = ::name) + if (ours == "author" && w.etAl) " and others" else "") }
+            for ((ours, theirs) in BibFields.PEOPLE) names(csl[ours]).let { l -> if (l.isNotEmpty()) put(theirs, l.joinToString(" and ") + if (ours == "author" && w.etAl) " and others" else "") }
             put("title", BibTex.tex(t("title")))
             put(if (kind == "article") (if (old) "journal" else "journaltitle") else if (kind == "online" || kind == "misc") (if (old) "howpublished" else "maintitle") else "booktitle", BibTex.tex(t("container-title")))
             val d = CslDate.parts(csl["issued"])
-            if (old) { put("year", (w.year?.toString() ?: d.firstOrNull()?.get(0)?.toString() ?: "") + w.yearSuffix); d.firstOrNull()?.getOrNull(1)?.takeIf { it in 1..12 }?.let { put("month", it.toString()) } }
+            if (old) { put("year", (w.year?.toString() ?: d.firstOrNull()?.get(0)?.toString() ?: "") + w.yearSuffix); d.firstOrNull()?.getOrNull(1)?.takeIf { it in 1..12 }?.let { put("month", it.toString()); d.first().getOrNull(2)?.let { x -> put("day", x.toString()) } } }
             else put("date", d.take(2).joinToString("/") { p -> p.mapIndexed { i, n -> if (i == 1 && n in 13..16) (n + 8).toString() else n.toString().padStart(if (i == 0) 4 else 2, '0') }.joinToString("-") }.ifEmpty { BibTex.tex(t("issued")) })
             put("number", BibTex.tex(t("issue").ifEmpty { t("number") }.ifEmpty { t("collection-number") })); put("pages", BibTex.tex(t("page")).replace(Regex("""\s*[-–—]+\s*"""), "--"))
             for ((ours, theirs) in BibFields.PLAIN) {
@@ -66,7 +75,7 @@ object BibLatex {
             if (!old) for ((ours, theirs) in BibFields.DATES) put(theirs, t(ours).replace(" to ", "//").replace('/', '-').replace("--", "/"))
             put("keywords", x.tags.joinToString(", ") { BibTex.tex(it.name.replace(',', ' ')) })
             put("file", x.files.joinToString(";") { f -> e(f.name) + ":" + e(f.path) + ":" + if (f.path.endsWith(".pdf", true)) "application/pdf" else "" })
-            put("annotation", x.notes.joinToString("\n\n") { BibTex.tex(it.text) })
+            put("annotation", x.notes.joinToString("\n\n${BibTex.STARS}\n\n") { n -> n.text.replace(Regex("\n{2,}"), "\u0001").split('\u0001').joinToString("\n\n") { BibTex.tex(it) } })
             put("groups", x.folders.mapNotNull { a.folder(it)?.name }.joinToString(", ") { BibTex.tex(it.replace(',', ' ')) })
             sb.append("\n}\n\n")
         }
@@ -88,7 +97,8 @@ object RisFull {
             else { out += w; if (Json.text(w.csl["title"]).isBlank()) untitled += began } }; f = ArrayList() }
         for ((n, raw) in text.lines().withIndex()) {
             val s = raw.trimEnd().removePrefix("\uFEFF"); val m = line.find(s)
-            if (m == null) { if (f.isNotEmpty() && s.isNotBlank()) f.last().let { f[f.size - 1] = it.first to (it.second + "\n" + s.trim()) }; continue }
+            // (a line that goes on; one of a blank alone is an empty line inside it, as we write a paragraph)
+            if (m == null) { if (f.isNotEmpty() && raw.trimEnd('\r').isNotEmpty()) f.last().let { f[f.size - 1] = it.first to (it.second + "\n" + s.trim()) }; continue }
             // an entry that begins before the one before it was ended: that one was cut
             if (m.groupValues[1] == "TY" && f.any { it.first == "TY" }) { left += "The entry that begins at line $began has no end (ER) before the next begins: it may be cut short."; end() }
             if (f.isEmpty()) began = n + 1
@@ -108,7 +118,7 @@ object RisFull {
         fun all(vararg t: String) = t.flatMap { k -> taken += k; f.filter { it.first == k && it.second.isNotBlank() }.map { it.second } }
         fun v(vararg t: String) = all(*t).firstOrNull() ?: ""
         val type = TYPES[v("TY")] ?: "document"; val o = LinkedHashMap<String, Any?>(); val id = v("ID"); if (id.isNotEmpty()) o["id"] = id; o["type"] = type
-        fun put(k: String, s: String) { if (s.isNotBlank() && k !in o) o[k] = if (Fields.field(k).kind == Fields.Is.DATE) CslDate.of(s) else s }
+        fun put(k: String, v: String) { val s = if (k == "abstract" || '\n' !in v) v else v.replace(Regex("\\s*\\n\\s*"), " "); if (s.isNotBlank() && k !in o) o[k] = if (Fields.field(k).kind == Fields.Is.DATE) CslDate.of(s) else s }
         fun who(k: String, l: List<String>) { if (l.isNotEmpty()) o[k] = l.map { n -> n.split(',').map { it.trim() }.filter { it.isNotEmpty() }.let { p -> if (p.size < 2) mapOf("literal" to n.trim().trimEnd(',')) else linkedMapOf("family" to p[0], "given" to p[1]).also { if (p.size > 2) it["suffix"] = p[2] } } } }
         who("author", all("AU", "A1")); who(if (type == "book") "editor" else "editor", all("A2", "ED")); who("collection-editor", all("A3")); who("translator", all("A4"))
         put("title", v("TI", "T1", "CT")); if (type == "book") put("title", v("BT"))
@@ -117,7 +127,7 @@ object RisFull {
         put("issued", Regex("""^(\d{4})(?:/(\d{0,2}))?(?:/(\d{0,2}))?(?:/(.*))?$""").let { r -> listOf(v("DA"), v("PY"), v("Y1")).firstOrNull { it.isNotEmpty() }?.let { d -> r.find(d)?.let { m -> listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3]).filter { it.isNotEmpty() }.joinToString("/") } ?: d } ?: "" })
         put("accessed", v("Y2").trimEnd('/')); put("volume", v("VL")); put(if (held) "issue" else "number", v("IS")); put("number", v("M1"))
         val sp = v("SP"); val ep = v("EP"); put(if (type == "book" || type == "thesis") "number-of-pages" else "page", if (sp.isNotEmpty() && ep.isNotEmpty()) "$sp-$ep" else sp)
-        put("DOI", bareDoi(v("DO"))); all("UR").let { u -> put("URL", u.firstOrNull() ?: "") }; put("publisher", v("PB")); put("publisher-place", v("CY", "PP")); put("edition", v("ET")); put("abstract", v("AB", "N2")); put("language", v("LA")); put("call-number", v("CN")); put("archive", v("DB").ifEmpty { v("AN") }); put("genre", v("M3")); put("chapter-number", v("SE"))
+        put("DOI", bareDoi(v("DO"))); all("UR").let { u -> put("URL", u.firstOrNull() ?: "") }; put("publisher", v("PB")); put("publisher-place", v("CY", "PP")); put("edition", v("ET")); put("abstract", v("AB", "N2")); put("language", v("LA")); put("call-number", v("CN")); v("AN").let { if (it.startsWith("PMID:")) { put("PMID", it.substring(5).trim()); put("archive", v("DB")) } else put("archive", v("DB").ifEmpty { it }) }; v("C2").let { if (Regex("""^PMC\d+$""").matches(it)) put("PMCID", it) }; put("genre", v("M3")); put("chapter-number", v("SE"))
         v("SN").let { n -> put(if (n.filter { it.isDigit() || it == 'X' }.length >= 10) "ISBN" else "ISSN", n) }
         if ("title" !in o && "author" !in o) return null
         return Gathered.One(o, id, tags = all("KW").flatMap { it.split("\n") }.map { Tag(it.trim()) }.filter { it.name.isNotEmpty() }.distinct(), notes = all("N1").map { NoteText.plain(it) }.filter { it.isNotEmpty() }.map { Note("", it, from = "ris/" + it.hashCode()) },
@@ -125,18 +135,18 @@ object RisFull {
     }
 
     fun write(items: List<Map<String, Any?>>, a: Arrangement): String {
-        val sb = StringBuilder()
+        val sb = StringBuilder(); val keys = EntryKeys()
         for (csl in items) {
             val type = Json.text(csl["type"]); val x = a.of(Json.text(csl["id"])); val held = type.startsWith("article-") || type in setOf("chapter", "paper-conference", "entry-encyclopedia", "entry-dictionary", "webpage", "post-weblog", "periodical")
             fun t(k: String) = Fields.show(k, csl[k])
-            fun put(k: String, v: String) { if (v.isNotEmpty()) sb.append(k).append("  - ").append(v.replace(Regex("\\s*\\n\\s*"), " ")).append("\r\n") }
-            put("TY", TYPES.entries.firstOrNull { it.value == type }?.key ?: "GEN")
+            fun put(k: String, v: String) { if (v.isNotEmpty()) sb.append(k).append("  - ").append(if (k == "AB" || k == "N1") v.trim().split("\n").joinToString("\r\n ") { it.trim() } else v.replace(Regex("\\s*\\n\\s*"), " ")).append("\r\n") }
+            put("TY", TYPES.entries.firstOrNull { it.value == type }?.key ?: "GEN"); put("ID", keys.of(csl, CslJson.sourced(listOf(csl)).first().first))
             for ((k, tag) in listOf("author" to "AU", "editor" to "A2", "collection-editor" to "A3", "translator" to "A4")) t(k).lines().forEach { put(tag, it) }
             put("TI", t("title")); if (held) { put("T2", t("container-title")); put("T3", t("collection-title")) } else put("T2", t("collection-title").ifEmpty { t("container-title") })
             put("J2", t("container-title-short")); put("ST", t("title-short"))
             CslDate.parts(csl["issued"]).firstOrNull()?.let { p -> put("PY", p[0].toString()); put("DA", p.filterIndexed { i, n -> i != 1 || n <= 12 }.mapIndexed { i, n -> n.toString().padStart(if (i == 0) 4 else 2, '0') }.joinToString("/")) } ?: put("PY", t("issued"))
             put("VL", t("volume")); put("IS", t("issue").ifEmpty { t("number") }); t("page").split(Regex("[-–]"), 2).let { p -> put("SP", p[0].trim()); p.getOrNull(1)?.let { put("EP", it.trim()) } }; if (t("page").isEmpty()) put("SP", t("number-of-pages"))
-            put("PB", t("publisher")); put("CY", t("publisher-place")); put("ET", t("edition")); put("SN", t("ISBN").ifEmpty { t("ISSN") }); put("DO", t("DOI")); put("UR", t("URL")); put("Y2", t("accessed")); put("LA", t("language")); put("CN", t("call-number")); put("M3", t("genre")); put("AB", t("abstract"))
+            put("PB", t("publisher")); put("CY", t("publisher-place")); put("ET", t("edition")); put("SN", t("ISBN").ifEmpty { t("ISSN") }); put("DO", t("DOI")); put("UR", t("URL")); put("Y2", t("accessed")); put("LA", t("language")); put("CN", t("call-number")); put("M3", t("genre")); t("PMID").let { if (it.isNotEmpty()) put("AN", "PMID: $it") }; t("PMCID").let { if (Regex("""^PMC\d+$""").matches(it)) put("C2", it) }; put("AB", t("abstract"))
             for (g in x.tags) put("KW", g.name); for (n in x.notes) put("N1", n.text); for (f in x.files) put("L1", f.path)
             sb.append("ER  - \r\n\r\n")
         }

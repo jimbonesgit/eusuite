@@ -197,6 +197,8 @@ object ZoteroAddress {
         whole.find(id)?.let { return "http://zotero.org/${it.groupValues[1]}/items/${it.groupValues[2]}" }
         // account 0 is "whoever is asking", which says nothing to anyone else
         short.find(id)?.let { if (it.groupValues[1].any { c -> c != '0' }) return "http://zotero.org/users/${it.groupValues[1]}/items/${it.groupValues[2]}" }
+        // one of Zotero's that stands here under a name of its own (it came from a file first)
+        whole.find(Json.text(Json.obj(Json.obj(source?.get("custom"))?.get(Carried.OURS))?.get("zotero")))?.let { return "http://zotero.org/${it.groupValues[1]}/items/${it.groupValues[2]}" }
         return if (work.doi.isNotEmpty()) "https://doi.org/${work.doi}" else "http://eureferences.invalid/items/${made(work)}"
     }
 

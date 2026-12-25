@@ -252,6 +252,9 @@ You keep using Zotero as before; this is the pilot beside it. Gone over again 20
   **Bring in** › From Zotero says "As Zotero counts them, without its trash: My Library: N (… items, … files on
   their own, … notes on their own)", each group library the same way, and what "All works" is made of. The two N
   should be the same number.
+- The first reading may say "N of them left out by an earlier version": works of Zotero's that eureferences had taken for
+  another work (chapters under their book's DOI, volumes, two issues' editorials). Bring in names them. In
+  **Duplicates**, "May be the same work" is what only you can say: **Keep this one**, or **These are two works**.
 - Three collections you know well, one of them nested: the same works as in Zotero?
 - Three PDFs opened by double click; one work whose PDF Zotero has not downloaded, and what it says.
 - If Zotero's database is not as eureferences expects, it reads nothing and shows one sentence that starts "Zotero's

@@ -158,7 +158,7 @@ class WindowTest {
         val s = store(); s.fromText("""[{"id": "a", "type": "article-journal", "title": "T", "abstract": "kept", "author": [{"literal": "Water Board"}, {"family": "Abe", "given": "Bo"}], "issued": {"date-parts": [[2020, 3, 4]]}}]""")
         val F = com.eumeter.eureferences.Fields; val was = s.rows.single().item.csl
         assertEquals(was, F.keep(was, "article-journal", F.of(was).associateWith { F.show(it, was[it]) }))
-        s.keepCsl("a", F.keep(was, "article-journal", mapOf("title" to "U"))) {}
+        s.keepCsl(s.rows.single().id, F.keep(was, "article-journal", mapOf("title" to "U"))) {}
         val csl = s.rows.single().item.csl; assertEquals("kept", csl["abstract"]); assertTrue(csl["issued"].toString(), csl["issued"].toString().contains("4"))
         assertEquals("Water Board\nAbe, Bo", F.show("author", csl["author"])); assertNotNull(F.wrong(mapOf("title" to "", "author" to "")))
     }

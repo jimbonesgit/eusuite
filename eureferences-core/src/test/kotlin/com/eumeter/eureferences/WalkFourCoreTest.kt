@@ -37,23 +37,24 @@ class WalkFourCoreTest {
         val newer = b.replace("year = {2020}", "year = {2020},\n  volume = {7}")
         assertEquals("1 updated, 1 already here, unchanged.", s.bringIn(Shelf.gathered("keyB.bib", newer), now).words())
         assertEquals(4, s.size); assertEquals("7", s.all().single { it.work.title.startsWith("Grain") }.work.volume); assertEquals("", s.all().single { it.work.title.startsWith("Mud") }.work.volume)
-        // and a newer export whose title was put right is still that work (the same first name, nearly the same title)
-        assertEquals("1 updated, 1 already here, unchanged.", s.bringIn(Shelf.gathered("keyA.bib", a.replace("Mud and silt in the made-up estuary", "Mud and silts in the made-up estuary")), now).words())
-        assertEquals(4, s.size)
+        // and one whose title was put right, with nothing else to know it by, is only likely that work: it is kept apart, counted, named, and stands in Duplicates
+        val put = s.bringIn(Shelf.gathered("keyA.bib", a.replace("Mud and silt in the made-up estuary", "Mud and silts in the made-up estuary")), now)
+        assertEquals("1 work added, 1 of them kept apart because it may be a work you have (see Duplicates), 1 already here, unchanged.", put.words()); assertTrue(put.details.toString(), put.details.any { it.startsWith("May be a work you have, kept apart") && "Mud and silts" in it })
+        assertEquals(5, s.size); assertEquals(false, Doubles.groups(s.placed()).single().sure)
     }
 
     @Test fun aWorkChangedHereIsStillKnownForTheOneItsFileGave() {
         val s = shelf(); val a = bib("okafor2019", "Tidal memory in estuarine sediments", "Okafor, Jane")
         s.bringIn(Shelf.gathered("a.bib", a), now)
         val i = s.all().single(); s.keep(i.id, i.work.copy(title = "Something else entirely, typed by hand"), now)
-        assertEquals("1 kept as you changed it.", s.bringIn(Shelf.gathered("a.bib", a), now).words()); assertEquals(1, s.size)
+        assertEquals("1 already here, unchanged.", s.bringIn(Shelf.gathered("a.bib", a), now).words()); assertEquals(1, s.size); assertEquals("Something else entirely, typed by hand", s.all().single().work.title)
     }
 
     @Test fun twinsInsideOneFileAreKeptToBeLookedAtAndOnlyTheVerySameEntryIsTakenOnce() {
         val s = shelf()
         val one = bib("k", "Mud and silt in the made-up estuary"); val near = bib("k", "Mud and silt in the made-up estuary", more = ",\n  volume = {3}"); val other = bib("k", "Grain prices in a made-up market town", "Smith, Carl")
         val b = s.bringIn(Shelf.gathered("odd.bib", one + near + other + one), now)
-        assertEquals("3 works added, 2 of them kept beside other works that have the same citation keys, 1 appeared more than once in the file.", b.words()); assertEquals(3, s.size)
+        assertEquals("3 works added, 1 of them kept apart because it may be a work you have (see Duplicates), 1 of them kept beside another work that has the same citation key, 1 appeared more than once in the file.", b.words()); assertEquals(3, s.size)
         // the near twins are what Duplicates shows
         assertEquals(1, Doubles.of(s.placed()).size); assertEquals(2, Doubles.of(s.placed()).single().size)
         // the same file again adds nothing and changes nothing
@@ -61,7 +62,7 @@ class WalkFourCoreTest {
         assertEquals("3 already here, unchanged, 1 appeared more than once in the file.", again.words()); assertEquals(3, s.size); assertNull(again.change)
         // a near twin under ANOTHER key in the same file is kept too
         val t = shelf(); val c = t.bringIn(Shelf.gathered("careless.bib", bib("a", "Salt of the made-up estuary") + bib("b", "Salt of the made-up estuary", more = ",\n  pages = {1--9}")), now)
-        assertEquals("2 works added.", c.words()); assertEquals(1, Doubles.of(t.placed()).size)
+        assertEquals("2 works added, 1 of them kept apart because it may be a work you have (see Duplicates).", c.words()); assertEquals(1, Doubles.of(t.placed()).size)
     }
 
     @Test fun ourOwnExportAndZoterosAddressesAreStillTheWorkItself() {

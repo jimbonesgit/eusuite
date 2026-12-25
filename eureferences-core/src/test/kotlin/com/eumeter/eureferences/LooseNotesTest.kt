@@ -70,7 +70,7 @@ class LooseNotesTest {
         s.arrange { it.withLoose("n-1", it.looseNote("n-1")!!.let { x -> x.copy(note = x.note.copy(text = "Asked. They said yes.")) }) }
         t.bringIn(Shelf.gathered("library.json", s.export(Out.EVERYTHING)), now); assertEquals("Asked. They said yes.", t.arrangement.loose.single().note.text)
         // a few works exported are those works, and no note of no work
-        assertTrue("Asked" !in s.export("x.json", listOf("salt"), arranged = true))
+        assertTrue("Asked" !in s.export("x.json", listOf(s.all().single().id), arranged = true))
         // a plain CSL file for other programs never carries them
         assertTrue("Asked" !in s.export(Out.CSL))
     }

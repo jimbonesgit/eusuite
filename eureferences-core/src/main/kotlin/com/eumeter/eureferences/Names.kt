@@ -128,6 +128,14 @@ object Names {
     private val capsTok = Regex("\\p{Lu}{1,3}")                                   // JA as Vancouver writes initials
     private val suffixTok = Regex("jr\\.?|sr\\.?|ii|iii|iv", RegexOption.IGNORE_CASE)
 
+    private val lineage = Regex("(?:jr|sr|[2-9](?:nd|rd|th)|ii|iii|iv)\\.?", RegexOption.IGNORE_CASE)
+    /** Whether [s] is what follows a name and is no part of it: "Jr.", "3rd", "III". */
+    fun isLineage(s: String): Boolean = lineage.matches(s.trim())
+    /** "Jim 3rd" as Jim and 3rd; a name with nothing after it has "". The first word is always the name's. */
+    fun lineage(s: String): Pair<String, String> { val at = s.trim().lastIndexOf(' '); return if (at > 0 && isLineage(s.trim().substring(at + 1))) s.trim().substring(0, at).trimEnd(',', ' ') to s.trim().substring(at + 1) else s.trim() to "" }
+    /** A name as CSL keeps it. */
+    fun csl(family: String, given: String = "", suffix: String = ""): Map<String, Any?> = linkedMapOf<String, Any?>("family" to family).also { if (given.isNotBlank()) it["given"] = given; if (suffix.isNotBlank()) it["suffix"] = suffix }
+
     private fun isInitials(piece: String): Boolean {
         val toks = piece.split(' ').filter { it.isNotEmpty() }
         if (toks.isEmpty()) return false

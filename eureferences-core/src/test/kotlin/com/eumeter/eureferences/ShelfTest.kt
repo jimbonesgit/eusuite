@@ -34,7 +34,9 @@ class ShelfTest {
         assertTrue(Shelf.whyNothing("", "just some words")!!.startsWith("No reference was recognised in it"))
         val one = "@article{k1,\n  title = {Mud and silt in the made-up estuary},\n  author = {Berg, Ada},\n  year = {2019}\n}\n"
         val s = shelf(); val b = s.bringIn(Shelf.gathered("t.bib", one + one.replace("k1", "k2") + one), now)
-        assertEquals(1, b.added); assertEquals(2, b.twice); assertEquals(0, b.alreadyHere); assertEquals("1 work added, 2 appeared more than once in the file.", b.words())
+        assertEquals(2, b.added); assertEquals(1, b.twice); assertEquals(0, b.alreadyHere)
+        // the very same entry again is taken once; the same words under another key are a work of their own, for Duplicates to show
+        assertTrue(b.words(), b.words().startsWith("2 works added, 1 of them kept apart because it may be a work you have (see Duplicates), 1 appeared more than once in the file")); assertTrue(Doubles.groups(s.placed()).single().sure)
         // brought in again later, it is a work the person has
         assertEquals("1 already here, unchanged.", s.bringIn(Shelf.gathered("t.bib", one), now).words())
     }
@@ -45,7 +47,7 @@ class ShelfTest {
 
     @Test fun aBibWithABrokenEntryBringsTheRestAndSaysWhichCouldNotBeRead() {
         // five entries, the third never closes its brace: the two after it are read all the same, and the third is said with its line
-        val text = bib("a", "Mud of the made-up estuary") + bib("b", "Silt of the made-up estuary") + bib("c", "Broken of the made-up estuary", close = false) + bib("d", "Salt of the made-up estuary") + bib("e", "Tide of the made-up estuary")
+        val text = bib("a", "Mud of the made-up estuary") + bib("b", "Silt of the made-up estuary") + bib("c", "Broken of the made-up estuary", close = false) + bib("d", "Reed beds of the made-up estuary") + bib("e", "Tide of the made-up estuary")
         val g = Shelf.gathered("five.bib", text)
         assertEquals(listOf("a", "b", "d", "e"), g.works.map { it.key }); assertEquals(1, g.unread); assertEquals(listOf(11), BibTex.unreadLines(text))
         assertTrue(g.left.single(), g.left.single().startsWith("1 entry could not be read: the one that begins at line 11 is never closed"))
@@ -119,9 +121,11 @@ class ShelfTest {
         assertEquals(1, s.bringIn(listOf(zotero("AAAA1111", "Salt and water")), "later").updated)
         assertEquals("Salt and water", s.all().single().work.title); assertEquals(now, s.all().single().added)
         // the same work under another id (a file exported elsewhere)
-        assertEquals(1, s.bringIn(listOf(zotero("CCCC3333", "Salt and Water")), now).alreadyHere)
+        assertEquals(1, s.bringIn(listOf(zotero("", "Salt and Water") + ("id" to "berg2019")), now).alreadyHere)
         // two volumes of one title in different years are two works
         assertEquals(1, s.bringIn(listOf(zotero("DDDD4444", "Salt and water", 2021)), now).added)
+        // and two items of Zotero's are two works whatever they share: Duplicates shows them
+        assertEquals(1, s.bringIn(listOf(zotero("CCCC3333", "Salt and Water")), now).added); assertEquals(3, s.size)
     }
 
     @Test fun whatThePersonChangedIsTheirs() {
@@ -132,7 +136,9 @@ class ShelfTest {
         assertEquals("Salt, corrected", c.csl["title"]); assertEquals("Kept.", c.csl["abstract"])
         // only the title was touched: the day and the particle are still there
         assertEquals(i.csl["issued"], c.csl["issued"]); assertEquals(i.csl["author"], c.csl["author"])
-        assertEquals(1, s.bringIn(listOf(zotero("AAAA1111", "Salt")), now).keptYours)
+        // Zotero's file says what it said before: nothing is news. When it says something new of the same field, theirs stands and is said
+        assertEquals(1, s.bringIn(listOf(zotero("AAAA1111", "Salt")), now).same)
+        assertEquals(1, s.bringIn(listOf(zotero("AAAA1111", "Salt and tides")), now).keptYours)
         assertEquals("Salt, corrected", shelf().all().single().work.title)
     }
 

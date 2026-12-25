@@ -26,9 +26,9 @@ class PreprintsTest {
     private fun people(vararg families: String) = families.map { mapOf("family" to it, "given" to "Ada") }
     private fun date(y: Int, m: Int? = null) = mapOf("date-parts" to listOf(listOfNotNull(y.toDouble(), m?.toDouble())))
     private val six = arrayOf("Okafor", "Lindqvist", "Marchetti", "Tanaka", "Novak", "Brandt")
-    private fun pre(id: String = "pre", title: String = "Tidal memory in estuarine sediments", y: Int = 2023, m: Int? = 4, authors: Array<String> = six, more: Map<String, Any?> = emptyMap()): Map<String, Any?> =
+    private fun pre(id: String = "t://pre", title: String = "Tidal memory in estuarine sediments", y: Int = 2023, m: Int? = 4, authors: Array<String> = six, more: Map<String, Any?> = emptyMap()): Map<String, Any?> =
         mapOf<String, Any?>("id" to id, "type" to "article", "title" to title, "author" to people(*authors), "issued" to date(y, m), "publisher" to "bioRxiv", "DOI" to "10.1101/2023.04.01.535000", "genre" to "Preprint") + more
-    private fun pub(id: String = "pub", title: String = "Tidal memory in estuarine sediments", y: Int = 2024, m: Int? = 6, authors: Array<String> = six, more: Map<String, Any?> = emptyMap()): Map<String, Any?> =
+    private fun pub(id: String = "t://pub", title: String = "Tidal memory in estuarine sediments", y: Int = 2024, m: Int? = 6, authors: Array<String> = six, more: Map<String, Any?> = emptyMap()): Map<String, Any?> =
         mapOf<String, Any?>("id" to id, "type" to "article-journal", "title" to title, "author" to people(*authors), "issued" to date(y, m), "container-title" to "Journal of Coastal Methods", "volume" to "12", "page" to "45-67", "DOI" to "10.5555/jcm.2024.0345") + more
     private fun placed(vararg items: Map<String, Any?>) = items.map { Placed(it, CslJson.sourced(listOf(it)).first().first, About()) }
     private fun pairs(vararg items: Map<String, Any?>) = Preprints.pairs(placed(*items))
@@ -104,13 +104,13 @@ class PreprintsTest {
     // ── 2. pairing ───────────────────────────────────────────────────────
 
     @Test fun `what the works themselves state is sure`() {
-        fun sure(vararg items: Map<String, Any?>) = pairs(*items).single().also { assertTrue(it.words(), it.sure); assertEquals("pre", it.preprint.id); assertEquals("pub", it.published.id) }.words()
+        fun sure(vararg items: Map<String, Any?>) = pairs(*items).single().also { assertTrue(it.words(), it.sure); assertEquals("t://pre", it.preprint.id); assertEquals("t://pub", it.published.id) }.words()
         val other = pub(title = "Sediment clocks, a second look", authors = arrayOf("Novak"))   // a title that changed: no rule would find it
         assertTrue(sure(pre(more = mapOf("relation" to mapOf("is-preprint-of" to listOf(mapOf("id-type" to "doi", "id" to "10.5555/JCM.2024.0345"))))), other).contains("names the article's DOI"))
         assertTrue(sure(pre(), other + ("relation" to mapOf("has-preprint" to listOf(mapOf("id-type" to "doi", "id" to "https://doi.org/10.1101/2023.04.01.535000"))))).contains("names the preprint's DOI"))
         assertTrue(sure(pre(more = mapOf("note" to "Some words.\nPublished as: https://doi.org/10.5555/jcm.2024.0345")), other).contains("names the article's DOI"))
         assertTrue(sure(pre(), other + ("note" to "Preprint: 10.1101/2023.04.01.535000")).contains("names the preprint's DOI"))
-        val arxiv = mapOf<String, Any?>("id" to "pre", "type" to "article", "title" to "Tidal memory", "author" to people("Okafor"), "issued" to date(2021), "publisher" to "arXiv", "number" to "arXiv:2101.00001")
+        val arxiv = mapOf<String, Any?>("id" to "t://pre", "type" to "article", "title" to "Tidal memory", "author" to people("Okafor"), "issued" to date(2021), "publisher" to "arXiv", "number" to "arXiv:2101.00001")
         assertTrue(sure(arxiv, other + ("note" to "arXiv: 2101.00001v2")).contains("arXiv number"))
         assertTrue(sure(arxiv, other + ("note" to "Preprint: arXiv:2101.00001")).contains("arXiv number"))
         // arXiv's own record puts the published DOI in the preprint's DOI field
@@ -134,7 +134,7 @@ class PreprintsTest {
         val cut = placed(pre(authors = arrayOf("Okafor", "Lindqvist")), pub()).let { (a, b) -> listOf(Placed(a.csl, a.work.copy(etAl = true), About()), b) }
         assertEquals("2 of 2 authors listed", Preprints.pairs(cut).single().evidence[1])
         // related in Zotero counts, and is said
-        val rel = placed(pre(), pub()).let { (a, b) -> listOf(Placed(a.csl, a.work, About(related = listOf("pub"))), b) }
+        val rel = placed(pre(), pub()).let { (a, b) -> listOf(Placed(a.csl, a.work, About(related = listOf("t://pub"))), b) }
         assertTrue(Preprints.pairs(rel).single().words().endsWith("you have them as related"))
     }
 
@@ -156,10 +156,10 @@ class PreprintsTest {
         none("another first author", pre(), pub(authors = arrayOf("Lindqvist", "Okafor", "Marchetti", "Tanaka", "Novak", "Brandt")))
         none("hardly an author in common", pre(), pub(authors = arrayOf("Okafor", "Adeyemi", "Berg", "Castell", "Dvorak", "Eze")))
         none("no year to go by", pre(), pub() - "issued")
-        none("two preprints", pre(), pre(id = "pub", more = mapOf("DOI" to "10.1101/2023.05.01.540000")))
+        none("two preprints", pre(), pre(id = "t://pub", more = mapOf("DOI" to "10.1101/2023.05.01.540000")))
         none("a book of the same name", pre(), pub(more = mapOf("type" to "motion_picture")))
         // two articles fit one preprint equally: neither is proposed, the person links by hand
-        assertTrue(pairs(pre(), pub(), pub(id = "pub2", more = mapOf("DOI" to "10.5555/other.1"))).isEmpty())
+        assertTrue(pairs(pre(), pub(), pub(id = "t://pub2", more = mapOf("DOI" to "10.5555/other.1"))).isEmpty())
         // a title that changed is missed by rule: known, and said in the notes
         none("a changed title", pre(), pub(title = "How estuaries remember their tides"))
     }
@@ -167,83 +167,83 @@ class PreprintsTest {
     // ── 3. one work, nothing lost ────────────────────────────────────────
 
     @Test fun `a pair becomes one work, both stay whole in the file, and undo splits them exactly`() {
-        val s = shelf(); s.bringIn(listOf(pre(), pub(), pub(id = "other", title = "Salt", authors = arrayOf("Berg"), more = mapOf("DOI" to "10.5555/other.9"))), now)
+        val s = shelf(); s.bringIn(listOf(pre(), pub(), pub(id = "t://other", title = "Salt", authors = arrayOf("Berg"), more = mapOf("DOI" to "10.5555/other.9"))), now)
         val (f, _) = s.newFolder("Thesis"); val (g, _) = s.newFolder("Methods")
-        s.arrange { it.with("pre", About(folders = listOf(f.id), tags = listOf(Tag("to read"), Tag("cores")), notes = listOf(Note("n-1", "Read the methods again.")), files = listOf(Linked("/made/up/preprint.pdf"))))
-            .with("pub", About(folders = listOf(g.id), tags = listOf(Tag("cores")), files = listOf(Linked("/made/up/article.pdf")))) }
+        s.arrange { it.with("t://pre", About(folders = listOf(f.id), tags = listOf(Tag("to read"), Tag("cores")), notes = listOf(Note("n-1", "Read the methods again.")), files = listOf(Linked("/made/up/preprint.pdf"))))
+            .with("t://pub", About(folders = listOf(g.id), tags = listOf(Tag("cores")), files = listOf(Linked("/made/up/article.pdf")))) }
         val works = File(tmp.root, "library.json").readText(); val arranged = File(tmp.root, "arrangement.json").readText()
         val p = s.versionPairs().single(); assertFalse(p.sure)
         // a preprint and its article are two versions, never "the same work twice": merging them is not offered, with or without a DOI
         assertTrue(Doubles.of(s.placed()).isEmpty()); assertTrue(Doubles.of(listOf(pre(more = mapOf("DOI" to "")), pub(more = mapOf("DOI" to ""))).map { Placed(it, CslJson.sourced(listOf(it)).first().first, About()) }).isEmpty())
-        assertEquals("two copies of the preprint still are", 1, Doubles.of(listOf(pre(), pre(id = "pre2")).map { Placed(it, CslJson.sourced(listOf(it)).first().first, About()) }).size)
+        assertEquals("two copies of the preprint still are", 1, Doubles.of(listOf(pre(), pre(id = "t://pre2")).map { Placed(it, CslJson.sourced(listOf(it)).first().first, About()) }).size)
         assertTrue("a guess is never taken by itself", s.linkStated(now).second.nothing)
         val c = s.linkVersions(p.preprint.id, p.published.id, "rule", now)
         // the works' file is untouched: two ordinary items any program reads
         assertEquals(works, File(tmp.root, "library.json").readText()); assertEquals(3, CslJson.parse(works).size)
-        val v = s.publishedOf("pre")!!; assertEquals("pub", v.published.id); assertEquals("rule", v.version.how); assertEquals(listOf("pre"), s.preprintsOf("pub").map { it.preprint.id })
+        val v = s.publishedOf("t://pre")!!; assertEquals("t://pub", v.published.id); assertEquals("rule", v.version.how); assertEquals(listOf("t://pre"), s.preprintsOf("t://pub").map { it.preprint.id })
         // folders and tags are the union on the published work; notes and files stay with the version they belong to
-        assertEquals(listOf(g.id, f.id), s.arrangement.of("pub").folders); assertEquals(listOf("cores", "to read"), s.arrangement.of("pub").tags.map { it.name })
-        assertEquals(listOf("/made/up/preprint.pdf"), s.arrangement.of("pre").files.map { it.path }); assertEquals(1, s.arrangement.of("pre").notes.size); assertEquals(listOf("/made/up/article.pdf"), s.arrangement.of("pub").files.map { it.path })
+        assertEquals(listOf(g.id, f.id), s.arrangement.of("t://pub").folders); assertEquals(listOf("cores", "to read"), s.arrangement.of("t://pub").tags.map { it.name })
+        assertEquals(listOf("/made/up/preprint.pdf"), s.arrangement.of("t://pre").files.map { it.path }); assertEquals(1, s.arrangement.of("t://pre").notes.size); assertEquals(listOf("/made/up/article.pdf"), s.arrangement.of("t://pub").files.map { it.path })
         assertTrue(s.versionPairs().isEmpty())
         // read again from the files
-        val again = shelf(); assertEquals("pub", again.publishedOf("pre")!!.published.id); assertTrue("\"versions\"" in File(tmp.root, "arrangement.json").readText())
+        val again = shelf(); assertEquals("t://pub", again.publishedOf("t://pre")!!.published.id); assertTrue("\"versions\"" in File(tmp.root, "arrangement.json").readText())
         // undo: exactly as it was, byte for byte
-        s.undo(c); assertNull(s.publishedOf("pre")); assertEquals(arranged, File(tmp.root, "arrangement.json").readText()); assertEquals(works, File(tmp.root, "library.json").readText())
+        s.undo(c); assertNull(s.publishedOf("t://pre")); assertEquals(arranged, File(tmp.root, "arrangement.json").readText()); assertEquals(works, File(tmp.root, "library.json").readText())
         assertEquals(1, s.versionPairs().size)
     }
 
     @Test fun `split, not the same, cite the preprint, and a link by hand`() {
-        val s = shelf(); s.bringIn(listOf(pre(), pub(), pub(id = "changed", title = "How estuaries remember their tides", more = mapOf("DOI" to "10.5555/jcm.2024.0999"))), now)
-        s.arrange { it.with("pre", About(tags = listOf(Tag("to read")))) }
-        s.linkVersions("pre", "pub", "rule", now); s.arrange { it.with("pub", it.of("pub").copy(tags = it.of("pub").tags + Tag("mine"))) }
-        assertNotNull(s.library().published(s.item("pre")!!.work)); assertTrue(s.library().published(s.item("pre")!!.work)!!.why, s.library().published(s.item("pre")!!.work)!!.why == "cited as a bioRxiv preprint (2023); published in Journal of Coastal Methods (2024)")
+        val s = shelf(); s.bringIn(listOf(pre(), pub(), pub(id = "t://changed", title = "How estuaries remember their tides", more = mapOf("DOI" to "10.5555/jcm.2024.0999"))), now)
+        s.arrange { it.with("t://pre", About(tags = listOf(Tag("to read")))) }
+        s.linkVersions("t://pre", "t://pub", "rule", now); s.arrange { it.with("t://pub", it.of("t://pub").copy(tags = it.of("t://pub").tags + Tag("mine"))) }
+        assertNotNull(s.library().published(s.item("t://pre")!!.work)); assertTrue(s.library().published(s.item("t://pre")!!.work)!!.why, s.library().published(s.item("t://pre")!!.work)!!.why == "cited as a bioRxiv preprint (2023); published in Journal of Coastal Methods (2024)")
         // this one work is cited as its preprint on purpose
-        s.citePreprint("pre", true); assertNull(s.library().published(s.item("pre")!!.work)); assertTrue(shelf().publishedOf("pre")!!.version.citePreprint)
-        s.citePreprint("pre", false); assertNotNull(s.library().published(s.item("pre")!!.work))
+        s.citePreprint("t://pre", true); assertNull(s.library().published(s.item("t://pre")!!.work)); assertTrue(shelf().publishedOf("t://pre")!!.version.citePreprint)
+        s.citePreprint("t://pre", false); assertNotNull(s.library().published(s.item("t://pre")!!.work))
         // or every work, by the general choice
-        s.preferPublished = false; assertNull(s.library().published(s.item("pre")!!.work)); s.preferPublished = true
+        s.preferPublished = false; assertNull(s.library().published(s.item("t://pre")!!.work)); s.preferPublished = true
         // split: the tag the article got from the preprint goes, the one put there since stays, and the pair is not proposed again
-        s.split("pre"); assertNull(s.publishedOf("pre")); assertEquals(listOf("mine"), s.arrangement.of("pub").tags.map { it.name }); assertEquals(listOf("to read"), s.arrangement.of("pre").tags.map { it.name })
+        s.split("t://pre"); assertNull(s.publishedOf("t://pre")); assertEquals(listOf("mine"), s.arrangement.of("t://pub").tags.map { it.name }); assertEquals(listOf("to read"), s.arrangement.of("t://pre").tags.map { it.name })
         assertTrue(s.versionPairs().isEmpty()); assertTrue(shelf().versionPairs().isEmpty())
         // by hand: a title that changed, which no rule finds
-        assertFalse(s.linkVersions("pre", "changed", "hand", now).nothing); assertEquals("changed", s.publishedOf("pre")!!.published.id)
-        assertTrue(s.linkVersions("changed", "pre", "hand", now).nothing); assertTrue(s.linkVersions("pre", "pre", "hand", now).nothing); assertTrue(s.linkVersions("pre", "nobody", "hand", now).nothing)
+        assertFalse(s.linkVersions("t://pre", "t://changed", "hand", now).nothing); assertEquals("t://changed", s.publishedOf("t://pre")!!.published.id)
+        assertTrue(s.linkVersions("t://changed", "t://pre", "hand", now).nothing); assertTrue(s.linkVersions("t://pre", "t://pre", "hand", now).nothing); assertTrue(s.linkVersions("t://pre", "nobody", "hand", now).nothing)
         // "not the same" on a proposal
-        val t = shelf(File(tmp.root, "t")); t.bringIn(listOf(pre(), pub()), now); assertEquals(1, t.versionPairs().size); t.notVersions("pre", "pub"); assertTrue(t.versionPairs().isEmpty())
-        t.linkVersions("pre", "pub", "hand", now); assertEquals("pub", t.publishedOf("pre")!!.published.id); assertTrue(t.arrangement.apart.isEmpty())
+        val t = shelf(File(tmp.root, "t")); t.bringIn(listOf(pre(), pub()), now); assertEquals(1, t.versionPairs().size); t.notVersions("t://pre", "t://pub"); assertTrue(t.versionPairs().isEmpty())
+        t.linkVersions("t://pre", "t://pub", "hand", now); assertEquals("t://pub", t.publishedOf("t://pre")!!.published.id); assertTrue(t.arrangement.apart.isEmpty())
     }
 
     @Test fun `stated pairs are made one at once, shown and undoable, and a deleted or merged work keeps the rest right`() {
         val s = shelf()
-        s.bringIn(listOf(pre(more = mapOf("note" to "Published as: 10.5555/jcm.2024.0345")), pub(), pre(id = "pre2", title = "Salt in rivers", more = mapOf("DOI" to "10.1101/2023.06.01.540000")), pub(id = "pub2", title = "Salt in rivers", more = mapOf("DOI" to "10.5555/jcm.2024.0777"))), now)
-        val (made, c) = s.linkStated(now); assertEquals(listOf("pre"), made.map { it.preprint.id }); assertEquals("data", s.publishedOf("pre")!!.version.how)
-        assertEquals(listOf("pre2"), s.versionPairs().map { it.preprint.id })
-        s.undo(c); assertNull(s.publishedOf("pre")); s.linkStated(now)
+        s.bringIn(listOf(pre(more = mapOf("note" to "Published as: 10.5555/jcm.2024.0345")), pub(), pre(id = "t://pre2", title = "Salt in rivers", more = mapOf("DOI" to "10.1101/2023.06.01.540000")), pub(id = "t://pub2", title = "Salt in rivers", more = mapOf("DOI" to "10.5555/jcm.2024.0777"))), now)
+        val (made, c) = s.linkStated(now); assertEquals(listOf("t://pre"), made.map { it.preprint.id }); assertEquals("data", s.publishedOf("t://pre")!!.version.how)
+        assertEquals(listOf("t://pre2"), s.versionPairs().map { it.preprint.id })
+        s.undo(c); assertNull(s.publishedOf("t://pre")); s.linkStated(now)
         // the article in the bin: the preprint stands alone, and is one with it again when it is put back
-        val gone = s.remove(listOf("pub"), now); assertNull(s.publishedOf("pre")); assertTrue(s.versions().isEmpty()); s.undo(gone); assertEquals("pub", s.publishedOf("pre")!!.published.id)
+        val gone = s.remove(listOf("t://pub"), now); assertNull(s.publishedOf("t://pre")); assertTrue(s.versions().isEmpty()); s.undo(gone); assertEquals("t://pub", s.publishedOf("t://pre")!!.published.id)
         // a double of the article merged into it: the preprint follows
-        s.bringIn(listOf(pub(id = "twin", more = mapOf("DOI" to "10.5555/jcm.2024.0345x"))), now); s.linkVersions("pre2", "pub2", "rule", now)
-        s.merge("twin", listOf("pub"), now); assertEquals("twin", s.publishedOf("pre")!!.published.id); assertEquals("pub2", s.publishedOf("pre2")!!.published.id)
+        s.bringIn(listOf(pub(id = "t://twin", more = mapOf("DOI" to "10.5555/jcm.2024.0345x"))), now); s.linkVersions("t://pre2", "t://pub2", "rule", now)
+        s.merge("t://twin", listOf("t://pub"), now); assertEquals("t://twin", s.publishedOf("t://pre")!!.published.id); assertEquals("t://pub2", s.publishedOf("t://pre2")!!.published.id)
     }
 
     @Test fun `it travels in our own file, a plain file stays plain, and an older library opens`() {
-        val s = shelf(); s.bringIn(listOf(pre(), pub()), now); s.linkVersions("pre", "pub", "rule", now); s.citePreprint("pre", true)
+        val s = shelf(); s.bringIn(listOf(pre(), pub()), now); s.linkVersions("t://pre", "t://pub", "rule", now); s.citePreprint("t://pre", true)
         // the phone gets it with the library file
         val t = shelf(File(tmp.root, "phone")); t.bringIn(Shelf.gathered("library.json", s.export(Out.EVERYTHING)), now)
-        assertEquals("pub", t.publishedOf("pre")!!.published.id); assertTrue(t.publishedOf("pre")!!.version.citePreprint)
+        assertEquals("t://pub", t.publishedOf("t://pre")!!.published.id); assertTrue(t.publishedOf("t://pre")!!.version.citePreprint)
         // and the add-ons, which read the same file without a shelf
         val lib = ListLibrary.of("library.json", s.export(Out.EVERYTHING)); assertNull("cited as the preprint on purpose", lib.published(lib.works().first { it.doi.startsWith("10.1101") }))
-        s.citePreprint("pre", false); val lib2 = ListLibrary.of("library.json", s.export(Out.EVERYTHING)); assertEquals("Journal of Coastal Methods", lib2.published(lib2.works().first { it.doi.startsWith("10.1101") })!!.work.container)
+        s.citePreprint("t://pre", false); val lib2 = ListLibrary.of("library.json", s.export(Out.EVERYTHING)); assertEquals("Journal of Coastal Methods", lib2.published(lib2.works().first { it.doi.startsWith("10.1101") })!!.work.container)
         // what was said to be two works there stays two here
-        s.split("pre"); val u = shelf(File(tmp.root, "u")); u.bringIn(Shelf.gathered("library.json", s.export(Out.EVERYTHING)), now); assertTrue(u.versionPairs().isEmpty())
+        s.split("t://pre"); val u = shelf(File(tmp.root, "u")); u.bringIn(Shelf.gathered("library.json", s.export(Out.EVERYTHING)), now); assertTrue(u.versionPairs().isEmpty())
         // plain CSL JSON for other programs: two whole works and nothing of ours
         val plain = s.export(Out.CSL); assertEquals(2, CslJson.parse(plain).size); assertFalse("eureferences" in plain)
         // a plain file of another program's: only what its works state is taken, a guess never
         val theirs = ListLibrary.ofCsl(listOf(pre(), pub())); assertNull(theirs.published(theirs.works()[0]))
         val stated = ListLibrary.ofCsl(listOf(pre(more = mapOf("note" to "Published as: 10.5555/jcm.2024.0345")), pub())); assertEquals(stated.works()[1], stated.published(stated.works()[0])!!.work)
         // a library from before this was built
-        val old = File(tmp.root, "old").apply { mkdirs() }; File(old, "library.json").writeText(Json.write(listOf(pre(), pub()))); File(old, "arrangement.json").writeText("""{"format":1,"folders":[],"works":{"pre":{"tags":["x"]}}}""")
-        val o = shelf(old); assertTrue(o.versions().isEmpty()); assertEquals(1, o.versionPairs().size); assertEquals(listOf("x"), o.arrangement.of("pre").tags.map { it.name })
+        val old = File(tmp.root, "old").apply { mkdirs() }; File(old, "library.json").writeText(Json.write(listOf(pre(), pub()))); File(old, "arrangement.json").writeText("""{"format":1,"folders":[],"works":{"t://pre":{"tags":["x"]}}}""")
+        val o = shelf(old); assertTrue(o.versions().isEmpty()); assertEquals(1, o.versionPairs().size); assertEquals(listOf("x"), o.arrangement.of("t://pre").tags.map { it.name })
     }
 
     @Test fun `one device makes them one and the other has it, and a split is carried too`() {
@@ -257,19 +257,19 @@ class PreprintsTest {
         val c = Dev("Computer"); val p = Dev("Phone")
         fun settle() = repeat(4) { for ((a, b) in listOf(c to p, p to c)) { val to = File(b.carry, "log").apply { mkdirs() }; for (f in a.own()) f.copyTo(File(to, f.name), overwrite = true) }; time += 1000; c.sync.step(); time += 1000; p.sync.step() }
         c.s.bringIn(listOf(pre(), pub()), now); c.sync.step(); settle(); assertEquals(2, p.s.size)
-        c.did { it.arrange { a -> a.with("pre", About(tags = listOf(Tag("to read")))) } }; c.did { it.linkVersions("pre", "pub", "rule", now) }; settle()
-        assertEquals("pub", p.s.publishedOf("pre")!!.published.id); assertEquals("rule", p.s.publishedOf("pre")!!.version.how); assertEquals(listOf("to read"), p.s.arrangement.of("pub").tags.map { it.name })
-        assertNotNull(p.s.library().published(p.s.item("pre")!!.work))
-        p.did { it.citePreprint("pre", true) }; settle(); assertTrue(c.s.publishedOf("pre")!!.version.citePreprint)
-        p.did { it.split("pre") }; settle(); assertNull(c.s.publishedOf("pre")); assertTrue(c.s.versionPairs().isEmpty()); assertEquals(c.s.arrangement.apart, p.s.arrangement.apart)
-        assertTrue(c.s.arrangement.of("pub").tags.isEmpty())
+        c.did { it.arrange { a -> a.with("t://pre", About(tags = listOf(Tag("to read")))) } }; c.did { it.linkVersions("t://pre", "t://pub", "rule", now) }; settle()
+        assertEquals("t://pub", p.s.publishedOf("t://pre")!!.published.id); assertEquals("rule", p.s.publishedOf("t://pre")!!.version.how); assertEquals(listOf("to read"), p.s.arrangement.of("t://pub").tags.map { it.name })
+        assertNotNull(p.s.library().published(p.s.item("t://pre")!!.work))
+        p.did { it.citePreprint("t://pre", true) }; settle(); assertTrue(c.s.publishedOf("t://pre")!!.version.citePreprint)
+        p.did { it.split("t://pre") }; settle(); assertNull(c.s.publishedOf("t://pre")); assertTrue(c.s.versionPairs().isEmpty()); assertEquals(c.s.arrangement.apart, p.s.arrangement.apart)
+        assertTrue(c.s.arrangement.of("t://pub").tags.isEmpty())
     }
 
     // ── 4. citing ────────────────────────────────────────────────────────
 
     private val preEntry = "Okafor, A., Lindqvist, A., Marchetti, A., Tanaka, A., Novak, A., & Brandt, A. (2023). Tidal memory in estuarine sediments. bioRxiv. https://doi.org/10.1101/2023.04.01.535000"
     private val pubEntry = "Okafor, A., Lindqvist, A., Marchetti, A., Tanaka, A., Novak, A., & Brandt, A. (2024). Tidal memory in estuarine sediments. Journal of Coastal Methods, 12, 45–67. https://doi.org/10.5555/jcm.2024.0345"
-    private fun linked(cite: Boolean = false): Shelf = shelf(tmp.newFolder()).also { it.bringIn(listOf(pre(), pub(), pub(id = "salt", title = "Salt", y = 2020, authors = arrayOf("Berg"), more = mapOf("DOI" to "10.5555/jcm.2020.0001"))), now); it.linkVersions("pre", "pub", "rule", now); if (cite) it.citePreprint("pre", true) }
+    private fun linked(cite: Boolean = false): Shelf = shelf(tmp.newFolder()).also { it.bringIn(listOf(pre(), pub(), pub(id = "t://salt", title = "Salt", y = 2020, authors = arrayOf("Berg"), more = mapOf("DOI" to "10.5555/jcm.2020.0001"))), now); it.linkVersions("t://pre", "t://pub", "rule", now); if (cite) it.citePreprint("t://pre", true) }
 
     @Test fun `a typed citation of the preprint is proposed as the published version, with its page, and never the other way`() {
         val text = "Sediment remembers (see Okafor et al., 2023, p. 14), and salt too (Berg, 2020).\n\nReferences\n\nBerg, A. (2020). Salt. Journal of Coastal Methods, 12, 45–67. https://doi.org/10.5555/jcm.2020.0001\n$preEntry\n"
@@ -286,7 +286,7 @@ class PreprintsTest {
         assertTrue(Corrections.propose(text, linked(cite = true).library(), Style.APA7).isEmpty())
         assertTrue(Corrections.propose(text, linked().also { it.preferPublished = false }.library(), Style.APA7).isEmpty())
         // not linked: a guess proposes nothing in a document
-        val loose = shelf(tmp.newFolder()).also { it.bringIn(listOf(pre(), pub(), pub(id = "salt", title = "Salt", y = 2020, authors = arrayOf("Berg"), more = mapOf("DOI" to "10.5555/jcm.2020.0001"))), now) }
+        val loose = shelf(tmp.newFolder()).also { it.bringIn(listOf(pre(), pub(), pub(id = "t://salt", title = "Salt", y = 2020, authors = arrayOf("Berg"), more = mapOf("DOI" to "10.5555/jcm.2020.0001"))), now) }
         assertTrue(Corrections.propose(text, loose.library(), Style.APA7).isEmpty())
         // in a CSL style too
         val apa = Styles(StyleFolder(null)).hand("apa"); val csl = Corrections.propose(text, lib, apa)
@@ -350,7 +350,7 @@ class PreprintsTest {
     }
 
     @Test fun `a published version that is not in Zotero is said, and the field carries the work itself`() {
-        val zpre = pre(id = zid("PREP2345")); val s = shelf(); s.bringIn(listOf(zpre, pub()), now); s.linkVersions(zid("PREP2345"), "pub", "hand", now)
+        val zpre = pre(id = zid("PREP2345")); val s = shelf(); s.bringIn(listOf(zpre, pub()), now); s.linkVersions(zid("PREP2345"), "t://pub", "hand", now)
         val d = doc(p(f(code("(Okafor et al., 2023)", item(zpre)), "(Okafor et al., 2023)")))
         val c = d.published(s.library(), Style.APA7)
         assertTrue(c.left.joinToString(), c.left.any { it.startsWith("Not in Zotero: Okafor et al. 2024") && "add it in Zotero" in it })

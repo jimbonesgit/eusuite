@@ -19,7 +19,7 @@ internal object SyncShape {
     fun markRow(work: String, file: String) = "m/$work\t$file"
 
     private fun note(n: Note): Map<String, Any?> = SyncJson.norm(linkedMapOf("text" to n.text, "changed" to n.changed.ifEmpty { null }, "html" to n.html.ifEmpty { null }, "from" to n.from.ifEmpty { null })) as Map<String, Any?>
-    private fun note(id: String, v: Any?): Note? = Json.obj(v)?.let { Note(id, Json.text(it["text"]), Json.text(it["changed"]), Json.text(it["html"]), Json.text(it["from"])) }?.takeIf { it.text.isNotEmpty() }
+    internal fun note(id: String, v: Any?): Note? = Json.obj(v)?.let { Note(id, Json.text(it["text"]), Json.text(it["changed"]), Json.text(it["html"]), Json.text(it["from"])) }?.takeIf { it.text.isNotEmpty() }
     fun fileKey(f: Linked): String = "file/${f.from.ifEmpty { f.path }}"
     private fun file(f: Linked): Map<String, Any?> = SyncJson.norm(linkedMapOf("path" to f.path, "title" to f.title.ifEmpty { null }, "from" to f.from.ifEmpty { null }, "hash" to f.hash.ifEmpty { null }, "size" to f.size.takeIf { f.hash.isNotEmpty() })) as Map<String, Any?>
     private fun file(v: Any?): Linked? = Json.obj(v)?.let { Linked(Json.text(it["path"]), Json.text(it["title"]), Json.text(it["from"]), Json.text(it["hash"]).takeIf(PdfCarry::isHash).orEmpty(), (it["size"] as? Number)?.toLong() ?: 0) }?.takeIf { it.path.isNotEmpty() }
