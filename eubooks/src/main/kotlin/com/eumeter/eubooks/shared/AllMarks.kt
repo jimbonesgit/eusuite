@@ -71,6 +71,9 @@ class MarksView {
     internal var kept: Pair<List<Shelved>, List<Annotation>>? = null
 }
 
+/** Over the list of all highlights when any row from Kindle has no date: said once for all of them. */
+internal const val NO_DATE = "Where no date is shown, there is no date from Kindle: its apps' export and its website give none."
+
 /**
  * WHEN A ROW WAS MADE, to sort by and to show: Kindle's own date where its export gave one ([Annotation.madeAt]); for a
  * row made here, when it was last touched. A Kindle row whose export gave no date (the apps' and the website's give
@@ -233,6 +236,9 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
             FilterChip(view.newest, onClick = { view.newest = !view.newest }, label = { EuLabel("Newest first") })
             if (view.book.isNotEmpty()) FilterChip(true, onClick = { view.book = "" }, label = { EuLabel("One book") }, trailingIcon = { Icon(EuIcons.Close, "Show every book", Modifier.size(16.dp)) })
         }
+        // SAID ONCE, not on every row: which rows carry no date and why
+        if (groups.any { (_, rs) -> rs.any { KindleSource.isKindle(it.source) && whenMade(it) <= 0 } }) Text(NO_DATE,
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
         // THIS LINE STAYS while the list moves under it: how to use the list, and Fold all (it used to scroll away with
         // the first rows, and in five thousand rows there was no way back to it)
         if (groups.isNotEmpty() && !picked.active) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -317,7 +323,8 @@ private fun MarkRow(b: Shelved, a: Annotation, book: String?, day: (Long) -> Str
             val over = listOfNotNull(book, kindle,
                 a.anchor?.takeIf { !unplaced && it.chapter >= 0 }?.let { ChapterNames.at(names, it.chapter, it.start) },
                 a.kindlePage.ifBlank { null }?.let { "p. $it" },
-                whenMade(a).takeIf { it > 0 }?.let(day) ?: if (kindle != null) "no date from Kindle" else null).joinToString(" · ")
+                // one without a date says nothing here: why is said once, over the whole list (AllMarks, NO_DATE)
+                whenMade(a).takeIf { it > 0 }?.let(day)).joinToString(" · ")
             if (over.isNotEmpty()) Text(over, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val words = a.anchor?.exact?.ifBlank { null } ?: a.quote
             val an = a.anchor

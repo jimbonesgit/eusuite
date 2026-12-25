@@ -56,6 +56,31 @@ object KindleIntake {
         return listOf(readText(name, text, bytes))
     }
 
+    /**
+     * WHAT A FILE IS when it is neither a book nor Kindle's, in a word a person knows ("a picture"); empty when eubooks
+     * cannot tell. Known by how the file begins first and by its name second. For the sentence that refuses it.
+     */
+    fun kindOf(name: String, bytes: ByteArray): String {
+        val ext = name.lowercase().substringAfterLast('.', "")
+        fun starts(vararg b: Int) = bytes.size >= b.size && b.indices.all { bytes[it] == b[it].toByte() }
+        return when {
+            starts(0xFF, 0xD8, 0xFF) || starts(0x89, 'P'.code, 'N'.code, 'G'.code) || starts('G'.code, 'I'.code, 'F'.code, '8'.code) ||
+                ext in setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff", "svg", "avif", "ico", "raw") -> "a picture"
+            starts('I'.code, 'D'.code, '3'.code) || starts('O'.code, 'g'.code, 'g'.code, 'S'.code) || starts('f'.code, 'L'.code, 'a'.code, 'C'.code) ||
+                ext in setOf("mp3", "m4a", "m4b", "aac", "ogg", "opus", "flac", "wav", "wma", "aax", "aa") -> "a sound file"
+            ext in setOf("mp4", "m4v", "mkv", "mov", "avi", "webm", "wmv", "mpg", "mpeg") -> "a video"
+            ext in setOf("xls", "xlsx", "ods", "csv", "tsv") -> "a table of figures"
+            ext in setOf("ppt", "pptx", "odp") -> "a set of slides"
+            starts(0x7F, 'E'.code, 'L'.code, 'F'.code) || starts('M'.code, 'Z'.code) || ext in setOf("exe", "msi", "apk", "deb", "rpm", "dmg", "appimage", "jar", "so", "dll") -> "a program"
+            else -> ""
+        }
+    }
+
+    /** The sentence for a file given as a book that is none (and is not Kindle's notes either). */
+    fun notABook(name: String, bytes: ByteArray): String = kindOf(name, bytes).let { kind ->
+        (if (kind.isEmpty()) "$name isn't a kind of book eubooks knows." else "$name is $kind, not a book.") + " Nothing was added. eubooks opens ${BookFiles.WORDS}."
+    }
+
     /** Words the person pasted (the notebook page's text, a shared passage, a whole My Clippings). */
     fun readPasted(text: String): Piece = readText("Pasted", text, text.toByteArray())
 

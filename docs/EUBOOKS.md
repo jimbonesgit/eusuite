@@ -890,6 +890,26 @@ or a first look that fails ends itself and not every effect of the window. Any s
 `Store` state written off the screen's thread keeps to the same rule. `KindlePageTest`'s wait says, when it runs out,
 how often the rows and books changed and what every worker thread was doing.
 
+**After the second hostile walk (2026-12-24; findings 14, 16 and two of 19).**
+- *Given as Kindle's, or given as a book* (`KindleIn.receive`, `forKindle`). A file comes either on "Bring your
+  Kindle" (its buttons, a drop while it is open: `forKindle`, by default whether the page is open) or as a book (Add
+  books on the shelf, "Add books" on the result page). Given as Kindle's, a web page or a text that is not Kindle's is
+  refused with why ("… Nothing was added. If it is a book of your own, add it from the shelf with Add books.") and
+  nothing is made of it: a saved page and a text named My Clippings had become the books "page" and "My Clippings".
+  Given as a book, the same file is a book like any other, and a file that is no book is said to be what it is
+  (`KindleIntake.kindOf`: a picture, a sound file, a video, a table of figures, a set of slides, a program, by how
+  the file begins and then by its name), never "not something from Kindle". The Kindle page's "Could not be read"
+  keeps only what was given as Kindle's. Other shapes looked at: a text inside a zip that is not Kindle's was already
+  left out; a folder looked through by itself takes only what is Kindle's and says nothing of the rest. Still open:
+  the PDF of notes a Kindle e-reader mails, given WITHOUT its CSV, is a PDF like any other and becomes a book.
+- *This time and to date.* "Just now: …" counts what came this time; the figures under it are headed "Everything
+  from Kindle so far".
+- *The shelf* (`Books.kt`, words in `KindleSaid`). "Bring your Kindle" stays in the bar after the page has been seen
+  (it left for the gear); the line on what came says "And 10 more like it. Press to see what has come from Kindle."
+  where it said "(+10)", and has a Close.
+- *All highlights* (`AllMarks.kt`, `NO_DATE`). That Kindle gave no date is said once over the list, when any row
+  shown has none, and no longer on every row.
+
 #### To check by hand (✱ above)
 
 1. Android Kindle app, current version: the exact menu words and that Export notebook reaches the share sheet

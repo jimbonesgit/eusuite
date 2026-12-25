@@ -114,8 +114,8 @@ class KindlePageTest {
         }
 
         /** The Kindle page opened (as from the shelf's "Bring your Kindle"). */
-        fun open() {
-            scene.setContent { CompositionLocalProvider(LocalHost provides host) { EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { BooksApp(store, kindle, startOnKindle = true) } } } }
+        fun open(onKindle: Boolean = true) {
+            scene.setContent { CompositionLocalProvider(LocalHost provides host) { EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { BooksApp(store, kindle, startOnKindle = onKindle) } } } }
             pump(40)
         }
 
@@ -131,7 +131,9 @@ class KindlePageTest {
             for (o in owners.toList()) go(o.unmergedRootSemanticsNode)
             return out
         }
-        fun words(): List<Pair<String, Rect>> = nodes().flatMap { n -> n.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text to n.boundsInRoot } }
+        /** Every word on the screen, and what a picture button is called. */
+        fun words(): List<Pair<String, Rect>> = nodes().flatMap { n -> n.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text to n.boundsInRoot } +
+            n.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }.map { it to n.boundsInRoot } }
         /** Switches and anything else that is on or off. */
         fun switches(): Int = nodes().count { it.config.getOrNull(SemanticsProperties.Role) == Role.Switch || it.config.getOrNull(SemanticsProperties.ToggleableState) != null }
         fun has(word: String) = words().any { it.first == word }
@@ -387,6 +389,9 @@ class KindlePageTest {
         until("counted") { hasPart("books came over") }
         shot("kindle-10-five-books")
         val f = words().map { it.first }
+        // what came this time stands over the figures to date, and the figures say that they are to date
+        assertTrue(f.toString(), has("Everything from Kindle so far"))
+        assertTrue(words().first { it.first.startsWith("Just now: ") }.second.top < top("Everything from Kindle so far"))
         assertEquals(f.toString(), 4, kindle.statuses.size)
         assertTrue(f.toString(), f.any { it.startsWith("Just now: ") && it.contains("came from Kindle.") })
         assertEquals("every sentence stands once", emptyList<String>(), f.filter { it.length > 30 }.groupingBy { it }.eachCount().filter { it.value > 1 }.keys.toList())
@@ -400,6 +405,82 @@ class KindlePageTest {
         val emma = kindle.statuses.first { it.incoming.book.title == "Emma" }.incoming.book.clips.single()
         assertEquals("Added on Monday, 2 November 2026 10:11:12", emma.added); assertEquals("3", emma.page); assertEquals(31, emma.locStart)
         shot("kindle-11-five-books-open")
+    }
+
+    /**
+     * WHAT IS NOT KINDLE'S, AND WHAT IS NO BOOK (second walk, 14). Given on "Bring your Kindle", a saved web page and
+     * a text that only bears the name My Clippings became the books "page" and "My Clippings": they are refused, with
+     * why, and nothing is made of them. Given in Add books, a picture was said to be "not something from Kindle": it
+     * is said to be a picture and no book, and stays off the Kindle page's list. The same web page given as a book is
+     * a book.
+     */
+    @Test fun whatIsNotKindlesIsRefusedAndWhatIsNoBookIsSaidSo() = Page().use {
+        open()
+        val web = "<html><head><title>Harbour news</title></head><body><p>" + "The ferry was late again. ".repeat(60) + "</p></body></html>"
+        val list = "Things to buy\n" + "bread, salt, a lamp\n".repeat(40)
+        val hollow = "==========\n==========\n"
+        // the page is open: what is given is given as Kindle's (its buttons, a drop on the window)
+        val asKindle = runBlocking { kindle.receive(listOf("page.html" to { web.byteInputStream() }, "My Clippings.txt" to { list.byteInputStream() }, "Old Clippings.txt" to { hollow.byteInputStream() })) }
+        assertEquals("nothing is made a book of: $asKindle", 0, store.shelf().size)
+        assertEquals(asKindle.toString(), 3, asKindle.size)
+        for (l in asKindle) assertTrue(l, l.contains("Nothing was added."))
+        assertTrue(asKindle.toString(), asKindle.first { it.startsWith("page.html") }.contains("If it is a book of your own, add it from the shelf with Add books."))
+        assertTrue(asKindle.toString(), asKindle.first { it.startsWith("Old Clippings.txt") }.contains("has no highlights or notes in it"))
+        assertEquals("nothing came", 0, kindle.statuses.size); assertEquals(3, kindle.unread.size)
+        until("why is on the page") { has("Could not be read") && hasPart("page.html isn't something from Kindle") }
+        // given as books: what is no book is said in words about books, and is no news on the Kindle page
+        val jpg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0, 16, 74, 70, 73, 70, 0, 1, 2, 3, 4, 5)
+        val asBooks = runBlocking { kindle.receive(listOf("holiday.jpg" to { jpg.inputStream() }, "song.mp3" to { "ID3 la la la".byteInputStream() },
+            "sums.xlsx" to { "1;2;3".byteInputStream() }, "thing.xyz" to { "who knows".byteInputStream() }), forKindle = false) }
+        assertEquals(asBooks.toString(), 4, asBooks.size)
+        for (l in asBooks) { assertFalse(l, l.contains("Kindle that eubooks knows")); assertTrue(l, l.contains("Nothing was added. eubooks opens ")) }
+        assertTrue(asBooks.toString(), asBooks[0].startsWith("holiday.jpg is a picture, not a book."))
+        assertTrue(asBooks.toString(), asBooks[1].startsWith("song.mp3 is a sound file, not a book."))
+        assertTrue(asBooks.toString(), asBooks[2].startsWith("sums.xlsx is a table of figures, not a book."))
+        assertTrue(asBooks.toString(), asBooks[3].startsWith("thing.xyz isn't a kind of book eubooks knows."))
+        assertEquals("the Kindle page's list keeps only what was given as Kindle's", 3, kindle.unread.size); assertEquals(0, store.shelf().size)
+        // and the web page, given as a book, is a book like any other
+        runBlocking { kindle.receive(listOf("page.html" to { web.byteInputStream() }), forKindle = false) }
+        assertEquals(1, store.shelf().size)
+    }
+
+    /**
+     * THE SHELF AFTER KINDLE CAME (second walk, 16 and 19). "Bring your Kindle" stays in the bar once the page has
+     * been seen (it left for the gear and looked removed); the line on what came says how many more there are in
+     * words, not "(+2)", and can be closed.
+     */
+    @Test fun theShelfKeepsBringYourKindleAndItsLineHasWordsAndAClose() = Page(w = 1000, h = 900).use {
+        PrideBook.write(File(lib, "pride.epub"))
+        open(onKindle = false)
+        until("the shelf") { has("Bring your Kindle") }
+        store.chooseKindleWays(setOf("seen")); pump(20)
+        assertTrue("still in the bar once the Kindle page has been seen: ${words().map { it.first }}", has("Bring your Kindle"))
+        runBlocking { kindle.receive(listOf("My Clippings.txt" to { CLIPPINGS.byteInputStream() }, "kindle-notebook-2026-12-24.html" to { TOLD.byteInputStream() }), forKindle = true) }
+        until("the line on what came") { hasPart("Press to see what has come from Kindle.") }
+        shot("kindle-14-shelf-line")
+        val f = words().map { it.first }
+        assertTrue("several sentences came: ${kindle.said}", kindle.said.size > 1)
+        assertTrue(f.toString(), f.contains("And ${kindle.said.size - 1} more like it. Press to see what has come from Kindle."))
+        assertTrue("no bare figure in brackets: $f", f.none { it.contains("(+") })
+        assertTrue("still in the bar after the first import: $f", has("Bring your Kindle") || f.any { it.startsWith("Kindle · ") })
+        press("Close this line")
+        until("the line is gone") { !hasPart("Press to see what has come from Kindle.") }
+        assertTrue(kindle.said.isEmpty())
+    }
+
+    /** THE MISSING DATE IS SAID ONCE over the list of all highlights, not on every row (second walk, 19). */
+    @Test fun thatKindleGaveNoDateIsSaidOnce() = Page(w = 1000, h = 900).use {
+        PrideBook.write(File(lib, "pride.epub"))
+        val id = store.shelf().single().id
+        for (n in 1..3) store.write(com.eumeter.eubooks.core.Annotation(uid = "k$n", book = id, kind = com.eumeter.eubooks.core.Kind.HIGHLIGHT, anchor = null,
+            placement = com.eumeter.eubooks.core.Placement.UNPLACED, quote = "a made-up line number $n from the notebook", colour = "yellow", source = "kindle-notebook"))
+        open(onKindle = false)
+        until("the shelf") { has("All highlights") }
+        press("All highlights"); until("the page of all highlights") { hasPart("a made-up line number 3") }
+        shot("kindle-15-no-date-once")
+        val f = words().map { it.first }
+        assertEquals("three rows from Kindle without a date: $f", 3, f.count { it.contains("a made-up line number") })
+        assertEquals("said once: $f", 1, f.count { it.contains("no date from Kindle") })
     }
 
     /**

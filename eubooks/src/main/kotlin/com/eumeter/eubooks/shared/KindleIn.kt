@@ -75,9 +75,18 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
 
     // ── coming in ───────────────────────────────────────────────────────────
 
-    /** Files given to eubooks (shared, opened, chosen, dropped). Returns what happened, a sentence each. */
-    suspend fun receive(files: List<Pair<String, () -> InputStream>>, quiet: Boolean = false, notesOnly: Boolean = false): List<String> = work {
+    /**
+     * Files given to eubooks (shared, opened, chosen, dropped). Returns what happened, a sentence each.
+     *
+     * [forKindle]: the person gave them AS KINDLE'S (on "Bring your Kindle": its buttons, a drop while it is open). A web
+     * page or a text that is not Kindle's is then refused with why, and never made a book of: a saved page and a text
+     * named My Clippings once became the books "page" and "My Clippings". Given as books (Add books on the shelf), the
+     * same file is a book like any other, and one that is no book is refused in words about books, not about Kindle.
+     */
+    suspend fun receive(files: List<Pair<String, () -> InputStream>>, quiet: Boolean = false, notesOnly: Boolean = false, forKindle: Boolean = watching): List<String> = work {
         val lines = ArrayList<String>()
+        val refused = ArrayList<String>()
+        fun refuse(line: String) { lines += line; refused += line }
         val notes = ArrayList<KindleBook>()
         val names = files.map { it.first.lowercase() }.toSet()
         val names0 = files.map { it.first }
@@ -98,14 +107,21 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
             for (p in transfer.receive(name, bytes)) when {
                 p.format == KindleIntake.Format.BOOK -> if (!notesOnly) lines += store.add(p.name) { ByteArrayInputStream(p.bytes) }
                 p.isNotes -> notes += p.books
-                // words that aren't Kindle's are a book like any other, when the person gave them (a folder looked through by itself takes none)
-                !quiet && BookFiles.named(p.name) && p.bytes.isNotEmpty() -> lines += store.add(p.name) { ByteArrayInputStream(p.bytes) }
-                !quiet -> lines += p.said
+                // a folder looked through by itself takes only what is Kindle's, and says nothing of the rest
+                quiet -> {}
+                // given as Kindle's and not Kindle's: said why, and nothing is made of it
+                forKindle -> refuse(p.said + (if (p.format == KindleIntake.Format.NOT_READ && BookFiles.named(p.name)) " Nothing was added. If it is a book of your own, add it from the shelf with Add books." else " Nothing was added."))
+                // given as a book: words that aren't Kindle's are a book like any other
+                BookFiles.named(p.name) && p.bytes.isNotEmpty() -> lines += store.add(p.name) { ByteArrayInputStream(p.bytes) }
+                // given as a book and no book: said in words about books (a picture is not "something from Kindle")
+                p.format == KindleIntake.Format.NOT_READ && p.name == name -> refuse(KindleIntake.notABook(name, bytes))
+                else -> refuse(p.said)
             }
         }
         val placed = settleNow()
-        val failed = lines.filter { it.contains("couldn't be read") || it.contains("isn't something from Kindle") || it.contains("but has no highlights or notes in it") || it.contains("couldn't be added") }
-        if (!quiet) notRead(failed)
+        val failed = lines.filter { it in refused || it.contains("couldn't be read") || it.contains("isn't something from Kindle") || it.contains("but has no highlights or notes in it") || it.contains("couldn't be added") }
+        // "Could not be read" on the Kindle page keeps only what was given as Kindle's: a picture tried in Add books is no news there
+        if (!quiet && forKindle) notRead(failed)
         val added = lines.count { it.startsWith("Added ") }
         val other = lines.filter { it !in failed && !it.startsWith("Added ") }
         // counted as they stand once put together: a book that came in two files at once is one book

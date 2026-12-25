@@ -242,11 +242,12 @@ fun LibraryScreen(
         } else EuTopBar("eubooks", onBack = null) {
             if (kindle != null) {
                 val toSee = kindle.toSee
-                // in words until the Kindle has been brought, then only when something waits for the person; always in the gear
+                // ALWAYS in the bar, in words, before the first import and after it (it used to leave for the gear once the
+                // Kindle page had been seen, and looked removed); it stays in the gear too.
                 // an offer is no news: it stands in the bar's own quiet tone; only a book that waits for the person's word is amber
-                if (store.kindleWays.isEmpty() && shelf?.books?.isEmpty() == false) TextButton(onClick = onKindle,
+                if (toSee > 0) TextButton(onClick = onKindle) { EuLabel("Kindle · $toSee to confirm") }
+                else if (shelf?.books?.isEmpty() == false) TextButton(onClick = onKindle,
                     colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant)) { EuLabel("Bring your Kindle") }
-                else if (toSee > 0) TextButton(onClick = onKindle) { EuLabel("Kindle · $toSee to confirm") }
             }
             val tip: com.eumeter.look.EuTooltip? = if (host.pointer) com.eumeter.look.EuMouseTooltip else null
             EuIconAction(EuIcons.Add, "Add books", onClick = { add() }, tooltip = tip)
@@ -294,9 +295,17 @@ fun LibraryScreen(
             coming.takeIf { it > 0 }?.let { if (it == 1) "1 book on its way here" else "$it books on their way here" }).joinToString(" · "),
             Modifier.padding(horizontal = 18.dp, vertical = 4.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         // what came through the Kindle door (a drop, a look in its folders): a tap shows the rest
-        if (kindle != null && kindle.said.isNotEmpty()) {
+        // the newest sentence, how many more there are IN WORDS (it ended "(+10)", which said nothing), and a way to close it
+        val kindleSaid = kindle?.said.orEmpty()
+        if (kindle != null && kindleSaid.isNotEmpty()) {
             Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable(onClick = onKindle), shape = MaterialTheme.shapes.medium, tonalElevation = 2.dp) {
-                Text(kindle.said.first() + if (kindle.said.size > 1) "  (+${kindle.said.size - 1})" else "", Modifier.padding(12.dp), color = colors.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(start = 12.dp, top = 10.dp, bottom = 10.dp)) {
+                        Text(kindleSaid.first(), color = colors.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text(KindleSaid.more(kindleSaid.size - 1), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                    EuIconAction(EuIcons.Close, KindleSaid.CLOSE, onClick = { kindle.dismiss() }, tooltip = if (host.pointer) com.eumeter.look.EuMouseTooltip else null)
+                }
             }
         }
         val sh = shelf

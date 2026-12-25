@@ -255,7 +255,7 @@ fun KindleScreen(store: Store, kindle: KindleIn, onClose: () -> Unit, onOpen: (S
     val unreadFiles = kindle.unread
     val downloadsToo = store.kindleDownloads
 
-    fun receive(files: List<Pair<String, () -> java.io.InputStream>>) { scope.launch { kindle.receive(files) } }
+    fun receive(files: List<Pair<String, () -> java.io.InputStream>>) { scope.launch { kindle.receive(files, forKindle = true) } }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         val r = route
@@ -458,7 +458,15 @@ private fun RouteSteps(route: KindleRoute, store: Store, kindle: KindleIn, recei
 }
 
 /** How the Kindle books stand in the list of "What came from Kindle": grouped by what is still to do, what needs the person first. */
+/** The shelf's line on what came from Kindle (Books.kt): its second line and its close, in words. */
+internal object KindleSaid {
+    const val CLOSE = "Close this line"
+    fun more(n: Int) = (if (n <= 0) "" else if (n == 1) "And 1 more like it. " else "And $n more like it. ") + "Press to see what has come from Kindle."
+}
+
 internal object KindleList {
+    /** Over the figures: they count everything that has ever come, where "Just now" above them counts this time only. */
+    const val TO_DATE = "Everything from Kindle so far"
     val groups = listOf(KindleTransfer.State.TO_CONFIRM, KindleTransfer.State.WAITING, KindleTransfer.State.IN_BOOK, KindleTransfer.State.NO_COPY)
 
     fun title(s: KindleTransfer.State) = when (s) {
@@ -533,7 +541,8 @@ private fun KindleResult(store: Store, kindle: KindleIn, pad: Modifier, onOpen: 
     val w = figures?.second
     // the sentence on what just came is for this visit only
     DisposableEffect(kindle) { onDispose { kindle.seenJust() } }
-    fun addCopies() { host.chooseBooks { chosen -> scope.launch { kindle.receive(chosen) } } }
+    // "Add books" here asks for the person's own copies: given as books, not as Kindle's
+    fun addCopies() { host.chooseBooks { chosen -> scope.launch { kindle.receive(chosen, forKindle = false) } } }
     fun isOpen(g: KindleTransfer.State) = query.isNotBlank() || (unfolded?.contains(g) ?: KindleList.startsOpen(g, st.size))
     fun toggle(g: KindleTransfer.State) { val now = KindleList.groups.filter { isOpen(it) }.toSet(); unfolded = if (g in now) now - g else now + g }
 
@@ -550,6 +559,8 @@ private fun KindleResult(store: Store, kindle: KindleIn, pad: Modifier, onOpen: 
             Surface(pad, shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
                 SelectionContainer {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // these are the figures TO DATE, said so: the line above ("Just now") counts only what came this time
+                        Text(KindleList.TO_DATE, style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
                         for ((what, n) in resultLines(t, w)) Row {
                             Text(n, Modifier.width(72.dp), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             Text(what, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
