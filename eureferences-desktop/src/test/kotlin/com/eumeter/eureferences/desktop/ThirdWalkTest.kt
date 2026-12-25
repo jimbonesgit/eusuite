@@ -376,6 +376,25 @@ class ThirdWalkTest {
         st.dialogUsed(File(sub, "x.bib")); assertEquals(sub, st.dialogStart()); sub.deleteRecursively(); assertEquals("a folder that is gone is not started in", Store.home(), st.dialogStart())
     }
 
+    @Test fun `making citations live and backing out of where to save says so, and a file's path is shown whole`() {
+        val st = empty(); st.fromText("@article{okafor2019, author = {Okafor, Jane A. and Lindqvist, Bo and Marchetti, Carla}, title = {Tidal memory in estuarine sediments}, journal = {Journal of Coastal Studies}, year = {2019}, volume = {12}, number = {3}, pages = {45--67}}"); st.brought = null
+        val xml = "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>" + listOf("Sediment remembers (Okafor et al., 2019).", "References", "Okafor, J. A., Lindqvist, B., & Marchetti, C. (2019). Tidal memory in estuarine sediments. Journal of Coastal Studies, 12(3), 45–67.").joinToString("") { "<w:p><w:r><w:t xml:space=\"preserve\">${it.replace("&", "&amp;")}</w:t></w:r></w:p>" } + "</w:body></w:document>"
+        val f = File(tmp.root, "paper.docx")
+        java.util.zip.ZipOutputStream(f.outputStream()).use { z -> for ((n, d) in listOf("[Content_Types].xml" to "<Types></Types>", "_rels/.rels" to "<Relationships></Relationships>", "word/document.xml" to xml)) { z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(d.toByteArray()); z.closeEntry() } }
+        val was = f.readBytes(); st.openDoc(f); assertEquals(1, st.doc!!.typed); quiet(st)
+        saveTo = null; st.makeLive()
+        assertTrue("said: ${said(st)} / ${st.problem}", said(st).contains("Not saved: no place was chosen")); assertNull(st.docResult?.file); assertTrue("the document is as it was", was.contentEquals(f.readBytes()))
+        assertEquals("nothing else was written beside it", listOf("paper.docx"), tmp.root.listFiles()!!.filter { it.extension == "docx" }.map { it.name })
+        // a linked file's path: whole, however long, in words that can be selected
+        val long = File(tmp.root, "a folder with a long name for papers/another folder inside it with a long name/and a third").apply { mkdirs() }
+        val pdf = File(long, "Okafor et al. - 2019 - Tidal memory in estuarine sediments.pdf").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        st.link(st.rows.single().id, pdf.path, pdf.name); quiet(st)
+        Screen(st, 1200, 800).use {
+            pump(); press("Tidal memory in estuarine sediments"); pump(); snap("file-path")
+            assertTrue("the path is there whole: ${words().map { it.first }.filter { it.contains("a third") }}", words().any { it.first == pdf.path })
+        }
+    }
+
     @Test fun `a name at the side that has no room on one line stands whole on two`() {
         val st = library(30); st.sideWidth = 150f
         Screen(st, 800, 640).use {
