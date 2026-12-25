@@ -118,7 +118,10 @@ object XmlTree {
 
     /** [n] written out again, indented; what [parse] reads back to the same. A text with children keeps no blanks of its own. */
     fun write(n: Node, declaration: Boolean = true): String = StringBuilder().also { if (declaration) it.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"); put(it, n, 0) }.toString()
-    private fun put(sb: StringBuilder, n: Node, depth: Int) {
+    /** The first line of a file and the tag of its first element, for a writer that writes what is in it one by one ([within]) and closes it itself. */
+    fun open(to: Appendable, name: String, attrs: Map<String, String>) { to.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<").append(name); for ((k, v) in attrs) to.append(' ').append(k).append("=\"").append(escape(v)).append('"'); to.append(">\n") }
+    fun within(to: Appendable, n: Node) = put(to, n, 1)
+    private fun put(sb: Appendable, n: Node, depth: Int) {
         sb.append("  ".repeat(depth)).append('<').append(n.name)
         for ((k, v) in n.attrs) sb.append(' ').append(k).append("=\"").append(escape(v).replace("\n", "&#10;")).append('"')
         val t = if (n.children.isEmpty()) n.text else n.text.trim()

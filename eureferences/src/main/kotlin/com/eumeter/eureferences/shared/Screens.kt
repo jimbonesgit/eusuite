@@ -139,7 +139,9 @@ private fun ReferencesWindow(store: Store, backs: Backs) {
         val go = { dirty[0] = false; stack.removeAt(stack.lastIndex); if (top == Page.Document) store.closeDoc(); if (top is Page.Read) { store.closeReading(); store.problem = null }; if (top is Page.Online) store.stopOnline(); if (top == Page.Published) store.stopLook(); if (top == Page.BringIn) { store.brought = null; store.problem = null; store.guessed(false) } }
         if ((top is Page.Edit || top is Page.OwnStyle) && dirty[0]) leave = go else go()
     }
-    backs.Register(stack.isNotEmpty() || selection.active || query.isNotEmpty() || store.tags.isNotEmpty() || narrow && listOpen) {
+    backs.Register(stack.isNotEmpty() || selection.active || query.isNotEmpty() || store.tags.isNotEmpty() || narrow && listOpen || store.inSearch && !store.side.phone) {
+        // (in the search field with nothing typed: Escape gives the keyboard back to the list, and closes nothing)
+        if (store.inSearch && query.isEmpty() && !store.side.phone && stack.lastOrNull().let { it == null || it is Page.Work }) { store.toList(); return@Register }
         // (several picked beside the list: what is seen is the selection, so that goes first, not the work standing behind it)
         // (and the field being typed in is emptied before the work beside it is closed)
         if (selection.active && !narrow && stack.lastOrNull() is Page.Work) selection.clear() else if (store.inSearch && query.isNotEmpty() && !narrow && stack.lastOrNull() is Page.Work) query = "" else if (stack.isNotEmpty()) back() else if (selection.active) selection.clear() else if (query.isNotEmpty()) query = "" else if (store.tags.isNotEmpty()) store.tags = emptySet()
@@ -207,6 +209,7 @@ private fun ReferencesWindow(store: Store, backs: Backs) {
 fun windowKey(store: Store, e: androidx.compose.ui.input.key.KeyEvent): Boolean =
     if (e.type != KeyEventType.KeyDown) false
     else if (e.isCtrlPressed && !e.isShiftPressed && !e.isAltPressed && e.key == Key.Z) store.undoLast()
+    else if (e.isCtrlPressed && !e.isAltPressed && (e.isShiftPressed && e.key == Key.Z || !e.isShiftPressed && e.key == Key.Y)) store.redoLast()
     else if (e.key == Key.F6) store.toChip()
     // Ctrl+F: the search of the library, from anywhere in it (in the reader it finds in the file, below)
     else if (e.isCtrlPressed && !e.isShiftPressed && !e.isAltPressed && e.key == Key.F && store.reading == null) { store.toSearch(); true }
@@ -273,15 +276,14 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
             Now(store)
             // What was GUESSED from lines that do not say what they are: shown as it was read, and kept only on the person's word.
             store.guess?.let { g ->
-                val n = g.works.size
-                SelectionContainer { Text("This does not say what it is, so each line was read as one work, by guess. Nothing is added yet: look at what was read.", style = MaterialTheme.typography.bodyLarge) }
-                SelectionContainer { Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    for (w in g.works.take(40)) Quiet(listOf(w.authors.firstOrNull()?.family?.takeIf { it.isNotEmpty() } ?: "no author", w.year?.toString() ?: "no year", w.title.ifEmpty { "no title" }.take(120)).dotted())
-                    if (n > 40) Quiet("And ${n - 40} more.")
-                } }
+                val n = g.taken; var most by remember(g) { mutableStateOf(40) }
+                SelectionContainer { Text("This does not say what it is, so each line was read as one work, by guess. Nothing is added yet: look at what was read. Leave out a line that is none, and put right what was misread.", style = MaterialTheme.typography.bodyLarge) }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { for (l in g.lines.take(most)) GuessedLine(l) }
+                if (g.lines.size > most) TextButton({ most += 100 }) { EuLabel("Show more (${g.lines.size - most} not shown yet)") }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton({ store.guessed(true) }, enabled = store.busy == null) { EuLabel(if (n == 1) "Add this 1 work" else "Add these $n works") }
+                    FilledTonalButton({ store.guessed(true) }, enabled = store.busy == null && n > 0) { EuLabel(if (n == 1) "Add this 1 work" else "Add these $n works") }
                     TextButton({ store.guessed(false) }) { EuLabel("Add nothing") }
+                    if (g.lines.size > 2) TextButton({ val on = n == 0; for (l in g.lines) l.take = on }) { EuLabel(if (n == 0) "Tick all" else "Untick all") }
                 }
                 HorizontalDivider()
             }
@@ -314,7 +316,7 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
                 FilledTonalButton({ store.carry(true); back() }, enabled = free && why == "") { EuLabel("See my library here") }
                 HorizontalDivider()
             }
-            EuSection("From a file", (if (store.side.phone) "A copy made once: it does not follow what is changed later on the computer. " else "") + "What Zotero, Mendeley, EndNote or a database exports: BibTeX and BibLaTeX (.bib), CSL JSON (.json), RIS (.ris) or Zotero RDF (.rdf). Of these only Zotero RDF and eureferences’ own file carry folders. " +
+            EuSection("From a file", (if (store.side.phone) "A copy made once: it does not follow what is changed later on the computer. " else "") + "What Zotero, Mendeley, EndNote, PubMed or a database exports: BibTeX and BibLaTeX (.bib), CSL JSON (.json), RIS (.ris), Zotero RDF (.rdf), EndNote (.enw, .xml) or PubMed (.nbib). Of these only Zotero RDF and eureferences’ own file carry folders. " +
                 if (store.side.phone) "Your library from the computer: there, the gear, Export the library, eureferences, then open that file here, folders and all. Again later, only what is new or different comes in." else "You can also drop it on this window.")
             FilledTonalButton({ store.side.pickFiles("Choose library files", true) { store.fromFiles(it) } }, enabled = free) { EuLabel("Choose a file") }
             HorizontalDivider()
@@ -347,6 +349,29 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
 }
 
 /** What a reading changed, each thing by its name; the first forty, and how many more. */
+/** One line read by guess: ticked, what was made of it, the words it came from, and its fields to put right. */
+@Composable
+private fun GuessedLine(l: Store.GuessLine) {
+    var open by remember(l) { mutableStateOf(false) }; val w = l.work; val F = com.eumeter.eureferences.Fields
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, com.eumeter.look.EuShapes.Card).padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
+        LayoutRow(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Checkbox(l.take, { l.take = it }); Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                SelectionContainer { Text(w.title.ifEmpty { "no title" }, style = MaterialTheme.typography.bodyMedium, color = if (l.take) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant) }
+                Quiet(listOf(if (w.authors.isEmpty()) "no author" else w.authors.joinToString("; ") { a -> if (a.given.isEmpty()) a.family else "${a.family}, ${a.given}" }, w.year?.toString() ?: "no year", w.container).filter { it.isNotEmpty() }.dotted())
+                if (l.said.isNotEmpty()) Quiet("Read from: " + l.said.take(400))
+            }
+            TextButton({ open = !open }) { EuLabel(if (open) "Done" else "Put right") }
+        }
+        if (open) Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((k, name) in listOf("title" to "Title", "author" to "Authors, one a line: Family, Given", "issued" to "Date", "container-title" to "Published in")) {
+                var v by remember(l) { mutableStateOf(F.show(k, l.csl[k])) }
+                EuOutlinedTextField(v, { v = it; l.right(mapOf(k to it)) }, Modifier.fillMaxWidth().testTag("guess-$k"), label = { Text(name) }, singleLine = k != "author", maxLines = 6)
+            }
+        }
+    }
+}
+
 @Composable
 internal fun Changed(details: List<String>) {
     if (details.isEmpty()) return
@@ -504,6 +529,13 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
                 Column {
                     com.eumeter.look.EuSwitchRow("PDFs for the phone", store.lending, { store.lend(it) }, about = "eusync keeps your linked PDFs where your phone can get one when you ask for it there. None goes to the phone before that. They take room in the place eusync carries to; switched off, that room is given back.")
                     if (store.lendSaid.isNotEmpty()) SelectionContainer { Quiet(store.lendSaid) }
+                    val mine = store.lendAsk
+                    if (store.lending && mine.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(top = 6.dp).background(MaterialTheme.colorScheme.surfaceVariant, com.eumeter.look.EuShapes.Card).padding(start = 12.dp, top = 8.dp, bottom = 4.dp, end = 4.dp)) {
+                        Text(if (mine.size == 1) "1 PDF is not shared yet" else "${mine.size} PDFs are not shared yet", style = MaterialTheme.typography.bodyMedium)
+                        Quiet("Another of your devices linked ${if (mine.size == 1) "it" else "them"}, and the file here is not the one it knew: it was changed here (marked up in another program, say), or it is a different file in the same place. Are these files yours to share?")
+                        SelectionContainer { Column { for ((id, f) in mine.take(20)) Quiet((store.row(id)?.work?.title ?: "").take(80).ifEmpty { "(no title)" } + ": " + f.path); if (mine.size > 20) Quiet("And ${mine.size - 20} more.") } }
+                        LayoutRow(verticalAlignment = Alignment.CenterVertically) { Spacer(Modifier.weight(1f)); TextButton({ store.lendMine() }, enabled = store.busy == null) { EuLabel(if (mine.size == 1) "It is mine, share it" else "They are mine, share all ${mine.size}") } }
+                    }
                     Spacer(Modifier.height(10.dp))
                     // counted when the page is opened: what it would take is said before anything is copied
                     LaunchedEffect(Unit) { store.planPdfs() }

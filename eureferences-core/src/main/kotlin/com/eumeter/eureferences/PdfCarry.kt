@@ -58,22 +58,55 @@ object PdfCarry {
  */
 class LinksFromElsewhere(home: File, private val save: (File, String) -> Unit) {
     private val file = File(home, "links-elsewhere.txt"); private val state = File(home, "sync.json")
-    /** Null: never written on this device. */
-    private fun read(): Set<String>? = if (!file.exists()) null else runCatching { file.readLines().filter { it.isNotEmpty() }.toSet() }.getOrNull()
+    /** Null: never written on this device. Read from the disk only when the file is another than the one read last. */
+    private fun read(): Set<String>? { if (!file.exists()) return null
+        val now = file.lastModified() to file.length(); val key = file.absolutePath; held[key]?.let { (at, s) -> if (at == now) return s }
+        return runCatching { file.readLines().filter { it.isNotEmpty() }.toSet() }.getOrNull()?.also { held[key] = now to it } }
     val begun: Boolean get() = file.exists()
-    private fun put(s: Set<String>) { file.absoluteFile.parentFile?.mkdirs(); save(file, s.joinToString("") { it + "\n" }) }
+    private fun put(s: Set<String>) { file.absoluteFile.parentFile?.mkdirs(); save(file, s.joinToString("") { it + "\n" }); held[file.absolutePath] = (file.lastModified() to file.length()) to s }
     private fun line(p: String) = p.replace('\n', ' ').replace('\r', ' ')
-    @Synchronized fun came(paths: Collection<String>) { val had = read(); val now = had.orEmpty() + paths.map(::line); if (now != had) put(now) }
-    @Synchronized fun ours(path: String) { val had = read() ?: return; if (line(path) in had) put(had - line(path)) }
+    fun came(paths: Collection<String>) = synchronized(held) { val had = read(); val now = had.orEmpty() + paths.map(::line); if (now != had) put(now) }
+    fun ours(path: String) = ours(listOf(path))
+    /** [paths] are this device's own: the person linked them here, or this computer's own Zotero names them. */
+    fun ours(paths: Collection<String>) = synchronized(held) { val had = read(); if (had != null) { val now = had - paths.mapTo(HashSet(), ::line); if (now.size != had.size) put(now) } }
     /** The path came from another device. Unknown (this device carried the library before the list was kept, and the list is not made yet): yes, to be sure. */
-    @Synchronized fun elsewhere(path: String): Boolean = read()?.let { line(path) in it } ?: state.exists()
+    fun elsewhere(path: String): Boolean = synchronized(held) { read()?.let { line(path) in it } ?: state.exists() }
 
     companion object {
+        private val held = HashMap<String, Pair<Pair<Long, Long>, Set<String>>>()
         /** [f] is a PDF by what is in it, not by what it is called. */
         fun isPdf(f: File): Boolean = runCatching { f.isFile && f.inputStream().use { i -> val b = ByteArray(1024); var n = 0; while (n < b.size) { val r = i.read(b, n, b.size - n); if (r < 0) break; n += r }; String(b, 0, n, Charsets.ISO_8859_1) }.contains("%PDF-") }.getOrDefault(false)
     }
-    /** [f] may be read out of this computer: a PDF, and where the link came from elsewhere, one whose content the link already names. */
-    fun mayLend(f: Linked): Boolean { val x = File(f.path); return isPdf(x) && (!elsewhere(f.path) || f.hash.isNotEmpty() && f.size == x.length() && runCatching { PdfCarry.hash(x) }.getOrNull() == f.hash) }
+    /** Why a file may be read out of this computer, or not. */
+    enum class May { YES, /** Not a PDF, whatever it is called. */ NO_PDF, /** Linked on another device, and not known to be the file that device means: it changed here, or it is another. */ ANOTHER }
+    /** Whether [f] may be read out of this computer: a PDF, and where the link came from elsewhere, one whose content the link already names. */
+    fun may(f: Linked, known: FileHashes): May { val x = File(f.path); if (known.of(x) == null && !isPdf(x)) return May.NO_PDF
+        return if (!elsewhere(f.path) || f.hash.isNotEmpty() && f.size == x.length() && known.hash(x) == f.hash) May.YES else May.ANOTHER }
+    fun mayLend(f: Linked, known: FileHashes = FileHashes(null) { _, _ -> }): Boolean = may(f, known) == May.YES
+}
+
+/**
+ * WHAT NAMES EACH PDF'S CONTENT, READ ONCE (the fifth walk: every linked PDF that came from another device was read whole
+ * at every start, every link and every search). A file is known by its path, its size and the time it was last written:
+ * while those are as they were, it is not opened. Kept beside the library ([home]; null: in memory only), on this device
+ * alone. Only PDFs are in it. Any thread.
+ */
+class FileHashes(home: File?, private val save: (File, String) -> Unit) {
+    private class Known(val size: Long, val time: Long, val hash: String)
+    private val file = home?.let { File(it, "file-hashes.txt") }; private var dirty = 0
+    private val all: HashMap<String, Known> by lazy { val m = HashMap<String, Known>()
+        runCatching { file?.takeIf { it.isFile }?.forEachLine { l -> val p = l.split('\t', limit = 4); if (p.size == 4 && PdfCarry.isHash(p[0])) m[p[3]] = Known(p[1].toLong(), p[2].toLong(), p[0]) } }; m }
+    private fun key(f: File) = f.absolutePath
+    /** The name of [f]'s content, where it is known without reading it. */
+    @Synchronized fun of(f: File): String? = all[key(f)]?.takeIf { it.size == f.length() && it.time == f.lastModified() && it.time > 0 }?.hash
+    /** The same, read where it is not known; null when it is no PDF or cannot be read. The file is read outside the lock. */
+    fun hash(f: File): String? { of(f)?.let { return it }
+        val size = f.length(); val time = f.lastModified(); if (!LinksFromElsewhere.isPdf(f)) return null
+        val h = runCatching { PdfCarry.hash(f) }.getOrNull() ?: return null
+        // (written to while it was read: it is read again the next time)
+        if (f.length() == size && f.lastModified() == time) synchronized(this) { if ('\n' !in key(f)) { all[key(f)] = Known(size, time, h); dirty++ } }
+        return h }
+    @Synchronized fun keep() { if (file == null || dirty == 0) return; dirty = 0; file.absoluteFile.parentFile?.mkdirs(); save(file, all.entries.sortedBy { it.key }.joinToString("") { (k, v) -> "${v.hash}\t${v.size}\t${v.time}\t$k\n" }) }
 }
 
 /**
@@ -95,9 +128,9 @@ class PdfLend(private val carry: File, private val save: (File, String) -> Unit)
      * [now] is what is lent from here on. What was lent before and is not among them is made hollow, never just dropped:
      * a carry folder forgets nothing by a file being missing, so only an empty piece frees the room a full one took.
      */
-    fun lend(now: List<Lent>) {
+    fun lend(now: List<Lent>, known: FileHashes = FileHashes(null) { _, _ -> }) {
         val by = LinkedHashMap<String, Lent>()
-        for (l in now) if (PdfCarry.isHash(l.hash) && LinksFromElsewhere.isPdf(l.file)) by.putIfAbsent(l.hash, l.copy(hollow = false))
+        for (l in now) if (PdfCarry.isHash(l.hash) && (known.of(l.file) != null || LinksFromElsewhere.isPdf(l.file))) by.putIfAbsent(l.hash, l.copy(hollow = false))
         for (old in lent()) if (old.hash !in by) by[old.hash] = old.copy(hollow = true)
         val text = by.values.joinToString("") { "${PdfCarry.path(it.hash)}\t${it.size}\t${if (it.hollow) 1 else 0}\t${it.file.path}\n" }
         if (!list.isFile && by.isEmpty() || list.isFile && list.readText() == text) return

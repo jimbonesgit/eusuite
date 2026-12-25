@@ -207,7 +207,8 @@ You keep using Zotero as before; this is the pilot beside it. Gone over again 20
    arrows keep moving the list after you pressed a button on the right. A search inside a folder that finds nothing
    offers **Look in all works**, with how many have it. The right button on a work opens its menu, and so does the
    menu key or Shift+F10. **Ctrl+Z takes back what you did, one act at each press**, newest first, also after its "Undo"
-   chip has gone, and says which ("Taken back: Moved to the bin"); it works wherever the keyboard is. F6 goes
+   chip has gone, and says which ("Taken back: Moved to the bin"); a reading of Zotero is one of the acts. **Ctrl+Y** (or
+   Ctrl+Shift+Z) does it again. Both work wherever the keyboard is. F6 goes
    to the chip's Undo while it is shown. When the window opens the list of works has the keyboard: Down opens the
    first work without a click. In the Delete ask Enter says yes (the bin and Ctrl+Z are behind it). The folders at the left are one stop of the Tab key: arrows walk them, F2
    renames, Delete asks, Ctrl+N makes a folder, the menu key opens the folder's menu. In any field that finds
@@ -216,8 +217,7 @@ You keep using Zotero as before; this is the pilot beside it. Gone over again 20
    onto another, or between two, to nest or reorder; a PDF from your file manager onto a work (linked, not moved) or
    between two works (a new work made from the file, with Undo); a .bib, .ris or .json file onto the window (brought
    in; an EndNote .enw or .xml and a PubMed .nbib are read too; a text that is none of these is shown "by guess"
-   first and nothing is added until you press **Add these works**; a file larger than this reads says so at once,
-   with both sizes); a work
+   first, each line to be left out or put right, and nothing is added until you press **Add these works**); a work
    out into a text editor or Word (its full entry as the list writes it in the style that is set, as Zotero gives
    it; Settings › **A work dragged out of the window** makes it the short citation instead); a file on the work's
    page out into a folder or a mail (the file).

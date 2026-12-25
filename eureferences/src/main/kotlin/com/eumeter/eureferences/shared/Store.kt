@@ -448,11 +448,12 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 val s = shelf
                 if (s == null) ui.execute { problem = damaged ?: "The library is not open." } else body(s)
             } catch (e: ZoteroUnavailable) { ui.execute { problem = e.message } }
+            catch (e: Full) { System.gc(); ui.execute { problem = e.message } }
             catch (e: WordFile.NotWord) { ui.execute { problem = (e.message ?: "this is not a Word document (.docx)").replaceFirstChar { it.uppercase() }.removeSuffix(".") + ". Nothing was changed." } }
             catch (e: Shelf.Unread) { ui.execute { problem = "The file ${e.message?.removePrefix("it ")}. Nothing was changed." } }
             catch (e: Json.Bad) { ui.execute { problem = "The file could not be read (${e.message}). Nothing was changed." } }
             // (the limits are looked at before a file is read ([mostBytes]); what still does not fit is said as that, never as a fault of the program's)
-            catch (e: OutOfMemoryError) { System.gc(); ui.execute { problem = "That is more than eureferences can hold at once here (it can use ${megabytes(Runtime.getRuntime().maxMemory())} of memory). Nothing was changed. A library file is read up to ${megabytes(mostBytes())} at a time: bring it in in parts." } }
+            catch (e: OutOfMemoryError) { System.gc(); ui.execute { problem = "That is more than eureferences can hold at once here (it can use ${megabytes(Runtime.getRuntime().maxMemory())} of memory). Nothing was changed. Bring it in in parts (a folder or a year at a time)." } }
             catch (e: StackOverflowError) { ui.execute { problem = "The file is nested deeper than any library is (lists inside lists, thousands deep), and was not read. Nothing was changed." } }
             catch (e: java.io.IOException) { ui.execute { problem = "That did not work: ${e.message ?: "the file could not be read or written"}. Nothing was changed." } }
             // anything not foreseen is said too: a button that does nothing is the worst answer
@@ -552,8 +553,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 if (!go.get()) break
                 try {
                     val from = File(f.path); val size = from.length(); ownPdfs.mkdirs()
-                    if (!linksElsewhere.mayLend(f)) throw java.io.IOException("not a PDF, or linked on another device and not the file named there")
-                    val hash = PdfCarry.hash(from); val to = File(ownPdfs, "$hash.pdf")
+                    if (!linksElsewhere.mayLend(f, hashes)) throw java.io.IOException("not a PDF, or linked on another device and not the file named there")
+                    val hash = hashes.hash(from) ?: throw java.io.IOException("it could not be read"); val to = File(ownPdfs, "$hash.pdf")
                     if (!(to.isFile && to.length() == size)) {
                         val part = File(ownPdfs, "$hash.pdf.part"); from.inputStream().use { i -> part.outputStream().use { i.copyTo(it) } }
                         if (PdfCarry.hash(part) != hash) { part.delete(); throw java.io.IOException("the copy is not the file") }
@@ -620,31 +621,45 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** How lending stands, in words. */
     var lendSaid by mutableStateOf(""); private set
     fun lend(on: Boolean) { lending = on; keepPref("lend", on.toString()); lendNow() }
+    private val hashes = com.eumeter.eureferences.FileHashes(dir) { f, t -> SafeFile.writeText(f, t) }
+    private val lendAside by lazy { side.worker("lend") }
+    /** PDFs on this computer that are not shared because another device linked them and they are not (or no longer) the file it meant: each with its work, for the person to say whose they are. */
+    var lendAsk by mutableStateOf<List<Pair<String, Linked>>>(emptyList()); private set
+    /** They are this computer's own files, linked here: shared like any other. */
+    fun lendMine() { val l = lendAsk; lendAsk = emptyList(); linksElsewhere.ours(l.map { it.second.path }); lendNow { chips.say(if (l.size == 1) "1 PDF is shared as yours" else "${l.size} PDFs are shared as yours") } }
     /**
-     * Reads every linked PDF that is there and was not read yet (or changed its size), keeps what names its content with
-     * the link, and writes the list eusync lends from. Off: what was lent goes on as empty pieces, which frees their room.
-     * On the library's own thread, a file at a time; the PDFs are only read.
+     * Reads every linked PDF that is there and was not read yet (or was written since: [com.eumeter.eureferences.FileHashes]),
+     * keeps what names its content with the link, and writes the list eusync lends from. Off: what was lent goes on as empty
+     * pieces, which frees their room. The files are read on a thread of their own, never the library's: work goes on
+     * meanwhile. The PDFs are only read.
      */
     fun lendNow(then: () -> Unit = {}) {
         if (side.phone) return
         work.execute {
-            val s = shelf ?: return@execute
-            try {
-                if (carrying) runCatching { syncOf(s).written }
-                var strange = 0; val lent = ArrayList<PdfLend.Lent>(); val all = s.all().flatMap { i -> s.arrangement.of(i.id).files.filter { it.pdf }.map { i.id to it } }
-                for ((n, x) in all.withIndex()) {
-                    val (id, f) = x; val file = File(f.path); if (!file.isFile) continue
-                    // what another device calls a PDF of this work and is something else here is not read, named or lent
-                    if (!linksElsewhere.mayLend(f)) { strange++; continue }
-                    val size = file.length(); var hash = f.hash
-                    if (hash.isEmpty() || f.size != size) { ui.execute { lendSaid = "Reading ${n + 1} of ${all.size}…" }; hash = PdfCarry.hash(file); s.hashed(id, f.path, hash, size) }
-                    lent += PdfLend.Lent(hash, size, file)
-                }
-                val l = PdfLend(File(dir, "carry")) { f, t -> SafeFile.writeText(f, t) }
-                if (lending) l.lend(lent) else if (l.lent().isNotEmpty()) l.lend(emptyList())
-                val total = lent.sumOf { it.size }
-                show { lendSaid = if (!lending) "" else if (lent.isEmpty()) "No linked PDF is on this computer yet." else "${lent.size} PDF${if (lent.size == 1) "" else "s"}, ${PdfCarry.size(total)}, where eusync can lend them." + (if (strange == 0) "" else " $strange ${if (strange == 1) "is" else "are"} not lent: not a PDF, or linked on another device and not known to be the same file here. Link it again here to lend it."); then() }
-            } catch (e: Exception) { ui.execute { lendSaid = "The PDFs could not be read: ${e.message}" } }
+            val s = shelf ?: return@execute ui.execute(then)
+            if (carrying) runCatching { syncOf(s).written }
+            val all = s.all().flatMap { i -> s.arrangement.of(i.id).files.filter { it.pdf }.map { i.id to it } }
+            lendAside.execute {
+                try {
+                    val strange = ArrayList<Pair<String, Linked>>(); var none = 0; val lent = ArrayList<PdfLend.Lent>(); val named = ArrayList<Shelf.Named>(); var read = 0
+                    for ((n, x) in all.withIndex()) {
+                        val (id, f) = x; val file = File(f.path); if (!file.isFile) continue
+                        if (hashes.of(file) == null && ++read % 10 == 1) ui.execute { lendSaid = "Reading ${n + 1} of ${all.size}…" }
+                        // what another device calls a PDF of this work and is something else here is not named or lent
+                        when (linksElsewhere.may(f, hashes)) { com.eumeter.eureferences.LinksFromElsewhere.May.NO_PDF -> { none++; continue }; com.eumeter.eureferences.LinksFromElsewhere.May.ANOTHER -> { strange += x; continue }; else -> {} }
+                        val hash = hashes.hash(file) ?: continue; val size = file.length()
+                        if (f.hash != hash || f.size != size) named += Shelf.Named(id, f.path, hash, size)
+                        lent += PdfLend.Lent(hash, size, file)
+                    }
+                    hashes.keep()
+                    val l = PdfLend(File(dir, "carry")) { f, t -> SafeFile.writeText(f, t) }
+                    if (lending) l.lend(lent, hashes) else if (l.lent().isNotEmpty()) l.lend(emptyList())
+                    val total = lent.sumOf { it.size }
+                    work.execute { if (named.isNotEmpty()) runCatching { s.hashedAll(named) }
+                        show { lendAsk = strange; lendSaid = if (!lending) "" else (if (lent.isEmpty()) "No linked PDF is on this computer yet." else "${lent.size} PDF${if (lent.size == 1) "" else "s"}, ${PdfCarry.size(total)}, where eusync can lend them.") +
+                            (if (none == 0) "" else " $none ${if (none == 1) "is" else "are"} called a PDF and ${if (none == 1) "is" else "are"} none: not lent."); then() } }
+                } catch (e: Throwable) { ui.execute { lendSaid = "The PDFs could not be read: ${e.message ?: e.javaClass.simpleName}"; then() } }
+            }
         }
     }
     /** Opens a work's linked PDF on the reading page. */
@@ -761,34 +776,70 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     private fun take(s: Shelf, from: Gathered, again: Boolean = false, /** Said where the person is, with the way back beside it, instead of on the page "Bring in". */ here: Boolean = false, /** Why there was nothing to read in it, where that is known. */ why: String? = null, /** The person has seen what was guessed and said yes. */ sure: Boolean = false) {
         // Works GUESSED from lines that do not say what they are (a pasted list, a .txt) are shown first, each as it was read, and kept
         // only when the person says so: a shopping list with a year in it is never a work unseen.
-        if (from.guessed && from.works.isNotEmpty() && !sure) { ui.execute { busy = null; brought = null; guess = Guess(from, from.works.map { o -> com.eumeter.eureferences.CslJson.sourced(listOf(o.csl)).first().first }); if (here) importAsked++ }; return }
-        lastBrought = from
+        if (from.guessed && from.works.isNotEmpty() && !sure) { ui.execute { busy = null; brought = null; guess = Guess(from); if (here) importAsked++ }; return }
         val b = s.bringIn(from, now(), again, into.takeIf { s.arrangement.folder(it) != null }.orEmpty()); if (why != null) b.why = why
+        // (held only while it may be asked again: a whole library is not kept a second time for nothing)
+        lastBrought = if (b.removedBefore > 0) from else Gathered(emptyList())
         val c = b.change
         show { brought = b; val w = b.words().removeSuffix(".")
             if (here) { if (c != null) chips.offer(w, "Take it back") { unbring(c) } else chips.say(w) }
             // (on the page "Bring in" the words stand on the page with "Take all of it back"; the keyboard's Undo takes it back all the same)
             else if (c != null) chips.keep("Brought in: $w") { unbring(c) } }
     }
+    /** One line that was read by guess: the words it was read from ([said]), and the work made of them, which the person can put right or leave out. */
+    class GuessLine internal constructor(val said: String, internal val one: Gathered.One) {
+        var csl by mutableStateOf(one.csl); private set
+        /** It is brought in with the others. */
+        var take by mutableStateOf(true)
+        val work: Work get() = com.eumeter.eureferences.CslJson.sourced(listOf(csl)).first().first
+        /** What the person makes of it, by the field's name. */
+        fun right(texts: Map<String, String>) { csl = com.eumeter.eureferences.Fields.keep(csl, Json.text(csl["type"]), texts) }
+    }
     /** What was read by guess and waits for the person's word ([take]); null when nothing does. */
-    class Guess internal constructor(internal val from: Gathered, /** Each line as it was read. */ val works: List<Work>)
+    class Guess internal constructor(internal val from: Gathered) { val lines: List<GuessLine> = from.works.mapIndexed { i, o -> GuessLine(from.lines.getOrElse(i) { "" }, o) }; val taken: Int get() = lines.count { it.take } }
     var guess by mutableStateOf<Guess?>(null); private set
-    /** The guessed works are kept ([yes]), or let go. */
-    fun guessed(yes: Boolean) { val g = guess ?: return; guess = null; if (yes) run("Keeping them…") { s -> take(s, g.from, sure = true) } }
+    /** The guessed works that are ticked are kept, as they stand now ([yes]), or all let go. */
+    fun guessed(yes: Boolean) { val g = guess ?: return; guess = null; if (!yes) return
+        val some = g.lines.filter { it.take }.map { l -> Gathered.One(l.csl, l.one.key, l.one.folders, l.one.tags, l.one.notes, l.one.files) }
+        run("Keeping them…") { s -> take(s, Gathered(some, left = g.from.left, unread = g.from.unread), sure = true) } }
     /** Takes a bringing in back, whole: the last one, or [c]. */
     fun unbring(c: Shelf.Change? = brought?.change) { if (c == null) return; if (brought?.change === c) brought = null
         // (asked for by its button, the taking back is an act of the person's and has its own way back in the row of them;
-        // run by the keyboard's Undo it has not, or the next Ctrl+Z would bring back what this one took)
-        val stacked = !chips.taking
-        run("Taking it back…") { s -> val back = s.undo(c); show { chips.offer("Taken back. The library is as it was.", "Bring it back", stacked = stacked) { run("Bringing it back…") { it.undo(back); show() } } } } }
+        // run by the keyboard's Undo it has not, or the next Ctrl+Z would bring back what this one took: Redo does)
+        val stacked = !chips.taking; val name = byKey
+        run("Taking it back…") { s -> val back = s.undo(c); show { again(name, listOf(back)); chips.offer("Taken back. The library is as it was.", "Bring it back", stacked = stacked) { putBack(back) } } } }
+    /** [changes], made one after another, are taken back as one act. Run by the keyboard's Undo, what it takes back can be done again ([redoLast]). */
+    private fun putBack(vararg changes: Shelf.Change, then: () -> Unit = {}) { val name = byKey
+        run("Putting back…") { s -> val back = turn(s, changes.toList()); show { again(name, back); lookFiles(); then() } } }
+    /** Each of [changes] undone, the last first; what undoes that, in the order it was done. */
+    private fun turn(s: Shelf, changes: List<Shelf.Change>): List<Shelf.Change> = changes.asReversed().map { s.undo(it) }
+    /** What the keyboard's Undo is taking back just now, by its word; null while it is not. */
+    private var byKey: String? = null
+    /** The first reading of Zotero: the keyboard's Undo stops before it. */
+    private var floor: Any? = null
+    private class Redo(val name: String, val changes: List<Shelf.Change>)
+    /** What was taken back by the keyboard and can be done again, the last taken back last. It goes with the first thing done after it. */
+    private val redo = ArrayList<Redo>(); private var redoAt: Any? = null
+    private fun again(name: String?, changes: List<Shelf.Change>) { if (name == null || changes.all { it.nothing }) return; redo += Redo(name, changes); redoAt = chips.last }
     /**
      * The keyboard's Undo (Ctrl+Z): the last thing done is taken back and said, and pressed again, the one before it, act by
      * act (each has its way back whether its chip is still shown or not). True when the key was this one's to answer.
      */
     fun undoLast(): Boolean {
         if (busy != null) return false
-        val n = chips.takeBack()
+        if (chips.last !== redoAt) redo.clear()
+        if (floor != null && chips.last === floor) { chips.say("There is nothing to take back."); return true }
+        byKey = chips.last?.text?.removeSuffix(".")
+        val n = try { chips.takeBack() } finally { byKey = null }
         chips.say(if (n == null) "There is nothing to take back." else "Taken back: " + n.text.removeSuffix("."))
+        return true
+    }
+    /** The keyboard's Redo (Ctrl+Shift+Z, Ctrl+Y): what Ctrl+Z took back last is done again and said, act by act, until something else was done. */
+    fun redoLast(): Boolean {
+        if (busy != null) return false
+        if (chips.last !== redoAt) redo.clear()
+        val r = redo.removeLastOrNull(); if (r == null) { chips.say("There is nothing to do again."); return true }
+        run("Doing it again…") { s -> val back = turn(s, r.changes); show { chips.keep(r.name) { putBack(*back.toTypedArray()) }; redoAt = chips.last; lookFiles(); chips.say("Done again: " + r.name) } }
         return true
     }
     /** The keyboard asks for the chip's way back (F6): counted, and the window puts the keyboard there. */
@@ -807,20 +858,21 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         brought = null; guess = null
         // too large for the memory this runs in: said at once, with both sizes, before anything is read (the fourth walk: a minute of
         // "Reading…" and then "Something went wrong in eureferences itself")
-        files.firstOrNull { it.length() > mostBytes() }?.let { f -> problem = tooLarge(f.name, f.length()); if (!here) importAsked++; return }
+        // (a kind that is read entry by entry has no such size: it ends, in words, only where the works themselves have no more room)
+        files.firstOrNull { it.length() > mostBytes() && !com.eumeter.eureferences.LibraryStream.streams(it) }?.let { f -> problem = tooLarge(f.name, f.length()); if (!here) importAsked++; return }
         run(if (files.size == 1) "Reading ${files[0].name}…" else "Reading ${files.size} files…") { s ->
             var why: String? = null
             val all = files.map { f ->
-                // (a file is text in whatever it was written in: UTF-8, else as Windows wrote it and said; what is no text at all is said, and nothing is changed)
-                val read = try { com.eumeter.eureferences.FileText.read(f) } catch (e: com.eumeter.eureferences.FileText.NotText) { if (files.size > 1) throw e; why = e.message + " Nothing was changed."; return@map Gathered(emptyList(), emptyList()) }
-                val text = read.text
-                // (rubbish, a file cut off, a JSON that is no library: what it is said to be, and where the reading stopped)
-                val g = try { Shelf.gathered(f.name, text, side.beside(f)) } catch (e: Shelf.Unread) { if (files.size > 1) throw Shelf.Unread(e.kind, "“${f.name}”: ${e.why}"); why = "“${f.name}” does not read as ${e.kind} (${e.why}). Nothing was changed."; Gathered(emptyList(), emptyList()) }
-                if (g.works.isEmpty() && g.loose.isEmpty() && why == null) why = Shelf.whyNothing(f.name, text)
+                // (a file is text in whatever it was written in: UTF-8, else as Windows wrote it and said; what is no text at all is said, and nothing is changed;
+                // rubbish, a file cut off, a JSON that is no library: what it is said to be, and where the reading stopped)
+                val (g, written) = try { com.eumeter.eureferences.LibraryStream.gathered(f, side.beside(f), ::room) }
+                    catch (e: com.eumeter.eureferences.FileText.NotText) { if (files.size > 1) throw e; why = e.message + " Nothing was changed."; return@map Gathered(emptyList(), emptyList()) }
+                    catch (e: Shelf.Unread) { if (files.size > 1) throw Shelf.Unread(e.kind, "“${f.name}”: ${e.why}"); why = "“${f.name}” does not read as ${e.kind} (${e.why}). Nothing was changed."; Gathered(emptyList(), emptyList()) to null }
+                if (g.works.isEmpty() && g.loose.isEmpty() && why == null) why = if (f.length() > com.eumeter.eureferences.LibraryStream.SMALL) "No work was found in “${f.name}”." else Shelf.whyNothing(f.name, com.eumeter.eureferences.FileText.read(f).text)
                 // (with several files, each thing said names its file)
-                val said = listOfNotNull(read.said); if (files.size == 1) g.with(said) else Gathered(g.works, g.folders, g.whole, (g.left + said).map { if (it.startsWith("“")) it else "${f.name}: $it" }, g.colours, g.loose, g.looseWhole, g.versions, g.apart, g.covers, g.unread, g.guessed)
+                val said = listOfNotNull(written); if (files.size == 1) g.with(said) else Gathered(g.works, g.folders, g.whole, (g.left + said).map { if (it.startsWith("“")) it else "${f.name}: $it" }, g.colours, g.loose, g.looseWhole, g.versions, g.apart, g.covers, g.unread, g.guessed, g.how, g.lines)
             }
-            take(s, why = why.takeIf { all.all { it.works.isEmpty() } }, from = all.singleOrNull() ?: Gathered(all.flatMap { it.works }, all.flatMap { it.folders }.distinctBy { it.key }, left = all.flatMap { it.left }, colours = all.fold(emptyMap()) { m, g -> m + g.colours }, loose = all.flatMap { it.loose }, unread = all.sumOf { it.unread }, guessed = all.any { it.guessed }), here = here)
+            take(s, why = why.takeIf { all.all { it.works.isEmpty() } }, from = all.singleOrNull() ?: Gathered(all.flatMap { it.works }, all.flatMap { it.folders }.distinctBy { it.key }, left = all.flatMap { it.left }, colours = all.fold(emptyMap()) { m, g -> m + g.colours }, loose = all.flatMap { it.loose }, unread = all.sumOf { it.unread }, guessed = all.any { it.guessed }, lines = if (all.any { it.guessed }) all.flatMap { g -> g.works.indices.map { i -> g.lines.getOrElse(i) { "" } } } else emptyList()), here = here)
         }
     }
 
@@ -842,9 +894,9 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         val here = (place as? Place.In)?.folder?.takeIf { f -> id == null && arrangement.folder(f).let { it != null && it.find == null } }
         // (a work that was here and is changed: the change can be taken back, as everything else that is done to the library)
         run("Keeping it…") { s -> val i = s.keepCsl(id, csl, now(), About(folders = listOfNotNull(here))); val c = s.keptChange
-            show { done(i.id); if (id != null && c != null && !c.nothing) chips.offer("Changes kept") { run("Putting back…") { it.undo(c); show() } }
+            show { done(i.id); if (id != null && c != null && !c.nothing) chips.offer("Changes kept") { putBack(c) }
                 // (a new one: no word is needed, the work stands open; the keyboard's Undo takes it away again)
-                if (id == null && c != null && !c.nothing) chips.keep("The work that was added") { run("Putting back…") { it.undo(c); show() } }
+                if (id == null && c != null && !c.nothing) chips.keep("The work that was added") { putBack(c) }
                 // (a new one typed while a folder is open is filed there: said, with the way out of the folder, since nothing on the form says so)
                 if (id == null && here != null) arrangement.folder(here)?.let { f -> chips.offer("Added, and filed in “${f.name}”, the folder that is open", "Not in this folder") { unfile(setOf(i.id), here) } } } }
     }
@@ -862,7 +914,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** [act] on the library, shown, with a chip that says [said] and takes it back. */
     private fun act(busy: String, said: String?, then: () -> Unit = {}, /** What the keyboard's Undo says it took back, for a change that has no word on screen. */ unsaid: String = "The last change", act: (Shelf) -> Shelf.Change) { val stacked = !chips.taking; run(busy) { s ->
         val c = act(s)
-        show { then(); if (!c.nothing) { val back = { run("Putting back…") { it.undo(c); show() } }; if (said != null) chips.offer(said, stacked = stacked, undo = back) else if (stacked) chips.keep(unsaid, back) } }
+        show { then(); if (!c.nothing) { val back = { putBack(c) }; if (said != null) chips.offer(said, stacked = stacked, undo = back) else if (stacked) chips.keep(unsaid, back) } }
     } }
     private fun n(ids: Collection<String>) = if (ids.size == 1) "1 work" else "${ids.size} works"
 
@@ -963,9 +1015,9 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         val (f, c) = s.newFolder(name, parent, find); val filed = if (works.isNotEmpty()) s.arrange { a -> a.each(works) { it.copy(folders = it.folders + f.id) } } else null
         // (it is where the person now is: opened to, picked and in view in the side list, with the way back beside the word that says so.
         // Made for works out of the Folders dialog, the person stays with those works, and the folder is only opened to.)
-        show { if (works.isEmpty()) { showFolder(f.id); chips.offer(if (find != null) "Saved search “${f.name}” made" else "Folder “${f.name}” made") { run("Putting back…") { it.undo(c); show { if ((place as? Place.In)?.folder == f.id) place = Place.All } } } }
+        show { if (works.isEmpty()) { showFolder(f.id); chips.offer(if (find != null) "Saved search “${f.name}” made" else "Folder “${f.name}” made") { putBack(c) { if ((place as? Place.In)?.folder == f.id) place = Place.All } } }
             // (made for works: the folder and the filing are one act, with one way back)
-            else { reveal(f.id); chips.offer("Folder “${f.name}” made, with ${n(works)} in it") { run("Putting back…") { filed?.let { x -> it.undo(x) }; it.undo(c); show() } } }; then(f.id) }
+            else { reveal(f.id); chips.offer("Folder “${f.name}” made, with ${n(works)} in it") { putBack(*listOfNotNull(c, filed).toTypedArray()) } }; then(f.id) }
     }
     /** What to say of a name that a folder beside it has already (in [parent], but for [except]); null when none has. Two of one name are allowed: said, not refused. */
     fun sameName(name: String, parent: String, except: String?): String? { val n = Names.fold(name.trim()); if (n.isEmpty()) return null
@@ -1066,7 +1118,10 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     var shownFrom: Place = Place.All; private set
     var showing by mutableStateOf<String?>(null)
     /** Whether the list's search field has the keyboard: Escape then empties it before anything else is closed. */
-    var inSearch = false
+    var inSearch by mutableStateOf(false)
+    /** The keyboard goes back to the list of works from the search field (Escape, with nothing typed in it): counted, and the list takes it. */
+    var listAsked by mutableStateOf(0); private set
+    fun toList() { listAsked++ }
     /** A place's name as a page's heading: a folder whose name another folder has too says where it is as well. */
     fun heading(p: Place): String { val f = (p as? Place.In)?.folder?.let { arrangement.folder(it) } ?: return name(p)
         val path = arrangement.path(f.id).dropLast(1)
@@ -1116,8 +1171,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
             if (to != picked && to.exists()) { problem = "${to.name} is there already; choose another name. Nothing was written."; return@saveFile }
             if (to.canonicalFile.parentFile == dir.canonicalFile) { problem = "That folder is where eureferences keeps its own library. Choose another."; return@saveFile }
             // the whole library for eureferences elsewhere says what is in each PDF, so a phone can ask for one and marks follow the file
-            val write = { run("Writing ${to.name}…") { s -> SafeFile.writeText(to, s.export(how, ids)); ui.execute { side.written(to) { chips.say(it) } } } }
-            if (how == Out.EVERYTHING && !side.phone) lendNow { write() } else write()
+            val write = { run("Writing ${to.name}…") { s -> SafeFile.writeStream(to) { o -> val w = o.bufferedWriter(); s.export(how, ids, w); w.flush() }; ui.execute { side.written(to) { chips.say(it) } } } }
+            if (how == Out.EVERYTHING && !side.phone) { busy = "Looking at the linked PDFs…"; lendNow { write() } } else write()
         }
     }
 
@@ -1268,23 +1323,25 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 made += i.id; s.keptChange?.let { changes += it }
             }
             // (with its way back: the works go again, the files stay where they are)
-            show { lookFiles(); chips.offer(stacked = stacked, undo = { run("Putting back…") { for (c in changes.asReversed()) it.undo(c); show { lookFiles() } } }, text = (if (made.size == 1) "1 new work" else "${made.size} new works") + " from ${if (made.size == 1) "the file" else "the files"}, by what ${if (made.size == 1) "it says" else "they say"} of ${if (made.size == 1) "itself" else "themselves"}. Check ${if (made.size == 1) "it" else "them"}: a file often knows little.")
+            show { lookFiles(); chips.offer(stacked = stacked, undo = { putBack(*changes.toTypedArray()) }, text = (if (made.size == 1) "1 new work" else "${made.size} new works") + " from ${if (made.size == 1) "the file" else "the files"}, by what ${if (made.size == 1) "it says" else "they say"} of ${if (made.size == 1) "itself" else "themselves"}. Check ${if (made.size == 1) "it" else "them"}: a file often knows little.")
                 made.singleOrNull()?.let { droppedNew = it } }
         }
     }
     /**
-     * The largest library file read at once, for the memory this runs in. Measured (HeapProbeTest, a program of its own at
-     * the desktop's -Xmx384m, SpeedTest's "a file of the size the program says it reads"): with a library of 4,000 open, a
-     * .bib of one twentieth of the memory (19 MB, 80,000 entries) did not fit, and one of a forty-eighth (8 MB, 35,000
-     * entries) comes in whole, as a CSL-JSON file of that size does. So a forty-eighth of the memory there is. This is the
-     * size of ONE file: a library that has itself grown past some 35,000 works at that memory says so in plain words when
-     * the next file no longer fits ([run]), and nothing is changed.
+     * The largest file that is held whole, for the memory this runs in: a forty-eighth of it. Only for what cannot be read
+     * entry by entry ([com.eumeter.eureferences.LibraryStream]): a list that does not say what it is, a JSON that is no list.
      */
     fun mostBytes(): Long = most ?: (Runtime.getRuntime().maxMemory() / 48).coerceIn(2L * 1024 * 1024, 200L * 1024 * 1024)
+    /** There is no room for all of a file's works in the memory this program may use. */
+    private class Full(message: String) : Exception(message)
+    /** Asked while a file is read, every thousand works: where less than a sixth of the memory is left (what is read is still to be put into the library, and shown), the reading ends in words. */
+    private fun room(works: Int) { val r = Runtime.getRuntime(); fun left() = r.maxMemory() - (r.totalMemory() - r.freeMemory())
+        if (left() > r.maxMemory() / 6) return; System.gc()
+        if (left() < r.maxMemory() / 6) throw Full("This file holds more works than fit here (${if (works > 0) "about $works were read" else "it was not read to its end"}; eureferences can use ${megabytes(r.maxMemory())} of memory). Nothing was changed. Export it in parts (a folder or a year at a time) and bring them in one after another.") }
     /** For a test: the limit as if the program ran in less memory. */
     internal var most: Long? = null
     internal fun megabytes(n: Long): String = if (n < 10L * 1024 * 1024) "%.1f MB".format(java.util.Locale.ROOT, n / 1048576.0) else "${n / 1048576} MB"
-    internal fun tooLarge(name: String, size: Long) = "“$name” is too large: ${megabytes(size)}, and this reads a library file of up to ${megabytes(mostBytes())} at a time here. Nothing was changed. Export it in parts (a folder or a year at a time) and bring them in one after another: what is the same in two of them is added once."
+    internal fun tooLarge(name: String, size: Long, most: Long = mostBytes()) = "“$name” is too large: ${megabytes(size)}, and this reads a library file of up to ${megabytes(most)} at a time here. Nothing was changed. Export it in parts (a folder or a year at a time) and bring them in one after another: what is the same in two of them is added once."
     /** The work the last drop made, for the window to open; taken once. */
     var droppedNew by mutableStateOf<String?>(null)
 
@@ -1379,18 +1436,23 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         work.execute {
             try {
                 val s = shelf ?: return@execute
-                val had = s.zoteroHad()
+                val had = s.zoteroHad(); val firstRead = !s.hasZoteroWorks()
                 if (!sure && had >= 5 && r.works * 10 < had) {
                     ui.execute { zoteroReading = false
                         if (quiet) zoteroProblem = "Zotero's folder now has ${r.works} ${if (r.works == 1) "work" else "works"} where it had $had. Nothing was changed here. Press Read again to say whether it is the right Zotero."
                         else { busy = null; zoteroAsk = EmptyZotero(r, p, had, r.works, p.dir.path) } }
                     return@execute
                 }
-                lastBrought = r.gathered
                 val b = s.bringIn(r.gathered, now(), false, if (quiet) "" else into.takeIf { s.arrangement.folder(it) != null }.orEmpty())
+                lastBrought = if (b.removedBefore > 0) r.gathered else Gathered(emptyList())
+                // (what this computer's own Zotero names is this computer's own, whatever device's lines named it first)
+                linksElsewhere.ours(r.gathered.works.flatMap { w -> w.files.map { it.path } })
                 val at = now(); val words = if (!b.news && r.works > 0) (if (b.keptYours > 0) "Nothing new was taken from Zotero. ${b.keptYours} kept as you changed ${if (b.keptYours == 1) "it" else "them"} here, where Zotero now says something else." else "Nothing new in Zotero since the last reading.") else b.words(); val counted = r.counted()
                 show {
-                    if (!quiet) brought = b else if (b.news) chips.say("Zotero was read again: " + words.removeSuffix("."))
+                    val c = b.change; val said = "Zotero was read again: " + words.removeSuffix(".")
+                    // (an act like any other: said with its way back, and in its turn under Ctrl+Z, so that takes back this and not what was done before it)
+                    // (but the FIRST reading: one press too many of Ctrl+Z would empty the library. There the keyboard's Undo ends; the page "Bring in" takes it back)
+                    if (!quiet) { brought = b; if (c != null) chips.keep(said) { unbring(c) }; if (c != null && firstRead) floor = chips.last } else if (c != null) chips.offer(said, "Take it back", stacked = true) { unbring(c) } else if (b.news) chips.say(said)
                     zoteroReadAt = at; zoteroSaid = words; zoteroLeft = b.left; zoteroYours = b.yours; zoteroDetails = b.details; zoteroCounted = counted
                     keepPref("zotero-read-at", at); keepPref("zotero-said", words); keepPref("zotero-stamp", r.stamp); keepPref("zotero-counted", counted); lookFiles()
                 }
@@ -1442,7 +1504,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     // last: everything above has its first value by then
     init {
         work.execute {
-            try { shelf = Shelf(dir) { f, t -> SafeFile.writeText(f, t) }.also { it.preferPublished = preferPublished }; show { lookFiles() }; first; zoteroStart() }
+            try { shelf = Shelf(dir, { f, write -> SafeFile.writeStream(f) { o -> val w = o.bufferedWriter(); write(w); w.flush() } }) { f, t -> SafeFile.writeText(f, t) }.also { it.preferPublished = preferPublished }; show { lookFiles() }; first; zoteroStart() }
             catch (e: Shelf.Damaged) { ui.execute { damaged = e.message; ready = true } }
         }
     }

@@ -38,6 +38,13 @@ object Json {
         } catch (e: Bad) { return out to e }
     }
 
+    // The names in a library are the same few dozen in every work: each is held once, whatever the number of works.
+    private val names = Platform.sharedMap<String, String>()
+    private fun name(s: String): String = names[s] ?: if (s.length > 40 || names.size > 4000) s else s.also { names[it] = it }
+
+    /** An entry whose parts are made one by one as it is written ([write]): what is as long as a library is never held a second time to be written. */
+    class Entries(val each: Sequence<Pair<String, Any?>>)
+
     private class Reader(val s: String) {
         var i = 0
         private var depth = 0
@@ -111,14 +118,14 @@ object Json {
         }
 
         private fun obj(): Map<String, Any?> {
-            val out = LinkedHashMap<String, Any?>()
+            val out = LinkedHashMap<String, Any?>(8)
             i++
             space()
             if (i < s.length && s[i] == '}') { i++; return out }
             while (true) {
                 space()
                 if (i >= s.length || s[i] != '"') bad("a name in quotes is missing", i)
-                val k = str()
+                val k = name(str())
                 space()
                 if (i >= s.length || s[i] != ':') bad("a : is missing after a name", i)
                 i++
@@ -133,7 +140,9 @@ object Json {
      * The other way: Map, List, String, Number, Boolean and null as JSON text, two spaces a level. Whole numbers
      * are written without ".0", so what [parse] read comes back as it was.
      */
-    fun write(value: Any?): String = StringBuilder().also { put(it, value, 0) }.append('\n').toString()
+    fun write(value: Any?): String = StringBuilder().also { write(value, it) }.toString()
+    /** The same, written to [out] as it is made: a library of any size is never held as one text. */
+    fun write(value: Any?, out: Appendable) { put(out, value, 0); out.append('\n') }
 
     /** The same value on one line with no spaces, as a word processor's field carries it. */
     fun line(value: Any?): String = StringBuilder().also { flat(it, value) }.toString()
@@ -146,12 +155,12 @@ object Json {
         }
     }
 
-    private fun put(sb: StringBuilder, v: Any?, depth: Int) {
+    private fun put(sb: Appendable, v: Any?, depth: Int) {
         val pad = "  ".repeat(depth + 1)
         when (v) {
             null -> sb.append("null")
             is String -> quote(sb, v)
-            is Boolean -> sb.append(v)
+            is Boolean -> sb.append(v.toString())
             is Double -> sb.append(if (v == kotlin.math.floor(v) && !v.isInfinite()) v.toLong().toString() else v.toString())
             is Number -> sb.append(v.toString())
             is Map<*, *> -> {
@@ -161,6 +170,13 @@ object Json {
                 for ((k, x) in v) { if (!first) sb.append(",\n"); first = false; sb.append(pad); quote(sb, k.toString()); sb.append(": "); put(sb, x, depth + 1) }
                 sb.append('\n').append("  ".repeat(depth)).append('}')
             }
+            is Entries -> { sb.append("{"); var first = true
+                for ((k, x) in v.each) { sb.append(if (first) "\n" else ",\n"); first = false; sb.append(pad); quote(sb, k); sb.append(": "); put(sb, x, depth + 1) }
+                if (!first) sb.append('\n').append("  ".repeat(depth)); sb.append('}') }
+            // (a list made as it is written is one of entries, each on lines of its own)
+            is Sequence<*> -> { sb.append("["); var first = true
+                for (x in v) { sb.append(if (first) "\n" else ",\n"); first = false; sb.append(pad); put(sb, x, depth + 1) }
+                if (!first) sb.append('\n').append("  ".repeat(depth)); sb.append(']') }
             is List<*> -> {
                 if (v.isEmpty()) { sb.append("[]"); return }
                 // a list of plain values stays on one line ([[2019, 3]]); a list of objects takes a line each
@@ -173,7 +189,7 @@ object Json {
         }
     }
 
-    private fun quote(sb: StringBuilder, s: String) {
+    private fun quote(sb: Appendable, s: String) {
         sb.append('"')
         for (c in s) when (c) {
             '"' -> sb.append("\\\"")

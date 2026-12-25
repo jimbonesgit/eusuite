@@ -103,18 +103,43 @@ object BibTex {
     private fun inherited(all: List<Triple<String, String, Map<String, String>>>): List<Triple<String, String, Map<String, String>>> {
         if (all.none { "crossref" in it.third || "xdata" in it.third }) return all
         val by = all.associateBy { it.second.lowercase() }
-        return all.filter { it.first != "xdata" }.map { e -> val out = LinkedHashMap(e.third)
-            for (from in listOf("xdata", "crossref")) for (k in e.third[from].orEmpty().split(',')) { val p = by[k.trim().lowercase()]?.takeIf { it !== e } ?: continue
-                for ((n, v) in p.third) { if (from == "xdata") { if (n != "crossref" && n != "xdata") if (n !in out) out[n] = v; continue }
-                    when (n) { "title" -> if (e.first in HELD) { if ("booktitle" !in out && "maintitle" !in out) out["booktitle"] = v }; "subtitle", "shorttitle", "author", "doi", "url", "abstract", "keywords", "file", "crossref", "xdata", "annotation", "annote", "note", "groups", "pages", "ids" -> {}; else -> if (n !in out && !(n == "year" && "date" in out) && !(n == "date" && "year" in out)) out[n] = v } } }
-            Triple(e.first, e.second, out) }
+        return all.filter { it.first != "xdata" }.map { inherited(it, by) }
+    }
+    private fun inherited(e: Triple<String, String, Map<String, String>>, by: Map<String, Triple<String, String, Map<String, String>>>): Triple<String, String, Map<String, String>> {
+        val out = LinkedHashMap(e.third)
+        for (from in listOf("xdata", "crossref")) for (k in e.third[from].orEmpty().split(',')) { val p = by[k.trim().lowercase()]?.takeIf { it.second != e.second } ?: continue
+            for ((n, v) in p.third) { if (from == "xdata") { if (n != "crossref" && n != "xdata" && n !in out) out[n] = v; continue }
+                when (n) { "title" -> if (e.first in HELD) { if ("booktitle" !in out && "maintitle" !in out) out["booktitle"] = v }; "subtitle", "shorttitle", "author", "doi", "url", "abstract", "keywords", "file", "crossref", "xdata", "annotation", "annote", "note", "groups", "pages", "ids" -> {}; else -> if (n !in out && !(n == "year" && "date" in out) && !(n == "date" && "year" in out)) out[n] = v } } }
+        return Triple(e.first, e.second, out)
     }
     private val HELD = setOf("inproceedings", "conference", "incollection", "inbook", "inreference", "suppbook", "bookinbook")
 
     /** The same with every field a .bib entry has, its keywords as tags, its files, its annotation as a note, and JabRef's groups as folders. */
-    fun gathered(text: String, beside: String = ""): Gathered {
-        val groups = LinkedHashSet<String>(); val bad = ArrayList<Int>()
-        val works = inherited(entries(text, bad)).map { (type, key, f) ->
+    fun gathered(text: String, beside: String = ""): Gathered = gathered(sequenceOf(1 to text), beside)
+
+    /** The same of a file read in pieces, each with the line it begins at and beginning with an entry ([LibraryStream]): what is held of a piece that was read is its works. */
+    fun gathered(pieces: Sequence<Pair<Int, String>>, beside: String = "", room: (Int) -> Unit = {}): Gathered {
+        val groups = LinkedHashSet<String>(); val bad = ArrayList<Int>(); val macros = HashMap<String, String>()
+        // an entry that points at another waits until all are read; what may be pointed at is kept as it stood
+        val works = ArrayList<Gathered.One?>(); val waiting = ArrayList<Pair<Int, Triple<String, String, Map<String, String>>>>(); val parents = ArrayList<Triple<String, String, Map<String, String>>>()
+        for ((from, text) in pieces) { val wrong = ArrayList<Int>()
+            for (e in entries(text, wrong, macros)) {
+                if (e.first in HOLDERS) parents += e
+                if (e.first == "xdata") continue
+                if ("crossref" in e.third || "xdata" in e.third) { waiting += works.size to e; works += null } else works += one(e, groups, beside)
+                if (works.size % 1000 == 0) room(works.size)
+            }
+            wrong.mapTo(bad) { it + from - 1 } }
+        if (waiting.isNotEmpty()) { val by = (waiting.map { it.second } + parents).associateBy { it.second.lowercase() }; for ((at, e) in waiting) works[at] = one(inherited(e, by), groups, beside) }
+        return Gathered(works.filterNotNull(), groups.map { Gathered.Holder("path/$it", it) }, left = unread(bad), unread = bad.size)
+    }
+    /** What an entry can be the part of. */
+    private val HOLDERS = setOf("proceedings", "mvproceedings", "book", "mvbook", "collection", "mvcollection", "reference", "mvreference", "periodical", "xdata", "booklet", "manual", "misc")
+    /** Whether [line] begins an entry. */
+    fun begins(line: String): Boolean = line.trimStart().startsWith("@") && START.containsMatchIn(line)
+
+    /** One entry as a work, with everything it has. */
+    private fun one(e: Triple<String, String, Map<String, String>>, groups: MutableSet<String>, beside: String): Gathered.One { val (type, key, f) = e
             val w = work(type, key, f); val o = LinkedHashMap(CslJson.item(w)); if (key.isEmpty()) o.remove("id")
             fun v(l: List<String>) = l.firstNotNullOfOrNull { f[it]?.takeIf { x -> x.isNotBlank() } }?.let(::plain) ?: ""
             o["type"] = BibFields.TYPES[type] ?: if (w.type == "web") "webpage" else "document"
@@ -144,9 +169,7 @@ object BibTex {
                 for (p in paragraphs(listOf("annotation", "annote", "review").firstNotNullOfOrNull { f[it]?.takeIf { x -> x.isNotBlank() } } ?: "")) if (p == STARS) end() else one += p
                 end() }
             val own = v(listOf("groups")).split(',').map { it.trim() }.filter { it.isNotEmpty() }; groups += own
-            Gathered.One(o, key, own.map { "path/$it" }, tags, notes, f["file"]?.let { BibFields.files(it.replace("{", "").replace("}", ""), beside) } ?: emptyList())
-        }
-        return Gathered(works, groups.map { Gathered.Holder("path/$it", it) }, left = unread(bad), unread = bad.size)
+            return Gathered.One(o, key, own.map { "path/$it" }, tags, notes, f["file"]?.let { BibFields.files(it.replace("{", "").replace("}", ""), beside) } ?: emptyList())
     }
 
     /** What stands between two notes of one work in its annotation. */
@@ -169,10 +192,9 @@ object BibTex {
      * swallowing the entries after it (a } missing inside it). Reading goes on at the next line that begins an entry, so one
      * broken entry costs that entry and not the rest of the file.
      */
-    private fun entries(text: String, bad: MutableList<Int>? = null): List<Triple<String, String, Map<String, String>>> {
+    private fun entries(text: String, bad: MutableList<Int>? = null, macros: HashMap<String, String> = HashMap()): List<Triple<String, String, Map<String, String>>> {
         val out = ArrayList<Triple<String, String, Map<String, String>>>()
         fun lineOf(at: Int): Int { var n = 1; for (k in 0 until at) if (text[k] == '\n') n++; return n }
-        val macros = HashMap<String, String>()
         var i = 0
         while (true) {
             i = text.indexOf('@', i)

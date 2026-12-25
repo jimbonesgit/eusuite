@@ -111,14 +111,11 @@ class SpeedTest {
         assertTrue("each of these took too long: $slow\n${lines.joinToString("\n")}", slow.isEmpty())
     }
 
-    /** The largest library file the program says it reads ([Store.mostBytes]) does come in at the program's own memory, as .bib and as CSL-JSON, into a library of thousands. */
-    @Test fun `a file of the size the program says it reads comes in whole at the program's own memory`() {
-        val lines = ArrayList(AtProgramHeap.run("limit", tmp.root)); for (l in lines) println(l)
-        // (asked for by name: how much more would still come in, a size at a time, each in a program of its own)
-        if (System.getenv("EUREFERENCES_SPEED") != null) for (div in listOf(32, 24, 16)) { val root = File(tmp.root, "sweep$div").apply { mkdirs() }
-            lines += "SWEEP 1/$div of 384 MB: " + runCatching { AtProgramHeap.run("limit", root, "384m", (384L * 1024 * 1024 / div).toString()).filter { it.contains("works in") }.joinToString("; ") }.getOrElse { "did NOT come in (${it.message?.lineSequence()?.firstOrNull { l -> l.contains("did not come in") || l.contains("OutOfMemory") }?.take(160)})" } }
+    /** Its own export of twenty thousand works with abstracts reads back whole at the program's own memory ([AtProgramHeap]). */
+    @Test fun `the export of twenty thousand works reads back whole at the program's own memory`() {
+        val lines = AtProgramHeap.run("limit", tmp.root); for (l in lines) println(l)
         System.getenv("EUREFERENCES_SPEED")?.takeIf { it.startsWith("/") }?.let { File("$it.limit").writeText(lines.joinToString("\n") + "\n") }
-        assertTrue(lines.toString(), lines.any { it.startsWith("LIMIT opened again") })
+        assertTrue(lines.toString(), lines.any { it.startsWith("LIMIT opened again with 20000") })
     }
 
     /** A made-up library as the third walk's: [n] works, each with four of [tags] tags. */

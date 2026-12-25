@@ -84,7 +84,7 @@ class FourthWalkTest {
             assertTrue("it is said to be a guess: ${words().map { it.first }}", words().any { it.first.contains("by guess") }); assertTrue(has("Add nothing"))
             press("Add nothing"); pump(); assertNull(st.guess); assertEquals(0, st.rows.size)
             // and with the person's word they come in, with their way back
-            st.handed(listOf(list)); pump(); val n = st.guess!!.works.size; press(if (n == 1) "Add this 1 work" else "Add these $n works"); pump()
+            st.handed(listOf(list)); pump(); val n = st.guess!!.lines.size; press(if (n == 1) "Add this 1 work" else "Add these $n works"); pump()
             assertEquals(n, st.rows.size); key(KeyEvent.VK_Z, ctrl = true); pump(); assertEquals("Ctrl+Z takes them back", 0, st.rows.size)
         }
         // a file that says what it is comes straight in: an EndNote export
@@ -181,11 +181,12 @@ class FourthWalkTest {
 
     @Test fun `a file too large for the memory there is, is said at once with both sizes, and one nested without end is not a fault of the program's`() {
         val st = empty(); st.most = 4L * 1024 * 1024
-        val big = File(tmp.root, "big.bib").apply { writeText(bib(60_000)) }; assertTrue(big.length() > st.most!!)
+        // (only what does not say what it is has such a size, and is held whole: a .bib is read entry by entry, however long)
+        val big = File(tmp.root, "big.txt").apply { writeText((0 until 60_000).joinToString("\n") { i -> "Holt, A. (${1990 + i % 30}). Paper number $i about silt. Journal of Silt, 4(2), 1-9." }) }; assertTrue(big.length() > st.most!!)
         st.handed(listOf(big))
         assertEquals(0, st.rows.size); assertNull(st.busy)
-        val p = st.problem!!; assertTrue(p, p.startsWith("“big.bib” is too large: ") && p.contains("up to 4.0 MB") && p.contains("Nothing was changed"))
-        st.problem = null; st.most = null
+        val p = st.problem!!; assertTrue(p, p.startsWith("“big.txt” is too large: ") && p.contains("up to 4.0 MB") && p.contains("Nothing was changed"))
+        st.problem = null; st.most = 1L * 1024 * 1024; st.handed(listOf(file("large.bib", bib(12_000)))); assertNull(st.problem); assertEquals(12_000, st.rows.size); st.undoLast(); assertEquals(0, st.rows.size); st.most = null
         st.handed(listOf(file("deep.json", "[".repeat(200_000))))
         assertEquals(0, st.rows.size); val q = (st.problem ?: st.brought?.words()).orEmpty()
         assertTrue(q, q.contains("deep") && !q.contains("went wrong"))

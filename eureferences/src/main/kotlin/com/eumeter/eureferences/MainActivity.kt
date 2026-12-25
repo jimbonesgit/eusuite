@@ -115,13 +115,13 @@ class MainActivity : ComponentActivity(), Side {
             val got = l.mapIndexedNotNull { i, u -> runCatching {
                 val name = (nameOf(u) ?: "file").replace('/', '_').take(120)
                 // (a document or a PDF is not read as a library is: its own, wider limit)
-                val most = if (name.endsWith(".docx", true) || name.endsWith(".pdf", true)) 200L * 1024 * 1024 else store.mostBytes()
+                val most = if (name.endsWith(".docx", true) || name.endsWith(".pdf", true)) 200L * 1024 * 1024 else 1024L * 1024 * 1024   // (what a library file is, and whether it is too large, is seen once it is here: most are read entry by entry, of any size)
                 val size = sizeOf(u)
-                if (size > most) { large = store.tooLarge(name, size); return@runCatching null }
+                if (size > most) { large = store.tooLarge(name, size, most); return@runCatching null }
                 val f = File(File(dir, "$i").apply { mkdirs() }, name)
                 val whole = contentResolver.openInputStream(u)!!.use { s -> f.outputStream().use { o -> val b = ByteArray(1 shl 16); var n = 0L
                     while (true) { val k = s.read(b); if (k < 0) break; n += k; if (n > most) break; o.write(b, 0, k) }; n <= most } }
-                if (!whole) { f.delete(); large = store.tooLarge(name, most + 1).replace(store.megabytes(most + 1) + ",", "more than ${store.megabytes(most)},"); null } else f
+                if (!whole) { f.delete(); large = store.tooLarge(name, most + 1, most).replace(store.megabytes(most + 1) + ",", "more than ${store.megabytes(most)},"); null } else f
             }.getOrElse { File("") } }
             val failed = got.count { it.path.isEmpty() }; val ok = got.filter { it.path.isNotEmpty() }
             runOnUiThread { large?.let { store.problem = it; store.toBringIn() }
@@ -171,12 +171,15 @@ class MainActivity : ComponentActivity(), Side {
     // ── what another app handed over ──
 
     private fun take(i: Intent?) {
-        val u: Uri? = when (i?.action) {
-            Intent.ACTION_VIEW -> i.data
-            Intent.ACTION_SEND -> @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)
+        @Suppress("DEPRECATION")
+        val l: List<Uri> = when (i?.action) {
+            Intent.ACTION_VIEW -> listOfNotNull(i.data)
+            Intent.ACTION_SEND -> listOfNotNull(i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+            // several files picked in a file manager and shared at once
+            Intent.ACTION_SEND_MULTIPLE -> i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty().take(50)
             else -> return
         }
-        if (u != null) copyIn(listOf(u)) { store.handed(it) }
+        if (l.isNotEmpty()) copyIn(l) { store.handed(it) }
         else i.getStringExtra(Intent.EXTRA_TEXT)?.take(2_000_000)?.let { store.sharedText(it) }
     }
 

@@ -42,7 +42,7 @@ class CatchDesk(
         val s = stampNow()
         if (s != stamp || shelf == null) {
             stamp = s; index = null
-            try { shelf = Shelf(dir, save); problem = null } catch (e: Shelf.Damaged) { shelf = null; problem = e.message }
+            try { shelf = Shelf(dir, save = save); problem = null } catch (e: Shelf.Damaged) { shelf = null; problem = e.message }
         }
         return shelf
     }

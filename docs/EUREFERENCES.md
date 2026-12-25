@@ -865,7 +865,7 @@ from the round before, was run this time: what was SEEN in it is at the end.
   the limit lifted for the trial, 12, 16 and 24 MB did not). The phone asks the file's size before it
   copies it into its cache and counts while copying. JSON nested deeper than 200 is refused by the reader in words
   (`Json.DEEPEST`), and an OutOfMemoryError or StackOverflowError that still happens is said as what it is. NOT done:
-  reading a large file as a stream; the limit is what is true without it.
+  reading a large file as a stream (done the same day: "The sixth look").
 - **Fields are no longer dropped without a word** (CSL-JSON, RIS, RDF): an author given as one string and a date
   given as a string are read (`CslLoose`); what in a list is no work is called what it is; a file cut off offers the
   whole entries before the cut and says where ("The file cannot be read from line 41 on (…): it may be cut off there.
@@ -1007,11 +1007,41 @@ date is named with its fields and what they were.
 - *Works of Zotero's left out as "the same"*: the next reading brings them, each with its own tags, notes, files and
   folders, says how many ("3 of them left out by an earlier version") and names them, and takes off the other work what had been put on
   it in their name, where nobody had changed it.
+- *Items of Zotero's made one with their book by themselves*, when two devices' libraries met: at the first reading each that
+  is plainly another work stands again, once, with what was arranged about it. Merged by the person after that, it stays merged.
 - *Notes and filings a reading of Zotero took away*: nothing on one computer alone kept them. Where the library was
   carried, the lines did: Settings offers them back (`LibrarySync.lost`), because a line does not say whether a reading
   or a person took a note off. An "everything" export that still has them brings them back when it is brought in.
 - *Works replaced by another of the same key, or mixed on two devices*: they cannot be told apart again. The file they
   came from, brought in once more, adds the one that is missing.
+
+### The sixth look: what a fifth reader found (2026-12-25)
+
+What was lost, mixed or doubled is the section above. The rest, each as its class:
+
+- **Our own export always reads back** (`LibraryStream`). A library file is read entry by entry and written as it is
+  made: our own, CSL-JSON, BibTeX, RIS, Zotero RDF, EndNote's two, PubMed's. What is held is the works. The library's own
+  files are read and written so too, and what Zotero said and what files said stand in files of their own (`said.json`,
+  `came.json`), the second read only when it is needed. Twenty thousand works with abstracts of 1,500 letters (47 MB)
+  go out and come back at 384 MB, the window's memory, and at 256 MB (`LibraryStreamTest`, a program of its own each time;
+  `SpeedTest`, through the window's own store): about 6 s in the core at 384 MB, 156 MB held with every work's words for the search.
+  Only a list that does not say what it is and a JSON that is no list are held whole, up to a forty-eighth of the
+  memory. A file whose works do not fit ends the reading in words, with nothing changed (`Store.room`). On the phone the
+  app asks Android for the larger memory it gives (`largeHeap`; no permission). Never run on a phone.
+- **A PDF's content is read once** (`FileHashes`): its name is kept by path, size and time, and while those stand the file is
+  not opened. The reading is on a thread of its own, never the library's, and the list of links from elsewhere is read
+  from the disk only when it changed. What this computer's own Zotero names is this computer's own at each reading. A PDF
+  that another device linked and that is no longer the file it knew (marked up here, or another file) is named in
+  Settings, and "They are mine, share all" settles all of them.
+- **Lines read by guess** are each ticked or left out, and put right in place (title, authors, date, where it was
+  published), with the words each was read from under it (`Store.GuessLine`). An entry that goes on over lines set in is
+  one entry. A program's own table (CSV) and Better BibTeX's own JSON are said for what they are.
+- **Undo and Redo.** A later reading of Zotero is on the stack like any act, with "Take it back" on its
+  word; the first is where Ctrl+Z ends, so one press too many never empties the library. Ctrl+Y and
+  Ctrl+Shift+Z do again what Ctrl+Z took back, act by act, until something else is done; marks in a PDF and styles have no
+  redo. In the search field with nothing typed, both are the library's, and Escape gives the keyboard back to the list.
+- **The phone** takes what a file manager calls "some bytes" by Share, and several files at once (SEND_MULTIPLE). Not
+  tried on a phone.
 
 ### The library of our own (`Shelf`, `Arrangement`)
 
@@ -1019,8 +1049,8 @@ date is named with its fields and what they were.
 marks (added, edited) under `custom.eureferences`. `bin.json` beside it is the
 bin: what was deleted, with its folders, tags and notes. `removed.json` names
 what is not to come back when the same library is brought in again, unless
-asked, and `brought.json` what Zotero last said of each work, to tell its
-changes from the person's. Since 2026-12-20
+asked, and `brought.json`, `said.json` and `came.json` what Zotero and what files last said of
+each work, to tell their changes from the person's. Since 2026-12-20
 (Jim: "does eureferences not have folders????") `arrangement.json` beside them
 holds everything about the works that is not the work: folders in the person's
 own order, which works are in which, saved searches, tags and their colours,

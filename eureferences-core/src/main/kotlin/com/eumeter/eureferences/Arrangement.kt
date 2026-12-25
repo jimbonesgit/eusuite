@@ -172,7 +172,7 @@ data class Arrangement(
         if (versions.isNotEmpty()) out["versions"] = versions.mapValues { it.value.json() }
         if (apart.isNotEmpty()) out["not-versions"] = apart.map { it.split('\t') }
         if (loose.isNotEmpty()) out["notes"] = loose.map { l -> note(l.note).also { if (l.folders.isNotEmpty()) it["folders"] = l.folders; if (l.tags.isNotEmpty()) it["tags"] = l.tags } }
-        out["works"] = about.mapValues { about(it.value) }
+        out["works"] = Json.Entries(about.entries.asSequence().map { it.key to about(it.value) })
         return out
     }
 
@@ -312,7 +312,7 @@ object Doubles {
         for ((i, p) in works.withIndex()) { val s = Same.Side(p.csl, p.work); side[i] = s; for (n in s.names()) by.getOrPut(n) { ArrayList(1) } += i }
         val said = HashMap<Long, Same.Is>()
         fun judged(i: Int, j: Int): Same.Is { val a = minOf(i, j); val b = maxOf(i, j); return said.getOrPut(a.toLong() * works.size + b) {
-            if (apart.isNotEmpty() && Version.apart(works[a].id, works[b].id) in apart) Same.Is.TWO else if (Same.entry(works[a].csl) == Same.entry(works[b].csl)) Same.Is.SAME else Same.judge(side[a]!!, side[b]!!) } }
+            if (apart.isNotEmpty() && Version.apart(works[a].id, works[b].id) in apart) Same.Is.TWO else Same.judge(side[a]!!, side[b]!!).let { j -> if (j != Same.Is.SAME && side[a]!!.title == side[b]!!.title && Same.entry(works[a].csl) == Same.entry(works[b].csl)) Same.Is.SAME else j } } }
         val same = ArrayList<IntArray>(); val maybe = ArrayList<IntArray>(); val seen = HashSet<Long>()
         for ((n, l) in by) { if (l.size < 2 || Same.crowded(n, l.size)) continue
             for (x in l.indices) for (y in x + 1 until l.size) { val i = l[x]; val j = l[y]; if (!seen.add(i.toLong() * works.size + j)) continue

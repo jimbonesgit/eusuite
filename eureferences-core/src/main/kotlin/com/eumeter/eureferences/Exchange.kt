@@ -43,8 +43,9 @@ internal class EntryKeys {
 
 object BibLatex {
     /** The works as a .bib file: BibLaTeX's fields, or with [old] BibTeX's. Tags go as keywords, files as `file`, notes as `annotation`; a folder as `groups` (JabRef's word for it). */
-    fun write(items: List<Map<String, Any?>>, a: Arrangement, old: Boolean = false): String {
-        val sb = StringBuilder(); val keys = EntryKeys()
+    fun write(items: List<Map<String, Any?>>, a: Arrangement, old: Boolean = false): String = StringBuilder().also { write(items, a, old, it) }.toString()
+    fun write(items: List<Map<String, Any?>>, a: Arrangement, old: Boolean, sb: Appendable) {
+        val keys = EntryKeys()
         for (csl in items) {
             val id = Json.text(csl["id"]); val type = Json.text(csl["type"]); val x = a.of(id); val w = CslJson.sourced(listOf(csl)).first().first
             fun t(k: String) = Fields.show(k, csl[k])
@@ -79,7 +80,6 @@ object BibLatex {
             put("groups", x.folders.mapNotNull { a.folder(it)?.name }.joinToString(", ") { BibTex.tex(it.replace(',', ' ')) })
             sb.append("\n}\n\n")
         }
-        return sb.toString()
     }
 }
 
@@ -89,13 +89,14 @@ object RisFull {
         "PAT" to "patent", "STAND" to "standard", "PCOMM" to "personal_communication", "SLIDE" to "speech", "PAMP" to "pamphlet", "CLSWK" to "classic", "JFULL" to "periodical", "SER" to "book", "GOVDOC" to "report", "ADVS" to "broadcast", "GEN" to "document")
     private val line = Regex("""^([A-Z][A-Z0-9])\s\s?-(?:\s(.*))?$""")
 
-    fun read(text: String): Gathered {
+    fun read(text: String): Gathered = read(text.lineSequence())
+    fun read(lines: Sequence<String>): Gathered {
         val out = ArrayList<Gathered.One>(); var f = ArrayList<Pair<String, String>>(); val left = ArrayList<String>(); var began = 0; var noType = 0; var unread = 0; val untitled = ArrayList<Int>()
         fun end() { if (f.isNotEmpty()) { if (f.none { it.first == "TY" }) noType++
             val w = one(f)
             if (w == null) { unread++; left += "The entry that begins at line $began has neither a title (TI) nor a name (AU): it was left out." }
             else { out += w; if (Json.text(w.csl["title"]).isBlank()) untitled += began } }; f = ArrayList() }
-        for ((n, raw) in text.lines().withIndex()) {
+        for ((n, raw) in lines.withIndex()) {
             val s = raw.trimEnd().removePrefix("\uFEFF"); val m = line.find(s)
             // (a line that goes on; one of a blank alone is an empty line inside it, as we write a paragraph)
             if (m == null) { if (f.isNotEmpty() && raw.trimEnd('\r').isNotEmpty()) f.last().let { f[f.size - 1] = it.first to (it.second + "\n" + s.trim()) }; continue }
@@ -134,8 +135,9 @@ object RisFull {
             files = all("L1", "L4").map { it.removePrefix("file://") }.map { Linked(it, "", it) })
     }
 
-    fun write(items: List<Map<String, Any?>>, a: Arrangement): String {
-        val sb = StringBuilder(); val keys = EntryKeys()
+    fun write(items: List<Map<String, Any?>>, a: Arrangement): String = StringBuilder().also { write(items, a, it) }.toString()
+    fun write(items: List<Map<String, Any?>>, a: Arrangement, sb: Appendable) {
+        val keys = EntryKeys()
         for (csl in items) {
             val type = Json.text(csl["type"]); val x = a.of(Json.text(csl["id"])); val held = type.startsWith("article-") || type in setOf("chapter", "paper-conference", "entry-encyclopedia", "entry-dictionary", "webpage", "post-weblog", "periodical")
             fun t(k: String) = Fields.show(k, csl[k])
@@ -150,6 +152,5 @@ object RisFull {
             for (g in x.tags) put("KW", g.name); for (n in x.notes) put("N1", n.text); for (f in x.files) put("L1", f.path)
             sb.append("ER  - \r\n\r\n")
         }
-        return sb.toString()
     }
 }

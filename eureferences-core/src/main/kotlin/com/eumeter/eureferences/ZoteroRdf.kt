@@ -23,21 +23,30 @@ object ZoteroRdf {
 
     private fun lit(n: XmlTree.Node?): String = n?.let { x -> (if (x.children.isEmpty()) x.text else x.children.firstNotNullOfOrNull { c -> c.child("rdf:value")?.text } ?: "").trim() } ?: ""
 
+    private val HOLDS_ALONE = setOf("Journal", "Periodical", "Newspaper", "CourtReporter", "Series", "Website", "Blog", "Forum")
     fun read(text: String, beside: String = ""): Gathered {
         val root = XmlTree.parse(text)     // (what is not XML is said by [Shelf.gathered] as an RDF export that cannot be read, with its line)
         if (root.local != "RDF") throw Json.Bad("it is not a Zotero RDF file")
-        val about = HashMap<String, XmlTree.Node>(); for (n in root.children) (n["rdf:about"] ?: n["rdf:ID"]?.let { "#$it" })?.let { about[it] = n }
+        return read(beside) { root.children.asSequence() }
+    }
+    /** The same of a file read node by node ([LibraryStream]); [nodes] begins it anew each time it is asked. What is held is what other nodes point at (notes, files, journals, folders), never the works' own nodes. */
+    fun read(beside: String, nodes: () -> Sequence<XmlTree.Node>): Gathered {
+        fun name(n: XmlTree.Node) = n["rdf:about"] ?: n["rdf:ID"]?.let { "#$it" }
+        fun small(n: XmlTree.Node) = n.local == "Collection" || n.local in HOLDS_ALONE || n.name == "bib:Memo" || n.name == "z:Attachment" || lit(n.child("z:itemType")).let { it == "note" || it == "attachment" }
+        val about = HashMap<String, XmlTree.Node>(); val kept = ArrayList<XmlTree.Node>(); val wanted = HashSet<String>()
+        for (n in nodes()) { if (small(n)) { kept += n; name(n)?.let { about[it] = n } }; for (p in n.all("dcterms:isPartOf")) p["rdf:resource"]?.let { wanted += it } }
+        wanted -= about.keys; if (wanted.isNotEmpty()) for (n in nodes()) name(n)?.let { if (it in wanted) about[it] = n }
         val works = ArrayList<Gathered.One>(); val folders = ArrayList<XmlTree.Node>(); val isPart = HashSet<String>(); var lone = 0
         fun key(n: XmlTree.Node) = n["rdf:about"] ?: ""
-        for (n in root.children) when {
+        for (n in kept) when {
             n.local == "Collection" -> folders += n
             n.name == "bib:Memo" || lit(n.child("z:itemType")) == "note" || n.name == "z:Attachment" || lit(n.child("z:itemType")) == "attachment" -> isPart += key(n)
         }
         val inside = HashMap<String, ArrayList<String>>(); val parent = HashMap<String, String>(); val isFolder = folders.map(::key).toSet()
         for (c in folders) for (p in c.all("dcterms:hasPart")) { val r = p["rdf:resource"] ?: continue; if (r in isFolder) parent[r] = key(c) else inside.getOrPut(r) { ArrayList() } += key(c) }
         val used = HashSet<String>()
-        for (n in root.children) {
-            if (n.local == "Collection" || key(n) in isPart || n.local in setOf("Journal", "Periodical", "Newspaper", "CourtReporter", "Series", "Website", "Blog", "Forum")) continue
+        for (n in nodes()) {
+            if (n.local == "Collection" || key(n) in isPart || n.local in HOLDS_ALONE) continue
             val type = lit(n.child("z:itemType"))
             if (type.isEmpty() && n.child("dc:title") == null) continue
             val csl = LinkedHashMap<String, Any?>(); csl["type"] = TYPES[type] ?: when (n.local) { "Book" -> "book"; "BookSection" -> "chapter"; "Article" -> "article-journal"; "Thesis" -> "thesis"; "Report" -> "report"; else -> "document" }
@@ -74,7 +83,7 @@ object ZoteroRdf {
             works += Gathered.One(csl, key(n), inside[key(n)].orEmpty(), tags, notes, files, related)
         }
         // a note of no work stands alone here too, in the folders it stood in
-        val alone = root.children.filter { n -> key(n) in isPart && key(n) !in used && (n.name == "bib:Memo" || lit(n.child("z:itemType")) == "note") && lit(n.child("rdf:value")).isNotBlank() }
+        val alone = kept.filter { n -> key(n) in isPart && key(n) !in used && (n.name == "bib:Memo" || lit(n.child("z:itemType")) == "note") && lit(n.child("rdf:value")).isNotBlank() }
         lone = isPart.count { it !in used } - alone.size
         fun path(c: XmlTree.Node): String { val out = ArrayList<String>(); var x: XmlTree.Node? = c; while (x != null && out.size < 60) { out += lit(x.child("dc:title")); x = parent[key(x)]?.let { about[it] } }; return "path/" + out.reversed().joinToString("/") }
         val names = folders.associate { key(it) to path(it) }
@@ -95,11 +104,14 @@ object ZoteroRdf {
         "performer" to "z:performers", "composer" to "z:composers", "host" to "z:podcasters", "guest" to "z:guests", "interviewer" to "z:interviewers", "recipient" to "z:recipients")
 
     /** [items], with their place in [a], as a file Zotero brings in with its folders, tags, notes and links to files. */
-    fun write(items: List<Map<String, Any?>>, a: Arrangement): String {
+    fun write(items: List<Map<String, Any?>>, a: Arrangement): String = StringBuilder().also { write(items, a, it) }.toString()
+    fun write(items: List<Map<String, Any?>>, a: Arrangement, to: Appendable) {
         val known = items.withIndex().associate { (i, c) -> Json.text(c["id"]) to "#item_${i + 1}" }
         fun n(name: String, text: String = "", vararg children: XmlTree.Node) = XmlTree.node(name, emptyMap(), text, children.toList())
         fun to(name: String, r: String) = XmlTree.node(name, mapOf("rdf:resource" to r))
-        val out = ArrayList<XmlTree.Node>(); var extra = items.size
+        XmlTree.open(to, "rdf:RDF", NS.entries.associateTo(LinkedHashMap()) { "xmlns:" + it.key to it.value })
+        class Written { operator fun plusAssign(n: XmlTree.Node) = XmlTree.within(to, n); operator fun plusAssign(l: List<XmlTree.Node>) { for (n in l) XmlTree.within(to, n) } }
+        val out = Written(); var extra = items.size
         for (csl in items) {
             val id = Json.text(csl["id"]); val type = Json.text(csl["type"]); val x = a.of(id); val used = HashSet<String>(); val l = ArrayList<XmlTree.Node>()
             fun t(k: String): String { used += k; return Fields.show(k, csl[k]) }
@@ -134,6 +146,6 @@ object ZoteroRdf {
         }
         val folders = a.folders.filter { it.find == null }; val num = folders.withIndex().associate { (i, f) -> f.id to "#collection_${i + 1}" }
         for (f in folders) out += XmlTree.node("z:Collection", mapOf("rdf:about" to num.getValue(f.id)), children = listOf(n("dc:title", f.name)) + folders.filter { it.parent == f.id }.map { to("dcterms:hasPart", num.getValue(it.id)) } + items.map { Json.text(it["id"]) }.filter { f.id in a.of(it).folders }.map { to("dcterms:hasPart", known.getValue(it)) })
-        return XmlTree.write(XmlTree.node("rdf:RDF", NS.entries.associateTo(LinkedHashMap()) { "xmlns:" + it.key to it.value }, children = out))
+        to.append("</rdf:RDF>\n")
     }
 }

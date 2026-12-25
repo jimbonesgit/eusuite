@@ -4,6 +4,7 @@
     <application
         android:name=".ReferencesApplication"
         android:allowBackup="false"
+        android:largeHeap="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -88,6 +89,28 @@
                 <data android:mimeType="application/json" />
                 <data android:mimeType="text/json" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <!-- (a file manager that knows nothing of a .bib, .enw or .nbib calls it "some bytes": what it is, is judged once it is open) -->
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/rdf+xml" />
+                <data android:mimeType="application/x-endnote-refer" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="text/xml" />
+            </intent-filter>
+            <!-- several library files at once -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/x-bibtex" />
+                <data android:mimeType="text/x-bibtex" />
+                <data android:mimeType="application/x-research-info-systems" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/json" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/rdf+xml" />
+                <data android:mimeType="application/x-endnote-refer" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="text/xml" />
             </intent-filter>
         </activity>
 

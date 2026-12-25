@@ -34,13 +34,15 @@ class Gathered(
     val guessed: Boolean = false,
     /** The kind of file it was, for [Shelf.bringIn]: what a format cannot hold is no news when our own file of it comes back. */
     val how: Out? = null,
+    /** Where [guessed]: the words each work was read from, in the works' order, to be held against what was made of them. */
+    val lines: List<String> = emptyList(),
 ) {
     class Holder(val key: String, val name: String, val parent: String = "", val find: Find? = null)
     class One(val csl: Map<String, Any?>, val key: String = Json.text(csl["id"]), val folders: List<String> = emptyList(), val tags: List<Tag> = emptyList(), val notes: List<Note> = emptyList(), val files: List<Linked> = emptyList(), /** Keys of other works. */ val related: List<String> = emptyList(), /** What that place marked in each file ([MarkFile.key]): shown here, never changed. */ val marks: Map<String, List<Mark>> = emptyMap())
 
     /** The same with more said of what was left out, and [more] entries that could not be read. */
-    fun with(said: List<String>, more: Int = 0): Gathered = Gathered(works, folders, whole, left + said, colours, loose, looseWhole, versions, apart, covers, unread + more, guessed, how)
-    fun of(how: Out): Gathered = Gathered(works, folders, whole, left, colours, loose, looseWhole, versions, apart, covers, unread, guessed, how)
+    fun with(said: List<String>, more: Int = 0): Gathered = Gathered(works, folders, whole, left + said, colours, loose, looseWhole, versions, apart, covers, unread + more, guessed, how, lines)
+    fun of(how: Out): Gathered = Gathered(works, folders, whole, left, colours, loose, looseWhole, versions, apart, covers, unread, guessed, how, lines)
 
     companion object {
         fun of(items: List<Map<String, Any?>>): Gathered = Gathered(items.map { One(it) })

@@ -41,6 +41,7 @@ class WindowTest {
         override fun saveFile(title: String, suggested: File, done: (File?) -> Unit) = done(saveAs ?: suggested)
         override fun copy(plain: String, html: String?) { copied = plain; this@WindowTest.html = html }
         override fun open(address: String) { throw AssertionError("opened $address") }
+        override fun worker(name: String) = now
     }
     private val never = ZoteroFetch { throw AssertionError("asked $it") }
     private fun store(z: ZoteroFetch = never, dir: File = File(tmp.root, "data")) = Store(dir, side, now, now, z)

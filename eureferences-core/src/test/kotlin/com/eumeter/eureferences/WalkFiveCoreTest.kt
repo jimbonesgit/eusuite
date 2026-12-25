@@ -109,6 +109,13 @@ class WalkFiveCoreTest {
         assertNull(s.bringIn(z.read(), now).change)
     }
 
+    @Test fun chaptersAnEarlierVersionMergedIntoTheirBookByItselfStandAgainOnceAndWhatIMergeStaysMerged() {
+        val z = MadeUpZotero(zhome).build(); crowded(z); val uri = "http://zotero.org/users/1234567/items/"; val dir = tmp.newFolder(); run { val s = shelf(dir); s.bringIn(z.read(), now); s.arrange { a -> a.each(listOf(uri + "CHAPAAAA")) { it.copy(notes = it.notes + Note("mine", "My note on mud")) } }; s.merge(uri + "HANDBOOK", listOf(uri + "CHAPAAAA", uri + "CHAPBBBB"), now); s.merge(uri + "TWICE001", listOf(uri + "TWICE002"), now) }
+        val f = File(dir, "brought.json"); f.writeText(f.readText().replace("\"old\": false", "\"old\": true")); val s = shelf(dir); val n = s.size
+        val b = s.bringIn(z.read(), now); assertEquals(b.words(), 2, b.missed); assertEquals(n + 2, s.size); assertTrue(s.about(uri + "CHAPAAAA").notes.any { it.text == "My note on mud" }); assertNull("the paper that is one work stays one", s.item(uri + "TWICE002"))
+        s.merge(uri + "HANDBOOK", listOf(uri + "CHAPAAAA"), now); repeat(2) { s.bringIn(z.read(), now) }; assertNull(s.item(uri + "CHAPAAAA")); assertEquals(n + 1, s.size)
+    }
+
     // ── 3: two devices ───────────────────────────────────────────────────
 
     private inner class Dev(val name: String, val home: File = tmp.newFolder()) {

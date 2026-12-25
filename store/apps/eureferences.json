@@ -271,7 +271,11 @@
     "A work deleted on one device before the two were joined stays deleted, also when the other reads the same Zotero.",
     "EndNote files (.enw, .xml) and PubMed files (.nbib) are read. A text that is no kind of reference file is shown “by guess” first, and nothing is added until you say so.",
     "The PDF reader has a reader's keys: Page Down, Space, the arrows, Home and End, Ctrl+F, Ctrl+G, and Ctrl with + - 0 for the size, which is shown as a figure. Escape closes the find row before the reader.",
-    "A file too large for the memory eureferences runs in is said at once, with both sizes. A file that is cut off offers the whole entries before the cut.",
+    "Your library's own export always reads back, whatever its size: files are read work by work, twenty thousand works with abstracts included. A file that is cut off offers the whole entries before the cut.",
+    "A pasted list or a plain text is read line by line, and each line can be left out or put right before anything is added, with the words it was read from beside it.",
+    "Ctrl+Y does again what Ctrl+Z took back. Reading Zotero is an act that can be taken back too.",
+    "Linked PDFs are read once and remembered, so a start with thousands of them costs nothing. A PDF you changed in another program is named in Settings, and one press shares it again.",
+    "Phone: a library file can be shared to eureferences whatever the file manager calls it, and several at once.",
     "A PDF that cannot be opened is said on the work, with “Open outside” and “Find the file”. A PDF handed to the window makes a work of it, with Undo.",
     "The list of works has the keyboard when the window opens, and Ctrl+F is the search from anywhere. In the folder chooser Enter takes a single match.",
     "Phone: .bib, .ris, .rdf, .enw and .nbib files are offered to eureferences from file managers that hand them over as plain text. No permission added."

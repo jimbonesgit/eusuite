@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.awt.event.KeyEvent
 import java.io.File
 import java.util.concurrent.Executor
 
@@ -72,5 +73,43 @@ class FifthWalkTest {
         var b = store("two", home); b.fromFiles(listOf(File(tmp.root, "library.json"))); assertEquals(a.rows.size, b.rows.size)
         repeat(2) { b = store("two", home); assertEquals(a.rows.size, b.rows.size); assertEquals(10, b.rows.sumOf { r -> r.about.notes.count { it.text == "MY NOTE" } }); val f = b.arrangement.folders.single { it.name == "My folder" }.id; assertEquals(10, b.counts[f]); assertNull(b.zoteroProblem) }
         assertFalse(b.zoteroSaid.isEmpty())
+    }
+
+    @Test fun `Ctrl+Z takes back the reading of Zotero in its turn, Ctrl+Y does it again, act by act, until something else is done`() {
+        val home = File(tmp.root, "home"); val z = MadeUpZotero(home).build(); val st = store("data", home); st.readZotero(); st.brought = null; val n = st.rows.size; val folders = st.arrangement.folders.size
+        fun texts() = st.chips.notes.joinToString(" | ") { it.text }
+        val id = st.rows[0].id; st.tag(setOf(id), "mine"); st.note(id, null, "A note")
+        z.open().use { c -> z.item(c, "NEWWORK1", "book", mapOf("title" to "A new arrival"), listOf(Triple("author", "Haddad", "Rima"))) }; st.readZotero(); st.brought = null; assertEquals(n + 1, st.rows.size)
+        Screen(st, 1200, 800).use {
+            fun ctrl(k: Int, shift: Boolean = false) { key(k, ctrl = true, shift = shift); pump() }
+            pump(); ctrl(KeyEvent.VK_Z); assertEquals("the reading, which was last", n, st.rows.size); assertTrue(texts(), "Taken back: Zotero was read again" in texts()); assertEquals(1, st.row(id)!!.about.notes.size)
+            ctrl(KeyEvent.VK_Z); assertEquals(0, st.row(id)!!.about.notes.size); ctrl(KeyEvent.VK_Z); assertFalse(st.row(id)!!.about.tagged("mine"))
+            // the first reading is where it ends: one press too many never empties the library
+            ctrl(KeyEvent.VK_Z); ctrl(KeyEvent.VK_Z); assertTrue(texts(), "There is nothing to take back." in texts()); assertEquals(n, st.rows.size); assertEquals(folders, st.arrangement.folders.size)
+            ctrl(KeyEvent.VK_Z, shift = true); assertTrue(st.row(id)!!.about.tagged("mine")); assertTrue(texts(), "Done again: The tag “mine”" in texts())
+            // done again, it can be taken back again
+            ctrl(KeyEvent.VK_Z); assertFalse(st.row(id)!!.about.tagged("mine")); ctrl(KeyEvent.VK_Y); ctrl(KeyEvent.VK_Y); assertEquals("A note", st.row(id)!!.about.notes.single().text); ctrl(KeyEvent.VK_Y); assertEquals(n + 1, st.rows.size)
+            ctrl(KeyEvent.VK_Y); assertTrue(texts(), "There is nothing to do again." in texts())
+            // something else done: what was taken back is not done again over it
+            ctrl(KeyEvent.VK_Z); st.tag(setOf(id), "later"); ctrl(KeyEvent.VK_Y); assertEquals(n, st.rows.size)
+            // the search field, with nothing typed in it: Undo is the library's, and Escape gives the keyboard back to the list
+            key(KeyEvent.VK_F, ctrl = true); pump(); assertTrue(st.inSearch); ctrl(KeyEvent.VK_Z); assertFalse(st.row(id)!!.about.tagged("later")); ctrl(KeyEvent.VK_Y); assertTrue(st.row(id)!!.about.tagged("later"))
+            type("ab"); pump(); assertTrue(st.inSearch); backs.back(); pump(); assertTrue(st.inSearch); backs.back(); pump(); assertFalse("out of the field", st.inSearch)
+        }
+    }
+
+    @Test fun `a guessed line can be left out or put right before anything is added`() {
+        val st = store(); val list = file("list.txt", "Buy milk, eggs and 2 loaves before 2024 (Tuesday).\nMartin, P. et Bernard, L. (dir.) (2012). Estuaires imaginaires. Presses de l'Estuaire.\nOkafor, J. A., & Lindqvist, P. (2019). Tidal memory in estuarine sediments.\n    Journal of Coastal Studies, 12(3), 345-367.\n")
+        st.handed(listOf(list)); val g = st.guess!!; val milk = g.lines.indexOfFirst { "milk" in it.said }; val wrong = g.lines.indexOfFirst { "Estuaires" in it.said }
+        assertTrue("an entry over two lines is one", g.lines.single { "Okafor" in it.said }.said.endsWith("345-367."))
+        Screen(st, 1200, 900).use {
+            pump(); snap("guess"); if (milk >= 0) { val row = words().first { it.first.startsWith("Read from: Buy milk") }.second; click(row.left - 24, row.top - 18) ; if (g.lines[milk].take) g.lines[milk].take = false }
+            press("Put right", wrong); pump(); snap("guess-right"); assertTrue(has("Authors, one a line: Family, Given")); g.lines[wrong].right(mapOf("title" to "Estuaires imaginaires", "author" to "Martin, P.\nBernard, L.")); pump()
+            assertTrue(words().joinToString { it.first }, has("Add these ${g.taken} works")); press("Add these ${g.taken} works"); pump()
+        }
+        assertTrue(st.rows.none { "milk" in it.work.title.lowercase() }); val e = st.rows.single { it.work.title == "Estuaires imaginaires" }; assertEquals(listOf("Martin", "Bernard"), e.work.authors.map { it.family }); assertEquals(2012, e.work.year)
+        // a program's own table, and Better BibTeX's own JSON, are said for what they are
+        st.handed(listOf(file("zotero.csv.txt", "\"Key\",\"Item Type\",\"Publication Year\",\"Author\",\"Title\"\n\"ABCD2345\",\"journalArticle\",\"2019\",\"Okafor, Jane A.\",\"Tidal memory in estuarine sediments\"\n"))); assertNull(st.guess); assertTrue(st.brought!!.words(), "it is a table" in st.brought!!.words())
+        st.handed(listOf(file("better.json", """{"config":{},"items":[{"itemType":"journalArticle","title":"BBT","creators":[{"lastName":"Okafor"}],"itemKey":"ABCD"}]}"""))); assertTrue(st.brought!!.words(), "Better BibTeX" in st.brought!!.words())
     }
 }

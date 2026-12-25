@@ -13,13 +13,14 @@ import java.io.File
  * - `removed.json`: the names of what was deleted, so bringing Zotero in again does not bring that back.
  * - `brought.json`: what Zotero last said of each folder and work, apart from what files said. Only what changed
  *   THERE since is changed here, and each can take back only what it said itself (docs/EUREFERENCES.md "What a work is").
- * - `came.json`: what files said of each work, field by field.
+ * - `said.json`: each work as Zotero gave it last; `came.json`: what files said of each work, field by field.
  *
  * Every change is a [Change] that [undo] takes back, also after others came in between. Not safe for two threads at once: a
  * host calls it from one place. [save] writes a file whole or not at all (hosts pass eu-common's SafeFile, this module
  * has no dependencies).
  */
-class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
+class Shelf(private val dir: File, /** Writes a file that may be long, as it is made, whole or not at all; where a host has none, it goes through [save] as one text. */ private val long: ((File, (Appendable) -> Unit) -> Unit)? = null, private val save: (File, String) -> Unit) {
+    private fun saveLong(f: File, write: (Appendable) -> Unit) { val l = long; if (l != null) l(f, write) else save(f, StringBuilder().also(write).toString()) }
     /** One work of the library: [csl] as it is kept, [work] what matching and writing read of it. */
     class Item(val csl: Map<String, Any?>) {
         val id: String = Json.text(csl["id"])
@@ -98,7 +99,7 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
     class Damaged(message: String) : Exception(message)
 
     private val file = File(dir, "library.json"); private val removedFile = File(dir, "removed.json")
-    private val arrangementFile = File(dir, "arrangement.json"); private val binFile = File(dir, "bin.json"); private val heardFile = File(dir, "brought.json"); private val cameFile = File(dir, "came.json"); private var cameKept: Any? = null
+    private val arrangementFile = File(dir, "arrangement.json"); private val binFile = File(dir, "bin.json"); private val heardFile = File(dir, "brought.json"); private val cameFile = File(dir, "came.json"); private var cameKept: Any? = null; private val saidFile = File(dir, "said.json"); private var saidKept: Any? = null
     private var items: Map<String, Item> = emptyMap(); private var arranged = Arrangement(); private var bin: Map<String, Binned> = emptyMap(); private var removed: Set<String> = emptySet()
     private data class AllHeard(val works: Map<String, Heard> = emptyMap(), val folders: Map<String, HeardFolder> = emptyMap(), /** Zotero's notes standing alone: what each said, by Zotero's name for it. */ val loose: Map<String, String> = emptyMap(),
         /** Each work as Zotero's folder gave it at the last reading, by its id here: what a later reading is held against, field by field ([ThreeWay]). */ val said: Map<String, Map<String, Any?>> = emptyMap(),
@@ -117,10 +118,12 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
 
     init {
         if (file.exists()) {
-            val list = read(file) { CslJson.items(it) }
-            val m = LinkedHashMap<String, Item>()
-            for (o in list) { val i = Json.obj(o)?.let { Item(LiveField.strings(it)) } ?: continue; if (i.id.isNotEmpty()) m[i.id] = i }
-            if (m.size != list.size) throw Damaged("${file.path} holds ${list.size} entries and only ${m.size} of them can be told apart. Nothing was changed in it.")
+            // (read work by work, so a library is never held twice; a file that is an object with its items in it, as one text)
+            val m = LinkedHashMap<String, Item>(); var count = 0
+            fun take(o: Any?) { count++; val i = Json.obj(o)?.let { Item(LiveField.strings(it)) } ?: return; if (i.id.isNotEmpty()) m[i.id] = i }
+            if (file.bufferedReader().use { r -> var c = r.read(); while (c >= 0 && (c == 0xFEFF || c.toChar().isWhitespace())) c = r.read(); c == '['.code }) try { file.bufferedReader().use { LibraryStream.items(it, ::take) } } catch (e: Json.Bad) { throw Damaged("${file.path} cannot be read (${e.message}). Nothing was changed in it.") }
+            else read(file) { CslJson.items(it) }.forEach(::take)
+            if (m.size != count) throw Damaged("${file.path} holds $count entries and only ${m.size} of them can be told apart. Nothing was changed in it.")
             items = m
         }
         if (arrangementFile.exists()) arranged = Arrangement.of(read(arrangementFile) { Json.obj(Json.parse(it)) ?: throw Json.Bad("it is not an object") })
@@ -144,10 +147,12 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
                     works[k] = h.copy(notes = z(h.notes), files = z(h.files), gaveFolders = if (mixed) emptySet() else h.folders.toSet(), gaveRelated = if (mixed) emptySet() else h.related.toSet())
                     if (mixed || h.notes.size + h.files.size > z(h.notes).size + z(h.files).size) files[k] = FromFiles(emptyList(), h.folders.toSet(), h.tags.toSet(), h.notes - z(h.notes).keys, h.files - z(h.files).keys, h.related.toSet()) } }
             fun came(from: Map<*, *>?) = from?.entries?.associateTo(LinkedHashMap()) { (k0, v) -> val k = k0.toString(); val m = Json.obj(v)!!; k to FromFiles(Json.list(m["said"]).mapNotNull { Json.obj(it) }.map { Said(Json.text(it["key"]), csl(k, it["work"]).orEmpty(), Arrangement.texts(it["seen"])) }, Arrangement.texts(m["folders"]).toSet(), Arrangement.texts(m["tags"]).toSet(), map(m["notes"]), map(m["files"]), Arrangement.texts(m["related"]).toSet(), csl(k, m["zotero"])) } ?: LinkedHashMap<String, FromFiles>()
-            val said = Json.obj(o["said"])?.entries?.mapNotNull { (k, v) -> csl(k.toString(), v)?.let { k.toString() to it } }?.toMap() ?: emptyMap()
+            val said = LinkedHashMap<String, Map<String, Any?>>(); Json.obj(o["said"])?.forEach { (k, v) -> csl(k.toString(), v)?.let { said[k.toString()] = it } }
+            fun each(f: File, take: (Map<*, *>) -> Unit) { if (f.exists()) runCatching { f.bufferedReader().use { r -> LibraryStream.items(r) { v -> Json.obj(v)?.let(take) } } } }
+            if (form >= 2) each(saidFile) { m -> val id = Json.text(m["id"]); csl(id, m)?.let { said[id] = it } }
             val (zoteros, others) = map(o["notes"]).entries.partition { form >= 2 || it.key.startsWith("zotero/") }
-            heard = AllHeard(works, folders, zoteros.associate { it.key to it.value }, said, Arrangement.texts(o["mine"]).toSet(), o["read"] == true, if (form < 2) Came(files) else Came { cameFile.takeIf { it.exists() }?.let { f -> runCatching { came(Json.obj(Json.parse(f.readText()))) }.getOrNull() } ?: emptyMap() }, map(o["file-notes"]) + others.associate { it.key to it.value }, old = o["old"] == true || form < 2 && (o["read"] == true || said.isNotEmpty()))
-            if (form >= 2) cameKept = heard.came
+            heard = AllHeard(works, folders, zoteros.associate { it.key to it.value }, said, Arrangement.texts(o["mine"]).toSet(), o["read"] == true, if (form < 2) Came(files) else Came { LinkedHashMap<String, FromFiles>().also { all -> each(cameFile) { m -> all.putAll(came(mapOf(Json.text(m["id"]) to m))) } } }, map(o["file-notes"]) + others.associate { it.key to it.value }, old = o["old"] == true || form < 2 && (o["read"] == true || said.isNotEmpty()))
+            if (form >= 2) { cameKept = heard.came; saidKept = heard.said }
         }
     }
     private fun <T> read(f: File, of: (String) -> T): T = try { of(f.readText()) } catch (e: Json.Bad) { throw Damaged("${f.path} cannot be read (${e.message}). Nothing was changed in it.") }
@@ -189,8 +194,8 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         // a deletion is in the bin before it leaves the library, and a restoring back in the library before it leaves the bin
         fun writeBin() { if (ob) save(binFile, Json.write(bin.values.map { mapOf("work" to it.item.csl, "deleted" to it.at, "arranged" to Arrangement.about(it.about)) })) }
         if (grows) writeBin()
-        if (oi) save(file, Json.write(items.values.map { it.csl }))
-        if (oa) save(arrangementFile, Json.write(arranged.json()))
+        if (oi) saveLong(file) { Json.write(items.values.asSequence().map { i -> i.csl }, it) }
+        if (oa) saveLong(arrangementFile) { Json.write(arranged.json(), it) }
         if (!grows) writeBin()
         if (or || oi && !removedFile.exists()) save(removedFile, Json.write(removed.toList()))
         if (oh) writeHeard()
@@ -258,6 +263,13 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         marks.moved(work, MarkFile.keys(f), hash)
         return change(arranged = arranged.with(work, x.copy(files = x.files.map { if (it.path == path) it.copy(hash = hash, size = size, path = movedTo ?: it.path, title = if (movedTo == null) it.title else it.name) else it })))
     }
+
+    /** What was read of a linked file's content: [hashed], for many at once. */
+    class Named(val work: String, val path: String, val hash: String, val size: Long)
+    fun hashedAll(l: List<Named>): Change { var a = arranged
+        for (n in l) { val x = a.of(n.work); val f = x.files.firstOrNull { it.path == n.path } ?: continue; if (f.hash == n.hash && f.size == n.size) continue
+            marks.moved(n.work, MarkFile.keys(f), n.hash); a = a.with(n.work, x.copy(files = x.files.map { if (it.path == n.path) it.copy(hash = n.hash, size = n.size) else it })) }
+        return change(arranged = a) }
 
     /** The next free name for a folder, a note. */
     fun newId(letter: String, taken: (String) -> Boolean): String = generateSequence { letter + (1..8).map { "23456789abcdefghijkmnpqrstuvwxyz"[Platform.randomBelow(32)] }.joinToString("") }.first { !taken(it) }
@@ -336,7 +348,13 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
                 if (noWork(w, raw)) { none++; continue }
                 val uri = Json.text(raw["id"]); var id = uri.ifEmpty { newWork() }
                 val merged = arranged.same[id] ?: binned[id]?.let { arranged.same[it] }
-                if (merged != null && merged in items) { here++; at(merged, one); continue }
+                var parted = false
+                if (merged != null && merged in items) {
+                    // An earlier version made works of one DOI one by itself when two devices' libraries met, a book and its chapters too, and a
+                    // line does not say whether it or the person did. What is plainly another work stands by itself again, this once; merged by the person after that, it stays merged.
+                    if (!heard.old || Same.judge(Same.Side(items.getValue(merged).csl), Same.Side(raw, w)) != Same.Is.TWO) { here++; at(merged, one); continue }
+                    arranged = arranged.copy(same = arranged.same - id - listOfNotNull(binned[id]).toSet()); back(binned[id] ?: id)?.let { b -> if (b.id != id) { raw = ThreeWay.marked(raw, id); id = b.id }; backIds += id }; removed = removed - uri; missedT += label(w); parted = true
+                }
                 var old = items[id]
                 // a work Zotero had, lost and has again (out of its trash): said, and no longer the person's alone
                 if (again2 && old != null && id !in heard.said && ZoteroKnown.address(old) != null) { backT += label(old); if (id in mine) mine = mine - id }
@@ -361,7 +379,7 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
                 put(raw + ("id" to id) + ("custom" to custom(raw, now, false))); added++; fresh += id; at(id, one)
                 said?.put(id, raw - "custom")
                 // read before and never a work here: an earlier version had joined it with another ([apart])
-                val was = heard.works[uri]; if (again2 && uri !in heard.said && (was != null || heard.old && Same.Side(raw, w).names().any { it in shared })) { if (was != null) missed += id to was; missedT += label(w) } else if (again2) addedT += label(w)
+                val was = heard.works[uri]; if (again2 && uri !in heard.said && (was != null || heard.old && Same.Side(raw, w).names().any { it in shared })) { if (was != null) missed += id to was; if (!parted) missedT += label(w) } else if (again2 && !parted) addedT += label(w)
             }
             for ((id, was) in missed) apart(id, was)
             // what Zotero no longer has is no longer said by it: such a work stays here, and is listed ([goneFromZotero])
@@ -631,9 +649,11 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         dir.mkdirs()
         fun work(folders: Collection<String>, tags: Collection<String>, notes: Map<String, String>, files: Map<String, String>, related: Collection<String>) = LinkedHashMap<String, Any?>().also { o ->
             if (folders.isNotEmpty()) o["folders"] = folders.toList(); if (tags.isNotEmpty()) o["tags"] = tags.toList(); if (notes.isNotEmpty()) o["notes"] = notes; if (files.isNotEmpty()) o["files"] = files; if (related.isNotEmpty()) o["related"] = related.toList() }
-        save(heardFile, Json.write(linkedMapOf("form" to 2, "read" to heard.wasRead, "old" to heard.old, "said" to heard.said, "mine" to heard.mine.toList(), "notes" to heard.loose, "file-notes" to heard.looseFiles, "folders" to heard.folders.mapValues { (_, f) -> linkedMapOf("id" to f.id, "name" to f.name, "in" to f.parent) },
-            "works" to heard.works.mapValues { (_, h) -> work(h.folders, h.tags, h.notes, h.files, h.related).also { o -> if (h.gaveFolders.isNotEmpty()) o["gave"] = h.gaveFolders.toList(); if (h.gaveRelated.isNotEmpty()) o["gave-related"] = h.gaveRelated.toList() } })))
-        if (cameKept !== heard.came) { cameKept = heard.came; if (heard.files.isNotEmpty() || cameFile.exists()) save(cameFile, Json.write(heard.files.mapValues { (_, h) -> work(h.folders, h.tags, h.notes, h.files, h.related).also { o -> if (h.said.isNotEmpty()) o["said"] = h.said.map { linkedMapOf("key" to it.key, "work" to it.csl, "seen" to it.marks) }; h.zotero?.let { o["zotero"] = it } } })) }
+        // (last the one that says the others are there: a stop in between leaves what was heard before, not half of what is heard now)
+        if (cameKept !== heard.came) { cameKept = heard.came; if (heard.files.isNotEmpty() || cameFile.exists()) saveLong(cameFile) { to -> Json.write(heard.files.entries.asSequence().map { (id, h) -> linkedMapOf<String, Any?>("id" to id) + work(h.folders, h.tags, h.notes, h.files, h.related).also { o -> if (h.said.isNotEmpty()) o["said"] = h.said.map { linkedMapOf("key" to it.key, "work" to it.csl, "seen" to it.marks) }; h.zotero?.let { o["zotero"] = it } } }, to) } }
+        if (saidKept !== heard.said) { saidKept = heard.said; if (heard.said.isNotEmpty() || saidFile.exists()) saveLong(saidFile) { to -> Json.write(heard.said.entries.asSequence().map { (id, c) -> if (Json.text(c["id"]) == id) c else c + ("id" to id) }, to) } }
+        saveLong(heardFile) { Json.write(linkedMapOf("form" to 2, "read" to heard.wasRead, "old" to heard.old, "mine" to heard.mine.toList(), "notes" to heard.loose, "file-notes" to heard.looseFiles, "folders" to heard.folders.mapValues { (_, f) -> linkedMapOf("id" to f.id, "name" to f.name, "in" to f.parent) },
+            "works" to Json.Entries(heard.works.entries.asSequence().map { (k, h) -> k to work(h.folders, h.tags, h.notes, h.files, h.related).also { o -> if (h.gaveFolders.isNotEmpty()) o["gave"] = h.gaveFolders.toList(); if (h.gaveRelated.isNotEmpty()) o["gave-related"] = h.gaveRelated.toList() } })), it) }
     }
 
     /** What an earlier version kept of what a file called a work when it came: such a work came from a file, and is as that file gave it while [Item.edited] is not said. */
@@ -821,11 +841,13 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
      * without our own marks. [arranged]: with folders, tags, notes and files too, for eureferences elsewhere ([Carried]).
      */
     fun export(name: String, ids: Collection<String>? = null, arranged: Boolean = false): String {
-        val some = if (ids == null) items.values.toList() else ids.mapNotNull { items[it] }
+        val some = some(ids)
         if (name.lowercase().let { it.endsWith(".bib") || it.endsWith(".bibtex") }) return BibTex.write(some.map { if (it.work.key == it.id) it.work.copy(key = "") else it.work })
-        val plain = some.map { i -> (Json.obj(i.csl["custom"])?.let { LiveField.strings(it) - OURS } ?: emptyMap()).let { c -> if (c.isEmpty()) i.csl - "custom" else i.csl + ("custom" to c) } }
-        return Json.write(if (arranged) Carried.write(plain, if (ids == null) this.arranged else this.arranged.copy(loose = emptyList()), added = { items[it]?.added.orEmpty() }, more = ::told) { marks.of(it) } else plain)
+        return Json.write(if (arranged) carried(some, ids == null) else some.map(::plain))
     }
+    private fun some(ids: Collection<String>?): List<Item> = if (ids == null) items.values.toList() else ids.mapNotNull { items[it] }
+    private fun plain(i: Item): Map<String, Any?> = (Json.obj(i.csl["custom"])?.let { LiveField.strings(it) - OURS } ?: emptyMap()).let { c -> if (c.isEmpty()) i.csl - "custom" else i.csl + ("custom" to c) }
+    private fun carried(some: List<Item>, whole: Boolean) = Carried.write(some.map(::plain), if (whole) this.arranged else this.arranged.copy(loose = emptyList()), added = { items[it]?.added.orEmpty() }, more = ::told) { marks.of(it) }
 
     /** What a file of our own says of a work beyond the work: that the person changed it, which item of Zotero's it is, and what Zotero said where they did, so that Zotero read on another computer takes back nothing of theirs there. */
     private fun told(id: String): Map<String, Any?> { val i = items[id] ?: return emptyMap(); val o = LinkedHashMap<String, Any?>(); if (i.edited) o["edited"] = true
@@ -833,14 +855,17 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
         heard.said[id]?.let { s -> o[ThreeWay.SAID] = (s.keys + i.csl.keys).filter { it != "id" && it != "custom" && Json.line(s[it]) != Json.line(i.csl[it]) }.associateWith { s[it] ?: "" } }
         return o }
     /** The library, or [ids] of it, in the form [how] names. */
-    fun export(how: Out, ids: Collection<String>? = null): String {
-        val json = export("x.json", ids, arranged = how == Out.EVERYTHING); if (how == Out.EVERYTHING) return json
-        val items = CslJson.items(json).mapNotNull { Json.obj(it) }.map { LiveField.strings(it) }
+    fun export(how: Out, ids: Collection<String>? = null): String = StringBuilder().also { export(how, ids, it) }.toString()
+    /** The same, written to [out] as it is made: a library of any size goes out in the memory one work takes. */
+    fun export(how: Out, ids: Collection<String>?, out: Appendable) {
+        val some = some(ids)
+        if (how == Out.EVERYTHING) return Json.write(carried(some, ids == null), out)
+        val items = some.map(::plain)
         // the works alone, with their tags where CSL has a place for them
-        if (how == Out.CSL) return Json.write(items.map { Carried.withKeywords(it, arranged.of(Json.text(it["id"])).tags) })
+        if (how == Out.CSL) return Json.write(items.map { Carried.withKeywords(it, arranged.of(Json.text(it["id"])).tags) }, out)
         // only the folders that hold something of it, and those they stand in
-        val a = if (ids == null) arranged else { val set = ids.toSet(); val used = arranged.about.filterKeys { it in set }.values.flatMap { it.folders }.toSet(); val keep = HashSet<String>(); for (f in used) { var x = arranged.folder(f); while (x != null && keep.add(x.id)) x = arranged.folder(x.parent) }; arranged.copy(folders = arranged.folders.filter { it.id in keep }) }
-        return when (how) { Out.RDF -> ZoteroRdf.write(items, a); Out.RIS -> RisFull.write(items, a); Out.BIBTEX -> BibLatex.write(items, a, old = true); else -> BibLatex.write(items, a) }
+        val a = if (ids == null) arranged else { val set = ids.toSet(); val used = set.flatMap { arranged.of(it).folders }.toSet(); val keep = HashSet<String>(); for (f in used) { var x = arranged.folder(f); while (x != null && keep.add(x.id)) x = arranged.folder(x.parent) }; arranged.copy(folders = arranged.folders.filter { it.id in keep }) }
+        when (how) { Out.RDF -> ZoteroRdf.write(items, a, out); Out.RIS -> RisFull.write(items, a, out); Out.BIBTEX -> BibLatex.write(items, a, true, out); else -> BibLatex.write(items, a, false, out) }
     }
 
     /** A file that set out to be [kind] and cannot be read as that: [why], with the line where one can be named. */
@@ -873,16 +898,20 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
             if (lower.endsWith(".bib") || lower.endsWith(".bibtex") || Regex("""(?m)^\s*@\w+\s*[{(]""").containsMatchIn(text)) return BibTex.gathered(text, beside).of(Out.BIBLATEX)
             if (lower.endsWith(".enw") || EndNote.looksTagged(text)) return EndNote.tagged(text)
             if (lower.endsWith(".nbib") || Medline.looks(text)) return Medline.read(text)
-            val works = when {
-                lower.endsWith(".ris") || Regex("""(?m)^TY\s\s?-""").containsMatchIn(text) -> return Ris.gathered(text).of(Out.RIS)
-                else -> start.lines().map { it.trim() }.filter { it.length > 20 }.map { RefList.parse(it).work }
-            }
-            val read = works.filter { it.title.isNotEmpty() && (it.authors.isNotEmpty() || it.year != null) }; val not = works.size - read.size
+            if (lower.endsWith(".ris") || Regex("""(?m)^TY\s\s?-""").containsMatchIn(text)) return Ris.gathered(text).of(Out.RIS)
+            // a table of a program's own is no list of references, though each of its lines has a name, a year and a title in it
+            tableOf(start)?.let { throw Unread("a list of references", it) }
+            // (an entry that goes on over lines set in, as a list printed in a paper stands, is one entry)
+            val lines = ArrayList<String>(); for (l in start.lines()) if (l.isNotBlank()) { if (lines.isNotEmpty() && l[0].isWhitespace()) lines[lines.lastIndex] += " " + l.trim() else lines += l.trim() }
+            val works = lines.filter { it.length > 20 }.map { it to RefList.parse(it).work }
+            val (read, rest) = works.partition { (_, it) -> it.title.isNotEmpty() && (it.authors.isNotEmpty() || it.year != null) }; val not = rest.size
             // a work that came without a key gets its name from what it is, never from its place in the file
-            return Gathered(read.map { w -> Gathered.One(CslJson.item(w).let { if (w.key.isEmpty()) it - "id" else it }) },
+            return Gathered(read.map { (_, w) -> Gathered.One(CslJson.item(w).let { if (w.key.isEmpty()) it - "id" else it }) },
                 left = if (not == 0 || read.isEmpty()) emptyList() else listOf(if (not == 1) "1 line was not recognised as a reference (a reference has a name or a year, and a title) and was left out." else "$not lines were not recognised as references (a reference has a name or a year, and a title) and were left out."),
-                unread = if (read.isEmpty()) 0 else not, guessed = true)
+                unread = if (read.isEmpty()) 0 else not, guessed = true, lines = read.map { it.first })
         }
+        private fun tableOf(start: String): String? { val head = start.lineSequence().first(); val cells = head.split(if ('\t' in head) '\t' else ',').map { it.trim().trim('"').lowercase() }
+            return if (cells.size >= 4 && "title" in cells && cells.any { it == "author" || it == "authors" || it == "item type" || it == "year" || it == "publication year" }) "it is a table (its first line names columns: ${cells.take(4).joinToString(", ") { "“$it”" }}…). The program that wrote it can export BibTeX, RIS or CSL JSON too, which say more and are read" else null }
 
         /**
          * CSL-JSON, as other programs really write it. A name or a date given as plain words is read ([CslLoose]); what is in the
@@ -891,12 +920,20 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
          */
         private fun json(text: String): Gathered {
             var cut: String? = null
+            // Better BibTeX's own JSON has Zotero's fields, not CSL's: read as CSL each work would have a title and nothing else
+            if (Regex("\"itemType\"\\s*:").containsMatchIn(text.take(20_000)) && Regex("\"creators\"\\s*:|\"itemKey\"\\s*:").containsMatchIn(text.take(20_000))) throw Unread("CSL JSON", "it is Better BibTeX's own JSON, which has Zotero's names for the fields. Export the same works as “Better CSL JSON” or “CSL JSON”, or read Zotero's folder")
             val all: List<*> = try { CslJson.items(text) } catch (e: Json.Bad) {
                 val (whole, bad) = Json.listBefore(text) ?: throw e
                 if (whole.none { Json.obj(it) != null }) throw e
-                cut = "The file cannot be read from ${bad.message?.substringBefore(':') ?: "some line"} on (${bad.message?.substringAfter(": ")}): it may be cut off there. ${if (whole.size == 1) "The 1 whole entry" else "The ${whole.size} whole entries"} before that ${if (whole.size == 1) "was" else "were"} read; what comes after was not."
+                cut = cutOff(bad, whole.size)
                 whole
             }
+            return entries(all, cut)
+        }
+        /** The entries of a list as works, with what is said of those that are none; [bad]: where the reading of the file stopped. */
+        internal fun entries(all: List<*>, bad: Json.Bad?): Gathered = entries(all, bad?.let { cutOff(it, all.size) })
+        private fun cutOff(bad: Json.Bad, whole: Int) = "The file cannot be read from ${bad.message?.substringBefore(':') ?: "some line"} on (${bad.message?.substringAfter(": ")}): it may be cut off there. ${if (whole == 1) "The 1 whole entry" else "The $whole whole entries"} before that ${if (whole == 1) "was" else "were"} read; what comes after was not."
+        private fun entries(all: List<*>, cut: String?): Gathered {
             val objects = all.mapNotNull { Json.obj(it) }.map { LiveField.strings(it) }; val not = all.size - objects.size
             val works = objects.filter(CslLoose::isWork).map(CslLoose::normal); val empty = objects.size - works.size
             val said = ArrayList<String>()
@@ -904,7 +941,7 @@ class Shelf(private val dir: File, private val save: (File, String) -> Unit) {
             if (empty > 0) said += if (empty == 1) "1 entry has neither a title nor an author: it is not a work, and was left out." else "$empty entries have neither a title nor an author: they are not works, and were left out."
             val odd = works.count { it["title"].let { t -> t != null && t !is String } }
             if (odd > 0) said += if (odd == 1) "1 work's title is not written as text (a number, or a list): it was taken as it reads." else "$odd works' titles are not written as text (a number, or a list): they were taken as they read."
-            cut?.let { said += it }
+            if (cut != null) said += cut
             val g = Carried.read(works).of(if (Carried.ofOurs(works)) Out.EVERYTHING else Out.CSL)
             return if (said.isEmpty()) g else g.with(said, not + empty + if (cut != null) 1 else 0)
         }

@@ -21,7 +21,7 @@ object AtProgramHeap {
     private val now = Executor { it.run() }
     private class Desk(val zotero: File?) : Side {
         override fun pickFiles(title: String, several: Boolean, done: (List<File>) -> Unit) = done(emptyList())
-        override fun saveFile(title: String, suggested: File, done: (File?) -> Unit) = done(null)
+        override fun saveFile(title: String, suggested: File, done: (File?) -> Unit) = done(picked)
         override fun copy(plain: String, html: String?) {}
         override fun open(address: String) {}
         override fun worker(name: String) = now
@@ -43,41 +43,34 @@ object AtProgramHeap {
 
     @JvmStatic fun main(a: Array<String>) {
         val root = File(a[1]); val out = File(a[2]); val said = ArrayList<String>()
-        try { when (a[0]) { "limit" -> limit(root, said, a.getOrNull(3)?.toLong()); "speed" -> speed(root, said) } }
+        try { when (a[0]) { "limit" -> limit(root, said); "speed" -> speed(root, said) } }
         catch (e: Throwable) { e.printStackTrace(); out.writeText(said.joinToString("\n") + "\nFAILED ${e.toString().take(500)}\n"); System.exit(3) }
         out.writeText(said.joinToString("\n") + "\n"); System.exit(0)
     }
 
-    private fun bib(from: Int, bytes: Long): String { val b = StringBuilder(); var i = from
-        while (b.length < bytes) { b.append("@article{big$i, author = {Holt, Anna and Okafor, Jane A.}, title = {A made-up paper number $i about silt and the tide}, journal = {Journal of Silt}, year = {${1990 + i % 30}}, volume = {${i % 90}}, pages = {${i % 400}--${i % 400 + 9}}, doi = {10.5555/big.$i}}\n"); i++ }
-        return b.toString() }
-    private fun csl(from: Int, bytes: Long): String { val b = StringBuilder("["); var i = from
-        while (b.length < bytes) { if (i > from) b.append(",\n"); b.append("{\"id\":\"j$i\",\"type\":\"article-journal\",\"title\":\"A made-up paper number $i about silt, in JSON\",\"author\":[{\"family\":\"Holt\",\"given\":\"Anna\"}],\"container-title\":\"Journal of Silt\",\"issued\":{\"date-parts\":[[${1990 + i % 30}]]},\"DOI\":\"10.5555/json.$i\"}"); i++ }
-        return b.append("]").toString() }
-
     /**
-     * A library of some 4,000 is open; a .bib and then a CSL-JSON file of exactly the size the program says it reads
-     * ([Store.mostBytes], or [bytes]) are brought in. Both must come in whole, with no word of memory.
+     * OUR OWN EXPORT ALWAYS READS BACK (the fifth walk's 6): twenty thousand made-up works, each with an abstract of 1,500
+     * letters and every third with a note, brought in from a file, exported whole by the program's own button, and that file
+     * brought into an empty library, all at the program's own memory, with no word of memory; then opened again.
      */
-    private fun limit(root: File, said: ArrayList<String>, bytes: Long?) {
-        var st = Store(File(root, "data"), Desk(null), now, now, never); st.fromText(bib(0, 900_000)); val base = st.rows.size
-        if (bytes != null) st.most = bytes
-        val most = bytes ?: st.mostBytes()
-        said += "LIMIT memory ${Runtime.getRuntime().maxMemory() / 1048576} MB, the limit ${most / 1048576.0} MB, the library before $base works"
-        for ((name, text) in listOf("at-the-limit.bib" to bib(1_000_000, most - 300), "at-the-limit.json" to csl(2_000_000, most - 300))) {
-            // (each into a library of its own of some 4,000: the limit is one file's size, not what a library may grow to)
-            if (name.endsWith(".json")) { File(root, "data").deleteRecursively(); st = Store(File(root, "data"), Desk(null), now, now, never); st.most = bytes; st.fromText(bib(0, 900_000)) }
-            val f = File(root, name).apply { writeText(text) }; val before = st.rows.size; val t = System.nanoTime()
-            st.fromFiles(listOf(f)); val s = (System.nanoTime() - t) / 1e9
-            val rt = Runtime.getRuntime(); System.gc()
-            said += "LIMIT $name ${f.length()} bytes: ${st.rows.size - before} works in %.1f s, %d MB held after, problem: %s".format(s, (rt.totalMemory() - rt.freeMemory()) / 1048576, st.problem)
-            if (st.problem != null || st.rows.size == before) throw AssertionError("$name did not come in: ${st.problem}")
-            f.delete()
-        }
-        // and it opens again, as the program will next time
-        val again = Store(File(root, "data"), Desk(null), now, now, never); said += "LIMIT opened again with ${again.rows.size} works"
-        if (again.rows.size != st.rows.size) throw AssertionError("opened again with ${again.rows.size} of ${st.rows.size}")
+    private fun limit(root: File, said: ArrayList<String>) {
+        val words = "tide silt marsh estuary sediment grain storm surge core record memory archive salt river delta bank shoal channel".split(' '); val n = 20_000
+        val first = File(root, "first.json"); first.bufferedWriter().use { w -> w.write("[")
+            for (i in 0 until n) { fun x(k: Int) = words[(i * 7 + k * 13) % words.size]
+                if (i > 0) w.write(",\n")
+                w.write("{\"id\":\"j$i\",\"type\":\"article-journal\",\"title\":\"A made-up paper number $i about ${x(1)} and ${x(2)}\",\"author\":[{\"family\":\"Holt${i % 900}\",\"given\":\"Anna\"},{\"family\":\"Okafor\",\"given\":\"Jane A.\"}],\"container-title\":\"Journal of ${x(3)}\",\"volume\":\"${i % 90 + 1}\",\"page\":\"${i % 400}-${i % 400 + 9}\",\"issued\":{\"date-parts\":[[${1990 + i % 30}]]},\"DOI\":\"10.5555/json.$i\",\"abstract\":\"${(0 until 235).joinToString(" ") { x(it) }}.\"" + (if (i % 3 == 0) ",\"custom\":{\"eureferences\":{\"notes\":[{\"id\":\"n$i\",\"text\":\"A note on paper $i, ${x(4)}\"}]}}" else "") + "}") }
+            w.write("]") }
+        val out = File(root, "references.json"); var t = System.nanoTime()
+        fun s() = "%.1f s".format((System.nanoTime() - t) / 1e9).also { t = System.nanoTime() }
+        fun held(): Long { val r = Runtime.getRuntime(); System.gc(); return (r.totalMemory() - r.freeMemory()) / 1048576 }
+        fun checked(st: Store, what: String) { if (st.problem != null || st.rows.size != n || st.rows.count { it.about.notes.isNotEmpty() } != (n + 2) / 3) throw AssertionError("$what: ${st.rows.size} works, ${st.rows.count { it.about.notes.isNotEmpty() }} notes, ${st.problem}") }
+        fun source() { val st = Store(File(root, "source"), Desk(null), now, now, never); st.fromFiles(listOf(first)); checked(st, "the first file"); said += "LIMIT memory ${Runtime.getRuntime().maxMemory() / 1048576} MB; ${first.length() / 1048576} MB of CSL JSON brought in: ${st.rows.size} works in ${s()}, ${held()} MB held"
+            picked = out; st.export(null); if (st.problem != null) throw AssertionError("export: ${st.problem}"); said += "LIMIT exported whole: ${out.length() / 1048576} MB in ${s()}" }
+        source(); File(root, "source").deleteRecursively()
+        fun back() { val st = Store(File(root, "data"), Desk(null), now, now, never); st.fromFiles(listOf(out)); checked(st, "its own export"); said += "LIMIT its own export into an empty library: ${st.rows.size} works in ${s()}, ${held()} MB held" }
+        back(); val again = Store(File(root, "data"), Desk(null), now, now, never); checked(again, "opened again"); said += "LIMIT opened again with ${again.rows.size} works in ${s()}"
     }
+    private var picked: File? = null
 
     /**
      * THE FOURTH WALK'S TABLE, pressed as a person presses it: a made-up Zotero of 5,000 works in 300 collections, each

@@ -87,11 +87,12 @@ object EndNote {
         'P' to "pages", 'I' to "publisher", 'C' to "place", '7' to "edition", '@' to "number", 'R' to "doi", 'U' to "url", 'X' to "abstract", 'K' to "tag", 'Z' to "note", 'G' to "language", '9' to "genre", 'L' to "call", '6' to "volumes", '>' to "file", '[' to "accessed")
 
     /** EndNote's tagged export. */
-    fun tagged(text: String): Gathered {
+    fun tagged(text: String): Gathered = tagged(text.lineSequence())
+    fun tagged(lines: Sequence<String>): Gathered {
         val out = ArrayList<Gathered.One>(); val left = ArrayList<String>(); var unread = 0
         var s = Said(); var type = ""; var began = 0; var last: Pair<String, Int>? = null; var gap = false; val not = LinkedHashMap<String, Int>()
         fun end() { if (!s.empty || type.isNotEmpty()) { val w = work(s, type(type), "enw"); if (w != null) out += w else { unread++; left += "The entry that begins at line $began has neither a title (%T) nor a name (%A): it was left out." } }; s = Said(); type = ""; last = null }
-        for ((n, raw) in text.lines().withIndex()) {
+        for ((n, raw) in lines.withIndex()) {
             val l = raw.trimEnd().removePrefix("\uFEFF"); if (l.isBlank()) { gap = true; continue }
             val m = line.find(l)
             if (m == null) { /* a line that goes on (an abstract in several lines), of whatever field came last: of none, where that is not read */ last?.let { (k, i) -> s.f[k]?.let { v -> v[i] = v[i] + (if (k == "tag") "\n" else " ") + l.trim() } }; continue }
@@ -112,11 +113,15 @@ object EndNote {
     /** EndNote's XML export. Throws [XmlTree.Bad] when it is not XML, and [Json.Bad] when it is XML of another kind. */
     fun xml(text: String): Gathered {
         val root = XmlTree.parse(text)
+        val records = (if (root.local == "records") root else root.children.firstOrNull { it.local == "records" })?.children?.filter { it.local == "record" }
+            ?: throw Json.Bad("it is XML, but not an EndNote export (that has <records> with a <record> for each work)")
+        return records(records.asSequence())
+    }
+    /** The records of such an export, one after another ([LibraryStream]). */
+    fun records(records: Sequence<XmlTree.Node>): Gathered {
         // (a title in several styles stands in several pieces, each with the blanks between it and the next)
         fun pieces(n: XmlTree.Node, sb: StringBuilder) { val t = n.text; if (n.children.isEmpty() || t.isNotBlank()) sb.append(t); for (c in n.children) pieces(c, sb) }
         fun deep(n: XmlTree.Node?): String { if (n == null) return ""; val sb = StringBuilder(); pieces(n, sb); return sb.toString().replace(Regex("\\s+"), " ").trim() }
-        val records = (if (root.local == "records") root else root.children.firstOrNull { it.local == "records" })?.children?.filter { it.local == "record" }
-            ?: throw Json.Bad("it is XML, but not an EndNote export (that has <records> with a <record> for each work)")
         val out = ArrayList<Gathered.One>(); val left = ArrayList<String>(); var unread = 0; val not = LinkedHashMap<String, Int>()
         for (r in records) {
             val s = Said()
@@ -142,7 +147,8 @@ object Medline {
     private val line = Regex("""^([A-Z]{2,4})\s{0,2}-\s?(.*)$""")
     fun looks(text: String): Boolean = Regex("""(?m)^PMID\s?-\s?\d""").containsMatchIn(text)
 
-    fun read(text: String): Gathered {
+    fun read(text: String): Gathered = read(text.lineSequence())
+    fun read(lines: Sequence<String>): Gathered {
         val out = ArrayList<Gathered.One>(); val left = ArrayList<String>(); var unread = 0
         var f = ArrayList<Pair<String, String>>(); var began = 0
         fun end() {
@@ -165,7 +171,7 @@ object Medline {
             if (w != null) out += w else { unread++; left += "The record that begins at line $began has neither a title (TI) nor a name (AU): it was left out." }
             f = ArrayList()
         }
-        for ((n, raw) in text.lines().withIndex()) {
+        for ((n, raw) in lines.withIndex()) {
             val l = raw.trimEnd().removePrefix("\uFEFF")
             if (l.isBlank()) { end(); continue }
             val m = line.find(l)

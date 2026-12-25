@@ -243,6 +243,7 @@ internal fun LibraryScreen(store: Store, selection: EuSelection<String>, query: 
     // at the start (a computer): the list of works has the keyboard as soon as there is one, so the arrows, Enter and typing for a
     // work mean something before anything was pressed (the fourth walk: nothing had it, and Tab began in the side list)
     LaunchedEffect(store.ready, store.rows.isNotEmpty()) { if (!store.side.phone && openId == null && store.ready && store.rows.isNotEmpty()) for (i in 0 until 30) { androidx.compose.runtime.withFrameNanos { }; if (runCatching { keys.requestFocus() }.isSuccess) break } }
+    LaunchedEffect(store.listAsked) { if (store.listAsked > 0) runCatching { keys.requestFocus() } }
     LaunchedEffect(store.searchAsked) { if (store.searchAsked > 0) runCatching { search.requestFocus() } }
     BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }
         .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.isCtrlPressed && e.key == Key.F) { runCatching { search.requestFocus() }; true } else false }
@@ -651,7 +652,8 @@ private fun Middle(store: Store, selection: EuSelection<String>, query: String, 
             if (place != Place.Doubles) {
                 SearchField(query, onQuery, if (place == Place.All) "Any word: names, titles, notes, tags" else "Search in “${store.name(place)}”", Modifier.padding(horizontal = 16.dp).padding(top = 10.dp).focusRequester(search).onFocusChanged { store.inSearch = it.hasFocus }
                     // Down from the field goes to the list: the first work, or the one after where it stood
-                    .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown && listKeys?.value?.invoke(e) == true) { runCatching { keys.requestFocus() }; true } else false })
+                    .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && query.isEmpty() && !store.side.phone && e.isCtrlPressed && (e.key == Key.Z || e.key == Key.Y)) windowKey(store, e)     // (nothing typed here: Undo and Redo are the library's)
+                        else if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown && listKeys?.value?.invoke(e) == true) { runCatching { keys.requestFocus() }; true } else false })
                 if (store.tags.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (t in store.tags) TagChip(store, t, true, onRemove = { store.tags = store.tags - t }) }
                 val all = store.held(place).size
                 if (store.deep && query.isNotBlank() && store.deepSaid.isNotEmpty()) Quiet(store.deepSaid, Modifier.padding(horizontal = 16.dp).padding(top = 6.dp))
