@@ -31,7 +31,11 @@ file for a plain one.
 
 **A file** (`SealedFile`): a 32-byte plain header (`EUS1`, version, segment
 size, key id, a random 16-byte salt), then 64 KB segments, each AES-256-GCM
-with its tag. Per-file key = HKDF(record key, salt, "eus1 file"); nonce =
+with its tag. Per-file key = HKDF(record key, salt, "eus1 file" ‖ 0 ‖ the
+file's plain name as its folder knows it, UTF-8), so a sealed file put
+under another's name does not open (bound 2026-12-25, before anything
+depends on the format: until then whoever carried the folder could swap two
+sealed files of one record and both opened); nonce =
 segment number + a last-segment flag (the STREAM construction); AAD = the
 header. A cut, reordered, repeated, extended or bit-flipped file fails;
 it is never read as a shorter one. Streamed both ways, never whole in memory.

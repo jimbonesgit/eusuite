@@ -38,6 +38,14 @@ object Layout {
     const val DRAFT = "unsaved-editor"
     const val EXT = ".eulock"
     const val FORMAT = 1
+    /**
+     * THE MOST ONE DEVICE'S FILE MAY HOLD FOR ANOTHER DEVICE TO READ IT (2026-12-25, docs/EUSAFE.md §14.48), in
+     * `vault/` and in a collection alike: 32 MB and 100,000 lines. A version is one line of about a kilobyte, so
+     * this is some tens of thousands of versions from ONE device; a file past either is left in the folder,
+     * unread, and said. Without a ceiling the holder of the folder chose how much every device reads at each look.
+     */
+    const val MAX_FILE_BYTES = 32L * 1024 * 1024
+    const val MAX_FILE_LINES = 100_000
 
     fun ownFile(deviceId: String) = "$deviceId$EXT"
 
@@ -103,6 +111,8 @@ interface VaultFolder {
     fun writeText(name: String, text: String)
     fun vaultFiles(): List<String>
     fun readVault(name: String): String?
+    /** How long `vault/<name>` is, in bytes, WITHOUT reading it; -1 where the folder cannot say (it is then judged once read). */
+    fun vaultSize(name: String): Long = -1
     /** Replace the whole file (atomically where the platform allows). */
     fun writeVault(name: String, text: String)
     /** Remove a [writeText] file (a missing one is fine). */
@@ -138,6 +148,8 @@ interface VaultFolder {
     fun shareIds(): List<String> = emptyList()
     fun shareFiles(cid: String): List<String> = emptyList()
     fun readShare(cid: String, name: String): String? = null
+    /** As [vaultSize], for `shared/<cid>/<name>`. */
+    fun shareSize(cid: String, name: String): Long = -1
     fun writeShare(cid: String, name: String, text: String) { throw java.io.IOException("this folder cannot hold shared collections") }
     /** Take a collection's directory off this folder, whole ([VaultSession.travel]: a device's own copy only). */
     fun dropShare(cid: String) { throw java.io.IOException("this folder cannot drop a shared collection") }
@@ -162,6 +174,8 @@ class FileFolder(val root: File, override val label: String = root.path) : Vault
         vaultDir.listFiles()?.filter { it.isFile && Layout.isVaultFile(it.name) }?.map { it.name }?.sorted().orEmpty()
 
     override fun readVault(name: String): String? = File(vaultDir, name).takeIf { it.isFile }?.readText()
+
+    override fun vaultSize(name: String): Long = File(vaultDir, name).takeIf { it.isFile }?.length() ?: -1
 
     override fun writeVault(name: String, text: String) { vaultDir.mkdirs(); atomicWrite(File(vaultDir, name), text) }
 
@@ -192,6 +206,7 @@ class FileFolder(val root: File, override val label: String = root.path) : Vault
     override fun shareIds(): List<String> = File(root, Sharing.DIR).listFiles()?.filter { it.isDirectory && Sharing.isCid(it.name) }?.map { it.name }?.sorted().orEmpty()
     override fun shareFiles(cid: String): List<String> = shareDir(cid).listFiles()?.filter { it.isFile && Sharing.isShareFile(it.name) }?.map { it.name }?.sorted().orEmpty()
     override fun readShare(cid: String, name: String): String? = File(shareDir(cid), name).takeIf { it.isFile }?.readText()
+    override fun shareSize(cid: String, name: String): Long = File(shareDir(cid), name).takeIf { it.isFile }?.length() ?: -1
     override fun writeShare(cid: String, name: String, text: String) { shareDir(cid).mkdirs(); atomicWrite(File(shareDir(cid), name), text) }
     override fun dropShare(cid: String) { shareDir(cid).let { if (it.exists() && !it.deleteRecursively()) throw java.io.IOException("the collection's files could not be removed") } }
     override fun appendShare(cid: String, name: String, lines: List<String>) {
@@ -212,6 +227,8 @@ class EntryHistory(
 ) {
     val current: EntryVersion get() = versions.last()
     val deleted: Boolean get() = current.deleted
+    /** WHERE this entry is: its collection's id, or [VaultSession.VAULT] for the vault itself. An entry is (place, id), never the id alone. */
+    val place: String get() = share ?: VaultSession.VAULT
     /** The entry's files, from every version's word together ([FileSet]). */
     val fileSet: FileSet by lazy { if (share != null) FileSet.EMPTY else FileSet.of(versions) }
     val files: List<FileRef> get() = fileSet.present
@@ -268,7 +285,9 @@ class VaultState(
     fun movedTo(h: EntryHistory): EntryHistory? = h.takeIf { it.share == null && it.deleted }?.current?.json?.optString("moved")?.takeIf { it.isNotEmpty() }
         ?.let { entry(it) }?.takeIf { it.share != null }
     /** What a shared entry was in this vault before it was moved: its history from then. Null for one that was never here. */
-    fun before(shared: EntryHistory): EntryHistory? = if (shared.share == null) null else bin.firstOrNull { it.share == null && it.current.json.optString("moved") == shared.uid }
+    fun before(shared: EntryHistory): EntryHistory? = if (shared.share == null) null else bin.firstOrNull {
+        it.share == null && it.current.json.optString("moved") == shared.uid && it.current.json.optString("to").let { to -> to.isEmpty() || to == shared.share }
+    }
     /**
      * What the person keeps and sees as entries, of every kind ([Kinds]): not [made], not a site's settings,
      * and not what is [archived].
@@ -441,6 +460,14 @@ class VaultSession(
     /** The sizes and waits of attached files ([FileRules]); other values only in tests. */
     val rules: FileRules = FileRules(),
 ) {
+    companion object {
+        /** [EntryHistory.place] of an entry of the vault itself (a collection's is its id). */
+        const val VAULT = ""
+    }
+
+    /** [save] was told where the entry was opened, and it is not there now: nothing was written. The message is for the person. */
+    class MovedSinceOpened(message: String) : IllegalStateException(message)
+
     sealed interface FolderStatus {
         data object NotChosen : FolderStatus
         data class Ok(val at: Long) : FolderStatus
@@ -530,6 +557,34 @@ class VaultSession(
     var folderStatus: FolderStatus = if (folder == null) FolderStatus.NotChosen else FolderStatus.Unavailable("not read yet"); private set
     /** Device files in the folder that hold another vault's lines only: left where they are, never copied here or on. */
     var otherVaultFiles: List<String> = emptyList(); private set
+    /** What the last [refresh] left in the folder unread, in words for the person (a file past the ceilings, one that opens nowhere): among [VaultState.problems]. */
+    private var folderSaid: List<String> = emptyList()
+
+    private fun tooManyLines(text: String): Boolean {
+        var n = 0
+        for (c in text) if (c == '\n' && ++n > Layout.MAX_FILE_LINES) return true
+        return false
+    }
+
+    /**
+     * True when [text] holds lines and not one of them is this vault's: none opens, and none is a later format's
+     * (those are a newer eusafe's, kept unread). Judged once per content: a file that opens nowhere is looked at
+     * again only when it changes.
+     */
+    private fun opensNothing(text: String?): Boolean {
+        if (text == null || text.isBlank()) return true
+        val h = sha256(text.toByteArray(Charsets.UTF_8)).toHex()
+        if (h in judgedNothing) return true
+        for (l in text.lineSequence()) when (val o = Seal.open(keys, l)) {
+            is Seal.Opened.Ok -> { o.plain.fill(0); return false }
+            is Seal.Opened.NewerFormat -> return false
+            else -> {}
+        }
+        if (judgedNothing.size > 64) judgedNothing.clear()
+        judgedNothing += h
+        return true
+    }
+    private val judgedNothing = HashSet<String>()
 
     /** True when this device has changes the folder doesn't have yet (lines, or sealed files). */
     val pending: Boolean get() = linesPending || filesPending || shares.pending
@@ -568,15 +623,29 @@ class VaultSession(
                         val names = (local.vaultFiles() + folder.vaultFiles()).toSortedSet()
                         val others = ArrayList<String>()
                         val held = LinkedHashSet<String>(); val inFolder = HashSet<String>()
+                        val tooBig = ArrayList<String>(); val nothing = ArrayList<String>()
                         for (name in names) {
+                            // A CEILING ON ANOTHER DEVICE'S FILE (2026-12-25, docs/EUSAFE.md §14.48): whoever holds the
+                            // folder can put a file of any size there, and it was read whole at every look. One that
+                            // is larger than eusafe reads is left where it is, not read, and said.
+                            if (name != own && folder.vaultSize(name) > Layout.MAX_FILE_BYTES) { tooBig += name; continue }
                             val mine = local.readVault(name)
                             val theirs = folder.readVault(name)
+                            if (name != own && theirs != null && (theirs.length > Layout.MAX_FILE_BYTES || tooManyLines(theirs))) { tooBig += name; continue }
                             // ANOTHER VAULT'S DEVICE FILE (2026-12-21 recheck): a file in the folder holding lines of
                             // other words only, none of this vault's, is not this vault's: it is neither copied here nor
                             // carried on, so it never becomes a standing "lines from another phrase" on every device.
                             if (mine == null && name != own && theirs != null) {
                                 val ids = theirs.lineSequence().mapNotNull(Seal::keyIdOf).toSet()
                                 if (ids.isNotEmpty() && keys.keyId !in ids) { others += name; continue }
+                            }
+                            // A FILE NONE OF WHOSE LINES OPEN IS NOT THIS VAULT'S, whatever key id its lines name (the id
+                            // is in every line, for anyone to copy). It is not copied here, not carried on and not put
+                            // back; a copy of it that an earlier eusafe took is removed from this device.
+                            if (name != own && opensNothing(mine) && opensNothing(theirs) && (mine.orEmpty().isNotBlank() || theirs.orEmpty().isNotBlank())) {
+                                if (mine != null) runCatching { local.deleteVault(name) }
+                                if (theirs != null) nothing += name
+                                continue
                             }
                             val both = union(mine, theirs)
                             // (a file that is in the folder and empty is taken as it is: the reader then says so)
@@ -602,6 +671,13 @@ class VaultSession(
                             folder.writeVault(own, local.readVault(own).orEmpty())
                         }
                         otherVaultFiles = others
+                        folderSaid = buildList {
+                            if (tooBig.isNotEmpty()) add("In the folder, ${tooBig.joinToString()} ${if (tooBig.size == 1) "is" else "are"} larger than eusafe reads " +
+                                "(${Layout.MAX_FILE_BYTES / (1024 * 1024)} MB or ${Layout.MAX_FILE_LINES} lines for one device's file): left there, not read. " +
+                                "If a device of yours really wrote that much, tell us; otherwise it is not eusafe's and can be deleted.")
+                            if (nothing.isNotEmpty()) add("In the folder, ${nothing.joinToString()} ${if (nothing.size == 1) "holds" else "hold"} no line this vault's words open: " +
+                                "left there, not copied to this device. eusafe writes no such file: unless it is what is left of a device's file that was cut off, it can be deleted.")
+                        }
                         folderStatus = FolderStatus.Ok(clock())
                     }
                 }
@@ -620,10 +696,23 @@ class VaultSession(
 
     /** Save a new version; returns the entry's uid. [draft] null = keep content (delete/undelete). */
     fun save(uid: String?, draft: EntryDraft?, deleted: Boolean = false, marks: Marks? = null, restoring: EntryVersion? = null, files: FileEdit? = null,
-             passkeys: PasskeyEdit? = null): String {
+             passkeys: PasskeyEdit? = null,
+             /**
+              * WHERE THE ENTRY WAS WHEN THE PERSON OPENED IT ([EntryHistory.place]: a collection's id, or [VAULT]); null:
+              * not said (a new entry, or a caller that read the entry in this same step). A save never lands anywhere
+              * else: if the entry of this id is now somewhere else, or gone from there, nothing is written.
+              */
+             openedIn: String? = null): String {
         check(!readOnly) { "this vault was written by a newer eusafe: update eusafe before changing it" }
         val id = uid ?: newUid()
         val entry = state.entry(id)
+        if (openedIn != null && uid != null) {
+            val now = entry?.place ?: if (openedIn == VAULT) VAULT else null
+            if (now != openedIn) throw MovedSinceOpened(
+                "This entry is no longer where it was when you opened it" +
+                    (if (openedIn == VAULT) " (it was in your own vault)" else " (it was in the shared collection \u201c${state.share(openedIn)?.name.orEmpty().ifBlank { "shared" }}\u201d)") +
+                    ". Nothing was saved, so that what you typed cannot land with other people. Go back, open it again and look at whom it is shared with.")
+        }
         // An entry of a shared collection is written there, signed, under that collection's key (never the vault's).
         entry?.share?.let { cid ->
             require(files == null && passkeys == null) { "A shared entry keeps no files and no passkeys yet." }
@@ -791,8 +880,8 @@ class VaultSession(
             val earlier = inBatch[uid]
             val entry = state.entry(uid)
             out += when {
-                // (an entry that is in a shared collection is here already, and is not the vault's to write)
-                entry?.share != null -> Planned(item, uid, Doing.SAME, entry.current)
+                // (never a collection's entry: [uidOf] gives an item whose id a collection holds an id of its own)
+                entry?.share != null -> Planned(item, uid, Doing.NOT_TAKEN, entry.current, why = "an entry of a shared collection has this id: not taken")
                 entry != null && same(last.getValue(uid), entry) -> Planned(item, uid, Doing.SAME, entry.current)
                 // the same item twice in one file: the later one is the entry
                 earlier != null -> Planned(item, uid, if (says(earlier.draft.normalized(), earlier.deleted, earlier.marks?.normalized() ?: marks ?: Marks())) Doing.SAME else Doing.NEWER, entry?.current)
@@ -827,7 +916,12 @@ class VaultSession(
     private fun uidOf(item: Import.Item): String {
         val sourceKey = item.sourceKey
         val named = sourceKey.removePrefix(Export.KEY_PREFIX).takeIf { it != sourceKey && Regex("[0-9A-Za-z-]{8,64}").matches(it) }
-        if (named != null && (Sharing.inner(item.draft.kind) == Sharing.reserved(named))) return named
+        // AN ID A COLLECTION HOLDS IS NOT THE VAULT'S TO TAKE (2026-12-25, docs/EUSAFE.md §14.48). eusafe's own export
+        // names shared entries by their ids too; taken as written, such an item was passed over without a word
+        // whatever it said (so a member could make a file's entry not come in by writing its id into a collection),
+        // and written, it would stand in front of the collection's. It gets an id of its own, like any other
+        // source's: the same as the shared one, it is a twin and skipped; different, it comes in beside it.
+        if (named != null && (Sharing.inner(item.draft.kind) == Sharing.reserved(named)) && state.entry(named)?.share == null && named !in contested) return named
         return "imp-" + sha256(sourceKey.toByteArray(Charsets.UTF_8)).toHex().take(32)
     }
 
@@ -1028,7 +1122,7 @@ class VaultSession(
     fun undelete(uid: String) { save(uid, null, deleted = false) }
 
     /** Make an old version the current one again (a new version with its content). */
-    fun restore(version: EntryVersion) { save(version.uid, EntryDraft.of(version), deleted = false, restoring = version) }
+    fun restore(version: EntryVersion, openedIn: String? = null) { save(version.uid, EntryDraft.of(version), deleted = false, restoring = version, openedIn = openedIn) }
 
     fun lock() { keys.wipe(); state = VaultState.EMPTY }
 
@@ -1209,7 +1303,7 @@ class VaultSession(
         shares.save(cid, id, EntryDraft.of(h.current), false, Marks(favourite = h.current.favourite, tags = h.current.tags), null)
         state = readLocal()
         // the vault's own line ends, saying where the entry went (VaultState.movedTo): it is not shown as deleted
-        val json = Edits.next(h.current, uid, deviceId, (state.maxSeq[deviceId] ?: 0L) + 1, clock(), null, true).put("moved", id)
+        val json = Edits.next(h.current, uid, deviceId, (state.maxSeq[deviceId] ?: 0L) + 1, clock(), null, true).put("moved", id).put("to", cid)
         val bytes = json.toString().toByteArray(Charsets.UTF_8)
         local.appendVault(own, Seal.seal(keys, bytes, random)); bytes.fill(0)
         pushOwn()
@@ -1226,7 +1320,9 @@ class VaultSession(
         // Back where it was when this vault had it before (its history there goes on); a new entry of the vault's
         // own when it never was here. Nothing of the collection's history comes along.
         val id = state.before(h)?.uid ?: newUid()
-        save(id, EntryDraft.of(cur), marks = Marks(favourite = cur.favourite, tags = cur.tags))
+        // (written into the vault's OWN entry of that id, or a new one: never into a collection's)
+        check(state.entry(id)?.share == null) { "that entry cannot be taken back under its old id" }
+        save(id, EntryDraft.of(cur), marks = Marks(favourite = cur.favourite, tags = cur.tags), openedIn = VAULT)
         shares.save(cid, uid, null, true, null, null)
         state = readLocal()
         return id
@@ -1572,15 +1668,75 @@ class VaultSession(
     private fun readLocal(): VaultState {
         val v = VaultReader.read(keys, local.vaultFiles().map { it to local.readVault(it).orEmpty() })
         val views = shares.views.values.toList()
-        if (views.isEmpty()) return v
+        val left = folderSaid + shares.said
+        if (views.isEmpty()) { contested = emptySet(); return if (left.isEmpty()) v else VaultState(v.entries, v.problems + left, v.maxSeq, v.versionCount) }
         // The entries of every collection the owner JOINED are entries like any other, each naming its collection.
         fun joined(cid: String) = v.entries.firstOrNull { it.uid == "share-$cid" }?.takeIf { !it.deleted }?.current?.field(Sharing.F_STATE) == Sharing.JOINED
-        val mine = v.entries.mapTo(HashSet()) { it.uid }
         val shown = views.filter { it.tip != null && joined(it.cid) }
-        // (in the order of the collections' ids; an id the vault itself has is the vault's: a shared entry never stands in for one)
-        val extra = shown.sortedBy { it.cid }.flatMap { it.entries }.filter { h -> h.versions.all(Sharing::mayBeShared) && mine.add(h.uid) }
+        val placed = placeShared(v.entries, shown)
+        contested = placed.contested
         val said = shown.flatMap { s -> s.problems.map { "Shared \u201c${s.name}\u201d: $it" } }
-        return VaultState((v.entries + extra).sortedWith(compareBy({ it.current.title.lowercase() }, { it.uid })), v.problems + said, v.maxSeq, v.versionCount, views)
+        return VaultState((v.entries + placed.entries).sortedWith(compareBy({ it.current.title.lowercase() }, { it.uid })), v.problems + left + placed.problems + said, v.maxSeq, v.versionCount, views)
+    }
+
+    /** Ids that more than one place claims (the vault and a collection, or two collections), as of the last read: see [placeShared]. */
+    private var contested: Set<String> = emptySet()
+
+    private class Placed(val entries: List<EntryHistory>, val problems: List<String>, val contested: Set<String>)
+
+    /**
+     * AN ENTRY IS (PLACE, ID), NEVER THE ID ALONE (2026-12-25, docs/EUSAFE.md §14.48). Ids are 128 random bits and
+     * never meet by chance, so an id that two places hold was WRITTEN to meet: by a member of a collection who
+     * knows another collection's ids (one removed from it knows them for good), to stand in front of that entry
+     * and receive what the person saves next. Until this day the collection whose id sorted first won, and a
+     * collection's id is its maker's to choose. Now:
+     *  - the vault's own entry of an id is the entry, as before, and a collection's of that id is not shown;
+     *  - of two collections, the one this vault's own line says it moved the entry into ([moveToShare]'s "to",
+     *    a word only the vault's key can write) holds it;
+     *  - where the vault has no such word, NEITHER is shown, filled or written to. No order would do: not the
+     *    ids' (chosen by their makers), not the times in the lines (written by their writers), and not which was
+     *    joined first (a collection joined long ago can be given the id of an entry made yesterday).
+     * Every such id is said to the person, with both collections' names and what to do.
+     */
+    private fun placeShared(own: List<EntryHistory>, shown: List<ShareView>): Placed {
+        val mine = own.mapTo(HashSet()) { it.uid }
+        val movedTo = HashMap<String, String>()
+        for (h in own) if (h.deleted) h.current.json.let { j ->
+            val id = j.optString("moved"); val to = j.optString("to")
+            if (id.isNotEmpty() && to.isNotEmpty()) movedTo.putIfAbsent(id, to)
+        }
+        val claims = HashMap<String, MutableList<Pair<ShareView, EntryHistory>>>()
+        for (s in shown.sortedBy { it.cid }) for (h in s.entries) if (h.versions.all(Sharing::mayBeShared)) claims.getOrPut(h.uid) { ArrayList(1) } += s to h
+        val out = ArrayList<EntryHistory>(); val contested = HashSet<String>(); val problems = ArrayList<String>()
+        val overVault = LinkedHashMap<String, MutableList<String>>()
+        fun title(h: EntryHistory) = "\u201c" + Shown.name(h.current.title.ifBlank { "(untitled)" }) + "\u201d"
+        fun named(s: ShareView) = "\u201c" + Shown.name(s.name.ifBlank { "shared" }) + "\u201d"
+        for ((uid, among) in claims.toSortedMap()) {
+            if (uid in mine) {
+                contested += uid
+                for ((s, h) in among) overVault.getOrPut(named(s)) { ArrayList() } += title(h)
+                continue
+            }
+            if (among.size == 1) { out += among[0].second; continue }
+            contested += uid
+            val holder = movedTo[uid]?.let { c -> among.firstOrNull { it.first.cid == c } }
+            if (holder != null) {
+                out += holder.second
+                val rest = among.filter { it !== holder }
+                problems += "Shared ${rest.joinToString(" and ") { named(it.first) }} ${if (rest.size == 1) "holds" else "hold"} an entry under the id of ${title(holder.second)}, " +
+                    "which you moved into ${named(holder.first)}. Yours is shown; the other is not, and nothing you save goes to it. " +
+                    "Ids never meet by chance: someone there wrote it to stand in for yours."
+            } else {
+                problems += "Shared " + among.joinToString(" and ") { named(it.first) } + " each hold an entry under one id (" + among.joinToString(", ") { title(it.second) } + "). " +
+                    "Ids never meet by chance: one was written to stand in for the other, and eusafe cannot tell which. " +
+                    "Neither is shown, filled or saved to. Leave the collection you trust less and the other entry is back; " +
+                    "if you removed someone from one of them, change that password afterwards."
+            }
+        }
+        for ((name, titles) in overVault) problems += "Shared $name: ${titles.size} ${if (titles.size == 1) "entry has the id of an entry" else "entries have the ids of entries"} of your own vault " +
+            "(${titles.take(3).joinToString(", ")}${if (titles.size > 3) ", \u2026" else ""}). Your own ${if (titles.size == 1) "is" else "are"} shown; the collection's ${if (titles.size == 1) "is" else "are"} not, " +
+            "and nothing you save goes there. This happens when an export that held them was brought into this vault; otherwise someone wrote them to stand in for yours."
+        return Placed(out, problems, contested)
     }
 
     private fun newUid(): String = ByteArray(16).also { random.nextBytes(it) }.toHex()
@@ -1589,9 +1745,11 @@ class VaultSession(
     internal fun union(a: String?, b: String?): String {
         val lines = LinkedHashSet<String>()
         for (t in listOfNotNull(a, b)) for (l in t.lineSequence()) if (l.isNotBlank()) lines += l.trim()
-        val leftovers = lines.filter { l ->
-            Seal.open(keys, l) == Seal.Opened.Damaged && lines.any { it != l && it.startsWith(l) }
-        }.toSet()
+        // (a line that is only the beginning of another: in sorted order the next one begins with it, if any does.
+        //  It was asked of every line against every other, the square of their number: docs/EUSAFE.md §14.48)
+        val sorted = lines.sorted()
+        val leftovers = HashSet<String>()
+        for (i in 0 until sorted.size - 1) if (sorted[i + 1].startsWith(sorted[i]) && Seal.open(keys, sorted[i]) == Seal.Opened.Damaged) leftovers += sorted[i]
         val kept = lines.filter { it !in leftovers }
         return if (kept.isEmpty()) "" else kept.joinToString("\n", postfix = "\n")
     }

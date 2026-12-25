@@ -738,6 +738,9 @@ class SafFolder(private val ctx: Context, private val picked: DocumentFile, over
 
     override fun readVault(name: String): String? = vaultDir(false)?.findFile(name)?.let(::read)
 
+    /** (what the folder's provider says the file's length is: a file past eusafe's ceiling is then never read, docs/EUSAFE.md §14.48) */
+    override fun vaultSize(name: String): Long = vaultDir(false)?.findFile(name)?.takeIf { it.isFile }?.length() ?: -1
+
     override fun writeVault(name: String, text: String) = write(vaultDir(true)!!, name, text)
 
     // ---- the sealed files kept with entries (files/<id>.eufile) --------------------------
@@ -798,6 +801,8 @@ class SafFolder(private val ctx: Context, private val picked: DocumentFile, over
         ?.filter { it.isFile && com.eumeter.keys.core.Sharing.isShareFile(it.name.orEmpty()) }?.mapNotNull { it.name }?.sorted().orEmpty()
 
     override fun readShare(cid: String, name: String): String? = shareDir(cid, false)?.findFile(name)?.takeIf { it.isFile }?.let(::read)
+
+    override fun shareSize(cid: String, name: String): Long = shareDir(cid, false)?.findFile(name)?.takeIf { it.isFile }?.length() ?: -1
 
     override fun writeShare(cid: String, name: String, text: String) = write(shareDir(cid, true)!!, name, text)
 

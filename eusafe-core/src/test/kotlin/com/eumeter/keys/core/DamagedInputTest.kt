@@ -83,7 +83,7 @@ class DamagedInputTest {
             val torn = kept.lines().any { piece -> piece.isNotBlank() && wholeOf(piece) == null && wholeLines.none { it.startsWith(piece) } }
             val s = asNew(c)
             assertHolds("cut at $cut of ${whole.size}", s, expected(sync, wholeLines))
-            if (torn) assertTrue("cut at $cut: the cut line is said, found ${s.state.problems}", s.state.problems.any { "$A.eulock" in it && "damaged or cut off" in it })
+            if (torn) assertTrue("cut at $cut: the cut line is said, found ${s.state.problems}", s.state.problems.any { "$A.eulock" in it && ("damaged or cut off" in it || (wholeLines.isEmpty() && "no line this vault's words open" in it)) })
             else if (cut > 0) assertEquals("cut at $cut (on a line's end, or a few letters into the next): nothing to say", emptyList<String>(), s.state.problems)
             // the file is its owner's: a reader never rewrites it, cut or not
             assertEquals("cut at $cut: the owner's file is left as found", kept, aFile(c).readText())

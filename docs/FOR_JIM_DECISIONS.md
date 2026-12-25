@@ -346,6 +346,29 @@ day, the exact command and what to try are written in docs/EUINSTALLER.md ("One 
 dropped"). **Waiting on you: say when everyone is on the release-signed apps.** Until then the answer in force is
 "keep".
 
+**B23. After the sixth read of eusafe** (25 December; docs/EUSAFE.md §14.48). Three things were chosen and
+built; each is for correcting. Say nothing and they stand.
+
+1. *Two shared collections that hold an entry under one id: which is shown?* Built: the one you moved there
+   yourself (your own vault says so, and nobody else can write that), and where your vault says nothing,
+   neither, with both collections named. The reader proposed "the collection you joined first"; that can be
+   arranged by whoever made the older collection, so it was not used. The cost of what is built: someone who can
+   write into one collection you joined can make an entry of another disappear from your list (never read it,
+   never replace it), and you are told at once. **I recommend keeping it:** an entry that hides loudly is better
+   than one that is quietly replaced.
+2. *The plain CSV export and spreadsheets.* Built: a cell that a spreadsheet would run as a formula (it begins
+   with = + - or @) is written with a ' before it, and eusafe takes it off again when it reads the file. Another
+   password manager reading that file keeps the ': a password of yours that begins with one of those signs
+   arrives there with a ' in front. The page where the export is made says so. **I recommend keeping it**; the
+   other choice is a file that can run a formula on whoever opens it in a spreadsheet.
+3. *The release check now reads more of a built app, and only eusafe has a written list for it.* Would you
+   like every phone app to get its list, written as the app is today, so that a change is caught at release?
+   Nothing would change in any app. What the lists would record as they stand: eumeter lets the system back it
+   up through its own backup agent; euoffice and eutube let the system back them up; eubrowser, eumail and
+   eutube allow unencrypted connections (their engines'). **I recommend yes to the lists**, and that you say
+   separately whether euoffice and eutube should stop being backed up by the system (a manifest line each;
+   not changed).
+
 ## 1. Decisions
 
 Each line says what happens if you say nothing. Since 7 December ("better to build ahead, tell me what

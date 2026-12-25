@@ -30,6 +30,9 @@ internal class LineDir(private val dir: File, private val ext: String, private v
 
     private fun pieces(name: String): List<File> = listed().map { it to logical(it) }.filter { it.second.first == name }.sortedBy { it.second.second }.map { File(dir, it.first) }
 
+    /** How long [name] is on disk, every piece together, without reading it (-1: not there). */
+    fun size(name: String): Long = pieces(name).takeIf { it.isNotEmpty() }?.sumOf { it.length() } ?: -1
+
     fun read(name: String): String? {
         val ps = pieces(name)
         if (ps.isEmpty()) return null
@@ -101,6 +104,7 @@ class CarryFolder(val root: File, override val label: String = "eusync") : Vault
 
     override fun vaultFiles(): List<String> = lines.names()
     override fun readVault(name: String): String? = lines.read(name)
+    override fun vaultSize(name: String): Long = lines.size(name)
     override fun writeVault(name: String, text: String) = lines.write(name, text)
     override fun deleteVault(name: String) = lines.delete(name)
     override fun appendVaultLines(name: String, lines: List<String>) = this.lines.append(name, lines)
@@ -165,6 +169,7 @@ class CarryFolder(val root: File, override val label: String = "eusync") : Vault
     override fun shareIds(): List<String> = shares.shareIds()
     override fun shareFiles(cid: String): List<String> = shares.shareFiles(cid)
     override fun readShare(cid: String, name: String): String? = shares.readShare(cid, name)
+    override fun shareSize(cid: String, name: String): Long = shares.shareSize(cid, name)
     override fun writeShare(cid: String, name: String, text: String) = shares.writeShare(cid, name, text)
     override fun appendShare(cid: String, name: String, lines: List<String>) = shares.appendShare(cid, name, lines)
 
@@ -230,6 +235,7 @@ class ShareDirs(
         ?: dir.listFiles()?.filter { it.isDirectory && Sharing.isCid(it.name) }?.map { it.name }?.sorted().orEmpty()
     override fun shareFiles(cid: String): List<String> = lines(cid).names()
     override fun readShare(cid: String, name: String): String? = lines(cid).read(name)
+    override fun shareSize(cid: String, name: String): Long = lines(cid).size(name)
     override fun writeShare(cid: String, name: String, text: String) = lines(cid).write(name, text)
     override fun appendShare(cid: String, name: String, lines: List<String>) = lines(cid).append(name, lines)
 }

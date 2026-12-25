@@ -525,6 +525,44 @@ object ShareReader {
         return ShareView(cid, valid, heads, entries, accepted, bits, notMine, newerLines > 0 || (tip?.v ?: 0) > Sharing.FORMAT, lines, me.eKey)
     }
 
+    private val LATER = Regex("ES[KL][0-9]+")
+
+    /**
+     * Whether [text] holds at least ONE line that is [v]'s collection's: a key line that holds or that the
+     * collection's own key signed (one made after this reader was removed), an entry line that a key of the
+     * collection opens, or a later eusafe's line. [v] must have been read WITH this text among its files, so
+     * that a key the text itself brings counts. A file with no such line is not the collection's (2026-12-25,
+     * docs/EUSAFE.md §14.48): whoever holds the storage can write any number of them.
+     */
+    internal fun holdsAny(v: ShareView, text: String): Boolean {
+        val cid = v.cid
+        val csigns = v.keyLines.values.mapNotNull { Sharing.unb64u(it.csign) }.distinctBy { it.toHex() }
+        val byKid = HashMap<String, KeyLine>().also { m -> for (k in v.keyLines.values) m.putIfAbsent(k.kid, k) }
+        val accepted = v.accepted.mapTo(HashSet()) { it.hash }
+        for (l0 in text.lineSequence()) {
+            val l = l0.trim().removePrefix("\uFEFF").trim()
+            if (l.isEmpty()) continue
+            val p = l.split(' ')
+            when {
+                p[0] == Sharing.FILE_HEAD -> {}
+                p[0] == Sharing.KEY_LINE && p.size == 6 -> if (p[1] == cid) {
+                    if (Sharing.lineHash(l) in v.keyLines) return true
+                    val r = RawKey(l, p[1], p[2], p[3], p[4], p[5])
+                    if (csigns.any { r.outerHolds(it) }) return true
+                }
+                p[0] == Sharing.ENTRY_LINE && p.size == 4 -> if (p[1] == cid) {
+                    if (Sharing.lineHash(l) in accepted) return true
+                    val kl = byKid[p[2]] ?: continue
+                    val raw = Sharing.unb64(p[3])?.takeIf { it.size >= 12 + 16 + 64 } ?: continue
+                    val plain = Sharing.gcm(Cipher.DECRYPT_MODE, kl.key.lineKey, raw.copyOf(12), "${Sharing.ENTRY_LINE} $cid ${p[2]}".toByteArray(Charsets.US_ASCII), raw, 12)
+                    if (plain != null) { plain.fill(0); return true }
+                }
+                LATER.matches(p[0]) -> return true
+            }
+        }
+        return false
+    }
+
     /** The key this reader was handed in a key line, or null when no slot is theirs. */
     private fun unwrap(me: ShareIdentity, r: RawKey): ShareKey? {
         val handed = Sharing.unb64(r.handedText) ?: return null

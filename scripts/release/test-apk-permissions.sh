@@ -21,9 +21,17 @@ apk() {
     echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.madeup.keys" android:versionCode="1">'
     echo '<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>'
     for p in $(sed -n 's/^\([A-Za-z][A-Za-z0-9_.]*\).*/\1/p' eusafe/permissions.allow) "$@"; do echo "<uses-permission android:name=\"$p\"/>"; done
-    echo "${TOP:-}<application android:label=\"made up\" android:debuggable=\"$dbg\">${PARTS:-}</application></manifest>"; } > "$T/m.xml"
-  "$AAPT2" link -o "$out" --manifest "$T/m.xml" -I "$JAR" >/dev/null 2>&1 || { echo "NOT RUN: aapt2 could not make $out"; exit 2; }
+    echo "${TOP:-}<application android:label=\"made up\" android:debuggable=\"$dbg\" ${APP-$SAFE}>${PARTS:-}$GRANTS</application></manifest>"; } > "$T/m.xml"
+  "$AAPT2" link -o "$out" --manifest "$T/m.xml" -I "$JAR" "$T/res.zip" >"$T/link.log" 2>&1 || { echo "NOT RUN: aapt2 could not make $out"; cat "$T/link.log"; exit 2; }
 }
+# (what eusafe's own manifest says of itself as a whole, and its one provider that grants: eusafe/exported.allow's "=" and "^" lines)
+mkdir -p "$T/res/xml"
+echo '<data-extraction-rules><cloud-backup><exclude domain="root" path="."/></cloud-backup><device-transfer><exclude domain="file" path="."/></device-transfer></data-extraction-rules>' > "$T/res/xml/rules.xml"
+echo '<data-extraction-rules><cloud-backup><include domain="file" path="."/></cloud-backup></data-extraction-rules>' > "$T/res/xml/carries.xml"
+echo '<paths><cache-path name="scan" path="scan/"/></paths>' > "$T/res/xml/paths.xml"
+"$AAPT2" compile --dir "$T/res" -o "$T/res.zip" >/dev/null 2>&1 || { echo "NOT RUN: aapt2 could not compile the made-up rules"; exit 2; }
+SAFE='android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/rules"'
+GRANTS='<provider android:name="androidx.core.content.FileProvider" android:authorities="made.up.scan" android:exported="false" android:grantUriPermissions="true"/>'
 apk "$T/good.apk" false; apk "$T/over.apk" false android.permission.INTERNET; apk "$T/debug.apk" true
 
 "${C[@]}" "$T/good.apk" eusafe/permissions.allow >/dev/null; is "eusafe's own list passes" "$?" "0"
@@ -47,7 +55,7 @@ o=$("${C[@]}" --release "$T/dbg"); is "a debuggable eusafe in a release fails" "
 
 # WHAT OTHER APPS CAN REACH, on the built file (eusafe/exported.allow; docs/EUSAFE.md §14.46)
 part() { echo "<$1 android:name=\"$2\" android:exported=\"true\" ${3:+android:permission=\"$3\"}/>"; }
-OWN=$(awk '!/^#/ && $1 != "+" && NF >= 2 { kind = ($1 ~ /Activity$/) ? "activity" : ($1 ~ /Provider$/) ? "provider android:authorities=\"made.up\"" : "service"
+OWN=$(awk '!/^#/ && $1 != "+" && $1 != "=" && $1 != "^" && NF >= 2 { kind = ($1 ~ /Activity$/) ? "activity" : ($1 ~ /Provider$/) ? "provider android:authorities=\"made.up\"" : "service"
   printf "<%s android:name=\"%s\" android:exported=\"true\"%s/>", kind, $1, ($2 == "open") ? "" : " android:permission=\"" $2 "\"" }' eusafe/exported.allow)
 SEAM='<permission android:name="com.eumeter.permission.FAMILY_SEAM" android:protectionLevel="signature"/>'
 export TOP="$SEAM"
@@ -90,6 +98,58 @@ o=$("${C[@]}" --exported "$T/door.apk" eusafe/exported.allow); is "a new door on
 if echo "$o" | grep -q "VIEW otpauth"; then fail=$((fail+1)); echo "  FAIL the written code link was refused"; else pass=$((pass+1)); fi
 mkdir "$T/open"; cp "$T/more.apk" "$T/open/eusafe-2026-12-24.apk"
 o=$("${C[@]}" --release "$T/open"); is "a release whose eusafe leaves more open fails" "$?" "1"; has "  and is named" "$o" "androidx.madeup.LibraryReceiver"
+
+# THE SIXTH READ'S MANIFESTS (2026-12-25, docs/EUSAFE.md §14.48): each passed the gate with exit 0
+E=eusafe/exported.allow
+ex() { "${C[@]}" --exported "$1" $E; }
+# a. an attribute written without android: is not Android's (Android reads android:exported="true"; the gate read the later plain "false")
+PARTS="$OWN<receiver android:name=\"com.madeup.Typo\" android:exported=\"true\" exported=\"false\"><intent-filter><action android:name=\"made.up.GO\"/></intent-filter></receiver>" apk "$T/typo.apk" false
+o=$(ex "$T/typo.apk"); is "a receiver open to Android and closed in plain words fails" "$?" "1"; has "  as open" "$o" "leaves com.madeup.Typo open"; has "  and the plain twin is said" "$o" "exported=\"false\" written without Android's namespace"
+PARTS="$OWN<provider android:name=\"com.madeup.TypoProvider\" android:authorities=\"made.up.typo\" android:exported=\"true\" exported=\"false\" permission=\"com.eumeter.permission.FAMILY_SEAM\"/>" apk "$T/typop.apk" false
+o=$(ex "$T/typop.apk"); is "a provider the same way fails" "$?" "1"; has "  as open" "$o" "leaves com.madeup.TypoProvider open"; has "  and its plain guard is said" "$o" "permission=\"com.eumeter.permission.FAMILY_SEAM\" written without"
+TOP='<permission android:name="com.eumeter.permission.FAMILY_SEAM" android:protectionLevel="normal" protectionLevel="signature"/>' PARTS="$OWN" apk "$T/typol.apk" false
+o=$(ex "$T/typol.apk"); is "a guard that is signature only in plain words fails" "$?" "1"; has "  by the level Android reads" "$o" "FAMILY_SEAM.*not a signature permission"
+PARTS="$OWN<activity android:name=\"com.madeup.Closed\" android:exported=\"false\" exported=\"false\"/>" apk "$T/typoc.apk" false
+o=$(ex "$T/typoc.apk"); is "a plain twin fails even where it says what Android reads" "$?" "1"; has "  and is named" "$o" "com.madeup.Closed"
+# b. a part named twice: the unguarded one first, the real one after it
+TWICE='<service android:name="com.eumeter.keys.LockTileService" android:exported="true"/>'
+PARTS="$TWICE$OWN" apk "$T/twice1.apk" false
+o=$(ex "$T/twice1.apk"); is "a part named twice, the open one first, fails" "$?" "1"; has "  as named twice" "$o" "names com.eumeter.keys.LockTileService on more than one part"; has "  and the open one is judged too" "$o" "guards com.eumeter.keys.LockTileService with open"
+PARTS="$OWN$TWICE" apk "$T/twice2.apk" false
+o=$(ex "$T/twice2.apk"); is "and the open one last" "$?" "1"; has "  as named twice" "$o" "on more than one part"
+PARTS="$OWN<activity android:name=\"com.madeup.Closed\" android:exported=\"false\"/><activity android:name=\"com.madeup.Closed\" android:exported=\"false\"/>" apk "$T/twice3.apk" false
+o=$(ex "$T/twice3.apk"); is "two closed parts of one name fail too" "$?" "1"
+# c. never judged at all: backups, a shared user id, a provider that grants without being exported
+APP='android:allowBackup="true" android:fullBackupContent="false" android:dataExtractionRules="@xml/rules"' PARTS="$OWN" apk "$T/backup.apk" false
+o=$(ex "$T/backup.apk"); is "allowBackup=true fails" "$?" "1"; has "  and is said" "$o" "says allowBackup=true on <application>; $E says false"
+APP='' PARTS="$OWN" apk "$T/nobackup.apk" false
+o=$(ex "$T/nobackup.apk"); is "allowBackup not said (Android's default is yes) fails" "$?" "1"; has "  and is said" "$o" "says allowBackup=- on <application>"
+APP='android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/carries"' PARTS="$OWN" apk "$T/carries.apk" false
+o=$(ex "$T/carries.apk"); is "backup rules that include something fail" "$?" "1"; has "  and are said" "$o" "backup rules (dataExtractionRules) that include something"
+APP="$SAFE android:testOnly=\"true\"" PARTS="$OWN" apk "$T/testonly.apk" false
+o=$(ex "$T/testonly.apk"); is "testOnly fails" "$?" "1"; has "  and is said" "$o" "says testOnly=true"
+APP="$SAFE android:usesCleartextTraffic=\"true\"" PARTS="$OWN" apk "$T/clear.apk" false
+o=$(ex "$T/clear.apk"); is "cleartext traffic fails" "$?" "1"; has "  and is said" "$o" "says usesCleartextTraffic=true"
+APP="$SAFE android:backupAgent=\"com.madeup.Agent\"" PARTS="$OWN" apk "$T/agent.apk" false
+o=$(ex "$T/agent.apk"); is "a backup agent fails" "$?" "1"; has "  and is said" "$o" "says backupAgent=com.madeup.Agent"
+PARTS="$OWN" apk "$T/dbgparts.apk" true
+o=$(ex "$T/dbgparts.apk"); is "debuggable fails here too" "$?" "1"; has "  and is said" "$o" "says debuggable=true"
+sed 's|package="com.madeup.keys"|package="com.madeup.keys" android:sharedUserId="com.madeup.shared"|' "$T/m.xml" > "$T/m2.xml"
+sed -i 's|android:debuggable="true"|android:debuggable="false"|' "$T/m2.xml"
+"$AAPT2" link -o "$T/shared.apk" --manifest "$T/m2.xml" -I "$JAR" "$T/res.zip" >/dev/null 2>&1 || { echo "NOT RUN: aapt2 could not make shared.apk"; exit 2; }
+o=$(ex "$T/shared.apk"); is "a shared user id fails" "$?" "1"; has "  and is said" "$o" "says sharedUserId=com.madeup.shared on <manifest>"
+PARTS="$OWN<provider android:name=\"com.madeup.Lends\" android:authorities=\"made.up.lends\" android:exported=\"false\" android:grantUriPermissions=\"true\"/>" apk "$T/lends.apk" false
+o=$(ex "$T/lends.apk"); is "a provider that is not exported and grants fails" "$?" "1"; has "  and is named" "$o" "the provider com.madeup.Lends grants its files one by one"
+PARTS="$OWN<provider android:name=\"com.madeup.LendsSome\" android:authorities=\"made.up.some\" android:exported=\"false\"><grant-uri-permission android:pathPrefix=\"/x\"/></provider>" apk "$T/lends2.apk" false
+o=$(ex "$T/lends2.apk"); is "and one that grants by path" "$?" "1"; has "  and is named" "$o" "com.madeup.LendsSome grants"
+TOP="$SEAM<instrumentation android:name=\"com.madeup.Inside\" android:targetPackage=\"com.madeup.keys\"/>" PARTS="$OWN" apk "$T/instr.apk" false
+o=$(ex "$T/instr.apk"); is "an instrumentation fails" "$?" "1"; has "  and is said" "$o" "carries an <instrumentation>"
+# with no list: only what is safe by itself passes, and what an APK says is printed
+"${C[@]}" --attributes "$T/parts.apk" >/dev/null; is "with no list, eusafe's own attributes do not pass (they must be written)" "$?" "1"
+APP='android:allowBackup="false"' GRANTS="" PARTS="" apk "$T/plain.apk" false
+o=$("${C[@]}" --attributes "$T/plain.apk"); is "with no list, an app that says only allowBackup=false passes" "$?" "0"; has "  and it is printed" "$o" "plain.apk: allowBackup=false"
+mkdir "$T/whole"; cp "$T/backup.apk" "$T/whole/eusafe-2026-12-25.apk"
+o=$("${C[@]}" --release "$T/whole"); is "a release whose eusafe allows backups fails" "$?" "1"; has "  and is said" "$o" "allowBackup=true"
 
 echo "check-apk-permissions: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

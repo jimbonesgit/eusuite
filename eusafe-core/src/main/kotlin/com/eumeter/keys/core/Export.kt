@@ -36,7 +36,7 @@ object Export {
     val COLUMNS = listOf("name", "url", "username", "password", "totp", "notes", "type")
 
     /** Column names [Import.csv] would read as something other than a plain extra field. */
-    private val TAKEN = setOf("archived", "favorite", "favourite", "reprompt", MARK_FAVOURITE, MARK_TAGS, MARK_ARCHIVED)
+    private val TAKEN = setOf("archived", "favorite", "favourite", "reprompt", MARK_FAVOURITE, MARK_TAGS, MARK_ARCHIVED, MARK_GUARDED)
 
     /**
      * eusafe's own columns for how an entry is organised, written only when some entry has the mark. Named so that
@@ -46,6 +46,21 @@ object Export {
     const val MARK_FAVOURITE = "eusafe favourite"
     const val MARK_TAGS = "eusafe tags"
     const val MARK_ARCHIVED = "eusafe archived"
+    /**
+     * A CELL A SPREADSHEET WOULD RUN (2026-12-25, docs/EUSAFE.md §14.48). A name, a note or a password is what a
+     * site, a member of a collection or an imported file made it; one that begins with = + - @, a tab or a
+     * return is read by a spreadsheet as a formula ("=HYPERLINK(…)" sends the row's password to its writer at
+     * one press). Such a cell is written with a ' before it, which makes it text there. So that eusafe's own
+     * import gives back exactly what was kept, the row says "yes" in this column, written only when some row
+     * needs it: in a row that says so, every cell that begins with ' has that one ' taken off again (and so, in
+     * such a row, a cell that begins with ' of its own is given one more on the way out). The column names of
+     * a file that has this column are treated the same way. Another manager will not take the ' off.
+     */
+    const val MARK_GUARDED = "eusafe guarded"
+    private fun runs(s: String) = s.isNotEmpty() && s[0] in "=+-@\t\r"
+    internal fun guarded(cells: List<String>): List<String>? = if (cells.none(::runs)) null else cells.map { if (runs(it) || it.startsWith("'")) "'$it" else it }
+    /** What [guarded] wrote, as it was. */
+    internal fun unguarded(cells: List<String>): List<String> = cells.map { if (it.startsWith("'")) it.substring(1) else it }
 
     /**
      * The current version of each entry as CSV (RFC 4180). Extra fields get a
@@ -75,7 +90,7 @@ object Export {
             MARK_FAVOURITE.takeIf { entries.any { it.favourite } }, MARK_TAGS.takeIf { entries.any { it.tags.isNotEmpty() } },
             MARK_ARCHIVED.takeIf { entries.any { it.archived } },
         )
-        out.append((COLUMNS + extra + marks).joinToString(",") { cell(it) }).append("\r\n")
+        val rows = ArrayList<List<String>>(entries.size)
         for (e in entries) {
             val row = ArrayList<String>()
             row += e.title; row += e.urls.joinToString(" "); row += e.user; row += e.password; row += e.totp; row += e.notes
@@ -87,7 +102,16 @@ object Export {
                 MARK_TAGS -> e.tags.joinToString("\n")
                 else -> if (e.archived) "yes" else ""
             }
-            out.append(row.joinToString(",") { cell(it) }).append("\r\n")
+            rows += row
+        }
+        val head = COLUMNS + extra + marks
+        val safe = rows.map(::guarded)
+        if (safe.all { it == null } && guarded(head) == null) {
+            out.append(head.joinToString(",") { cell(it) }).append("\r\n")
+            for (row in rows) out.append(row.joinToString(",") { cell(it) }).append("\r\n")
+        } else {
+            out.append(((guarded(head) ?: head.map { if (it.startsWith("'")) "'$it" else it }) + MARK_GUARDED).joinToString(",") { cell(it) }).append("\r\n")
+            for ((i, row) in rows.withIndex()) out.append(((safe[i] ?: row) + (if (safe[i] != null) "yes" else "")).joinToString(",") { cell(it) }).append("\r\n")
         }
         return out.toString()
     }

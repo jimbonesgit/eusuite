@@ -553,7 +553,7 @@ object Import {
             fun of(h: List<String>): Csv {
                 fun has(vararg n: String) = n.all { it in h }
                 return when {
-                    h.take(Export.COLUMNS.size) == Export.COLUMNS || Export.MARK_FAVOURITE in h || Export.MARK_TAGS in h || Export.MARK_ARCHIVED in h -> EUSAFE
+                    h.take(Export.COLUMNS.size) == Export.COLUMNS || Export.MARK_FAVOURITE in h || Export.MARK_TAGS in h || Export.MARK_ARCHIVED in h || Export.MARK_GUARDED in h -> EUSAFE
                     h.take(9) == listOf("title", "url", "username", "password", "otpauth", "favorite", "archived", "tags", "notes") -> ONEPASSWORD
                     has("login_uri", "login_username", "login_password") -> BITWARDEN
                     has("url", "username", "password", "extra", "name", "grouping") -> LASTPASS
@@ -601,7 +601,9 @@ object Import {
     fun csv(text: String, keyPrefix: String = "", lenient: String? = null): Batch {
         val rows = parseCsv(text.removePrefix("﻿")).filter { r -> r.any { it.isNotBlank() } }
         require(rows.isNotEmpty()) { "the file is empty" }
-        val names = rows.first().map { it.trim() }
+        // (eusafe's own file that wrote a ' before a cell a spreadsheet would run says so in a column of its own: taken off again, [Export.MARK_GUARDED])
+        val iGuard = rows.first().indexOfFirst { it.trim().lowercase() == Export.MARK_GUARDED }
+        val names = rows.first().map { it.trim() }.let { if (iGuard >= 0) Export.unguarded(it) else it }
         val header = names.map { it.lowercase() }
         val known = header.any { it in PASSWORD } || header.any { it in NOTES } || header.any { it in USER }
         require(known || lenient != null) { "this doesn't look like a password export (no password, username or notes column)" }
@@ -610,8 +612,10 @@ object Import {
         val left = LinkedHashSet<String>()
         var folders = false
         val items = ArrayList<Item>()
-        rows.drop(1).forEachIndexed { n, cells ->
+        rows.drop(1).forEachIndexed { n, cells0 ->
+            val cells = if (iGuard >= 0 && cells0.getOrNull(iGuard)?.trim()?.lowercase() in YES) Export.unguarded(cells0) else cells0
             val r = Row(header, names, cells)
+            if (iGuard >= 0) r.used += iGuard
             if (format == Csv.NORDPASS && r.peek("type").trim().lowercase() == "folder") { left += "NordPass's rows that only name a folder (the folders arrive as tags on what is in them)."; return@forEachIndexed }
             var title = r.take(*TITLE)
             val url = r.take(*URL).trim()

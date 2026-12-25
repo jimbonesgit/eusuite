@@ -249,11 +249,26 @@ public class Recover {
         }
         System.err.println("Found " + files.size() + " vault file(s) in " + vault + ".");
 
-        System.err.println("Type your 24 recovery words, then press Enter:");
+        // The words are read WITHOUT showing them where this Java has a terminal to ask (2026-12-25): what is typed
+        // at a prompt stays on the screen and in the terminal's scroll-back for whoever looks next. Where there is
+        // none (the words are piped in, or this Java gives no console), they are read as they come, and that is said.
         String typed;
         Console c = System.console();
-        if (c != null) typed = c.readLine();
-        else typed = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)).readLine();
+        char[] hidden = null;
+        if (c != null) {
+            // (the prompt on the error stream, as every word this program says that is not the vault: the output may be sent to a file)
+            System.err.println("Type your 24 recovery words, then press Enter (they are NOT shown as you type):");
+            try { hidden = c.readPassword(); }
+            catch (RuntimeException ex) { hidden = null; c = null; }
+        }
+        if (c != null) {
+            typed = hidden == null ? null : new String(hidden);
+            if (hidden != null) Arrays.fill(hidden, ' ');
+        } else {
+            System.err.println("Type your 24 recovery words, then press Enter.");
+            System.err.println("(This terminal gives no way to hide them: THEY WILL SHOW AS YOU TYPE. Clear the screen and its scroll-back afterwards.)");
+            typed = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)).readLine();
+        }
         if (typed == null) System.exit(65);
 
         byte[] entropy = readPhrase(typed, keyIds);
@@ -368,6 +383,8 @@ public class Recover {
     // ---- shared collections (docs/EUSAFE_FORMAT.md §18, §19) ---------------------
 
     static int sharedEntries = 0;
+    /** Every id a collection holds, with where: for the note on ids that stand in more than one place. */
+    static final Map<String, List<String>> places = new TreeMap<>();
     static final byte[] SHARE_SALT = "eusafe-share v1".getBytes(StandardCharsets.US_ASCII);
 
     static byte[] cat(byte[]... parts) {
@@ -599,6 +616,10 @@ public class Recover {
             Comparator<List<Map<String, Object>>> byTitle = Comparator.comparing(h -> str(h.get(h.size() - 1), "title").toLowerCase());
             live.sort(byTitle); deleted.sort(byTitle);
             sharedEntries += live.size() + deleted.size();
+            for (Map.Entry<String, List<Map<String, Object>>> en : byUid.entrySet()) {
+                List<Map<String, Object>> h = en.getValue();
+                places.computeIfAbsent(en.getKey(), k -> new ArrayList<>()).add("the shared collection " + (str(tip.body, "name").isEmpty() ? "(no name)" : str(tip.body, "name")) + " [" + cid + "], as \"" + str(h.get(h.size() - 1), "title") + "\"");
+            }
             // what this vault's owner said of it (its "share" entry in the vault): joined, declined, left, or nothing yet
             List<Map<String, Object>> rec = vaultEntries.get("share-" + cid);
             String said = "";
@@ -620,6 +641,24 @@ public class Recover {
                 out.println();
                 for (List<Map<String, Object>> h : deleted) { print(out, h, true); by(out, h, tip, valid); }
             }
+        }
+        // AN ENTRY IS (PLACE, ID): an id that stands in more than one place was written to meet (ids are 128 random
+        // bits). Everything is printed above, each under its own place; here it is said which, so that nobody takes
+        // one for the other. eusafe itself shows the vault's own, or the one the vault says it moved there, or neither.
+        List<String> met = new ArrayList<>();
+        for (Map.Entry<String, List<String>> en : places.entrySet()) {
+            List<String> at = new ArrayList<>();
+            List<Map<String, Object>> own = vaultEntries.get(en.getKey());
+            if (own != null) at.add("your own vault, as \"" + str(own.get(own.size() - 1), "title") + "\"");
+            at.addAll(en.getValue());
+            if (at.size() > 1) met.add("  id " + en.getKey() + " is in " + seen(String.join("; and in ", at)));
+        }
+        if (!met.isEmpty()) {
+            out.println("=== The same id in more than one place ===");
+            out.println("  Ids never meet by chance: where one does, somebody wrote an entry to stand in for another.");
+            out.println("  Each is printed above under its own place. Trust the one in your own vault, or in the collection you put it in.");
+            for (String m : met) out.println(m);
+            out.println();
         }
         if (!closedToMe.isEmpty()) {
             out.println("=== Shared collections these words do not open ===");

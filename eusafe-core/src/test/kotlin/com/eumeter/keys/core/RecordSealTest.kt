@@ -28,6 +28,9 @@ class RecordSealTest {
     private val S = SealedFile.SEGMENT
 
     private fun mustFail(what: String, f: () -> Unit) { try { f(); fail("$what was accepted") } catch (_: IOException) {} }
+    // (a sealed file is sealed under its name since 2026-12-25, SixthReaderTest: these tests are about everything else, under one name)
+    private fun SealedFile.seal(plain: ByteArray, key: RecordKey) = seal(plain, key, "data.json")
+    private fun SealedFile.open(sealed: ByteArray, key: RecordKey) = open(sealed, key, "data.json")
 
     @Test fun keysPerScopeFromTheWords() {
         assertEquals(VaultKeys.keyIdOf(e), key.keyId)

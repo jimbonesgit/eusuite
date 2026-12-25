@@ -33,7 +33,8 @@ object Shown {
     fun site(host: String): String {
         val h = host.trim().lowercase().removeSuffix(".")
         if (h.isEmpty() || ':' in h || h.all { it.isDigit() || it == '.' }) return h
-        return Psl.registrable(h) ?: h
+        // (a host the suffix list will not judge, "_" or another script in a label, has a site all the same: by its labels)
+        return Psl.registrable(h) ?: (if (Psl.isName(h)) null else Psl.siteByLabels(h)) ?: h
     }
 
     /**
@@ -47,7 +48,10 @@ object Shown {
         val h = name(host, 300)
         if (h.codePointCount(0, h.length) <= max) return h
         val site = site(h)
-        if (site.length >= h.length || !h.endsWith(".$site")) return h
+        // (the site itself, however long, stands whole)
+        if (site.length >= h.length) return h
+        // (a site that is not this text's own end, as letters of two cases can make it: the END is kept, never the beginning)
+        if (!h.endsWith(".$site")) return "\u2026" + h.substring(h.offsetByCodePoints(h.length, -minOf(max - 1, h.codePointCount(0, h.length))))
         val front = h.removeSuffix(".$site")
         val room = max - site.length - 2
         return (if (room > 0) front.substring(0, front.offsetByCodePoints(0, minOf(room, front.codePointCount(0, front.length)))) else "") + "…." + site

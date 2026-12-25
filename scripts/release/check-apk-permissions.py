@@ -11,6 +11,10 @@
                                                    why); exits 1 on one that is not listed or is guarded otherwise.
                                                    --release judges it too, for an app that has such a list
    check-apk-permissions.py --not-debuggable <apk> exits 1 if the APK is a debuggable build (install-phone.sh, for eusafe)
+   check-apk-permissions.py --attributes <apk>…    what each APK says of itself as a whole (backups, a shared user id, test
+                                                   only, cleartext, attributes Android does not read, providers that grant),
+                                                   judged with no list: exits 1 if any says something not safe by itself.
+                                                   Judges nothing at a release: an app with no list is told, not stopped
    check-apk-permissions.py --list <apk>…          only prints what each APK lists (changes and judges nothing)
 
 Why (2026-12-24, docs/EUSAFE.md §14.43): eusafe, the vault with no internet, had carried four permissions since
@@ -30,6 +34,16 @@ WHAT A GUARD IS WORTH IS JUDGED TOO (2026-12-25, docs/EUSAFE.md §14.47): a guar
 at signature level (and every <permission> the app declares must be), an exported value that cannot be read
 counts as open, a provider with a read or write permission of its own or paths of its own fails, and every
 action and scheme an open part answers must be written in the list ("+ part action scheme").
+
+THE GATE READS WHAT ANDROID READS, AND THE WHOLE APP TOO (2026-12-25, docs/EUSAFE.md §14.48). It took an attribute
+written without "android:" for Android's (so `exported="false"` after `android:exported="true"` read as closed);
+it kept the parts in a dictionary by name (a part named twice: the last one won); and it never looked at the
+<application> and <manifest> elements, nor at a provider that is not exported but grants its files one by one.
+Now: only attributes in Android's namespace are read, and any other attribute on any element but <manifest>'s own
+fails; the parts are a list, and a name twice fails; allowBackup, the backup rules, a backup agent, sharedUserId,
+testOnly, debuggable, cleartext traffic, a network security file and <instrumentation> are judged against the
+list ("= element attribute value"; with no line, only the value that is safe by itself passes; backup rules that
+are there must include nothing); and a provider that grants, exported or not, must be written ("^ provider").
 
 An allow file: one permission's full name at the start of a line, then why; '#' lines and empty lines are skipped.
 A permission the list allows and the APK does not carry is said, not failed (the list may then be shortened).
@@ -97,28 +111,145 @@ def debuggable(apk):
     return re.search(r"^application-debuggable", r.stdout, re.M) is not None
 
 
-def manifest(apk):
-    """The built manifest as a tree: [name, {attribute: value as aapt2 writes it}, [children]]."""
-    r = subprocess.run([aapt2(), "dump", "xmltree", "--file", "AndroidManifest.xml", apk], capture_output=True, text=True)
-    if r.returncode != 0 or "E: manifest" not in r.stdout:
-        sys.exit(f"not an APK aapt2 can read: {apk}")
-    root, stack = ["", {}, []], []
+ANDROID = "http://schemas.android.com/apk/res/android"
+
+
+def xmltree(apk, file):
+    """One XML file of the APK as a tree: [name, {Android's attributes: value as aapt2 writes it}, [children],
+    {every other attribute, by its namespace and name: value}]. ONLY AN ATTRIBUTE IN ANDROID'S NAMESPACE IS ONE
+    ANDROID READS: a plain `exported="false"` is nothing to it, and is kept apart so that it can be failed."""
+    r = subprocess.run([aapt2(), "dump", "xmltree", "--file", file, apk], capture_output=True, text=True)
+    if r.returncode != 0 or "E: " not in r.stdout:
+        return None
+    root, stack = ["", {}, [], {}], []
     for line in r.stdout.splitlines():
         indent, text = len(line) - len(line.lstrip()), line.strip()
         m = re.match(r"E: (\S+)", text)
         if m:
             while stack and stack[-1][0] >= indent:
                 stack.pop()
-            node = [m.group(1), {}, []]
+            node = [m.group(1), {}, [], {}]
             (stack[-1][1] if stack else root)[2].append(node)
             stack.append((indent, node))
             continue
-        a = re.match(r"A: (?:http://schemas.android.com/apk/res/android:)?([A-Za-z]+)(?:\(0x[0-9a-f]+\))?=(.*)", text)
+        a = re.match(r"A: (?:([^=\s]+):)?([A-Za-z_][\w.-]*)(?:\(0x[0-9a-f]+\))?=(.*)", text)
         if a and stack:
-            val = a.group(2).strip()
+            val = a.group(3).strip()
             q = re.match(r'"([^"]*)"', val)
-            stack[-1][1][1][a.group(1)] = q.group(1) if q else val
+            val = q.group(1) if q else val
+            if a.group(1) == ANDROID:
+                stack[-1][1][1][a.group(2)] = val
+            else:
+                stack[-1][1][3][(a.group(1) + ":" if a.group(1) else "") + a.group(2)] = val
     return root
+
+
+def manifest(apk):
+    tree = xmltree(apk, "AndroidManifest.xml")
+    if tree is None or not find(tree, "manifest"):
+        sys.exit(f"not an APK aapt2 can read: {apk}")
+    return tree
+
+
+# What aapt2 itself writes on <manifest> with no namespace: the only attributes outside Android's that may stand.
+PLAIN_ON_MANIFEST = {"package", "platformBuildVersionCode", "platformBuildVersionName", "split", "featureSplit", "coreApp"}
+
+
+def strays(node, path=""):
+    """Every attribute that is not in Android's namespace, anywhere in the manifest: Android reads none of them,
+    and a reader of the source takes `exported="false"` for what it says."""
+    out = []
+    for child in node[2]:
+        here = (path + "/" if path else "") + child[0] + (f" {child[1]['name']}" if "name" in child[1] else "")
+        for k, v in sorted(child[3].items()):
+            if not (child[0] == "manifest" and not path and k in PLAIN_ON_MANIFEST):
+                out.append(f"<{here}> has {k}=\"{v}\" written without Android's namespace (android:): Android does not read it"
+                           + (f", and reads android:{k}=\"{child[1][k]}\" beside it" if k in child[1] else ""))
+        out += strays(child, here)
+    return out
+
+
+def shown(value):
+    """An attribute's value as the list writes it: "-" for none, "set" for a reference to something in the app."""
+    return "-" if value is None else "set" if value.startswith("@") else value
+
+
+# (element, attribute): the values that pass with no line in the list, and what the attribute does.
+JUDGED = {
+    ("manifest", "sharedUserId"): ({"-"}, "another app signed with the same key would share this app's files"),
+    ("application", "allowBackup"): ({"false"}, "Android's backups and transfers would carry the app's files (the default is yes)"),
+    ("application", "fullBackupContent"): ({"-", "false"}, "rules for Android's backups"),
+    ("application", "dataExtractionRules"): ({"-"}, "rules for Android's backups and transfers"),
+    ("application", "backupAgent"): ({"-"}, "a part of the app that hands its files to Android's backups"),
+    ("application", "testOnly"): ({"-", "false"}, "a test build: installable only by a developer's tool, and looser"),
+    ("application", "debuggable"): ({"-", "false"}, "what it keeps can be read over USB"),
+    ("application", "usesCleartextTraffic"): ({"-", "false"}, "plain http is allowed"),
+    ("application", "networkSecurityConfig"): ({"-"}, "its own rules for whom it trusts on the network"),
+}
+
+
+def rules_include(apk, ref):
+    """Whether the backup rules [ref] (a resource id as aapt2 writes it, "@0x7f…") include anything: True, False, or
+    None when the file cannot be found or read (then it is not judged safe)."""
+    r = subprocess.run([aapt2(), "dump", "resources", apk], capture_output=True, text=True)
+    m = re.search(r"resource " + re.escape(ref.lstrip("@")) + r" \S+\n\s+\(\) \(file\) (\S+)", r.stdout) if r.returncode == 0 else None
+    tree = xmltree(apk, m.group(1)) if m else None
+    if tree is None:
+        return None
+
+    def any_include(node):
+        return any(c[0] == "include" or any_include(c) for c in node[2])
+    return any_include(tree)
+
+
+def whole(apk, tree=None):
+    """What the built app says of itself as a whole: {(element, attribute): value as the list writes it}, and what
+    is wrong whatever a list says (two <application>s, an <instrumentation>, attributes Android does not read)."""
+    tree = tree or manifest(apk)
+    man = find(tree, "manifest")[0]
+    apps = find(man, "application")
+    wrong = strays(tree)
+    if len(apps) != 1:
+        wrong.append(f"has {len(apps)} <application> elements")
+    for i in find(man, "instrumentation"):
+        wrong.append(f"carries an <instrumentation> ({i[1].get('name', 'no name')}): another program may run inside it")
+    says, refs = {}, {}
+    for (element, attribute) in JUDGED:
+        nodes = [man] if element == "manifest" else apps
+        raw = nodes[0][1].get(attribute) if nodes else None
+        says[(element, attribute)] = shown(raw)
+        refs[(element, attribute)] = raw
+    for key in (("application", "fullBackupContent"), ("application", "dataExtractionRules")):
+        if says[key] == "set":
+            inc = rules_include(apk, refs[key])
+            if inc is None:
+                wrong.append(f"names backup rules ({key[1]}) that cannot be read here")
+            elif inc:
+                wrong.append(f"has backup rules ({key[1]}) that include something: Android's backups or transfers would carry it")
+    return says, wrong
+
+
+def check_whole(apk, wanted, rel=None):
+    """[wanted]: {(element, attribute): value} from a list's "=" lines; none: only what is safe by itself passes."""
+    says, wrong = whole(apk)
+    name, good = os.path.basename(apk), True
+    for w in wrong:
+        print(f"NOT ALLOWED: {name} {w}.")
+        good = False
+    for key, (safe, why) in JUDGED.items():
+        value = says[key]
+        if key in wanted:
+            if wanted[key] != value:
+                print(f"NOT ALLOWED: {name} says {key[1]}={value} on <{key[0]}>; {rel} says {wanted[key]} ({why}).")
+                good = False
+        elif value not in safe:
+            print(f"NOT ALLOWED: {name} says {key[1]}={value} on <{key[0]}>" + (f", which {rel} does not name" if rel else "") +
+                  f": {why}. " + ("Safe with no line: " + " or ".join(sorted(safe)) + "."))
+            good = False
+    for key in sorted(set(wanted) - set(JUDGED)):
+        print(f"NOT READ: {rel} has a '=' line for {key[0]} {key[1]}, which is not judged here.")
+        good = False
+    return good
 
 
 def find(node, name):
@@ -129,10 +260,12 @@ PARTS = ("activity", "activity-alias", "service", "receiver", "provider")
 
 
 def exported(apk):
-    """What other apps can reach in the built app: {part: {"guard": the permission or "open", "filters": {"action
-    scheme", …}, "said": what was wrong with how it says it}}, and {permission the app declares: its level}.
+    """What other apps can reach in the built app: a LIST of parts, each {"name", "guard": the permission or "open",
+    "filters": {"action scheme", …}, "said": what was wrong with how it says it}; {permission the app declares:
+    its level}; the names that stand on more than one part; and the providers that grant, exported or not.
     A PART IS OPEN UNLESS IT SAYS, IN SO MANY WORDS, THAT IT IS CLOSED (2026-12-25, docs/EUSAFE.md §14.47): until
-    then only a literal "true" counted, so an exported value written as a reference read as closed."""
+    then only a literal "true" counted, so an exported value written as a reference read as closed.
+    A LIST, NEVER A DICTIONARY BY NAME (§14.48): of two parts of one name the later one was the one judged."""
     tree = manifest(apk)
     man = find(tree, "manifest")[0]
     levels = {}
@@ -142,12 +275,16 @@ def exported(apk):
             levels[perm[1].get("name", "(no name)")] = int(raw, 16) if raw.lower().startswith("0x") else int(raw)
         except ValueError:
             levels[perm[1].get("name", "(no name)")] = -1
-    out = {}
+    out, names, grants = [], [], []
     for app in find(man, "application"):
         for part in [c for c in app[2] if c[0] in PARTS]:
             at = part[1]
+            names.append(at.get("name", "(no name)"))
             filters = find(part, "intent-filter")
             said = at.get("exported")
+            # (a provider that hands out its files one by one does so whether or not it is exported: that is what a grant is for)
+            if part[0] == "provider" and (at.get("grantUriPermissions", "false") != "false" or find(part, "grant-uri-permission") or find(part, "path-permission")):
+                grants.append(at.get("name", "(no name)"))
             if said == "false" or (said is None and not filters):
                 continue
             guards = {k: at[k] for k in ("permission", "readPermission", "writePermission") if k in at}
@@ -158,20 +295,24 @@ def exported(apk):
             if part[0] == "provider":
                 if set(guards.values()) - {guard} or (not at.get("permission") and guards):
                     wrong.append("has a read or write permission of its own (" + ", ".join(f"{k}={v}" for k, v in sorted(guards.items())) + ")")
-                if find(part, "path-permission") or at.get("grantUriPermissions") == "true":
+                if find(part, "path-permission") or find(part, "grant-uri-permission") or at.get("grantUriPermissions", "false") != "false":
                     wrong.append("opens paths of its own (path-permission or grantUriPermissions)")
             pairs = set()
             for f in filters:
                 actions = [a[1].get("name", "?") for a in find(f, "action")] or ["?"]
                 schemes = sorted({d[1]["scheme"] for d in find(f, "data") if "scheme" in d[1]}) or ["-"]
                 pairs |= {f"{a} {sch}" for a in actions for sch in schemes}
-            out[at.get("name", "(no name)")] = {"guard": guard, "filters": pairs, "said": wrong}
-    return out, levels
+            out.append({"name": at.get("name", "(no name)"), "guard": guard, "filters": pairs, "said": wrong})
+    twice = sorted({n for n in names if names.count(n) > 1})
+    return out, levels, twice, grants
 
 
 def check_exported(apk, allow_file):
-    """The written list: a line "<part> <guard|open> why", and for what a part answers "+ <part> <action> <scheme|->"."""
-    (have, levels), allow, answers, name = exported(apk), {}, {}, os.path.basename(apk)
+    """The written list: a line "<part> <guard|open> why"; for what a part answers "+ <part> <action> <scheme|->";
+    for what the app says of itself as a whole "= <manifest|application> <attribute> <value|-|set>"; for a provider
+    that may grant its files one by one "^ <provider>"."""
+    (have, levels, twice, grants), allow, answers, name = exported(apk), {}, {}, os.path.basename(apk)
+    wanted, may_grant = {}, set()
     rel = os.path.relpath(allow_file, ROOT)
     for line in open(allow_file, encoding="utf-8"):
         parts = line.split()
@@ -183,13 +324,33 @@ def check_exported(apk, allow_file):
                 return False
             answers.setdefault(parts[1], set()).add(f"{parts[2]} {parts[3]}")
             continue
+        if parts[0] == "=":
+            if len(parts) < 4:
+                print(f"NOT READ: {rel} has a '=' line that is not '= element attribute value'.")
+                return False
+            wanted[(parts[1], parts[2])] = parts[3]
+            continue
+        if parts[0] == "^":
+            if len(parts) < 2:
+                print(f"NOT READ: {rel} has a '^' line that names no provider.")
+                return False
+            may_grant.add(parts[1])
+            continue
         if len(parts) < 2:
             print(f"NOT READ: {rel} names {parts[0]} without its guard.")
             return False
         allow[parts[0]] = parts[1]
-    good = True
-    for part, is_ in sorted(have.items()):
-        guard = is_["guard"]
+    good = check_whole(apk, wanted, rel)
+    for n in twice:
+        print(f"NOT ALLOWED: {name} names {n} on more than one part: which of them Android takes cannot be read here.")
+        good = False
+    for n in sorted(set(grants) - may_grant):
+        print(f"NOT ALLOWED: {name}: the provider {n} grants its files one by one (grantUriPermissions, grant-uri-permission or path-permission), which {rel} does not name ('^ {n}').")
+        good = False
+    for n in sorted(may_grant - set(grants)):
+        print(f"(the list lets {n} grant, and {name} has no such provider that does)")
+    for is_ in sorted(have, key=lambda p: p["name"]):
+        part, guard = is_["name"], is_["guard"]
         if part not in allow:
             print(f"NOT ALLOWED: {name} leaves {part} open to other apps ({guard}), which {rel} does not name.")
             good = False
@@ -217,10 +378,11 @@ def check_exported(apk, allow_file):
         if level & 0xf != 2:
             print(f"NOT ALLOWED: {name} declares {perm} at level {level}, not signature: any app may hold it.")
             good = False
-    for part in sorted(set(allow) - set(have)):
+    for part in sorted(set(allow) - {p["name"] for p in have}):
         print(f"(the list allows {part}, and {name} does not leave it open)")
     if good:
-        print(f"{name}: {len(have)} parts other apps can reach, every one in its list, guarded as written, answering only what is written.")
+        print(f"{name}: {len(have)} parts other apps can reach, every one in its list, guarded as written, answering only what is written; "
+              f"{len(JUDGED)} things it says of itself as a whole, each as written or safe; {len(grants)} provider(s) that grant, as written.")
     return good
 
 
@@ -261,6 +423,15 @@ def main(argv):
                 if debuggable(apk):
                     print(f"DEBUGGABLE: {os.path.basename(apk)} is a debug build; what it keeps can be read over USB.")
                     good = False
+        return 0 if good else 1
+    if len(argv) >= 2 and argv[0] == "--attributes":
+        good = True
+        for apk in argv[1:]:
+            says, _ = whole(apk)
+            _, _, twice, grants = exported(apk)
+            print(os.path.basename(apk) + ": " + ", ".join(f"{k[1]}={v}" for k, v in says.items() if v != "-") +
+                  (f"; providers that grant: {', '.join(grants)}" if grants else "") + (f"; named twice: {', '.join(twice)}" if twice else ""))
+            good = check_whole(apk, {}) and not twice and good
         return 0 if good else 1
     if len(argv) == 3 and argv[0] == "--exported":
         return 0 if check_exported(argv[1], argv[2]) else 1

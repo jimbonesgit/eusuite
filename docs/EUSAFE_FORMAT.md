@@ -220,9 +220,20 @@ On opening and on every look at the folder (`VaultSession.refresh`):
 - the torn end of this device's own file (a last line that has no newline and
   does not open: a crash in the middle of an append) is taken off; an empty
   own file is removed;
-- for every file name in either copy, the private copy becomes the union of
-  the two (a cut fragment that is the beginning of a whole line present is
-  dropped);
+- a file of ANOTHER device that is past the ceiling (32 MB, or 100,000
+  lines: `Layout.MAX_FILE_BYTES`, `MAX_FILE_LINES`) is left in the folder,
+  not read, and said; where the folder can say a file's length it is not
+  read at all (2026-12-25, `SixthReaderTest`). This device's own file has
+  no ceiling;
+- a file of another device none of whose lines open (and none of which is a
+  later format's) is not this vault's, whatever key id its lines name: it
+  is not copied, not carried on and not put back, a copy of it that an
+  earlier eusafe took is removed from the private copy, and it is said in
+  one sentence. Until 2026-12-25 only a file naming ANOTHER key id was
+  left alone, and the key id is in every line for anyone to copy;
+- for every other file name in either copy, the private copy becomes the
+  union of the two (a cut fragment that is the beginning of a whole line
+  present is dropped; found among sorted neighbours, in one pass);
 - this device's own file in the folder is replaced by the union when they
   differ; another device's file that is **missing** from the folder is put
   back from the private copy; one that is present is never written (it is its
@@ -585,7 +596,10 @@ the format says "this is all of it": there is no count, chain or signature
 over a file or the folder. They can put a line back that was there before (it
 changes nothing: a vault is a set). They can make every device read-only by
 writing a header with a larger format number (nothing is lost; it is said).
-They can add rubbish, which is reported.
+They can add rubbish, which is reported: a file of nothing but rubbish is
+left where it is and costs each device one reading of it, once per
+content (§7); rubbish added to a real device's file is copied with that
+file, up to the ceiling of §7, and counted in its report at every look.
 
 **The associated data binds a line to its vault and to its purpose (entry or
 draft), and to nothing else**: not to a file, a device, a position or a
@@ -1460,8 +1474,19 @@ found"). `uid` is 32 lower-case hex characters, and `kind` is none of
    that themselves count for this object; and (2026-12-15) its `uid` and
    `kind` are a collection's to hold (§19.4): a member cannot write one of
    the reader's own records (§18.3). Everything else is refused and
-   counted, with why. An entry of a collection whose `uid` the reader's own
-   vault also holds is not shown: the vault's own stands.
+   counted, with why.
+4a. **An entry is (place, uid), never the uid alone** (2026-12-25). A uid
+   is 128 random bits; one that two places hold was written to meet. An
+   entry of a collection whose `uid` the reader's own vault also holds is
+   not shown: the vault's own stands (as before), and it is now said. Of
+   two JOINED collections that hold one `uid`, the one the vault's own
+   `moved` line names in `to` (§19.9) holds it; where the vault has no such
+   line, neither is shown, filled or written to, and both are named to the
+   person. No order decides: not the collections' ids (their makers choose
+   them; until this date the first by id won), not the times in the lines
+   (their writers'), not which was joined first. A save names the place its
+   entry was opened in and is refused if the entry is not there
+   (`VaultSession.save`'s `openedIn`). `SixthReaderTest`.
 5. The versions become entries as in §6 (the same order, the same rule for
    two versions numbered alike).
 
@@ -1487,6 +1512,17 @@ this device's own file is the union of both copies, another device's file is
 written only when the folder lacks it, and lines this device holds that the
 folder holds in no file are appended to this device's own.
 
+As in §7 (2026-12-25): another device's file past the ceiling is not read,
+and one that holds NO LINE OF THE COLLECTION is not copied and never put
+back. A line of the collection is: a key line the reader holds as valid, or
+one whose outer signature a collection key the reader knows made (a key line
+written after the reader was removed); an entry line that a key of the
+collection opens; a line of a later format. So a person who has the files
+and holds no key (never added) keeps no copy of them. The judging is asked
+again whenever any file of the collection changes, since a key may have come
+in another file. A member is told which file was left; someone with no key
+is told nothing.
+
 ### 19.7 The hand-over file
 
 `<name>.eushare`, text: a first line `eusafe-share 1 <cid>`, then every line
@@ -1509,8 +1545,13 @@ Nothing says that a set of lines is complete (as §13).
 An entry moved from the vault into a collection is written there under a new
 uid, and the vault's own entry ends with one more ordinary line of §5:
 `deleted: true`, and one key more, **`moved`**: the uid it has in the
-collection. The key is that line's alone (a later line of the same uid never
-carries it). A reader that does not know it sees a deleted entry with its
+collection; and, written since 2026-12-25, **`to`**: that collection's id.
+Both are that line's alone (a later line of the same uid never carries
+them). `to` is the vault's own word for where the entry belongs, which only
+the vault's key can write (§19.5, 4a); a line without it (every build to
+2026-12-23.2) is read as before, and decides nothing where two collections
+claim the uid. The line's `v` is unchanged: an older eusafe passes over
+`to` as over any key it does not know, and carries nothing of it on. A reader that does not know it sees a deleted entry with its
 whole history, which is true. eusafe reads it as: while an entry of that uid
 is among the person's (in a collection they are in), the ended entry is not
 listed under Deleted; it is that shared entry's earlier history

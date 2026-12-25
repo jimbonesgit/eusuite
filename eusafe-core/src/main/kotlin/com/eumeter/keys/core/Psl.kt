@@ -63,7 +63,26 @@ object Psl {
      */
     fun publicSuffix(host: String): String? {
         if (!isName(host)) return null
+        return suffixOf(host.split('.'))
+    }
+
+    /**
+     * THE SITE OF A HOST THAT IS NOT A NAME AS [isName] HAS IT, FOR SHOWING ONLY (2026-12-25, docs/EUSAFE.md
+     * §14.48): a label with "_", a letter outside a-z, or more than 63 characters. Such hosts are real (an
+     * underscore on a home network, a name in its own script) and eusafe's sheets must still say whose page it
+     * is by its END. The suffix is found by the same rules, label by label, whatever the labels' letters; where
+     * no rule fits it is the last label. NEVER USED TO MATCH: [registrable] stays strict, and no login is offered
+     * by this. Null: empty labels, or the host is no more than a suffix.
+     */
+    fun siteByLabels(host: String): String? {
         val labels = host.split('.')
+        if (labels.size < 2 || labels.any { it.isEmpty() }) return null
+        val suffix = suffixOf(labels)
+        if (suffix == host) return null
+        return host.removeSuffix(".$suffix").substringAfterLast('.') + "." + suffix
+    }
+
+    private fun suffixOf(labels: List<String>): String {
         val r = rules
         // an exception prevails over every other rule: the suffix is the rule without its first label
         for (i in labels.indices) if (labels.subList(i, labels.size).joinToString(".") in r.exception) return labels.subList(i + 1, labels.size).joinToString(".")

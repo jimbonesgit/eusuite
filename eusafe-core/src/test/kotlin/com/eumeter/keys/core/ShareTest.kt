@@ -265,10 +265,11 @@ class ShareTest {
         t.b.s.acceptShare(t.cid)
         val eve = Dev(EVE, tmp.newFolder())
         eve.sync()
-        val v = eve.view(t.cid)!!
-        assertNull("not handed a key: no tip", v.tip)
-        assertTrue(v.entries.isEmpty() && eve.s.state.offered.isEmpty())
-        assertFalse(v.canWrite)
+        // (since 2026-12-25 a file that holds no line a person's keys open is not copied to their device at all:
+        //  docs/EUSAFE.md §14.48. Before, Eve's eusafe kept a copy and showed nothing of it.)
+        assertNull("not handed a key: nothing of the collection is on her device", eve.view(t.cid))
+        assertTrue(FileFolder(eve.local).shareFiles(t.cid).isEmpty() && eve.s.state.offered.isEmpty())
+        assertTrue(eve.s.state.problems.toString(), eve.s.state.problems.isEmpty())
         // every sealed file as text: no title, name, password, member name or public key shows
         val all = room.walkTopDown().filter { it.isFile }.joinToString("\n") { it.readText() }
         for (secret in listOf("router", "pw-router", "Household", "Ada", "Ben", identity(BEN).eKey, identity(ADA).eKey, Sharing.b64u(identity(BEN).xPub)))
@@ -280,7 +281,9 @@ class ShareTest {
         File(room, "${t.cid}/eve.eushare").writeText(fake + "\n" + fake.replace(fake.split(' ')[2], tip.kid) + "\n")
         t.a.sync()
         assertNull(t.a.s.state.entry("ee".repeat(16)))
-        assertTrue(t.a.view(t.cid)!!.problems.any { "damaged" in it || "not handed" in it })
+        // (her file holds no line of the collection: it is not copied, and that is said)
+        assertTrue(t.a.s.state.problems.toString(), t.a.s.state.problems.any { "${t.cid}/eve.eushare" in it && "no line of its collection" in it })
+        assertFalse("eve.eushare" in FileFolder(t.a.local).shareFiles(t.cid))
     }
 
     @Test fun aMemberCannotWriteAsAnotherNorMakeAKeyLine() {

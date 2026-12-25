@@ -34,12 +34,25 @@ class Shares internal constructor(
      */
     internal fun opens(f: VaultFolder, cid: String): Boolean {
         views[cid]?.let { return it.tip != null }
-        val files = f.shareFiles(cid).map { it to f.readShare(cid, it).orEmpty() }
+        val files = f.shareFiles(cid).filter { f.shareSize(cid, it) <= Layout.MAX_FILE_BYTES }.map { it to f.readShare(cid, it).orEmpty() }
         val size = files.sumOf { it.second.length.toLong() }
         peeked[cid]?.takeIf { it.first == size }?.let { return it.second }
         return (runCatching { ShareReader.read(me, cid, files).tip != null }.getOrDefault(false)).also { peeked[cid] = size to it }
     }
     private val peeked = HashMap<String, Pair<Long, Boolean>>()
+    /** Files of other devices judged to hold no line of their collection, by content and by everything else the collection's files held then: asked again only when any of it changes (a key may have come). */
+    private val judgedNothing = HashSet<String>()
+    /** Files the last [sync] left where they were for holding no line of a collection THIS PERSON IS IN, as `<collection>/<file>`. (Of a collection they hold no key to, every file is such a file, and nothing is said.) */
+    private val notOurs = LinkedHashSet<String>()
+    /** Files the last [sync] left unread for their size, as `<collection>/<file>`. */
+    private val tooBig = LinkedHashSet<String>()
+    /** What the last [sync] left unread, in words for the person; empty: nothing. */
+    val said: List<String> get() = buildList {
+        if (tooBig.isNotEmpty()) add("Among the shared collections, ${tooBig.joinToString()} ${if (tooBig.size == 1) "is" else "are"} larger than eusafe reads " +
+            "(${Layout.MAX_FILE_BYTES / (1024 * 1024)} MB or ${Layout.MAX_FILE_LINES} lines for one device's file): left where ${if (tooBig.size == 1) "it is" else "they are"}, not read.")
+        if (notOurs.isNotEmpty()) add("Among the shared collections, ${notOurs.joinToString()} ${if (notOurs.size == 1) "holds" else "hold"} no line of ${if (notOurs.size == 1) "its" else "their"} collection: " +
+            "left where ${if (notOurs.size == 1) "it is" else "they are"}, not copied to this device. No member's eusafe writes such a file; it can be deleted.")
+    }
 
     private fun reread(cid: String) { views = (views + (cid to readOne(cid))).toSortedMap() }
 
@@ -64,6 +77,7 @@ class Shares internal constructor(
      */
     internal fun sync(main: VaultFolder?, others: List<VaultFolder>, folderWanted: Boolean, write: Boolean) {
         this.main = main; this.others = others; mainWanted = folderWanted
+        tooBig.clear(); notOurs.clear()
         var waiting = folderWanted && main == null && local.shareIds().isNotEmpty()
         for (cid in local.shareIds().filter(Sharing::isCid)) dropTornTail(cid)
         fun step(f: VaultFolder, ids: Collection<String>) {
@@ -83,8 +97,40 @@ class Shares internal constructor(
     private fun stepOne(f: VaultFolder, cid: String) {
         val names = (local.shareFiles(cid) + f.shareFiles(cid)).toSortedSet()
         val held = LinkedHashSet<String>(); val there = HashSet<String>()
+        // WHAT IS NOT THE COLLECTION'S IS LEFT WHERE IT IS (2026-12-25, docs/EUSAFE.md §14.48), as in vault/: another
+        // device's file past the ceilings is not read (and said); one that holds no line of this collection is
+        // not copied here, and a copy of such a file is never put back where the folder lacks it.
+        val texts = LinkedHashMap<String, Pair<String?, String?>>()
         for (name in names) {
-            val mine = local.readShare(cid, name); val theirs = f.readShare(cid, name)
+            if (name != own && f.shareSize(cid, name) > Layout.MAX_FILE_BYTES) { tooBig += "$cid/$name"; continue }
+            val theirs = f.readShare(cid, name)
+            if (name != own && theirs != null && (theirs.length > Layout.MAX_FILE_BYTES || theirs.count { it == '\n' } > Layout.MAX_FILE_LINES)) { tooBig += "$cid/$name"; continue }
+            texts[name] = local.readShare(cid, name) to theirs
+        }
+        val asked = texts.filter { (n, t) -> n != own && (t.first == null || t.second == null) }.keys
+        val nothing = HashSet<String>()
+        if (asked.isNotEmpty()) {
+            val joined = texts.mapValues { (_, t) -> union(t.first, t.second) }
+            var v: ShareView? = null
+            // (judged once per content, and per content of every file of the collection: a key that arrives later,
+            //  in whichever file, asks again. Hashing is all a look costs while nothing changes.)
+            val all = Sharing.lineHash(joined.entries.joinToString("\u0000") { it.key + "\u0000" + Sharing.lineHash(it.value) })
+            val mine = views[cid]?.tip != null
+            for (n in asked) {
+                val text = joined.getValue(n)
+                if (text.isEmpty()) continue
+                val mark = "$cid $all ${Sharing.lineHash(text)}"
+                if (mark in judgedNothing) { nothing += n; if (mine && texts.getValue(n).second != null) notOurs += "$cid/$n"; continue }
+                val view = v ?: ShareReader.read(me, cid, joined.toList()).also { v = it }
+                if (!ShareReader.holdsAny(view, text)) {
+                    nothing += n; if (judgedNothing.size > 256) judgedNothing.clear(); judgedNothing += mark
+                    if ((mine || view.tip != null) && texts.getValue(n).second != null) notOurs += "$cid/$n"
+                }
+            }
+        }
+        for ((name, t) in texts) {
+            if (name in nothing) continue
+            val (mine, theirs) = t
             val both = union(mine, theirs)
             if (both.isEmpty()) continue
             if (both != mine.orEmpty()) local.writeShare(cid, name, both)

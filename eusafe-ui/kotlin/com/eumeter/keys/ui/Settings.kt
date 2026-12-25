@@ -849,6 +849,9 @@ fun ExportPage(model: LockModel, back: () -> Unit) {
         Hint("A CSV with the usual columns (name, website, username, password, authenticator key, notes) for your ${counted(n, "entry", "entries")}. Most password managers and browsers read it.")
         Hint("Every kind is a row, its own fields as further columns (a card's number, a network's name), with its kind in the \"type\" column. " +
             "A CSV cannot carry which fields were hidden, older passwords, deleted entries or what is remembered per site: the encrypted copy above keeps all of those.")
+        Hint("A spreadsheet runs a cell that begins with = + - or @ as a formula, and a name or a note is what a site or someone you share with made it. " +
+            "Such a cell is written with a ' before it, and its row says so in a last column, \"eusafe guarded\". eusafe takes the ' off again when it reads the file. " +
+            "Another app will not: if a password of yours begins with one of those signs, check it there.")
         if (fileCount > 0) Warning("The ${counted(fileCount, "file", "files")} kept with entries ${if (fileCount == 1) "is" else "are"} NOT in a CSV. Save each from its entry (Save a copy), or use the encrypted copy with its files.")
         Warning("This file is NOT locked. Anyone who gets it, and any app that can read where you save it, reads every password in it. " +
             "Bring it into the other app at once, then delete it and empty the bin.")

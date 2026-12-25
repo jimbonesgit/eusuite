@@ -64,7 +64,9 @@ class PhoneFlowTest {
         val configDir = config
 
         override fun loadDevice() = files.loadDevice()
-        override fun saveDevice(record: DeviceRecord) = files.saveDevice(record)
+        /** The storage is full: the record cannot be written (the sixth read's probe, docs/EUSAFE.md §14.48). */
+        @Volatile var full = false
+        override fun saveDevice(record: DeviceRecord) { if (full) throw java.io.IOException("No space left on device"); files.saveDevice(record) }
         override fun forgetDevice() = files.forgetDevice()
         override fun forgetRecord() = files.forgetRecord()
         override fun localFolder(): VaultFolder = files.localFolder()
@@ -573,6 +575,61 @@ class PhoneFlowTest {
         b.unlockTyped(pin.toCharArray())
         waitFor("open") { b.screen == LockModel.Screen.Open }
         assertEquals(0, p.loadDevice()!!.fails)
+    }
+
+    /**
+     * WITH THE STORAGE FULL NO TRY IS JUDGED (2026-12-25, the sixth read's finding 2; docs/EUSAFE.md §14.48). The
+     * count was written after a wrong answer and a failed write was passed over: twelve wrong PINs in a row were
+     * each judged, none counted, no wait ever started, and the right one then opened at once. Now the try is
+     * counted BEFORE it is judged, read back, and refused in plain words when the count did not land: the right
+     * PIN is not judged either, so nothing is learnt from a try that costs nothing.
+     */
+    @Test fun withTheStorageFullATryIsNotJudgedAndThatIsSaid() {
+        val free = com.eumeter.keys.core.Tries.FREE
+        val p = phone("full").apply { hasFinger = false }
+        val (m, _) = setUp(p, accept = false)
+        lock(m)
+        p.full = true
+        repeat(12) { i ->
+            m.notice = null
+            m.unlockTyped("11111${i % 10}".toCharArray())
+            waitFor("answered $i") { m.notice != null && !m.busy }
+            assertEquals("try $i", LockModel.TRY_NOT_COUNTED, m.notice)
+            assertEquals(0, p.loadDevice()!!.fails)
+        }
+        // the right PIN is not judged either: opening is not what a try that cannot be counted may answer
+        m.notice = null
+        m.unlockTyped(pin.toCharArray())
+        waitFor("answered") { m.notice != null && !m.busy }
+        assertEquals(LockModel.TRY_NOT_COUNTED, m.notice)
+        assertEquals(LockModel.Screen.Locked, m.screen)
+        // space again: wrong tries are counted from the first, on disk before they are answered, and the wait starts
+        p.full = false
+        repeat(free) { i ->
+            m.notice = null
+            m.unlockTyped("22222$i".toCharArray())
+            waitFor("refused $i") { m.notice != null && !m.busy }
+            assertTrue(m.notice!!, m.notice!!.contains("didn't open it"))
+            assertEquals(i + 1, p.loadDevice()!!.fails)
+        }
+        assertTrue(m.waitLeft() > 0)
+        // full again in the middle of a wait: the wait holds, and after it nothing is judged
+        p.full = true
+        now.addAndGet(com.eumeter.keys.core.Tries.waitMs(free) + 1)
+        m.notice = null
+        m.unlockTyped(pin.toCharArray())
+        waitFor("answered") { m.notice != null && !m.busy }
+        assertEquals(LockModel.TRY_NOT_COUNTED, m.notice)
+        assertEquals(free, p.loadDevice()!!.fails)
+        // and with space the right PIN opens and sets the count to nought
+        p.full = false
+        m.notice = null
+        m.unlockTyped(pin.toCharArray())
+        waitFor("open") { m.screen == LockModel.Screen.Open }
+        assertEquals(0, p.loadDevice()!!.fails)
+        // nothing else in the shared model passes over a record that could not be written
+        val src = File("..", "eusafe-ui/kotlin/com/eumeter/keys/ui/Model.kt").readText()
+        assertFalse(Regex("runCatching \\{ saveRecord\\([^}]*\\}\\.getOrDefault").containsMatchIn(src))
     }
 
     /** An authenticator app's export: its codes are added as logins once, and a second scan adds nothing. */

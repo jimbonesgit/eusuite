@@ -340,7 +340,9 @@ class FillActivity : ComponentActivity() {
         @Suppress("DEPRECATION") passwords.forEach { b.setValue(it, AutofillValue.forText(e.password), shown) }
         answer(b.build())
         m.used(e.uid)
-        if (urls != null && urls != e.urls) m.save(e.uid, EntryDraft.of(e).copy(urls = urls)) { finish() }
+        // (the address is added to the entry that was offered, where it was offered: never to one that came to stand in its place)
+        val at = m.vault.entry(e.uid)?.takeIf { h -> h.versions.any { it.line == e.line } }
+        if (urls != null && urls != e.urls && at != null) m.save(e.uid, EntryDraft.of(e).copy(urls = urls), at.place) { finish() }
         else finish()
     }
 
@@ -959,10 +961,11 @@ private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.c
             val urls = if (base.urls.any { Matching.matchesUrl(it, site, place) }) base.urls else base.urls + here!!
             val draft = base.copy(kind = EntryVersion.KIND_LOGIN, title = title.trim().ifBlank { host ?: Matching.label(null, p.packageName) }, user = user.trim(), password = password, urls = urls)
             val spent = if (p.unproven) null else submit.spent
-            model.change(then = onDone) { s -> s.save(into?.uid, draft); spent?.let { s.delete(it.uid) } }
+            // ("as my own": into the vault's own entry, or a new one; never into a collection's, whatever has come to hold that id)
+            model.change(then = onDone) { s -> s.save(into?.uid, draft, openedIn = into?.let { com.eumeter.keys.core.VaultSession.VAULT }); spent?.let { s.delete(it.uid) } }
         }, enabled = can, modifier = Modifier.fillMaxWidth()) { Label(if (shared != null) "Save as my own" else if (p.unproven) "Save as a new login" else "Save") }
         choice.instead?.let { old ->
-            TextButton(onClick = { val pw = password; model.change(then = onDone) { s -> s.save(old.uid, EntryDraft.of(old.current).copy(password = pw)) } }, enabled = can) {
+            TextButton(onClick = { val pw = password; model.change(then = onDone) { s -> s.save(old.uid, EntryDraft.of(old.current).copy(password = pw), openedIn = old.place) } }, enabled = can) {
                 Label("Update \"${old.current.title.ifBlank { "(untitled)" }}\" with this password instead")
             }
         }

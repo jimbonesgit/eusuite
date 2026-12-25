@@ -123,8 +123,10 @@ class Protector(
     fun versions(store: BackupStore, app: String): Listing {
         val out = ArrayList<BackupVersion>(); val problems = ArrayList<String>()
         for (device in store.dirs(app)) {
-            for (n in store.list(BackupLayout.versions(app, device))) {
-                if (!n.endsWith(BackupLayout.VERSION_EXT)) continue
+            // (whoever holds the store can put any number of lists there: the newest by name are looked at, the rest said)
+            val names = store.list(BackupLayout.versions(app, device)).filter { it.endsWith(BackupLayout.VERSION_EXT) }
+            if (names.size > MAX_LISTS) problems += "$app/$device: ${names.size} backup lists, more than eusafe looks at ($MAX_LISTS): the ${names.size - MAX_LISTS} oldest by name were not read"
+            for (n in names.sorted().takeLast(MAX_LISTS)) {
                 when (val v = openVersion(store, app, device, n)) {
                     is Opened.Ok -> out += v.version
                     is Opened.Bad -> problems += "$app/$device/$n: ${v.why}"
@@ -140,6 +142,8 @@ class Protector(
     private sealed interface Opened { class Ok(val version: BackupVersion) : Opened; class Bad(val why: String) : Opened }
 
     private fun openVersion(store: BackupStore, app: String, device: String, name: String): Opened {
+        // (a list names its pieces, about 80 bytes each: one past the ceiling is no list, and is not read into memory)
+        if (runCatching { store.size("${BackupLayout.versions(app, device)}/$name") }.getOrDefault(-1) > MAX_LIST_BYTES) return Opened.Bad("larger than a backup list ever is (${MAX_LIST_BYTES / (1024 * 1024)} MB): not read")
         val bytes = try { store.read("${BackupLayout.versions(app, device)}/$name") } catch (e: Exception) { return Opened.Bad(why(e)) }
             ?: return Opened.Bad("missing")
         val plain = when (val o = Box.open(keys, "version", bytes)) {
@@ -170,6 +174,7 @@ class Protector(
         var names: List<String>? = null
         for ((i, c) in v.chunks.withIndex()) {
             val (id, len) = c
+            if (runCatching { store.size("$dir/${BackupLayout.chunkFile(id)}") }.getOrDefault(-1) > MAX_PIECE_BYTES) throw IOException("piece ${i + 1} of ${v.chunks.size} is larger than a piece ever is: it has been altered")
             val sealed = store.read("$dir/${BackupLayout.chunkFile(id)}")
                 ?: (names ?: store.list(dir).also { names = it }).firstOrNull { BackupLayout.idOf(it) == id }?.let { store.read("$dir/$it") }
                 ?: throw IOException("piece ${i + 1} of ${v.chunks.size} is missing from ${store.label}")
@@ -241,6 +246,15 @@ class Protector(
     private fun why(e: Exception) = e.message ?: e.javaClass.simpleName
 
     companion object {
+        /**
+         * CEILINGS ON WHAT A STORE MAY HAND OVER (2026-12-25, docs/EUSAFE.md §14.48): the holder of the storage
+         * chose how much was read. A list names its pieces at about 80 bytes each (16 MB is a backup of some
+         * 25 GB); a piece is at most [Chunker.MAX] before it is sealed; a device keeps a few dozen lists ([Keep]).
+         */
+        const val MAX_LISTS = 2000
+        const val MAX_LIST_BYTES = 16L * 1024 * 1024
+        const val MAX_PIECE_BYTES = 4L * 1024 * 1024
+
         fun stamp(t: Long): String = SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(t))
     }
 }

@@ -69,7 +69,11 @@ class RecordKey private constructor(val keyId: String, val scope: String, privat
  *   header (32 bytes, plain):  "EUS1" | version 1 | log2(segment) | 0 0 | keyId[8] | salt[16]
  *   segments:                  AES-256-GCM(segment bytes) ‖ tag[16], each [SEGMENT] bytes but the last
  *
- *   file key = HKDF(record or room key, salt = the header's salt, info = "eus1 file")   — fresh per file
+ *   file key = HKDF(record or room key, salt = the header's salt, info = "eus1 file" ‖ 0 ‖ the file's name)   — fresh per file
+ *
+ * THE NAME IS BOUND (2026-12-25, docs/EUSAFE.md §14.48, before anything depends on this format): the name is the
+ * file's plain name as its folder knows it ("data.json", "rooms/<uid>/data.json"). Without it whoever carries
+ * the folder could put one sealed file under another's name and it opened: yesterday's notes as today's data.
  *   nonce    = 0[7] ‖ segment number (32-bit, big-endian) ‖ 1 if last else 0
  *   AAD      = the whole header
  *
@@ -94,29 +98,32 @@ object SealedFile {
     /** The key id a sealed file names (hex), without opening it. */
     fun keyIdOf(head: ByteArray): String? = if (head.size >= HEADER && looksSealed(head)) head.copyOfRange(8, 16).joinToString("") { "%02x".format(it) } else null
 
-    fun output(out: OutputStream, key: RecordKey, random: SecureRandom = SecureRandom()): OutputStream {
+    fun output(out: OutputStream, key: RecordKey, name: String, random: SecureRandom = SecureRandom()): OutputStream {
         val salt = ByteArray(16).also { random.nextBytes(it) }
         val header = MAGIC + byteArrayOf(1, 16, 0, 0) + hexBytes(key.keyId) + salt
         out.write(header)
-        return Writer(out, fileKey(key, salt), header)
+        return Writer(out, fileKey(key, salt, name), header)
     }
 
-    fun input(input: InputStream, key: RecordKey): InputStream {
+    fun input(input: InputStream, key: RecordKey, name: String): InputStream {
         val header = ByteArray(HEADER)
         readFully(input, header, 0, HEADER).let { if (it < HEADER) throw IOException("not a sealed file (too short)") }
         if (!looksSealed(header)) throw IOException("not a sealed file")
         if (header[4].toInt() != 1) throw IOException("sealed by a newer eusafe (format ${header[4]})")
         if (header[5].toInt() != 16) throw IOException("an unknown segment size")
         if (keyIdOf(header) != key.keyId) throw IOException("sealed with another recovery phrase (${keyIdOf(header)})")
-        return Reader(input, fileKey(key, header.copyOfRange(16, 32)), header)
+        return Reader(input, fileKey(key, header.copyOfRange(16, 32), name), header)
     }
 
-    fun seal(plain: ByteArray, key: RecordKey, random: SecureRandom = SecureRandom()): ByteArray =
-        ByteArrayOutputStream(plain.size + plain.size / SEGMENT * TAG + 64).also { b -> output(b, key, random).use { it.write(plain) } }.toByteArray()
+    fun seal(plain: ByteArray, key: RecordKey, name: String, random: SecureRandom = SecureRandom()): ByteArray =
+        ByteArrayOutputStream(plain.size + plain.size / SEGMENT * TAG + 64).also { b -> output(b, key, name, random).use { it.write(plain) } }.toByteArray()
 
-    fun open(sealed: ByteArray, key: RecordKey): ByteArray = input(sealed.inputStream(), key).use { it.readBytes() }
+    fun open(sealed: ByteArray, key: RecordKey, name: String): ByteArray = input(sealed.inputStream(), key, name).use { it.readBytes() }
 
-    private fun fileKey(key: RecordKey, salt: ByteArray) = SecretKeySpec(Hkdf.derive(key.raw(), salt, "eus1 file".toByteArray(), 32), "AES")
+    private fun fileKey(key: RecordKey, salt: ByteArray, name: String): SecretKeySpec {
+        require(name.isNotEmpty()) { "a sealed file is sealed under its name" }
+        return SecretKeySpec(Hkdf.derive(key.raw(), salt, "eus1 file".toByteArray() + byteArrayOf(0) + name.toByteArray(Charsets.UTF_8), 32), "AES")
+    }
 
     private fun nonce(n: Long, last: Boolean): ByteArray {
         require(n < (1L shl 32)) { "file too large to seal" }
@@ -288,7 +295,7 @@ class SealedFolder(val root: File, private val key: RecordKey, private val rando
 
     fun exists(name: String) = File(root, SealedFile.sealedName(name)).isFile
 
-    fun openRead(name: String): InputStream = SealedFile.input(File(root, SealedFile.sealedName(name)).inputStream().buffered(), key)
+    fun openRead(name: String): InputStream = SealedFile.input(File(root, SealedFile.sealedName(name)).inputStream().buffered(), key, name)
 
     /** Writes [name] whole or not at all: sealed into a temp file, flushed, moved over. */
     fun write(name: String, fill: (OutputStream) -> Unit) {
@@ -300,7 +307,7 @@ class SealedFolder(val root: File, private val key: RecordKey, private val rando
             SealedFile.output(object : FilterOutputStream(fos) {
                 override fun write(b: ByteArray, off: Int, len: Int) { out.write(b, off, len) }
                 override fun close() { out.flush(); fos.fd.sync(); out.close() }
-            }, key, random).use(fill)
+            }, key, name, random).use(fill)
             java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
         } catch (e: Exception) { tmp.delete(); throw e }
     }

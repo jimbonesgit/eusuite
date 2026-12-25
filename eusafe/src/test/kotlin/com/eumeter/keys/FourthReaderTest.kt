@@ -148,8 +148,9 @@ class FourthReaderTest {
 
     @Test fun whatIsWrittenAsOpenIsWhatTheSourceLeavesOpenPlusTheTwoThatAreBrought() {
         // (the BUILT file is judged by scripts/release/check-apk-permissions.py --exported; this holds the list to the source)
-        // (the lines that begin with "+" say what each open part answers: the gate holds the built file to them)
-        val listed = File(root, "eusafe/exported.allow").readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("+") }
+        // (the lines that begin with "+" say what each open part answers, those with "=" what the app says of itself as a
+        //  whole, those with "^" which provider may grant: the gate holds the built file to them)
+        val listed = File(root, "eusafe/exported.allow").readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") && it[0] !in "+=^" }
             .associate { l -> l.split(Regex("\\s+")).let { it[0] to it[1] } }
         val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File(root, "eusafe/src/main/AndroidManifest.xml"))
         val own = HashMap<String, String>()

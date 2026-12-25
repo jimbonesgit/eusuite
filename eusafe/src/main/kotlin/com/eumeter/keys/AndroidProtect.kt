@@ -165,6 +165,12 @@ class SafTree(private val ctx: Context, private val tree: Uri) {
         return id
     }
 
+    /** The length the folder's provider gives for [name], without reading it; -1: not there, or not said. */
+    fun size(dirId: String, name: String): Long {
+        val id = children(dirId)[name] ?: return -1
+        return ctx.contentResolver.query(uri(id), arrayOf(Document.COLUMN_SIZE), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1 } ?: -1
+    }
+
     fun read(dirId: String, name: String): ByteArray? {
         val id = children(dirId)[name] ?: return null
         return ctx.contentResolver.openInputStream(uri(id))?.use { it.readBytes() }
@@ -204,6 +210,7 @@ class SafStore(private val t: SafTree, private val rootId: String, override val 
     override fun list(dir: String): List<String> = dirId(dir, false)?.let { t.children(it).keys.filter { n -> !n.startsWith(".") }.sorted() }.orEmpty()
     override fun dirs(dir: String): List<String> = list(dir).filter { !it.contains('.') }
     override fun read(path: String): ByteArray? { val (d, n) = split(path); return dirId(d, false)?.let { t.read(it, n) } }
+    override fun size(path: String): Long { val (d, n) = split(path); return dirId(d, false)?.let { t.size(it, n) } ?: -1 }
     override fun write(path: String, bytes: ByteArray) {
         val (d, n) = split(path)
         val id = dirId(d, true)!!

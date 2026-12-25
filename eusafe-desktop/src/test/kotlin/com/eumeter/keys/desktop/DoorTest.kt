@@ -734,25 +734,47 @@ class DoorTest {
         assertTrue(wrapIn(File(h2.config, "device.json")).getBoolean("digits"))
     }
 
-    /** The record cannot be written when the wrap is to be made again: the vault opens all the same, and the next unlock does it. */
+    /**
+     * The record cannot be written when the wrap is to be made again: the vault opens all the same, and the next
+     * unlock does it. Since 2026-12-25 (docs/EUSAFE.md §14.48, 2) a try is COUNTED ON DISK BEFORE IT IS JUDGED, so
+     * the disk here fills after that one write: the count's taking off and the new wrap both fail, the vault
+     * opens, the old wrap stays and the count stays one too high (the safe side) until a write lands. With the
+     * disk full from the start no try is judged at all, the right passphrase included, and that is said.
+     */
     @Test fun aWrapThatCannotBeMadeAgainNowStillOpensAndIsMadeAgainLater() {
         val h = home("later")
         opened(h).also { locked(it) }
         putBack(h) { e, dev -> wrapOfBefore(e, PASS, dev, rounds = 1_000) }
         val file = File(h.config, "device.json")
         val old = file.readText()
+        // full from the start: not judged, said, nothing written
         SafeFile.faults = object : SafeFile.Faults {
             override fun before(step: String, file: File) { if (file.absoluteFile.startsWith(h.config.absoluteFile)) throw java.io.IOException("the disk is full") }
+        }
+        val refused = started(h)
+        assertFalse("a try that cannot be counted is not judged", tryPass(refused, PASS))
+        assertEquals(LockModel.TRY_NOT_COUNTED, refused.notice)
+        assertEquals("the record is as it was", old, file.readText())
+        // full after the count landed: every write to the record after the first fails
+        var writes = 0
+        SafeFile.faults = object : SafeFile.Faults {
+            override fun before(step: String, file: File) {
+                if (!file.absoluteFile.startsWith(h.config.absoluteFile)) return
+                if (step == "open") writes++
+                if (writes >= 2) throw java.io.IOException("the disk is full")
+            }
         }
         val m = started(h)
         assertTrue("it opens", tryPass(m, PASS))
         SafeFile.faults = null
         assertEquals(1, m.vault.live.size)
-        assertEquals("the record is as it was", old, file.readText())
+        assertEquals("the old wrap is as it was", org.json.JSONObject(old).getJSONObject("quick").toString(), wrapIn(file).toString())
+        assertEquals("the count that could not be taken off stays, one too high", 1, org.json.JSONObject(file.readText()).optInt("fails"))
         locked(m)
         val later = started(h)
         assertTrue(tryPass(later, PASS))
         assertTrue(isWrittenNow(wrapIn(file)))
+        assertEquals("and the count is nought again", 0, org.json.JSONObject(file.readText()).optInt("fails"))
     }
 
     /**

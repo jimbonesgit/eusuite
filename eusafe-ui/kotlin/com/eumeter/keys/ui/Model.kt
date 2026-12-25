@@ -554,19 +554,38 @@ class LockModel(
             fail("This ${platform.deviceWord} can no longer open your PIN (it lost the key that guards it). Use your 24 words below; then choose a new PIN.")
             return null
         }
-        val e = try { openTyped(r, secret) } catch (x: Throwable) { secret.fill(' '); throw x }
+        // COUNTED BEFORE IT IS JUDGED (2026-12-25, docs/EUSAFE.md §14.48). The count was written after a wrong
+        // answer, and a write that failed was passed over: with the storage full (a long video fills it) every
+        // try was judged and none counted, so a six-figure PIN stood on patience alone. Now the try is written
+        // as what is on disk + 1 (r was read from the disk a moment ago, under the same lock) and read back; a
+        // try whose count did not land is not judged at all, and that is said. The right answer sets it to nought.
+        val updated = (record ?: r).copy(fails = r.fails + 1)
+        val landed = runCatching { saveRecord(updated); platform.loadDevice()?.takeIf { it.deviceId == r.deviceId }?.fails == updated.fails }.getOrDefault(false)
+        if (!landed) {
+            secret.fill(' ')
+            fail(TRY_NOT_COUNTED)
+            return null
+        }
+        record = updated
+        val e = try { openTyped(r, secret) } catch (x: Throwable) {
+            secret.fill(' ')
+            // (never judged: the stretching itself failed, as with too little memory. The try is taken off again where that can be written.)
+            runCatching { record = saveRecord(updated.copy(fails = r.fails)) }
+            throw x
+        }
         if (e != null && VaultKeys.keyIdOf(e) == r.keyId) {
             try {
-                record = saveRecord((record ?: r).copy(fails = 0), clearTries = true)
+                // (the count back to nought. Where THAT cannot be written, the storage filling between the two
+                //  writes, the vault opens all the same and the count stays one too high on disk: the safe side,
+                //  and the next unlock that can write sets it right. Swallowed for that reason alone.)
+                runCatching { record = saveRecord((record ?: r).copy(fails = 0), clearTries = true) }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
                 restretch(e, secret)
             } finally { secret.fill(' ') }
             return e
         }
         secret.fill(' ')
         e?.fill(0)
-        // written as what is on disk + 1 (r was read from the disk a moment ago, under the same lock)
-        val updated = (record ?: r).copy(fails = r.fails + 1)
-        record = runCatching { saveRecord(updated) }.getOrDefault(updated)
         lastFailAt = clock()
         LAST_FAIL[r.deviceId] = lastFailAt
         val next = com.eumeter.keys.core.Tries.waitMs(updated.fails)
@@ -1250,9 +1269,14 @@ class LockModel(
 
     fun refresh() = work { session?.let { it.refresh(); adopt(it) } }
 
-    fun save(uid: String?, draft: EntryDraft, then: (String) -> Unit = {}) = work {
+    /**
+     * [openedIn]: where the entry was when its editor was opened ([com.eumeter.keys.core.EntryHistory.place]); null for a
+     * new one. A save never lands anywhere else (2026-12-25, docs/EUSAFE.md §14.48): if the entry has since come to
+     * stand in another place, nothing is written and the person is told.
+     */
+    fun save(uid: String?, draft: EntryDraft, openedIn: String? = null, then: (String) -> Unit = {}) = work {
         val s = session ?: run { fail(LOCKED_FIRST); return@work }
-        val id = s.save(uid, draft)
+        val id = try { s.save(uid, draft, openedIn = openedIn) } catch (x: VaultSession.MovedSinceOpened) { fail(x.message ?: "This entry is no longer where it was. Nothing was saved."); return@work }
         adopt(s)
         withContext(Dispatchers.Main) { then(id) }
     }
@@ -1468,7 +1492,7 @@ class LockModel(
                 // a code that plainly belongs to a login here goes into it, as an edit of that login (its history keeps how it was)
                 codes?.into?.forEach { (h, item) ->
                     val cur = s.state.entry(h.uid)?.takeIf { !it.deleted && it.share == null }?.current
-                    if (cur != null && cur.totp.isBlank()) { s.save(h.uid, EntryDraft.of(cur).copy(totp = item.draft.totp)); placed++ }
+                    if (cur != null && cur.totp.isBlank()) { s.save(h.uid, EntryDraft.of(cur).copy(totp = item.draft.totp), openedIn = h.place); placed++ }
                 }
             }
         } finally { adopt(s) }
@@ -1555,7 +1579,8 @@ class LockModel(
 
     fun delete(uid: String) = work { session?.let { it.delete(uid); adopt(it) } ?: fail(LOCKED_FIRST) }
     fun undelete(uid: String) = work { session?.let { it.undelete(uid); adopt(it) } ?: fail(LOCKED_FIRST) }
-    fun restore(v: EntryVersion) = work { session?.let { it.restore(v); adopt(it) } ?: fail(LOCKED_FIRST) }
+    /** [openedIn]: where the entry whose history was open is ([com.eumeter.keys.core.EntryHistory.place]); the version goes back there and nowhere else. */
+    fun restore(v: EntryVersion, openedIn: String? = null) = work { session?.let { it.restore(v, openedIn); adopt(it) } ?: fail(LOCKED_FIRST) }
 
     /** eusafe is asking eusync whether the record already holds a vault (shown where Keep it with eusync was pressed). */
     var eusyncChecking by mutableStateOf(false); private set
@@ -2722,11 +2747,11 @@ class LockModel(
     fun openState(): VaultState? = if (isOpen && session != null) vault else null
 
     /** Save now and return the uid (null while locked) — for callers that need the answer. */
-    suspend fun saveNow(uid: String?, draft: EntryDraft): String? {
+    suspend fun saveNow(uid: String?, draft: EntryDraft, openedIn: String? = null): String? {
         val asked = askNumber()
         return mutex.withLock {
             if (lockDueBefore(asked) != 0L) return null   // locked before this was asked: nothing is written ([lockDueAt])
-            withContext(Dispatchers.IO) { session?.let { s -> s.save(uid, draft).also { adopt(s); sendWhatChanged() } } }
+            withContext(Dispatchers.IO) { session?.let { s -> s.save(uid, draft, openedIn = openedIn).also { adopt(s); sendWhatChanged() } } }
         }
     }
 
@@ -3058,6 +3083,8 @@ class LockModel(
         /** The vault's folder when eusync carries it: eusafe's own carry folder ([LockPlatform.openFolder]). */
         const val EUSYNC_REF = "eusync:"
         const val EUSYNC_LABEL = "eusync"
+        /** A typed try whose count could not be written is not judged ([tryTypedAlone]). */
+        const val TRY_NOT_COUNTED = "eusafe could not keep count of this try, so it was not judged: free some space on this device and try again."
         /** The device that has the vault was asked more often than one hand-over answers ([com.eumeter.keys.core.Handover.MAX_ASKS]). */
         const val HAND_TOO_MANY = "The other device asked again too many times for one hand-over. Nothing was handed over. " +
             "Start again on both devices, with only the one device asking."

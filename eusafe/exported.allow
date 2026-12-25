@@ -21,3 +21,17 @@ androidx.work.impl.background.systemjob.SystemJobService         android.permiss
 + com.eumeter.keys.fill.FillService                android.service.autofill.AutofillService                   -
 + com.eumeter.keys.LockTileService                 android.service.quicksettings.action.QS_TILE               -
 + com.eumeter.keys.passkey.PasskeyProviderService  android.service.credentials.CredentialProviderService      -
+
+# WHAT THE APP SAYS OF ITSELF AS A WHOLE: "= element attribute value" ("-": not there; "set": points at a file of the
+# app's own). Judged on the built file since 2026-12-25 (docs/EUSAFE.md §14.48): until then a merged manifest that
+# said allowBackup="true", or shared eusafe's user id with another app of the same key, passed every check.
+# With no line here, only the value that is safe by itself passes: no shared user id, no backup agent, not test
+# only, not debuggable, no cleartext, no network security file. Backup rules that are there must include nothing.
+= application allowBackup          false   nothing of eusafe's goes into Android's backups or to another phone by Android's transfer
+= application fullBackupContent    false   the same, as Android 11 and earlier read it
+= application dataExtractionRules  set     the same, as Android 12 and later read it (res/xml/data_extraction_rules.xml: every domain excluded)
+
+# A PROVIDER THAT GRANTS ITS FILES ONE BY ONE, exported or not: "^ provider". It is how a file leaves the app
+# without the provider being open: a camera app is lent the one empty file its picture goes into, and the person's
+# own viewer the one kept file they opened (eusafe's cache, scan/ and open/ alone: res/xml/scan_paths.xml).
+^ androidx.core.content.FileProvider

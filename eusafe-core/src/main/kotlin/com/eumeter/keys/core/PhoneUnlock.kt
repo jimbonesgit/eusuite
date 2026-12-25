@@ -31,7 +31,10 @@ import javax.crypto.spec.SecretKeySpec
  *  - The answer is sealed to the ask's one-time X25519 key: whoever carries it (eusync) reads nothing.
  *  - A new W after every unlock, retired by use (a good unwrap of g+1), never by an acknowledgement.
  *
- * Nothing here touches a disk or a network.
+ * Nothing here touches a disk or a network, and so nothing here counts: no app calls this yet (2026-12-25). The app
+ * that does must keep its count of wrong picks and of asks on its disk, and write it BEFORE a pick or an ask is
+ * judged, refusing in words when the write did not land (docs/EUSAFE.md §14.48, 2: a count written after judging is
+ * no count on a full disk).
  */
 object PhoneUnlock {
     const val L_COMPUTER = "eusafe-phone-unlock computer v1"

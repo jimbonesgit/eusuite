@@ -2697,6 +2697,24 @@ page wanted to. It is opened with a **code that eusafe makes: 12 words**
     later); on an older one it opens everything and says in words that the
     writers were not checked.
 
+Two more, of the sealed backups (EUSAFE_PROTECT.md §5) and not of sharing,
+written here on 2026-12-25 because the sixth reader looked for them in this
+list and did not find them (§14.48, 7). Neither is changed:
+
+11. **A sealed backup's pieces show their size after compression.** Each
+    piece is deflated where that helps and then sealed, and nothing pads
+    it. Whoever holds the backup folder (the sync service, the picked
+    folder's owner) sees every piece's length to the byte: how well each
+    stretch of an app's data compresses, so text from pictures, and
+    roughly how much changed between two versions. Not one byte of it.
+12. **Pieces are shared between versions, and that shows.** A piece is
+    named by a keyed id of its content and stored once, so the holder
+    sees which pieces a new version made and which it took over from an
+    older one: how much of an app's data stayed the same from day to
+    day, and where in it the changes fell. They cannot tell what a piece
+    holds, nor match a piece to one of another person's vault (the id's
+    key is the words').
+
 #### As built, 2026-12-15
 
 **Departures from the direction given, and why.**
@@ -7093,3 +7111,190 @@ FULL `:eusafe-desktop:test`, 281 tests in 44 classes, all without a failure; `te
 (That copy stood two commits of other apps and one of eusafe-desktop's notes behind where it landed; after the
 move onto them, and after the cleaner's tests were put into `ForeignWordsTest`, the phone's and the core's tests
 were run again in a clean copy: 104 and 466, without a failure, and eusafe-desktop's tests compiled; its full run was not repeated there.)
+
+### 14.48 The heart, read for the first time by somebody hostile: one id in two places, a count that did not land, a folder of rubbish, the gate's own reading, 2026-12-25
+
+A sixth fresh reader went over eusafe as committed after §14.47, and for the first time over its heart: the
+vault's files, the merging, sharing, the import and export, the recovery program and the gate that judges the
+built app. The format and the cryptography held. Seven findings came back, six of them proved by a probe the
+reader ran; every probe is now a kept test (`SixthReaderTest` in eusafe-core, `PhoneFlowTest` in
+eusafe-desktop, `scripts/release/test-apk-permissions.sh`). Each is closed here as its class.
+**Never tried:** a real phone, a real computer's vault, a vault written by a released build's own file (the
+released builds' lines are made in the tests as those builds wrote them), a disk that is really full (a
+stand-in refuses the write), a folder carried by a real sync service.
+
+**1. One id in two places (medium, the one that mattered most).** An entry was looked up by its id alone, and
+of two collections that held one id the collection whose own id sorted first won. A collection's id is its
+maker's to choose and a member knows every id of a collection for good, also after being removed. So a person
+removed from a collection could write that collection's entry id into a collection of their own that the
+victim had joined: their entry stood in front, looking like the real one, and the password the victim saved
+next (the very thing one does after removing someone) was sealed into the remover's collection.
+*The class: an entry is (place, id), never the id alone* (`VaultSession.placeShared`; EUSAFE_FORMAT §19.5, 4a):
+- the vault's own entry of an id is the entry, as before; a collection's entry of that id is not shown, and
+  that is now SAID, by collection and title;
+- of two joined collections that hold one id, the one the vault's own line says the entry was moved into holds
+  it. `moveToShare` writes that from now on: one word more, `to`, in the vault's own "moved" line, which only
+  the vault's key can write;
+- where the vault has no such word, NEITHER is shown, filled or saved to, and both are named, with what to do
+  ("Leave the collection you trust less and the other entry is back; if you removed someone from one of them,
+  change that password afterwards").
+*Why not "the collection joined first", as the reader proposed.* It can be arranged: a collection joined a year
+ago can be given, today, the id of an entry made yesterday in a collection made last week, and it would win.
+No order that the writers of the lines control can decide (ids, times in the lines), and join order is one
+more of those. What the vault itself wrote cannot be arranged by anyone without its key. The cost is said in
+"what stays weak" below.
+*Siblings, each closed and tested:*
+- a save names the place its entry was opened in (`VaultSession.save`'s and `restore`'s `openedIn`) and is
+  refused, with nothing written anywhere, if the entry is no longer there
+  (`VaultSession.MovedSinceOpened`: "… Nothing was saved, so that what you typed cannot land with other people.
+  Go back, open it again and look at whom it is shared with."). The editing screen, the restore of a version,
+  the placing of a code key and the phone's three saves from a filling sheet pass it;
+- `moveToVault` takes its entry from the collection named, never whatever holds the id, and saves it as the
+  vault's;
+- `planImport` and `importItems`: an import that names the id of an entry a collection holds, or of a contested
+  id, never writes under that id (it gets an id of its own, like any item from another manager) and never
+  "updates" a collection's entry;
+- files and passkeys are found through the entry (`entryForFiles`, the passkey list), so they follow the placed
+  entry and nothing of a hidden one is offered;
+- `Recover.java` prints every place's entries as before (it hides nothing: it is the last resort) and now ends
+  with "The same id in more than one place", naming each such id and its places.
+*The format.* No number changes. One optional word is added to a line that already existed (`"to": <collection
+id>` beside `"moved"`). A build before this one passes over it, as over any word it does not know.
+*Vaults written by the released builds (2026-12-23, 23.2), and devices that already hold a shadow.* Nothing
+that was readable becomes unreadable: no line is deleted, rewritten or refused at the file; the rule only
+decides what is SHOWN. A vault with no id in two places (every honest vault) reads exactly as before. A
+released build's "moved" line has no `to`, so where such a vault already holds a shadow, the upgrade shows
+neither of the two entries and says so with both collections' names, instead of showing the shadow as if it
+were the person's own; both stay in their files, both are printed by `Recover.java`, and leaving the collection
+that is not trusted brings the other back. An entry whose id the vault ALSO holds was already hidden before;
+now it is said. Nothing is written at upgrade.
+*What stays weak:* someone who can write into one collection the person has joined can make an entry of
+ANOTHER joined collection disappear from view (not read it, not replace it, and it is said at once with both
+names), unless the person themselves moved that entry there with this build or a later one. Hiding is loud and
+undone by leaving; standing in was silent.
+
+**2. A count that did not land (medium).** A wrong PIN or passphrase was judged first and counted afterwards,
+and the write of the count was inside a `runCatching` that swallowed its failure. On a device whose storage is
+full (anyone who can fill it: a camera, a download) every try was free. *The class: a count is written before
+what it counts is judged, and a try whose count did not land is not judged.* `VaultModel.tryTypedAlone` now
+writes the next count, reads the record back, and where the count is not there refuses in plain words:
+"eusafe could not keep count of this try, so it was not judged: free some space on this device and try
+again." A right PIN takes the count off again afterwards, as before. *What it costs, and it is meant:* on a device too full to write one small file, the right PIN or passphrase does not open eusafe either, until some space is freed (`DoorTest.aWrapThatCannotBeMadeAgainNowStillOpensAndIsMadeAgainLater` held the opposite until this day, and now holds this). *Siblings:* the computer's passphrase
+tries are this same function (one model), so they are closed by it; the phone-unlock ask counter: no app calls
+`PhoneUnlock` yet and it keeps nothing on a disk, so there is nothing to change, and its header now says what
+the app that wires it must do; the hand-over's asks are counted in memory inside one hand-over, which ends with
+the page, so no write can fail; the other `runCatching { saveRecord… }` in the model were read one by one
+(none other swallows a write that counts UP. Two writes that take a count OFF are passed over when they fail, on purpose: after the right answer, and after a stretching that itself failed; where one fails the vault still opens and the count stays one too high on disk, the safe side, until a write lands. Every other write of the record throws to its caller, which says it).
+
+**3. A folder of rubbish (medium, availability).** A file in the synced folder was taken for this vault's by
+its name and the key id in its lines, both of which anyone who sees the folder can copy. A file of 28,000
+junk lines was copied to every device, read at every look, carried on and put back when removed; and the check
+for a cut-off line compared every line with every other. *The class: a file none of whose lines open is not
+this vault's.* `VaultSession.refresh` now leaves such a file of another device where it is: not copied, not
+carried, not put back, a copy an earlier eusafe took is removed from this device, and it is said ("In the folder, … holds no line this vault's words open: left there, not copied to this device. eusafe writes no such file: unless it is what is left of a device's file that was cut off, it can be deleted.").
+Whether a file opens nowhere is judged once per content (by its hash), so a second look costs nothing. A file
+with lines of a LATER format is never judged rubbish. *Ceilings, said when met:* another device's file past 32
+MiB or 100,000 lines is not read (not at all where the folder can say its length: `VaultFolder.vaultSize`);
+this device's own file has none. *The cut-off-line check is linear* (sorted neighbours instead of every pair).
+A file of ANOTHER vault (lines of another key id only) is judged first and stays what it was, "another
+vault's". A conflict copy that a sync tool made of a file it had cut to one broken line is such a file too:
+it was copied and said as "1 line damaged or cut off", and is now left and said in the new words.
+*Siblings:* `shared/<cid>/*.eushare` by the same rule in `ShareBook.stepOne` (`ShareReader.holdsAny`,
+`shareSize`): a file with no key line that holds or that the collection's key signed, and no entry line a key
+of the collection opens, is not copied and never put back, and a member is told which. It follows that
+someone who has a collection's files and was never added to it (another person of the same eusync room) no
+longer keeps a copy of them on their device and is told nothing; the day they are added, one look brings every
+member's file (the judging is asked again whenever any file of the collection changes); the backups' version lists (`Protector`: at most 2,000 lists looked at, a list past 16 MiB or a
+piece past 4 MiB is not read into memory, each said as that version's fault, never as a wrong key).
+`SixthReaderTest` holds the speed: 28,000 junk lines in a file of their own, and 28,000 inside a real device's
+file, held to limits (junk of its own: the first look under 2.5 s and a later one under 1 s; inside a real file: under 4 s). Here the two whole tests took about 0.35 s and 0.6 s.
+*What stays:* rubbish written INTO a real device's file travels with that file up to the ceiling and is
+counted in its report at every look (EUSAFE_FORMAT §13); a device cannot tell which of its neighbour's lines
+are the neighbour's.
+
+**4. The gate's own reading.** `scripts/release/check-apk-permissions.py` judged the built file by what
+`aapt2 dump xmltree` printed, and took an attribute by its name whatever its namespace: a manifest could carry
+`exported="false"` in no namespace (which Android ignores) beside the real one and be passed. It kept the
+parts in a dictionary by name, so a part named twice was judged once. It judged nothing on `<application>` or
+`<manifest>` but `debuggable`. And it looked at a provider's grants only when the provider was exported. Now:
+- only attributes in Android's own namespace are read, and ANY other attribute on any element fails the file,
+  named (but for the two aapt2 itself writes on `<manifest>`);
+- the parts are a list; a name met twice fails;
+- `<application>` and `<manifest>` are judged against a written table (`JUDGED`): `sharedUserId`, `allowBackup`,
+  `fullBackupContent`, `dataExtractionRules`, `backupAgent`, `testOnly`, `debuggable`, `usesCleartextTraffic`,
+  `networkSecurityConfig`, and any `<instrumentation>`. What an app's list allows is written in it as
+  `= element attribute value`; backup rules, where named, are opened and must include nothing;
+- every provider that can grant (`grantUriPermissions` or a `<grant-uri-permission>`) must be in the list as
+  `^ name`, exported or not;
+- `--attributes <apk>…` prints what any built file answers, without a list.
+`eusafe/exported.allow` gained four lines (allowBackup false, the two backup rule files, its one granting
+provider, the family's file provider, which is not exported). The reader's manifests are in
+`test-apk-permissions.sh`, which now builds its made-up apps with real compiled resources.
+*What the other apps' built files answer* (`--attributes` on the files as they lay built on this machine, read
+only; nothing of theirs was changed): none of the release-built files is debuggable, shares a user id, is marked test-only or carries instrumentation
+(of eubooks and eusync the newest file lying there was a debug build, debuggable as a debug build is).
+`allowBackup=false`: eusync, euhome, eumessages, euweather, eutime, eufiles, euview, eubooks, eumusic,
+eureferences, eustudio, eucalendar, euinstaller, eumaps, eukeyboard (several with the family's file provider
+granting; eukeyboard also its clipboard and gesture providers). `allowBackup=true`: eumeter (with its own
+backup agent, `EumeterBackupAgent`), euoffice, eutube. Unencrypted connections allowed
+(`usesCleartextTraffic=true`): eubrowser, eumail, eutube; a network security configuration of its own: eubrowser, eumail, eusync;
+backup rules named: eubrowser. None of these stops a release today: `--release` judges an app that has a
+list, and eusafe alone has one. Whether each app should get a list written as it stands is asked in
+FOR_JIM_DECISIONS B23.
+
+**5. A host that is no name.** `Shown.site` knew a site only for a host the public suffix list judges, a name
+of letters, digits and hyphens. For any other host (an underscore, another script written raw, an empty label)
+it had no site, so the long-host cut of §14.47 fell back to cutting like a name, at the END, where the
+registrable part is. *Chosen: reckon the site by labels whatever their letters* (`Psl.siteByLabels`), for
+SHOWING only. The other choice, "not a site: offer nothing", would stop filling on real hosts that sites and
+home routers do use (an underscore in a label is common), which is a feature lost for no safety gained: what
+is matched was never loosened (matching still takes only hosts the list judges, exactly, as before); only
+what is DRAWN changed, so that the end of a host is always in sight. *Siblings:* `Shown.hostShown` (keeps the
+tail when the site is not the text's own end), `siteLine` and the save sheet, which draw through it.
+
+**6. A cell that a spreadsheet runs.** The plain CSV export wrote a title, a username or a note beginning with
+`=`, `+`, `-`, `@`, a tab or a return as it stood, and a spreadsheet opening the file takes such a cell for a
+formula. Now such a cell is written with a `'` before it, and the row says so in one more column, "eusafe
+guarded", written only when a file has such a row. eusafe's own import reads the column, takes the `'` off
+those rows only and never shows the column as a field: a round trip gives every cell back as typed, a cell
+that really began with `'` included, and an export of before reads as before. *The cost, said where the export
+is made:* another manager that reads the file keeps the `'` (a password beginning with one of those letters
+arrives with a `'` in front there). *Other exports:* the sealed export and the outsider's page are not read
+by spreadsheets; the health and breach lists are not exported.
+
+**7. Notes.**
+- `Recover.java` reads the 24 words without showing them where there is a console (`Console.readPassword`,
+  the question on the error stream), and where there is none (piped in, some IDEs) says before reading: "THEY
+  WILL SHOW AS YOU TYPE".
+- Sealed backups: that the pieces show their compressed sizes, and which pieces two versions share, is now
+  written in "What stays weak, said now" (11 and 12). Not redesigned.
+- `seal/RecordSeal.kt` (behind a developer flag, no record sealed by it exists outside tests): FIXED NOW, not
+  left as a blocker. A sealed file's key is derived from the record key, the file's salt AND the file's plain
+  name, so a sealed file put under another's name does not open (`docs/RECORD_SEAL.md`). It was cheap now and
+  would have been a format change after shipping.
+- `VaultKeys.localMac` and the per-device binding of `bridge.json`/`device.json` are the computer's this round
+  (its own section); nothing of them was touched here.
+
+**Shared files, exactly** (eusafe-core and eusafe-ui are compiled by the computer too):
+- eusafe-core, behaviour: `Vault.kt` (`placeShared`, `save`/`restore`'s `openedIn`, `MovedSinceOpened`, `VAULT`,
+  `moveToShare`'s `to`, `moveToVault`, `planImport`'s ids, `refresh`'s ceilings and not-ours files, `union`),
+  `Entry.kt` (a next version drops `to` with `moved`), `ShareBook.kt` (`stepOne`, `said`), `Sharing.kt`
+  (`ShareReader.holdsAny`), `Psl.kt` (`siteByLabels`), `Shown.kt` (`site`, `hostShown`), `Export.kt` and
+  `Import.kt` (the guard and its column), `protect/Protector.kt` (ceilings), `seal/RecordSeal.kt` (the name),
+  `recovery/Recover.java`; a comment only in `PhoneUnlock.kt`.
+- eusafe-core, interfaces that gained a method with a default, so no implementation had to change:
+  `VaultFolder.vaultSize`/`shareSize`, `LineDir.size`, `BackupStore.size` (the phone's folders and stores
+  answer them; the computer's `FileFolder` and `DirStore` do; any other answers -1, "cannot say", and the file
+  is then read before its length is judged).
+- eusafe-core, a signature that changed: `SealedFile.output/input/seal/open` and nothing else take the file's
+  name (no caller outside eusafe-core and its tests).
+- eusafe-ui: `Model.kt` (`tryTypedAlone` counts first; `TRY_NOT_COUNTED`; `save`, `saveNow`, `restore` gained
+  an optional `openedIn`, default null = as before; the code key's placing passes it), `VaultScreens.kt` (the
+  editor and the history page pass the place), `Settings.kt` (one hint on the CSV page).
+- On the computer, by these: passphrase and PIN tries are counted before judging; the editor and history
+  refuse a save for an entry that moved; the lists, ceilings and CSV behave as described. Not changed, and
+  named for whoever holds the computer's code: `Bridge.kt`'s saves (`model.saveNow(e.uid, …)` and the two
+  saves beside the fill and the update) pass no `openedIn` yet, so a save that eubrowser asks for still lands
+  wherever the id is shown; since an id is now shown in one place only, and that place is the vault's or the
+  one the vault named, this is no longer the hole, but passing `e.place` there would close the last gap
+  between looking and saving.

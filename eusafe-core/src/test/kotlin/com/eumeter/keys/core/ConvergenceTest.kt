@@ -166,7 +166,9 @@ class ConvergenceTest {
             // (a conflict copy the sync tool made of a file it had cut short keeps its cut line, or is empty where
             // it had cut the file to nothing, and that is rightly said)
             assertEquals("${d.id}: nothing reported damaged at rest", emptyList<String>(),
-                d.session.state.problems.filterNot { "conflict" in it.substringBefore(": ") && (it.endsWith(": 1 line damaged or cut off") || it.endsWith(": the file is empty")) })
+                d.session.state.problems.filterNot { "conflict" in it.substringBefore(": ") && (it.endsWith(": 1 line damaged or cut off") || it.endsWith(": the file is empty")) }
+                    // (a conflict copy that kept nothing but a cut line is no longer copied at all, and that is said: §14.48)
+                    .filterNot { "conflict" in it && "no line this vault's words open" in it })
             assertTrue("${d.id}: in step with the folder", d.session.folderStatus is VaultSession.FolderStatus.Ok && !d.session.pending)
         }
         // and a device that has only the folder (any replica) and the words reads the same

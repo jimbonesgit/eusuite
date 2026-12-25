@@ -27,6 +27,8 @@ interface BackupStore {
     /** Sub-folder names in [dir]. */
     fun dirs(dir: String): List<String>
     fun read(path: String): ByteArray?
+    /** How long the file at [path] is, WITHOUT reading it; -1 where the store cannot say or it is not there. */
+    fun size(path: String): Long = -1
     /** Whole or not at all (safe write). */
     fun write(path: String, bytes: ByteArray)
     fun delete(path: String): Boolean
@@ -42,6 +44,7 @@ class DirStore(val root: File, override val label: String = root.path) : BackupS
     override fun dirs(dir: String): List<String> =
         (if (dir.isEmpty()) root else f(dir)).listFiles()?.filter { it.isDirectory }?.map { it.name }?.sorted().orEmpty()
     override fun read(path: String): ByteArray? = f(path).takeIf { it.isFile }?.readBytes()
+    override fun size(path: String): Long = f(path).takeIf { it.isFile }?.length() ?: -1
     override fun write(path: String, bytes: ByteArray) {
         val t = f(path)
         SafeFile.write(t, bytes)

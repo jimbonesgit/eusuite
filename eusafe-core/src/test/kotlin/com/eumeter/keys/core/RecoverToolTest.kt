@@ -163,7 +163,12 @@ class RecoverToolTest {
         assertEquals(rb.err, 0, rb.code)
         assertTrue(rb.out, rb.out.contains("=== Shared collection: Household ✓")); assertTrue(rb.out.contains("password: ben's pw ✓"))
         assertFalse(rb.out.contains("9-9-9"))
-        // Cy has the files (the room) and was never added: nothing of it opens, and that is said
+        // Cy has the files (the room) and was never added. Since 2026-12-25 her eusafe copies none of them (§14.48),
+        // so her own folder says nothing of the collection at all;
+        val none = recover(fc, cy.words().joinToString(" "))
+        assertFalse(none.out, none.out.contains(cid) || none.out.contains("Router") || none.out.contains("do not open"))
+        // a folder that does hold them (one an earlier eusafe filled, or the files put there by hand): nothing of it opens, and that is said
+        File(room, cid).copyRecursively(File(fc, "shared/$cid"))
         val rc = recover(fc, cy.words().joinToString(" "))
         assertTrue(rc.out + rc.err, rc.out.contains("=== Shared collections these words do not open ===")); assertTrue(rc.out.contains("$cid: "))
         assertFalse(rc.out.contains("Router") || rc.out.contains("ben's pw") || rc.out.contains("Household"))

@@ -1291,7 +1291,7 @@ private fun HistorySection(model: LockModel, h: EntryHistory) {
             }
             if (!v.deleted) {
                 if (v.password.isNotBlank()) ValueRow(model, "Password then", v.password, secret = true)
-                if (i != 0 && !model.readOnly) TextButton(onClick = { model.restore(v) }) { Label("Make this the current version") }
+                if (i != 0 && !model.readOnly) TextButton(onClick = { model.restore(v, h.place) }) { Label("Make this the current version") }
             }
         }
     }
@@ -1368,7 +1368,9 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
     val canSave = !model.busy && !model.readOnly && (title.isNotBlank() || password.isNotBlank() || notes.isNotBlank() || totp.isNotBlank() ||
         (kindDef != null && (user.isNotBlank() || fields.any { it.value.isNotBlank() })))
     // a kind of the table is saved as the table has it: named after its naming field when no name was typed, its hidden fields hidden
-    val saveNow = { model.save(uid, com.eumeter.keys.core.Kinds.finished(EntryDraft(start.kind, title.trim(), user.trim(), password, urls.lines(), notes, totp, fields))) { close(it) } }
+    // (where the entry was when this editor opened: a save lands there or nowhere, docs/EUSAFE.md §14.48)
+    val openedIn = remember(uid) { uid?.let { model.vault.entry(it)?.place } }
+    val saveNow = { model.save(uid, com.eumeter.keys.core.Kinds.finished(EntryDraft(start.kind, title.trim(), user.trim(), password, urls.lines(), notes, totp, fields)), openedIn) { close(it) } }
     // Save is in the bar, always in reach (2026-11-22: it was the last thing on a long scrolling form), and at the end too.
     Page(if (uid == null) (if (first) (if (isNote) "Your first secret" else "Your first login") else if (isNote) "Keep something safe" else kindDef?.one ?: "New login") else if (fromMade) "Save as a login" else "Edit", onBack = leave, actions = {
         FilledTonalButton(onClick = saveNow, enabled = canSave, modifier = Modifier.padding(end = 8.dp)) { Label("Save") }
