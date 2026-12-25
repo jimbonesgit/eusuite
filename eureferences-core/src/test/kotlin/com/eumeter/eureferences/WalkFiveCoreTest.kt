@@ -287,6 +287,11 @@ class WalkFiveCoreTest {
         assertEquals(1, s.size); assertEquals(setOf("What I think of it", "What a colleague thinks"), s.about(s.all().single().id).notes.map { it.text }.toSet())
     }
 
+    @Test fun aZoteroThatWasGivenAnAccountKeepsItsItems() {
+        fun z(at: String, title: String) = """[{"id":"http://zotero.org/users/${'$'}at/items/ABCD2345","type":"book","title":"${'$'}title","author":[{"family":"Berg","given":"Ada"}]}]"""
+        val s = shelf(); s.g("a.json", z("local/aB3dE9fG", "A made-up book of tides")); s.g("b.json", z("1234567", "A made-up book of tides, put right")); assertEquals(1, s.size)
+    }
+
     @Test fun whatWasDeletedStaysDeletedWhateverTheFileCallsItAndComesBackAsItWas() {
         val s = shelf(); val f = bib("k", "Tidal memory in the estuary"); s.g("a.bib", f); val id = s.all().single().id; s.arrange { it.with(id, About(notes = listOf(Note("n", "mine")))) }; s.remove(listOf(id), now)
         val b = s.g("a.bib", f.replace("{k,", "{other,")); assertEquals(1, b.removedBefore); assertEquals(0, s.size); assertTrue(b.details.toString(), b.details.any { it.startsWith("Left out because you deleted it here: Berg") })

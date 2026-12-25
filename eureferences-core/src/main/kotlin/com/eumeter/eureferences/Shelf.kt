@@ -411,8 +411,8 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
         // ── a file ──
         fun file(): Brought {
             // everything here is found by what it is called: identifiers, title, the keys files gave it. Deleted works too, so they stay deleted.
-            val by = HashMap<String, ArrayList<Item>>(); val side = java.util.IdentityHashMap<Item, List<Same.Side>>(); val marked = HashMap<String, Item>(); val exact = HashMap<String, ArrayList<Item>>()
-            fun index(i: Item, own: Same.Side? = null) { val l = if (own == null) sides(i) else listOf(own); side[i] = l; for (n in l.flatMapTo(HashSet()) { it.names() } + keysOf(i).map { "key $it" }) by.getOrPut(n) { ArrayList(1) } += i; ZoteroKnown.markOf(i).let { if (it.isNotEmpty()) marked[it] = i }
+            val by = HashMap<String, ArrayList<Item>>(); val side = java.util.IdentityHashMap<Item, List<Same.Side>>(); val marked = HashMap<String, Item>(); /* Zotero's items by their own eight letters, which stay when an account is given to a Zotero that had none */ val lettered = HashMap<String, Item>(); val exact = HashMap<String, ArrayList<Item>>()
+            fun index(i: Item, own: Same.Side? = null) { val l = if (own == null) sides(i) else listOf(own); side[i] = l; for (n in l.flatMapTo(HashSet()) { it.names() } + keysOf(i).map { "key $it" }) by.getOrPut(n) { ArrayList(1) } += i; ZoteroKnown.markOf(i).let { if (it.isNotEmpty()) marked[it] = i }; ZoteroKnown.address(i)?.let(ZoteroAddress::key)?.let { if (it !in lettered) lettered[it] = i }
                 files[i.id]?.said?.forEach { s -> for (m in s.marks) exact.getOrPut(m) { ArrayList(1) } += i } }
             val deleted = LinkedHashMap<String, Item>(); for (b in this@Shelf.bin.values) deleted[b.item.id] = b.item
             // (deleted for good: what a file had said of it is all that is left to know it by)
@@ -428,12 +428,13 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
                 if (noWork(w, raw)) { none++; continue }
                 val given = Json.text(raw["id"]); val address = addressOf(given); val key = keyOf(given).ifEmpty { keyOf(Json.text(raw["citation-key"])) }; val me = Same.Side(raw, w)
                 var found: Item? = null; var byName = false; val maybes = ArrayList<Item>(); var met = false; var merged = false; var double: String? = null
-                fun own(i: Item): Boolean = address != null && ZoteroAddress.key(address) != null && ZoteroKnown.address(i).let { a -> a != null && a != address }
+                val letters = address?.let(ZoteroAddress::key)
+                fun own(i: Item): Boolean = letters != null && ZoteroKnown.address(i).let { a -> a != null && ZoteroAddress.key(a) != letters }
                 fun free(i: Item) = i.id !in taken && (i.id !in used || sure[n]?.id == i.id)
                 // merged into another here: what it had to say was taken then
                 if (address != null) arranged.same[address]?.takeIf { it in items && address !in items }?.let { m -> here++; at(m, one); merged = true }
                 if (merged) continue
-                if (address != null) (arranged.same[address]?.let { items[it] } ?: items[address] ?: marked[address] ?: deleted[address])?.let { i -> if (free(i)) found = i else if (twin(i.id, one)) double = i.id }
+                if (address != null) (arranged.same[address]?.let { items[it] } ?: items[address] ?: marked[address] ?: letters?.let { lettered[it] } ?: deleted[address])?.let { i -> if (free(i)) found = i else if (twin(i.id, one)) double = i.id }
                 if (found == null && double == null) sure[n]?.takeIf { it.id !in taken && !own(it) }?.let { i -> found = i }
                 if (found == null && double == null) {
                     val some = (me.names() + (if (key.isEmpty()) emptyList() else listOf("key $key"))).flatMap { n -> by[n].orEmpty().let { l -> if (Same.crowded(n, l.size)) emptyList() else l } }.distinct().filter { !own(it) }
