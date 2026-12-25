@@ -14,3 +14,20 @@ internal fun engineArgs(): List<String> {
     org.junit.Assume.assumeTrue("the eubrowser engine was not named: -Peubrowser.engine=<folder>", e != null && File(e).isDirectory)
     return listOf("--engine", e!!)
 }
+
+/**
+ * As if the person had said yes to this engine once: its token counts, from the program file the engine's copy runs.
+ * The copy's place is made up by the harness as it starts, so the file is taken from the first engine that connects,
+ * as the kernel names it (2026-12-25: a token counts only from the file it was given to, §14.49, and these runs, made
+ * only when asked for, still allowed a browser with no file: they could give nothing since).
+ */
+internal fun allowTheEngine(bridge: Bridge, tokenHash: String) {
+    check(bridge.trusted())
+    bridge.update { it.copy(enabled = true, clients = listOf(BridgeSettings.Client("eubrowser", tokenHash, 0))) }
+    val look = Who.look
+    Who.look = { pid -> look(pid).also { w ->
+        val e = w.exe
+        if (e != null && w.named && File(e).name.startsWith("firefox") && bridge.settings.clients.any { it.exe.isEmpty() })
+            bridge.update { it.copy(clients = it.clients.map { c -> c.copy(exe = e) }) }
+    } }
+}

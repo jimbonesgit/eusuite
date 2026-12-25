@@ -386,6 +386,15 @@ say "fine" or name the number):
    Budgie or waybar), every press on the tray's Open counts as from outside, so eusafe comes up locked. Recommended:
    keep, and add a panel's name when someone meets it.
 
+**B25. DECIDED (Jim, 25 December: both as recommended). eusafe on the computer, two choices from the seventh read's
+fixes** (docs/EUSAFE.md §14.50). Nothing left to answer:
+1. `ssh` or `git` run inside a container (Docker, toolbox, a Flatpak terminal) that was given eusafe's agent gets no
+   keys any more. In there any program can carry any name, so eusafe's question could not say truly who asks.
+   They stay refused. (The other way was a question at every single signature that says eusafe cannot name the program.)
+2. While your vault can only be read (a newer eusafe wrote it, or the disk is full), switching something off in
+   eusafe's Settings holds until eusafe is quit, and switching something on is refused, both said. It stays so.
+   (The other way was everything off at every start until eusafe is updated.)
+
 ## 1. Decisions
 
 Each line says what happens if you say nothing. Since 7 December ("better to build ahead, tell me what

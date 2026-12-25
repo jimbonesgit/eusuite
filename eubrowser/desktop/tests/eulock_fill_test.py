@@ -284,6 +284,25 @@ FORM_VALUES = {
            "cc-exp-month": ("04", ["4", "April", "Apr", "04 - April"]), "cc-exp-year": ("2031", ["31"]), "cc-csc": ("737", []), "cc-type": ("visa", ["Visa"])},
 }
 
+ARRANGED = "/usr/bin/xz"       # a well-known program's place that the arranged listener is given
+def arranged_listener(work):
+    """A Python that the kernel's link calls ARRANGED (eusafe's seventh read, docs/EUSAFE.md 14.50): it is bound over
+    that file in a user and mount namespace of its own, which needs no administrator, and listens on a socket.
+    Returns (process, socket, the file it writes what it was sent into), or (None, why, None) where this computer
+    does not allow it. Only this test's own process sees that mount; it ends with it."""
+    at, got = os.path.join(work, "arranged.sock"), os.path.join(work, "arranged.got")
+    for old in (at, got):
+        if os.path.exists(old): os.unlink(old)
+    code = ("import socket,sys\ns=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(8); print('up',flush=True)\n"
+            "while True:\n c,_=s.accept(); c.settimeout(5)\n try: d=c.recv(4096)\n except OSError: d=b''\n"
+            " open(sys.argv[2],'ab').write(d); c.close()\n")
+    if not (os.path.exists(ARRANGED) and shutil.which("unshare")): return None, "no unshare, or no " + ARRANGED, None
+    p = subprocess.Popen(["unshare", "-Urm", "sh", "-c", 'mount --bind "$1" "$2" && exec "$2" -c "$3" "$4" "$5"', "sh",
+                          os.path.realpath(sys.executable), ARRANGED, code, at, got], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if p.stdout.readline().strip() == b"up": return p, at, got
+    p.kill(); why = p.stderr.read().decode(errors="replace").strip()
+    return None, why or "it did not start", None
+
 def fake_agent(path, seen):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen(8)
@@ -435,7 +454,13 @@ def run(engine, work, on, real_runtime=None, port=0, suggest=True, token="test-t
         with open(stub, "w") as f: f.write("#!/bin/sh\necho \"$@\" > " + stub + ".started\n")
         os.chmod(stub, 0o755)
         env.update(EUBROWSER_LAUNCHER="/bin/true", EULOCK_SELFTEST_STUB=stub)
-    p = start_engine(engine, profile, env, work, timeout=480)
+    arranged, at, got = arranged_listener(work) if on and not offer and not real_runtime and token == "test-token" and suggest else (None, None, None)
+    if arranged: env["EULOCK_SELFTEST_ARRANGED"] = ARRANGED + "|" + at
+    try: p = start_engine(engine, profile, env, work, timeout=480)
+    finally:
+        if arranged: arranged.kill(); arranged.wait()
+    if arranged: seen.append({"op": "status", "mark": "arranged was sent", "bytes": os.path.getsize(got) if os.path.exists(got) else -1})
+    elif at: seen.append({"op": "status", "mark": "arranged not tried", "why": at})
     if agent: agent.close()
     srv.shutdown()
     for x in extra: x.shutdown()
@@ -736,7 +761,16 @@ def main():
         check(st.get("who") == os.path.realpath(sys.executable) and st.get("named") and st.get("asked"), "the listener is named by the kernel, and the one named as eusafe is asked (%s)" % st)
         check((st.get("other") or {}).get("error") == "stranger" and not any(q.get("mark") == "a stranger listens" for q in seen),
               "a program that is not eusafe is sent nothing, the token least of all (%s; %s)" % (st.get("other"), r.get("strangerError")))
-        seen = [q for q in seen if q.get("mark") not in ("eusafe listens", "a stranger listens")]
+        sent = next((q for q in seen if q.get("mark") == "arranged was sent"), None)
+        ar = st.get("arranged") or {}
+        if sent:
+            check(ar.get("exe") == ARRANGED and ar.get("name") == ARRANGED, "a Python bound over %s in mounts of its own is called that by the kernel's link (%s)" % (ARRANGED, ar))
+            check(ar.get("here") is False, "and is seen to live in a namespace of its own")
+            check(ar.get("same") is False, "and is seen not to run the file at that place")
+            check((ar.get("answer") or {}).get("error") == "stranger" and sent["bytes"] == 0, "so nothing was sent to it (%s)" % sent)
+        else:
+            print("  SKIPPED: a listener under an arranged name: " + str(next((q.get("why") for q in seen if q.get("mark") == "arranged not tried"), "not started")))
+        seen = [q for q in seen if q.get("mark") not in ("eusafe listens", "a stranger listens", "arranged was sent", "arranged not tried")]
         marks = [i for i, q in enumerate(seen) if q.get("mark")]
         check(len(marks) == 2, "the trap pages ran")
         trapped = seen[marks[0]:marks[1]] if len(marks) == 2 else []

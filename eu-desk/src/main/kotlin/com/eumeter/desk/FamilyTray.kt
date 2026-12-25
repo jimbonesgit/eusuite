@@ -386,9 +386,10 @@ class FamilyTray(
      *
      * The tray's own: the call came from the bus name that owns the watcher the item is registered with (GNOME's
      * AppIndicator extension is the watcher AND draws the icons, inside the shell), or from a desktop's own panel
-     * program ([HOSTS]: KDE's plasmashell draws the icons while kded holds the watcher), told by the file the bus says
-     * that connection's process runs, which must lie in the system's folders. Anything else, and anything that
-     * cannot be asked, is not the tray. Asked while the call is being handled, on its thread.
+     * program ([HOSTS]: KDE's plasmashell draws the icons while kded holds the watcher), told by the FILE that
+     * connection's process runs, which must be the very one at its place in the system's folders: not by its name,
+     * which a program can arrange for itself ([FamilyProgram]; 2026-12-25, the seventh read). Anything else, and
+     * anything that cannot be asked, is not the tray. Asked while the call is being handled, on its thread.
      * What this does not close: a program that takes the watcher's name before the desktop does is "the tray" to
      * every item on the bus (and no icon is then drawn by anyone); docs/EUSAFE.md §14.49.
      */
@@ -398,7 +399,7 @@ class FamilyTray(
         val bus = c.getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
         if (runCatching { bus.GetNameOwner(WATCHER) }.getOrNull() == sender) return true
         val pid = bus.GetConnectionUnixProcessID(sender).toLong()
-        isHost(runCatching { java.nio.file.Files.readSymbolicLink(java.nio.file.Path.of("/proc/$pid/exe")).toString() }.getOrNull())
+        isHost(FamilyProgram.look(pid))
     }.getOrDefault(false)
 
     /** Off the bus's thread: an app's callback must never hold up the desktop's call. */
@@ -413,7 +414,10 @@ class FamilyTray(
 
         /** The panel programs that draw tray icons while another program holds the watcher's name. */
         val HOSTS = setOf("plasmashell", "gnome-shell", "cinnamon", "xfce4-panel", "lxqt-panel", "mate-panel", "budgie-panel", "waybar")
-        /** [exe] is one of [HOSTS], in the system's own folders (where this account cannot put a file). */
+        /** [p] runs one of [HOSTS]: the very file at that place here, and not one that was given its name ([FamilyProgram.Seen.runs]). */
+        fun isHost(p: FamilyProgram.Seen): Boolean = p.started != null && isHost(p.exe) && p.named
+
+        /** [exe] is a place one of [HOSTS] stands at, in the system's own folders (where this account cannot put a file). */
         fun isHost(exe: String?): Boolean = exe != null && (exe.startsWith("/usr/") || exe.startsWith("/bin/")) &&
             !exe.startsWith("/usr/local/") && exe.substringAfterLast('/') in HOSTS
 

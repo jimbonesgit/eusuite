@@ -733,15 +733,16 @@ fun main(args: Array<String>) {
                 platform.bridge = b
                 platform.find = { findWanted = true }
                 // SSH (§14.21): there only once switched on. Asked while out of sight, the window comes up for the question.
-                val agent = SshAgent(model, raise = askUp, raiseToUnlock = unlockUp, rest = rests, trusted = b::trusted)
+                val agent = SshAgent(model, raise = askUp, raiseToUnlock = unlockUp, rest = rests, trusted = { b.trusted() && b.settings.sshAgent })
                 platform.ssh = agent
                 if (b.settings.sshAgent && who == null) runCatching { agent.start() }.onFailure { e -> model.fail("The SSH agent couldn't start (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
                 // a secret for a command (§14.27): there only once switched on; every call is a question in this window
                 val door = SecretDoor(model, raise = askUp, raiseToUnlock = unlockUp,
                     switchOff = { b.update { it.copy(terminal = false) }; platform.door?.stop(); model.notice = "The terminal command is switched off. Settings switches it on again." },
-                    rest = rests, trusted = b::trusted)
+                    rest = rests, trusted = { b.trusted() && b.settings.terminal })
                 // what was kept about other programs turned out not to be eusafe's own (Bridge.trusted): the doors it had switched on are ended
-                b.onReset = { agent.stop(); door.stop(); runCatching { AtLogin.set(false) } }
+                // (or a switch could not be kept, and is off again: what is still on stays)
+                b.onReset = { if (!b.settings.sshAgent) { agent.stop(); runCatching { AtLogin.set(false) } }; if (!b.settings.terminal) door.stop() }
                 platform.door = door
                 if (b.settings.terminal && who == null) runCatching { door.start() }.onFailure { e -> model.fail("The terminal command couldn't be switched on (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
                 platform.quit = { platform.clearCopied(); model.closeNow(); b.stop(); agent.stop(); door.stop(); exitApplication() }

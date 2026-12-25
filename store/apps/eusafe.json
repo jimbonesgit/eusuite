@@ -329,7 +329,12 @@
     "Questions from other programs show one at a time, and each waits a moment before its answer can be pressed. Before, answering one could uncover the next already live.",
     "In a terminal, eusafe --get - reads the entry's name from standard input, so other accounts on the computer cannot see which entry you asked for.",
     "Files brought back from a backup are readable only by you. If eusafe is ended by another program, the next start says so. A backup switch turned from eumeter's page is said in eusafe.",
-    "Back from a trip while eusync is busy, eusafe says plainly that it is still waiting on eusync, that nothing was changed, and that pressing again is safe."
+    "Back from a trip while eusync is busy, eusafe says plainly that it is still waiting on eusync, that nothing was changed, and that pressing again is safe.",
+    "On the computer, eusafe and eubrowser now know a program by the file it runs. Before, they went by its name, which another program could borrow. A program in a sandbox of its own, such as a browser installed as a Flatpak or a Snap, is not connected and eusafe says why.",
+    "If eubrowser is updated while it is open, eusafe says so and asks you to start it again, instead of calling it another program.",
+    "If eusafe's own note of your lock time is deleted or an old one is put back, eusafe locks after five minutes at most and tells you. Before, a deleted note could pass for a new eusafe.",
+    "While your vault can only be read, because a newer eusafe wrote it or the disk is full, switching something off in Settings holds until eusafe is quit, and switching something on is refused. eusafe says which.",
+    "A pointer left resting over eusafe's window no longer keeps it open when the page under it changes by itself."
    ]
   },
   {

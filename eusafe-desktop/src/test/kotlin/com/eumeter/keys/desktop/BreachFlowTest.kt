@@ -432,7 +432,7 @@ class BreachFlowTest {
         val runtime = tmp.newFolder("rt")
         bridge = Bridge(model, config, File(runtime, "eusafe/agent.sock").toPath(), raise = { raised++ })
         val hash = java.security.MessageDigest.getInstance("SHA-256").digest("test-token".toByteArray()).joinToString("") { "%02x".format(it) }
-        bridge.update { it.copy(enabled = true, clients = listOf(BridgeSettings.Client("eubrowser", hash, 0))) }
+        allowTheEngine(bridge, hash)
         bridge.start()
         val log = File(runtime, "harness.log")
         // (not -I: the harness takes own_home.py from its own folder, which -I leaves out)

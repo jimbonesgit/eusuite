@@ -7387,6 +7387,12 @@ look is the desktop's own, untouched.
 *Not closed:* a program that takes the watcher's name before the desktop does is "the tray" to every item on the
 bus (no icon is then drawn by anyone, which shows); a desktop whose panel is not in the list and does not hold
 the name has every press counted as from outside (eusafe then comes up locked: safe, and one unlock more).
+A MADE-UP CLICK ON THE REAL ICON is the person's own press (2026-12-25, the seventh read): on X11 any program of the
+session can move the pointer and press its button, the panel sees a click like any other and passes it on, and
+eusafe comes up as it was left. The same program can read the screen and the keyboard there, so nothing eusafe does
+about its icon would keep it out. On Wayland an ordinary program can do neither: it has no way to press a button in
+another's window, and only what the desktop itself lets through can (a remote control the person agreed to, an
+accessibility tool, a program that may write to the input devices).
 
 **3. A hand-over answers three asks** (eusafe-core `Handover.MAX_ASKS`, in the shared model: §14.47). On the
 computer the fourth read's probe is now a test: forty asks written into the hand-over folder get three answers,
@@ -7420,6 +7426,7 @@ a connection handed from one program to another (SCM_RIGHTS) is the first one's;
 sending are two connections, so a listener that changes in between is not seen; where eusafe is not installed
 under /opt (a build under the home folder) no file vouches for it and eubrowser asks as before; whoever starts
 eubrowser sets its environment and with it everything it does (`EULOCK_SELFTEST_AGENT` names a test's stand-in).
+Until §14.50 "that file" was only its name, which a program can arrange; what is still open since is listed there.
 *At the first start after this:* a browser allowed before has no program file kept. The switches and the list
 are believed once (below), but nothing is given on the token alone: eusafe says "Connect it once more", the
 browser's Connect asks one question that names the program, and it keeps its token and its line in the list.
@@ -7531,3 +7538,102 @@ older file of eusafe's own put back with the terminal command on is not believed
 it now takes the made-up home new before the terminal command's question, since the home it had been using has
 rightly counted past the file that test sealed. Never tried: a real window on Jim's session, the real session
 bus or tray, a real eubrowser against an installed eusafe, his devices.
+
+### 14.50 The computer, after the seventh read: a program is its file and not its name, "never sealed" is the vault's word, what holds while nothing can be counted, 2026-12-25
+
+A seventh fresh reader went at what §14.49 had just built (its findings 4 and 7 and four notes are the computer's;
+the others are in their own sections). It found no way past a lock. It found that "which program" could be answered
+with a borrowed name, and proved it at the kernel; and that a deleted file passed for "never sealed".
+
+**4. WHICH PROGRAM IS ASKED BY ITS FILE.** Three places read `/proc/<pid>/exe` as a link and compared the text:
+eusafe's doors (`Who`), the tray's "who pressed" (`FamilyTray`), eubrowser's look at who listens. The kernel writes
+that text from the mounts the process itself lives in, and a program of the account may make mounts of its own with
+no administrator (`unshare -Urm`): it binds itself over `/opt/eubrowser/…`, starts that path, and is read as it. One
+place answers now, eu-desk's `FamilyProgram`, for the first two; the browser's layer asks the same in its own language
+(`EulockFill.sys.mjs` `listener`, through the engine's ctypes: `statx` and `readlink`). Three things must agree:
+
+| asked of the kernel | why the trick does not reach it |
+|---|---|
+| device and inode of what the process runs (`stat` of `/proc/<pid>/exe`) against device and inode of the file at the expected place | `stat` does not walk the link's text: the kernel goes straight to the file the process was started from. The expected place is walked in eusafe's OWN mounts, which the other program cannot change. Bound over in there, it is compared with the real file out here |
+| its mount and user namespace against eusafe's own (`/proc/<pid>/ns/mnt`, `ns/user`), read last | the numbers are the kernel's and eusafe's own are in use as long as eusafe runs; a program that left these namespaces cannot come back into them. Needed beside the inode: inside a user namespace of its own a program is its own administrator and may even tell the kernel that it runs another file (`prctl(PR_SET_MM_EXE_FILE)`, the real one) |
+| its start time, before and after | the number of a process that ended can go to another |
+
+And it is asked AGAIN WHEN THE ANSWER LEAVES: a request can stand two minutes while the person is asked, and every
+answer of the browser's door that needs a token goes out only if whoever asked is still that process running that file.
+
+*Flatpak, Snap, containers.* They live in namespaces of their own by design, so eusafe cannot tell what they are. They
+are refused at all three doors, in words: "a program in a sandbox or container of its own, called … in there". A
+browser installed as a Flatpak or a (strict) Snap cannot be connected; eubrowser is ours and is not packed so. `ssh`
+inside a container that was handed eusafe's agent socket gets no keys. In a question's "started by" lines a program
+from elsewhere is named as that too.
+*A browser updated while it runs* no longer is the file at its place. It is given nothing, as before; eusafe now says
+that it was updated and is to be started again, and no longer calls it another program.
+
+**7. "NEVER SEALED" IS WHAT THE VAULT SAYS.** `device-seal.json` deleted was read as "nothing was ever sealed here", and
+a lock time of an hour written into `device.json` was believed without a word. Now it is the vault's count that says so
+(0), and nothing about the file. Where no seal fits, the lock time is the shorter of what the file says and a new
+device's five minutes, the check is off, and it is said.
+*A file from before the count* is believed once per VAULT: where any computer of the vault has ever counted
+(`LocalSeals.ever`), it is an old file. It was once per device, and a computer set up again from the 24 words is a new
+device. (Someone with eusafe on two computers from before the count switches the second one's fillings on again by hand.)
+*A trip.* Travel takes everything off the device but the chosen entries, and with it eusafe's own count, so on a trip
+every older file passed. The count goes along now (`LocalSeals.carry`): numbers for this device's files, nothing else.
+
+*WHILE THE VAULT CANNOT BE WRITTEN* (a vault of a newer eusafe is only read; a disk that refuses) no count can rise.
+Until now the file was sealed and written all the same, so every file of that time, older or newer, passed. Now the
+file on disk never runs ahead of the vault: it stays the one the vault last counted, and only that one is believed.
+What becomes of a change then:
+- one that lets LESS in (a switch off, a browser taken away, a shorter lock time) holds at once, for this run, and
+  eusafe says that the next start has it as it was before;
+- one that lets MORE in (a switch on, a new browser, a longer lock time, the known-breach check) is not made, and said.
+  A browser that asks to be connected is told so without a question.
+Why refused rather than everything off: everything off at every start of such an eusafe would come from nothing the
+person or anyone else did, and would teach them to switch things on without looking, which is what the notice is
+there to prevent. Refusing costs them one new switch until eusafe is updated.
+
+**Every save says where its entry was.** The bridge's one save of an entry it had read ("Offer it there from now on")
+passes the entry's place, so an entry that moved while the question stood is not written into another collection or
+into the vault under a hidden id; a test reads the sources for a save of the doors' without it.
+
+**What keeps eusafe open.** Looked at whole: a fill counts as use for one hour at most after the last touch of eusafe
+itself (`FILL_KEEPS_MS`), and nothing else that can be asked from outside counts at all. A test now asks everything,
+every minute, for as long as it takes: locked after the hour and the lock time. One thing did count that should not
+have: when a page's layout changes, Compose tells the pointer's place once more as an event of its own, and eusafe took
+every pointer event for a hand. A notice another program caused, over a pointer left on eusafe's window, started the
+idle time over. Only a button, a finger, a wheel or a place other than the last one is use now (eusafe-ui `byHand`,
+the phone too). The computer's own idle time counts as before (§14.16): someone at work in another program is there.
+
+**Read, and nothing found.** *Notifications:* eusafe raises one ("eusafe is waiting for you"), with fixed words that
+name no entry, site or asker. Pressed, or its press made up by another program on the bus, it brings forward a window
+that is on the screen already, and shows none that is put away. *Drag and drop:* nothing of eusafe's can be dragged out
+of its window. No page starts a drag, and Compose's text fields and selections start none on the computer (looked up in
+the library this is built with; a test holds both), so there is no copy in another program to mark or to clear.
+
+*Not closed:*
+- the right file with something loaded into it (LD_PRELOAD), driven by a debugger, or started for someone else's ends
+  is that file (as §14.49 says); every other way below asks for no more than this one does;
+- a program that connects, hands the connection to a second process of its own and THEN becomes the browser itself is
+  the browser to the kernel, which names the process that made the connection; the second one reads the answer;
+- a program can share its memory with a helper in a user namespace, and the helper may there change the file the kernel
+  holds for both to the real one. Read in the kernel's rules, not tried;
+- eubrowser from a build under the home folder is a file any program of the account can replace: the path is then the
+  only thing vouched for. The same for whatever else a person allows from there;
+- eubrowser's look at who listens and its sending are two connections (§14.49): a socket that changes hands in between
+  is not seen;
+- a program in a sandbox the person does want connected cannot be.
+A proof only eusafe could give was thought through for the browser's side (the open vault signs what the browser makes
+up; the browser holds the public half from the pairing). It would close the last but one, and only while the vault is
+open. It was not built: whoever can stand between the two can as well change the browser's own settings or start it with
+something loaded into it, so the person would gain a promise and little else.
+
+**Proof (2026-12-25).** In a clean copy of this commit's files: `:eu-desk:test :eusafe-core:test :eusafe-desktop:test
+:eusafe:testDebugUnitTest`, 1065 tests, 0 failed, 5 skipped (the five that run only when asked for), and the other tray
+apps compile. The reader's trick is played for real in the tests, on programs they start themselves: at the browser's
+door, ssh's, the terminal's, the tray (a stand-in bus) and in eubrowser's engine; none of it was skipped here, and a
+computer that does not allow it says so. Three runs of eubrowser's real engine against a real eusafe pass (filling,
+passkeys, the breach question on a stand-in): they had not been able to since §14.49, their browser being allowed with no
+program file; the test is mended. eubrowser's own test: 156 checks; with its look taken back to the name alone, the program
+under the borrowed name was handed the pairing token. Eighteen fixes taken out and caught so far; ten more, and the
+`closes` play on the packages, were still waiting for their turn when this was committed, and are added here when run.
+Never tried: a real window on Jim's session, the real session bus or tray, an installed eubrowser against an installed
+eusafe, a Flatpak or Snap browser, his devices.

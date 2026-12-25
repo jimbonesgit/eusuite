@@ -2151,6 +2151,8 @@ class LockModel(
             fail("Not finished: ${e.message ?: e.javaClass.simpleName}. This ${platform.deviceWord} may still hold more than you chose, and is no longer joined to your backup folder. " +
                 "$again and start over."); return@work
         }
+        // (how far this computer's own sealed files had counted goes on the trip: eusafe-core LocalSeals.carry)
+        runCatching { com.eumeter.keys.core.LocalSeals.carry(vault, t) }
         // eusafe's own folder for eusync held the whole vault too: emptied of it, now that eusync neither reads nor fills it
         // (the folder of what is shared through a room once more: a pass of eusync's that was under way when it was removed may have set a file down since)
         run {

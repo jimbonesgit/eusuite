@@ -115,6 +115,8 @@ class SshAgent(
                 val msg = try { readMessage(c) } finally { late.cancel(false) } ?: break
                 // (which process made this connection, asked of the kernel for each request: [Who])
                 val who = Who.of(c)
+                // (one that lives in a sandbox or container of its own can carry any name there: refused and said, [Who.apart])
+                if (who?.apart == true) { if (apartSaid.add(who.exe.orEmpty())) model.fail("A program asked eusafe's SSH agent for a key: ${who.line}. ${Who.APART}"); break }
                 val answer = try { handle(msg, { peerOf(who) }) { who?.still() == true } } catch (e: Throwable) { FAILURE }
                 val out = ByteBuffer.wrap(SshWire.Writer().bytes(answer).done())
                 val slow = watch.schedule({ runCatching { c.close() } }, idleMs, java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -122,6 +124,9 @@ class SshAgent(
             }
         }
     } catch (_: Throwable) {}
+
+    /** The askers from elsewhere already said ([Who.APART]): once each. */
+    private val apartSaid = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     private fun readFully(c: SocketChannel, n: Int): ByteArray? {
         val buf = ByteBuffer.allocate(n)
@@ -424,6 +429,10 @@ internal object Peers {
         return if (clean == exe) "$exe (process $pid)" else "$clean (process $pid; its file's name holds signs that are not shown)"
     }
 
+    /** A program that lives in a sandbox or container of its own ([Who.apart]): the name it has there, as that. Never one that can be ticked ([one]). */
+    internal fun elsewhere(exe: String?, pid: String): String =
+        "a program in a sandbox or container of its own" + (exe?.let { ", called " + com.eumeter.keys.core.Shown.name(it, 200) + " in there" } ?: "") + " (process $pid)"
+
     /** The file and process number of [program], where it names exactly one program whose file was read and is shown as it is; else null. */
     internal fun one(program: String?): Pair<String, String>? {
         if (program == null || '\n' in program) return null
@@ -458,7 +467,7 @@ fun SshSection(model: LockModel, bridge: Bridge, agent: SshAgent) {
         detail = "eusafe signs for them; a key itself never leaves it. This window asks before a program first uses a key, and again after every lock.") { on ->
         // (a door that cannot ask who connects is not switched on, and the switch stays off: [Peer])
         if (on) Peer.cannot()?.let { model.fail(it); return@SwitchRow }
-        bridge.update { it.copy(sshAgent = on) }
+        if (!bridge.update { it.copy(sshAgent = on) }) return@SwitchRow      // (not made, and said: Bridge.NOT_KEPT)
         if (on) runCatching { agent.start() }.onFailure { model.fail("The SSH agent couldn't start: ${it.message ?: it.javaClass.simpleName}.") } else agent.stop()
         // with the switch, eusafe is there from the login on (§14.26); without it, it is not started for nothing
         AtLogin.set(on); atLogin = AtLogin.isOn()

@@ -1,8 +1,8 @@
 package com.eumeter.keys.desktop
 
+import com.eumeter.desk.FamilyProgram
+import com.eumeter.desk.FamilyProgram.Place
 import java.nio.channels.SocketChannel
-import java.nio.file.Files
-import java.nio.file.Path
 
 /**
  * THE ONE PROGRAM AT THE OTHER END OF ONE CONNECTION, AND WHETHER IT IS STILL THAT PROGRAM (2026-12-25, the fifth
@@ -26,22 +26,40 @@ import java.nio.file.Path
  * The browser's door also keeps the file with what the person allowed, and a token counts only from that file
  * ([Bridge]).
  *
+ * BY THE FILE, NOT BY ITS NAME (2026-12-25, the seventh read's finding 4). What a process runs was read as a path and
+ * compared as text, and a program can have any path read there: it makes mounts of its own and binds itself over
+ * /opt/eubrowser. A [Who] now carries which file it is (device and inode) and whether the process lives in the same
+ * mounts as eusafe, and counts as "the program at that place" only where all of it agrees ([runs]). How, and why that
+ * is not fooled the same way, is eu-desk's [FamilyProgram], which the tray asks too.
+ *
  * WHAT THIS DOES NOT DO. A file is all the kernel says of a process: the same file started by something else, or
  * with something loaded into it (LD_PRELOAD), or driven from outside (a debugger, where the system allows it), is
  * that file here too. And a program that keeps the connection it was given by another (passed over a socket) is
- * not the one that made it.
+ * not the one that made it; nor is one that connects, hands the connection to a second process of its own, and then
+ * becomes the browser itself (docs/EUSAFE.md §14.50, "Not closed").
  */
-class Who(val pid: Long, val started: String?, val exe: String?) {
-    /** As a question shows it: the file (cleaned) and the process number ([Peers.line]). */
-    val line: String get() = Peers.line(exe, pid.toString())
+class Who(private val seen: FamilyProgram.Seen) {
+    /** (the tests: a program under a name, with no file of its own unless one is given) */
+    internal constructor(pid: Long, started: String?, exe: String?, file: String? = null, place: Place = Place.HERE) : this(FamilyProgram.Seen(pid, started, exe, file, place))
+
+    val pid: Long get() = seen.pid
+    val started: String? get() = seen.started
+    val exe: String? get() = seen.exe
+    /** It lives in mounts or an account space of its own (a Flatpak, a Snap, a container, or one made to deceive): what it is called there says nothing here. */
+    val apart: Boolean get() = seen.place == Place.ELSEWHERE
+
+    /** As a question shows it: the file (cleaned) and the process number ([Peers.line]). A name from somewhere else is never shown as if it were a file here. */
+    val line: String get() = if (apart) Peers.elsewhere(exe, pid.toString()) else Peers.line(exe, pid.toString())
+
+    /** It runs the very file that stands at [path] on this computer ([FamilyProgram.Seen.runs]): by the file, not by a name. */
+    fun runs(path: String): Boolean = if (this === INSIDE) path.isEmpty() else started != null && path.isNotEmpty() && seen.runs(path)
+    /** Its name is no arranged one: the file at that place is what it runs. */
+    val named: Boolean get() = this === INSIDE || exe?.let(::runs) == true
+    /** The file it was started from is no longer at its place: replaced (an update) or deleted since. (The kernel writes " (deleted)" after its name.) */
+    val replaced: String? get() = exe?.takeIf { !apart && it.endsWith(GONE) }?.removeSuffix(GONE)
 
     /** The same process, running the same file, now. A call from inside this program ([INSIDE]) always is. */
-    fun still(): Boolean {
-        if (this === INSIDE) return true
-        if (started == null || exe == null) return false
-        val now = look(pid)
-        return now.started == started && now.exe == exe
-    }
+    fun still(): Boolean = this === INSIDE || seen.same(look(pid).seen)
 
     companion object {
         /** A request made inside this program, not through a door (the tests, and eusafe's own pages). */
@@ -51,18 +69,15 @@ class Who(val pid: Long, val started: String?, val exe: String?) {
         @Volatile internal var pidOf: (SocketChannel) -> Long? = ::kernelPid
 
         /** What the kernel says of process [pid] now. (A test puts another answer here.) */
-        @Volatile internal var look: (Long) -> Who = { pid -> Who(pid, startOf(pid), exeOf(pid)) }
+        @Volatile internal var look: (Long) -> Who = { pid -> Who(FamilyProgram.look(pid)) }
 
         /** Who made [c]; null where that cannot be asked, or the process is gone. */
         fun of(c: SocketChannel): Who? = runCatching { pidOf(c) }.getOrNull()?.takeIf { it > 0 }?.let { look(it) }?.takeIf { it.started != null }
 
-        private fun exeOf(pid: Long): String? = runCatching { Files.readSymbolicLink(Path.of("/proc/$pid/exe")).toString() }.getOrNull()
-
-        /** When the process started, in the kernel's own count (the 22nd figure of `/proc/<pid>/stat`). */
-        private fun startOf(pid: Long): String? = runCatching {
-            // (the name in the second place may hold spaces and brackets: counted from the LAST closing one)
-            Files.readString(Path.of("/proc/$pid/stat")).substringAfterLast(')').trim().split(' ').getOrNull(19)
-        }.getOrNull()
+        private const val GONE = " (deleted)"
+        /** What a door says to the person of an asker that is [apart]. */
+        const val APART = "It runs in a sandbox or container of its own (a Flatpak, a Snap, or one another program made), where any name can be given to any program, " +
+            "so eusafe cannot tell which program it is. It was given nothing."
 
         private const val SOL_SOCKET = 1
         private const val SO_PEERCRED = 17

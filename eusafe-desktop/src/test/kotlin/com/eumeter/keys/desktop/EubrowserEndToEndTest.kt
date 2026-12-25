@@ -61,7 +61,7 @@ class EubrowserEndToEndTest {
         val bridge = Bridge(model, tmp.newFolder("bridge"), File(runtime, "eusafe/agent.sock").toPath(), raise = {})
         // As if the person had allowed eubrowser once (the harness's profile holds this token).
         val hash = MessageDigest.getInstance("SHA-256").digest("test-token".toByteArray()).joinToString("") { "%02x".format(it) }
-        bridge.update { it.copy(enabled = true, clients = listOf(BridgeSettings.Client("eubrowser", hash, 0))) }
+        allowTheEngine(bridge, hash)
         bridge.start()
 
         // The person at eusafe's own window: a card's security code is asked about there, and only there (docs/EUSAFE.md §14.13).

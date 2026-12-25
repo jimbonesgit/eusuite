@@ -123,9 +123,19 @@ function own() {
 async function stranger(out) {
   const who = listener(Agent.socketPath());
   const was = Agent.trusted;
-  out.stranger = { who: who && who.exe, named: (Agent.trusted() || []).includes(who && who.exe), asked: (await Agent.ask({ op: "status", mark: "eusafe listens" })).ok };
+  out.stranger = { who: who && who.exe, named: who && who.named && (Agent.trusted() || []).includes(who.exe), asked: (await Agent.ask({ op: "status", mark: "eusafe listens" })).ok };
   Agent.trusted = () => ["/opt/eusafe/bin/eusafe"];
   try { out.stranger.other = await Agent.ask({ op: "status", mark: "a stranger listens" }); } finally { Agent.trusted = was; }
+  // A LISTENER UNDER THE RIGHT NAME (eusafe's seventh read): a Python bound over another program's file in mounts of its
+  // own. The kernel's link says that program's name; it is not asked, by either of the two looks.
+  const arranged = Services.env.get("EULOCK_SELFTEST_ARRANGED");
+  if (arranged) {
+    const [name, at] = arranged.split("|");
+    const place = Agent.socketPath;
+    Agent.trusted = () => [name]; Agent.socketPath = () => at;
+    try { out.stranger.arranged = Object.assign({ name }, listener(at), { answer: await Agent.ask({ op: "status", mark: "arranged" }) }); }
+    finally { Agent.trusted = was; Agent.socketPath = place; }
+  }
 }
 
 async function standing(out) {

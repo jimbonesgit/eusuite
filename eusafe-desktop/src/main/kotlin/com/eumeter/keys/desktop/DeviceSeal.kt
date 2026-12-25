@@ -28,7 +28,13 @@ import java.io.File
  *  - once looked at, what eusafe believes is in memory and the record on disk is read THROUGH it ([guard]): a file
  *    changed under a running eusafe changes nothing. A change eusafe makes itself (the person, in Settings, with the
  *    vault open) comes back through [saved] and is sealed at once;
- *  - A CHANGE FROM OUTSIDE IS SAID, in eusafe's window, and put back.
+ *  - A CHANGE FROM OUTSIDE IS SAID, in eusafe's window, and put back. "Nothing was ever sealed here" is what the VAULT
+ *    says (its count is 0), never that the file is not there: with `device-seal.json` deleted, the longest lock time
+ *    written from outside was believed without a word (2026-12-25, the seventh read's finding 7). Where no seal fits, the
+ *    lock time is the shorter of what the file says and a new device's five minutes, and it is said;
+ *  - WHILE THE VAULT CANNOT BE WRITTEN no count can rise, and what is written then could not be told from an older file
+ *    later: a shorter time or the check off holds for this run and is said not to outlast it; a longer time or the check
+ *    on is not made, and said ([Bridge.trusted] does the same, and says why).
  *
  * The rest of the record is not sealed: the wraps of the passphrase and the PIN open nothing without their secret
  * and a changed one simply does not open; the count of wrong tries can be lowered by whoever can write the file,
@@ -49,10 +55,14 @@ internal class DeviceSeal(private val dir: File) {
     /** Run after a change of eusafe's own, to seal it (the program gives it; off the caller's thread). */
     @Volatile var sealSoon: () -> Unit = {}
 
+    /** What the two files on disk go on saying where what is believed holds for this run only (the vault could not count it); null: the same. */
+    @Volatile private var onDisk: Pair<Int, Boolean>? = null
+
     /** The record as it is believed: read through what eusafe itself sealed or changed. */
     fun guard(r: DeviceRecord): DeviceRecord {
         val b = believed ?: run { fileSaysOn = r.breachOn; return if (r.breachOn) r.copy(breachOn = false) else r }
-        if (r.lockMinutes != b.first || r.breachOn != b.second) differed = true
+        val f = onDisk ?: b
+        if (r.lockMinutes != f.first || r.breachOn != f.second) differed = true
         return r.copy(lockMinutes = b.first, breachOn = b.second)
     }
 
@@ -65,14 +75,15 @@ internal class DeviceSeal(private val dir: File) {
      * file says into "off" by the way, or a check the person had switched on would look changed from outside at the
      * next unlock. So what the file said is written back as it was, to be believed or not when the vault is open.
      */
-    fun outgoing(r: DeviceRecord): DeviceRecord = if (believed == null && fileSaysOn && !r.breachOn) r.copy(breachOn = true) else r
+    fun outgoing(r: DeviceRecord): DeviceRecord = onDisk?.takeIf { r.lockMinutes to r.breachOn == believed }?.let { r.copy(lockMinutes = it.first, breachOn = it.second) }
+        ?: if (believed == null && fileSaysOn && !r.breachOn) r.copy(breachOn = true) else r
 
     /** eusafe writes the record: where one of the two is not what was believed, it is eusafe's own change (every read came through [guard]). */
     fun saved(r: DeviceRecord) {
         val b = believed ?: return
         differed = false
         if (r.lockMinutes == b.first && r.breachOn == b.second) return
-        believed = r.lockMinutes to r.breachOn; dirty = true
+        believed = r.lockMinutes to r.breachOn; dirty = true; onDisk = null
         runCatching(sealSoon)
     }
 
@@ -85,11 +96,18 @@ internal class DeviceSeal(private val dir: File) {
     private fun mac(s: VaultSession, n: Long, lock: Int, breach: Boolean): String =
         s.localMac(LABEL, text(s.deviceId, n, lock, breach).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
-    private fun write(s: VaultSession, v: Pair<Int, Boolean>, last: Long, was: Kept?) {
+    /** [v] sealed with the next count, the file first and then the vault. False: the vault did not take the count, and the file is as it was. */
+    private fun write(s: VaultSession, v: Pair<Int, Boolean>, last: Long, was: Kept?): Boolean {
+        if (s.readOnly) return false
+        val before = runCatching { file.takeIf { it.isFile }?.readText() }.getOrNull()
         val n = maxOf(last, was?.n ?: 0) + 1
-        dir.mkdirs()
-        com.eumeter.common.SafeFile.writeText(file, JSONObject().put("lockMinutes", v.first).put("breachOn", v.second).put("n", n).put("seal", mac(s, n, v.first, v.second)).toString(2) + "\n", ownerOnly = true)
-        runCatching { LocalSeals.raise(s, LABEL, n) }
+        val ok = runCatching {
+            dir.mkdirs()
+            com.eumeter.common.SafeFile.writeText(file, JSONObject().put("lockMinutes", v.first).put("breachOn", v.second).put("n", n).put("seal", mac(s, n, v.first, v.second)).toString(2) + "\n", ownerOnly = true)
+            LocalSeals.reached(s, LABEL, n)
+        }.getOrDefault(false)
+        if (!ok) runCatching { if (before != null) com.eumeter.common.SafeFile.writeText(file, before, ownerOnly = true) else file.delete() }
+        return ok
     }
 
     /**
@@ -103,31 +121,41 @@ internal class DeviceSeal(private val dir: File) {
         var say: String? = null
         runCatching { runBlocking { model.changeNow { s ->
             val last = LocalSeals.last(s.state, s.deviceId, LABEL)
-            val fits = kept != null && kept.n >= last && kept.seal == mac(s, kept.n, kept.lock, kept.breach)
+            // (one ahead of the vault's count, a stop between the two writings, is taken only where the vault then counts it)
+            val fits = kept != null && kept.n >= last && kept.seal == mac(s, kept.n, kept.lock, kept.breach) && LocalSeals.reached(s, LABEL, kept.n)
             synchronized(this@DeviceSeal) {
                 val b = believed
                 when {
                     // eusafe's own change of this run, or its seal file gone or changed under it: sealed (again) now
                     b != null -> {
-                        if (dirty || !fits || kept?.lock != b.first || kept.breach != b.second) { write(s, b, last, kept); if (!dirty) say = CHANGED }
+                        if (dirty || !fits || kept?.lock != b.first || kept.breach != b.second) when {
+                            write(s, b, last, kept) -> { if (!dirty && onDisk == null) say = CHANGED; onDisk = null }
+                            // (its seal file went or was changed under it and cannot be made again just now: what is believed stands)
+                            !fits -> if (!dirty) say = CHANGED
+                            b.first <= kept.lock && (!b.second || kept.breach) -> { if (onDisk == null || dirty) say = FOR_NOW; onDisk = kept.lock to kept.breach }
+                            else -> { believed = kept.lock to kept.breach; onDisk = null; say = NOT_KEPT }
+                        } else onDisk = null
                         dirty = false
                         if (differed) { differed = false; say = CHANGED }
                     }
-                    fits && kept != null -> {
-                        believed = kept.lock to kept.breach; runCatching { LocalSeals.raise(s, LABEL, kept.n) }
+                    fits -> {
+                        believed = kept.lock to kept.breach
                         if (raw.lockMinutes != kept.lock || raw.breachOn != kept.breach) say = CHANGED
                     }
-                    // nothing was ever sealed here and the check is off: a new eusafe, or one from before the seal with nothing to believe
-                    kept == null && !raw.breachOn -> { believed = raw.lockMinutes to false; write(s, raw.lockMinutes to false, last, null) }
-                    // no seal that fits: the lock time as the file says it (it is one of the page's own), the check off
+                    // THE VAULT NEVER COUNTED FOR THIS COMPUTER and the check is off: a new eusafe, or one from before the seal
+                    // with nothing to believe. (By the vault's count, not by the file being absent: a file can be deleted.)
+                    last == 0L && !raw.breachOn && write(s, raw.lockMinutes to false, last, kept) -> believed = raw.lockMinutes to false
+                    // no seal that fits: the check off, and a lock time no longer than a new device has
                     else -> {
-                        believed = raw.lockMinutes to false; write(s, raw.lockMinutes to false, last, kept)
+                        val v = minOf(raw.lockMinutes, UNKNOWN_LOCK) to false
+                        believed = v; write(s, v, last, kept)
                         say = if (raw.breachOn) NOT_OWN_ON else NOT_OWN
                     }
                 }
             }
         } } }.getOrNull() ?: return
-        val b = believed ?: return
+        val now = believed ?: return
+        val b = onDisk ?: now
         // what the file says is put back to what is believed (the model writes only what IT changed, and it reads the
         // record through [guard]: left alone, the file would say the outside's words until something else was saved)
         runCatching {
@@ -136,7 +164,7 @@ internal class DeviceSeal(private val dir: File) {
                 com.eumeter.common.SafeFile.writeText(recordFile, cur.copy(lockMinutes = b.first, breachOn = b.second).toJson(), ownerOnly = true)
         }
         later {
-            model.record?.let { r -> if (r.lockMinutes != b.first) model.setLockMinutes(b.first); if (r.breachOn != b.second) model.setBreachOn(b.second) }
+            model.record?.let { r -> if (r.lockMinutes != now.first) model.setLockMinutes(now.first); if (r.breachOn != now.second) model.setBreachOn(now.second) }
             say?.let(model::fail)
         }
     }
@@ -144,10 +172,16 @@ internal class DeviceSeal(private val dir: File) {
     companion object {
         /** The seal's name for these two ([com.eumeter.keys.core.VaultKeys.localMac], [LocalSeals]). */
         const val LABEL = "device.json"
+        /** The longest lock time taken from a record that nothing vouches for, in minutes: a new device's own. */
+        const val UNKNOWN_LOCK = 5
+        const val NOT_KEPT = "Not changed: your vault can only be read just now (it was written by a newer eusafe, or this computer's disk refuses to write), so eusafe could not note a longer time until it locks, " +
+            "or the known-breach check switched on, where no other program can undo it. Both are as they were. Update eusafe, or make room on the disk, and set it again."
+        const val FOR_NOW = "Changed for now, until eusafe is quit: your vault can only be read just now (it was written by a newer eusafe, or this computer's disk refuses to write), so eusafe cannot keep this change. " +
+            "The next start has it as it was before."
         const val CHANGED = "How long until eusafe locks, or whether the known-breach check is on, was changed in this computer's files from outside eusafe. " +
             "eusafe did not follow it: both are as you last set them here. Settings shows them."
         const val NOT_OWN = "How long until eusafe locks and whether the known-breach check is on did not carry eusafe's own seal as it stood last " +
-            "(changed from outside eusafe, or put back from an older copy). The known-breach check is off. Look at both in Settings."
+            "(changed or deleted from outside eusafe, or put back from an older copy). eusafe locks after five minutes at most, and the known-breach check is off. Look at both in Settings."
         const val NOT_OWN_ON = "The known-breach check was marked as switched on in this computer's files, without eusafe's own seal: by a program other than eusafe, " +
             "or by an eusafe from before this was sealed. It is off now, and nothing was asked of the public service on that file's word. If you had switched it on, switch it on again in Settings."
     }

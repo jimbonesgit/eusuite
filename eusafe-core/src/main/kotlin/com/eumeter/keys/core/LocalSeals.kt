@@ -31,6 +31,31 @@ object LocalSeals {
     fun last(state: VaultState, deviceId: String, label: String): Long =
         entry(state, deviceId)?.field(label)?.takeIf { it.length in 1..18 && it.all(Char::isDigit) }?.toLongOrNull() ?: 0L
 
+    /**
+     * Whether ANY device of this vault ever counted [label]: a file sealed before there was a count is believed once
+     * per vault, not once per device (2026-12-25, the seventh read's finding 7: a computer set up again from the 24
+     * words is a new device, and believed a kept old file once more).
+     */
+    fun ever(state: VaultState, label: String): Boolean =
+        state.entries.any { it.share == null && it.uid.startsWith("$KIND-") && it.versions.any { v -> v.kind == KIND && v.field(label).isNotEmpty() } }
+
+    /**
+     * The vault's count for [label] is [n] now: raised where it was lower. False: the vault could not be written, or it
+     * has counted past [n] already. Nothing thrown: "could not" is an answer its callers act on.
+     */
+    fun reached(s: VaultSession, label: String, n: Long): Boolean =
+        runCatching { raise(s, label, n); last(s.state, s.deviceId, label) == n }.getOrDefault(false)
+
+    /**
+     * What this device had counted, taken over into the vault as it is cut down for a trip ([VaultSession.travel] takes
+     * everything off the device but what was chosen, this entry of eusafe's own with it): without it the vault on the
+     * trip has never counted, and every older sealed file passes for a new one (2026-12-25). It says nothing of the
+     * person's: a count a file, of this device alone.
+     */
+    fun carry(from: VaultState, to: VaultSession) {
+        for (f in entry(from, to.deviceId)?.fields.orEmpty()) last(from, to.deviceId, f.name).takeIf { it > 0 }?.let { reached(to, f.name, it) }
+    }
+
     /** Keeps [n] for [label] where it is higher than what is kept; true when it was written. Never lowers a count. */
     fun raise(s: VaultSession, label: String, n: Long): Boolean {
         if (n <= last(s.state, s.deviceId, label)) return false

@@ -82,6 +82,14 @@ data class BridgeSettings(
     fun sealTextV1(): String = "v1|enabled=$enabled|offerSave=$offerSave|inline=$inline|suggest=$suggest|forms=$forms|passkeys=$passkeys|lockOnClose=$closeLocks|sshAgent=$sshAgent|terminal=$terminal|" +
         clients.joinToString(";") { it.name.replace("|", "").replace(";", "") + ":" + it.tokenHash + ":" + it.added }
 
+    /**
+     * Nothing here reaches further than [o] does: every switch on is on there, every browser is allowed there, and
+     * closing the window locks wherever it does there. (What the person may always do, also while a change cannot be
+     * counted: [Bridge.trusted].)
+     */
+    fun noMoreThan(o: BridgeSettings): Boolean = (!enabled || o.enabled) && (!offerSave || o.offerSave) && (!inline || o.inline) && (!suggest || o.suggest) &&
+        (!forms || o.forms) && (!passkeys || o.passkeys) && (!sshAgent || o.sshAgent) && (!terminal || o.terminal) && (lockOnClose || !o.lockOnClose) && o.clients.containsAll(clients)
+
     /** Something is switched on that other programs reach eusafe for: closing its window then puts it away, and does not end it. */
     val staysOn: Boolean get() = enabled || sshAgent || terminal
 
@@ -228,15 +236,25 @@ class Bridge(
     private var server: ServerSocketChannel? = null
     private val random = SecureRandom()
 
-    @Synchronized fun update(f: (BridgeSettings) -> BridgeSettings) {
+    /**
+     * A change of eusafe's own (the person, in Settings; a yes to a browser). False: not made, and said, because it
+     * would let more in than now while the vault cannot be written ([NOT_KEPT]); a disk that turns out to refuse the
+     * count is found a moment later, by the sealing, with the same end ([trusted]).
+     */
+    @Synchronized fun update(f: (BridgeSettings) -> BridgeSettings): Boolean {
         val next = f(settings)
+        if (cannotCount(next)) { model.fail(NOT_KEPT); return false }
         // (a change eusafe itself makes to settings that are its own is its own; one made on top of settings not yet
         // seen to be its own is not: [trusted])
         if (own) ownText = next.sealText()
         write(next, null, 0)
         settings = next
         sealSoon()
+        return true
     }
+
+    /** [next] lets more in than what stands, and it is known already that nothing can be counted: the open vault can only be read. */
+    private fun cannotCount(next: BridgeSettings): Boolean = own && model.openState() != null && model.readOnly && !next.noMoreThan(counted?.settings ?: BridgeSettings.OFF)
 
     private fun write(s: BridgeSettings, seal: String?, n: Long) {
         if (!configDir.exists()) { configDir.mkdirs(); runCatching { Files.setPosixFilePermissions(configDir.toPath(), PosixFilePermissions.fromString("rwx------")) } }
@@ -254,7 +272,12 @@ class Bridge(
     @Volatile private var own = false
     /** The settings as eusafe itself last wrote them, in their sealing line, where the seal could not be made yet (locked). */
     @Volatile private var ownText: String? = null
-    /** What else is ended when the settings are put back to nothing: the SSH agent, the terminal command's door (the running program sets it). */
+    /** The last settings whose count the vault has taken, as their file stood: what a file must be for an older one never to pass ([trusted]). */
+    private class Counted(val settings: BridgeSettings, val seal: String?, val n: Long)
+    @Volatile private var counted: Counted? = null
+    /** The settings of this run let less in than the file says, and the vault could not count that: tried again after the next unlock ([LockModel.locks] then). */
+    @Volatile private var heldAt = -1
+    /** What else is ended when settings are put back to less than they were: the SSH agent, the terminal command's door, where they are off now (the running program sets it). */
     @Volatile var onReset: () -> Unit = {}
 
     private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
@@ -263,13 +286,22 @@ class Bridge(
     /**
      * [set] written as eusafe's own, with the next count: the file first, then the vault's memory of the count (a
      * stop between the two leaves a file one ahead of the vault, which is believed; the other order would leave a
-     * good file behind the vault, which is not). A vault that cannot be written just now (read-only, travelling)
-     * keeps its old count: the seal still stands, the older file is then not told from the newer.
+     * good file behind the vault, which is not).
+     *
+     * FALSE: THE VAULT DID NOT TAKE THE COUNT (it can only be read, or the disk refuses), AND NOTHING WAS CHANGED: the
+     * file is as it was before. Until 2026-12-25 the file was written all the same and the vault kept its old count,
+     * so that every file sealed in that time passed for the newest: a browser removed then came back with the file
+     * from before it (the seventh read's finding 7). The file on disk never runs ahead of what the vault has counted.
      */
-    private fun sealed(s: com.eumeter.keys.core.VaultSession, set: BridgeSettings, last: Long) {
+    private fun sealed(s: com.eumeter.keys.core.VaultSession, set: BridgeSettings, last: Long): Boolean {
+        if (s.readOnly) return false
+        val before = runCatching { file.takeIf { it.isFile }?.readText() }.getOrNull(); val seal = fileSeal; val at = fileN
         val n = maxOf(last, fileN) + 1
-        write(set, macOf(s, set, n), n)
-        runCatching { com.eumeter.keys.core.LocalSeals.raise(s, LABEL, n) }
+        val mac = macOf(s, set, n)
+        val ok = runCatching { write(set, mac, n); com.eumeter.keys.core.LocalSeals.reached(s, LABEL, n) }.getOrDefault(false)
+        if (ok) { counted = Counted(set, mac, n); heldAt = -1 }
+        else { runCatching { if (before != null) com.eumeter.common.SafeFile.writeText(file, before, ownerOnly = true) else file.delete() }; fileSeal = seal; fileN = at }
+        return ok
     }
 
     /** As soon as it can be (the vault open), off the caller's thread: see [trusted]. */
@@ -287,6 +319,9 @@ class Bridge(
      *  - it fits, or the settings are the ones this run of eusafe wrote itself while locked ([ownText]), or nothing
      *    in them reaches eusafe at all (nothing switched on, no browser, the close switch never chosen): they are
      *    eusafe's own, sealed where they were not, and stand;
+     *  - it was sealed by the eusafe from before the count: believed once PER VAULT, where no computer of this vault
+     *    has ever counted (2026-12-25: it was once per device, and a computer set up again from the 24 words is a new
+     *    device: it believed a kept old file once more);
      *  - otherwise (no seal, as every file from before this date; or one that does not fit): NOTHING IN THE FILE IS
      *    BELIEVED. Filling, the SSH agent and the terminal command go off, no browser is allowed, the close switch
      *    is as if never chosen; the file is written so and sealed; eusafe's window says it, and the words stay. Each
@@ -294,39 +329,65 @@ class Bridge(
      * While the vault is locked nothing can be checked and nothing of the vault is given; what a door does then
      * (bring up the unlock box, ask to be allowed) it does as before. A change made while locked is sealed at the
      * next unlock; quitting eusafe before that leaves it unsealed, and it is then not believed.
+     * WHILE THE VAULT CANNOT BE WRITTEN no count can rise, and a new file could not be told from an older one later. So
+     * then: a file is believed only where its count is exactly the vault's last; a change that lets less in holds for
+     * this run and is said not to outlast it (the file stays as it was); one that lets MORE in is not made at all, and
+     * said. Refused rather than everything off, because the person switched nothing on that was not believed already,
+     * and a switch that goes off by itself at every start would teach them to switch it on without looking.
      * False: this request is refused. Never called on the window's own thread (it waits for the vault).
      */
     fun trusted(): Boolean {
-        if (own && fileSeal != null) return true
+        // ([fileSeal] null: a writing of eusafe's own waits to be sealed)
+        if (own && fileSeal != null && heldAt.let { it < 0 || it == model.locks }) return true
         val now = settings
         // (one piece of work on the open vault: the count it keeps, the seal as it must be, and the writing)
         val did = runCatching { runBlocking { model.changeNow { s ->
             val last = com.eumeter.keys.core.LocalSeals.last(s.state, s.deviceId, LABEL)
             // the file's own seal fits what it says, made on this device, and is not an older writing than the vault knows of
-            val fits = fileSeal != null && fileN >= last && fileSeal == macOf(s, now, fileN)
+            // (one AHEAD of the vault's count, a stop between the two writings, is taken only where the vault then counts it)
+            val fits = heldAt < 0 && fileSeal != null && fileN >= last && fileSeal == macOf(s, now, fileN) && com.eumeter.keys.core.LocalSeals.reached(s, LABEL, fileN)
             synchronized(this@Bridge) {
                 when {
                     settings !== now -> AGAIN             // (changed meanwhile: looked at again)
-                    fits -> { own = true; ownText = null; runCatching { com.eumeter.keys.core.LocalSeals.raise(s, LABEL, fileN) }; STANDS }
-                    // sealed by the eusafe from before the count, on a vault that has never counted for this computer:
+                    fits -> { own = true; ownText = null; counted = Counted(now, fileSeal, fileN); STANDS }
+                    // sealed by the eusafe from before the count, on a vault that has never counted for ANY computer:
                     // believed this once and sealed anew, counted from here on (after which such a file is an old one).
                     // The browsers in it were allowed before eusafe kept which program each is: each asks once more ([from]).
-                    last == 0L && fileN == 0L && fileSeal != null && now.clients.all { it.exe.isEmpty() } &&
-                        fileSeal == hex(s.localMac(LABEL, now.sealTextV1().toByteArray(Charsets.UTF_8))) -> { sealed(s, now, last); own = true; ownText = null; STANDS }
+                    !own && !com.eumeter.keys.core.LocalSeals.ever(s.state, LABEL) && fileN == 0L && fileSeal != null && now.clients.all { it.exe.isEmpty() } &&
+                        fileSeal == hex(s.localMac(LABEL, now.sealTextV1().toByteArray(Charsets.UTF_8))) && sealed(s, now, last) -> { own = true; ownText = null; STANDS }
                     // eusafe's own writing of this run, sealed now that it can be; or a new eusafe's, with no file before it
                     // (the last: nothing is kept but what a new eusafe starts with: there is nothing in it to believe or not)
-                    own || now.sealText() == ownText || now == BridgeSettings() -> { sealed(s, now, last); own = true; ownText = null; STANDS }
-                    else -> { sealed(s, BridgeSettings.OFF, last); settings = BridgeSettings.OFF; own = true; ownText = null; PUT_BACK }
+                    own || now.sealText() == ownText || now == BridgeSettings() -> { val first = heldAt < 0; own = true; ownText = null; if (sealed(s, now, last)) STANDS else hold(now, first) }
+                    // (where even that cannot be counted the file is left as it lies: it is not believed at the next start either)
+                    else -> { sealed(s, BridgeSettings.OFF, last); settings = BridgeSettings.OFF; own = true; ownText = null
+                        if (fileSeal == null) fileSeal = ""; if (counted == null) counted = Counted(BridgeSettings.OFF, null, 0); PUT_BACK }
                 }
             }
         } } }.getOrNull() ?: return true                  // locked: nothing to check with, and nothing of the vault to give
         if (did == AGAIN) return trusted()
         if (did == STANDS) return true
+        if (did == HELD) { model.fail(FOR_NOW); return true }
         runCatching { onReset() }
-        model.fail(NOT_OWN)
+        model.fail(if (did == REFUSED) NOT_KEPT else NOT_OWN)
         return false
     }
-    private val AGAIN = 0; private val STANDS = 1; private val PUT_BACK = 2
+    private val AGAIN = 0; private val STANDS = 1; private val PUT_BACK = 2; private val HELD = 3; private val REFUSED = 4
+
+    /**
+     * [now], eusafe's own change, could not be counted: the file goes back to the last one that was, and the change
+     * holds for this run where it lets no more in than that, else it is undone. [first]: not said yet.
+     */
+    private fun hold(now: BridgeSettings, first: Boolean): Int {
+        val c = counted
+        if (c == null && now == BridgeSettings()) { fileSeal = ""; return STANDS }          // (a new eusafe's: nothing in it)
+        val was = c?.settings ?: BridgeSettings.OFF
+        if (c != null) runCatching { if (c.seal != null) write(c.settings, c.seal, c.n) else file.delete() }
+        fileSeal = c?.seal ?: ""; fileN = c?.n ?: 0
+        if (now.sealText() == was.sealText()) { heldAt = -1; return STANDS }
+        if (now.noMoreThan(was)) { heldAt = model.locks; return if (first) HELD else STANDS }
+        settings = was; heldAt = -1
+        return REFUSED
+    }
 
     /** Listen (always: "show" must reach a hidden eusafe); every other request needs [BridgeSettings.enabled]. */
     @Synchronized fun start() {
@@ -366,7 +427,7 @@ class Bridge(
             val request = try { readLine(c) } finally { late.cancel(false) } ?: return@use
             val answer = if (request === TOO_LONG) err("too-long") else
                 // (WHICH PROCESS made this connection, asked of the kernel while it still waits: [Who])
-                try { handle(JSONObject(request), Who.of(c)) { peers() } } catch (e: Throwable) { err("bad request") }
+                try { Who.of(c).let { w -> handle(JSONObject(request), w) { w?.line } } } catch (e: Throwable) { err("bad request") }
             val bytes = (answer.toString() + "\n").toByteArray(Charsets.UTF_8)
             val buf = ByteBuffer.wrap(bytes)
             // …and the answer must be taken as promptly: one that is never read does not hold a thread for ever
@@ -462,8 +523,13 @@ class Bridge(
         if (verb == null) return err("unknown")
         // what this computer keeps about other programs must be eusafe's own writing before any of it counts ([trusted])
         if (!trusted()) return err("off")
+        // (looking may have undone a change that could not be kept: a browser of that change is not allowed after all)
+        if (!settings.enabled || !known(req)) return err("off")
         val url = (req.opt("url") as? String).orEmpty()
-        return handlers.getValue(op)(Call(req, url, Import.hostOf(url), peer, who))
+        val answer = handlers.getValue(op)(Call(req, url, Import.hostOf(url), peer, who))
+        // THE ANSWER GOES TO WHOM IT WAS MADE FOR (2026-12-25): a request can stand two minutes while the person is asked.
+        // Whoever asked must be that same process, still running the browser's file, at the moment the answer leaves.
+        return if (who?.still() == true) answer else err("not-allowed")
     }
 
     /** The browser the token of [req] was given to; null: none. */
@@ -476,11 +542,21 @@ class Bridge(
     /** The token of [req] comes from the program file it was given to. Said in eusafe's window, once per file, where it does not. */
     private fun from(req: JSONObject, who: Who?): Boolean {
         val c = client(req) ?: return false
-        if (who != null && who.exe != null && who.exe == c.exe) return true
+        // (by the file it runs, looked up here, and not by the name that is read of it: [Who.runs])
+        if (who != null && who.runs(c.exe)) return true
         // (allowed by an eusafe that did not yet keep which program a browser is: nothing is given on the token alone,
         // and the browser's next "connect" is the one question that binds it, keeping its place in the list: [pair])
         if (c.exe.isEmpty()) {
             if (strangers.add("unbound " + c.name)) model.fail("${c.name} was allowed before eusafe kept which program it is. Connect it once more from the browser: eusafe asks you in a question that names the program.")
+            return false
+        }
+        // the browser itself, its file replaced under it by an update: nothing to be afraid of, and nothing it can be told by
+        if (who?.replaced == c.exe) {
+            if (strangers.add("replaced " + c.exe)) model.fail("${c.name} was updated, or its file replaced, while it is running, so eusafe cannot tell any more that it is ${c.name}. It is given nothing until you close it and start it again.")
+            return false
+        }
+        if (who?.apart == true) {
+            if (strangers.add("apart " + who.exe)) model.fail("${c.name}'s permission to fill was used by another program: ${who.line}. ${Who.APART}")
             return false
         }
         val line = who?.line ?: "a program eusafe could not find out"
@@ -512,7 +588,7 @@ class Bridge(
         if (settings.enabled && known(req)) trusted()
         val s = settings
         // (allowed: its token, from the program file the token was given to; a token from another file is told nothing more than a stranger)
-        val allowed = s.enabled && known(req) && client(req)?.exe == who?.exe
+        val allowed = s.enabled && known(req) && client(req)?.let { who?.runs(it.exe) } == true
         return ok().put("enabled", s.enabled).put("locked", model.openState() == null)
             .put("paired", allowed).put("offerSave", s.offerSave).put("inline", s.inline).put("suggest", s.suggest).put("forms", s.forms)
             // (whether the known-breach check is on is said only to a browser the person allowed: to anyone else the word is not there at all)
@@ -589,6 +665,15 @@ class Bridge(
         if (who == null) return err("declined")       // (the kernel does not say who asks: nobody is allowed unseen)
         // What is shown to the person is letters and figures only: a name cannot bring line breaks or signs of its own.
         val name = req.optString("name", "A browser").filter { it.isLetterOrDigit() || it in " .-_" }.trim().take(60).ifEmpty { "A browser" }
+        // A YES IS FOR A FILE, so only a program whose file can be told is asked about (2026-12-25): one in a sandbox or
+        // container of its own carries whatever name it was given there, and one whose file was replaced is no file here.
+        if (!who.named) {
+            if (strangers.add("pair " + who.line.substringBefore(" (process"))) model.fail(
+                if (who.apart) "$name asked to be connected, and was not: ${who.line}. ${Who.APART} A browser installed as a Flatpak or a Snap cannot be connected to this eusafe."
+                else if (who.replaced != null) "$name asked to be connected, and was not: its file was replaced or deleted since it was started. Close it, start it again, and connect it then."
+                else "$name asked to be connected, and was not: the computer does not say which program it is (${who.line}).")
+            return err(if (who.apart) "sandboxed" else if (who.replaced != null) "replaced" else "declined")
+        }
         if (model.openState() == null) {
             // (no vault here yet, or one being set up: there is nothing a yes could be sealed with)
             if (model.screen !is LockModel.Screen.Locked) return err(if (model.record == null) "no-vault" else "locked")
@@ -605,6 +690,8 @@ class Bridge(
         }
         // (what is kept is looked at first, so that a yes is not given on top of settings that are then not believed: [trusted])
         trusted()
+        // (what a yes allows could not be counted while the vault can only be read: not asked at all, [trusted])
+        if (model.readOnly) { model.fail(NOT_KEPT); return err("read-only") }
         val off = !settings.enabled
         // (a token from the program it was given to: allowed already. From any other, or from a browser allowed before
         // eusafe kept which program it is, it is a program asking to be allowed, and the question names it.)
@@ -638,14 +725,16 @@ class Bridge(
         // (locked while the question stood: a yes that cannot be sealed is not kept)
         if (model.openState() == null) return err("locked")
         // a browser allowed before the filling was switched off keeps its token: one browser, one line in the list
-        if (known(req) && client(req)?.exe == who.exe) { update { it.copy(enabled = true) }; return ok() }
+        // ([kept]: the change is sealed and counted before the browser is told yes)
+        fun kept(answer: JSONObject) = if (trusted() && settings.enabled) answer else err("read-only")
+        if (known(req) && client(req)?.exe == who.exe) { update { it.copy(enabled = true) }; return kept(ok()) }
         // (a browser allowed before eusafe kept which program it is: bound now, to the one the question named)
         client(req)?.takeIf { it.exe.isEmpty() }?.let { old ->
-            update { it.copy(enabled = true, clients = it.clients.map { c -> if (c === old || c == old) c.copy(exe = who.exe) else c }) }; return ok()
+            update { it.copy(enabled = true, clients = it.clients.map { c -> if (c === old || c == old) c.copy(exe = who.exe.orEmpty()) else c }) }; return kept(ok())
         }
         val token = ByteArray(32).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
-        update { it.copy(enabled = true, clients = it.clients + BridgeSettings.Client(name, hash(token), System.currentTimeMillis(), who.exe)) }
-        return ok().put("token", token)
+        update { it.copy(enabled = true, clients = it.clients + BridgeSettings.Client(name, hash(token), System.currentTimeMillis(), who.exe.orEmpty())) }
+        return kept(ok().put("token", token))
     }
 
     private val pairing = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -686,7 +775,7 @@ class Bridge(
             // (the tick is a save the person asked for: not kept, it is said; it used to be lost without a word)
             if (a != null && a.mayRemember && a.remember && !Matching.matches(e, url, null)) {
                 betweenLookAndWrite?.invoke()
-                val kept = runCatching { runBlocking { model.saveNow(e.uid, EntryDraft.of(e).copy(urls = e.urls + site)) } }
+                val kept = runCatching { runBlocking { model.saveNow(e.uid, EntryDraft.of(e).copy(urls = e.urls + site), openedIn = h.place) } }
                 if (kept.getOrNull() == null) model.fail("The login was filled, but \"Offer it on $site from now on\" was not kept: " +
                     (kept.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName } ?: "eusafe locked first") + ".")
             }
@@ -1510,6 +1599,12 @@ class Bridge(
             "did not carry eusafe's own seal as it stood last: it was changed from outside eusafe, or put back from an older copy or another computer, or kept by an eusafe " +
             "from before the seal counted its writings. None of it is believed, so every switch under it is off and no browser is allowed. Switch on again what you use, in Settings. " +
             "eubrowser asks to be allowed again by itself."
+        /** A change that lets more in, while its count cannot be kept: not made ([trusted]). */
+        const val NOT_KEPT = "Not switched on: your vault can only be read just now (it was written by a newer eusafe, or this computer's disk refuses to write), so eusafe could not note this change where " +
+            "no other program can undo it. It is as it was before. Update eusafe, or make room on the disk, and switch it on again."
+        /** A change that lets less in, while its count cannot be kept: it holds, but not past this run. */
+        const val FOR_NOW = "Switched off for now, until eusafe is quit: your vault can only be read just now (it was written by a newer eusafe, or this computer's disk refuses to write), so eusafe cannot keep this change. " +
+            "The next start has it as it was before. Update eusafe, or make room on the disk, and switch it off again to keep it."
         /** A user name or a title as a browser's request gives it, as it is kept: [com.eumeter.keys.core.Shown.kept], at most [MAX_WORD] long. */
         internal fun keptWord(raw: String): String = com.eumeter.keys.core.Shown.kept(raw, MAX_WORD)
         const val MAX_WORD = 256

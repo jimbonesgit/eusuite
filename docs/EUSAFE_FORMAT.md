@@ -285,13 +285,15 @@ text    = "v2|device=<deviceId>|n=<n>|enabled=…|offerSave=…|inline=…|sugge
 vault: one entry per device, uid `seals-<deviceId>`, `kind` `seals`, an
 ordinary sealed line (§3, §5) with one field per label whose value is the
 count in decimal figures. A file is believed when its seal fits its own text
-and its `n` is not lower than the vault's count; otherwise everything in it
-that is sealed reads as off (the lock time: as written, since it is one of
-the six). The entry is eusafe's own like a site's settings: never listed,
+and its `n` is the vault's count, or higher and the vault then takes it as its
+count (a stop between the two writings leaves the file one ahead); otherwise
+everything in it that is sealed reads as off (the lock time: the shorter of
+what is written and 5). While the vault cannot be written neither file is. The entry is eusafe's own like a site's settings: never listed,
 exported, shared, or taken from an imported file, and Recover.java prints it
 like any kind it does not know. A `bridge.json` sealed before the count
 (`text` beginning `v1|enabled=`, no device, no `n`, no `exe`) is believed
-once, where the vault's count for it is 0.
+once, where no device of the vault has ever counted one. A device that
+travels keeps its own `seals` entry.
 
 The words are never stored. What may be stored is the 32 bytes wrapped for
 this device by a typed secret, in `quick` (desktop: a passphrase) or `pin`

@@ -922,6 +922,14 @@ internal fun askArmed(model: LockModel, ask: Any): Boolean {
 val LockModel.asking: Boolean get() = pairAsk != null || passkeyAsk != null || sshAsk != null || secretAsk != null || fillAsk != null
 
 /**
+ * A pointer event the person made: a button, a finger or a wheel in it, or a place other than the last one ([at]; the
+ * first place seen says nothing by itself). What Compose sends by itself when a page moves under a pointer that
+ * rests has the same place, nothing pressed and nothing turned.
+ */
+internal fun byHand(e: androidx.compose.ui.input.pointer.PointerEvent, at: androidx.compose.ui.geometry.Offset?): Boolean =
+    e.changes.any { it.pressed || it.previousPressed || it.scrollDelta != androidx.compose.ui.geometry.Offset.Zero || (at != null && it.position != at) }
+
+/**
  * eusafe's root on both platforms: the screen for the model's state, a line
  * for notices, and the idle lock (any touch, click or key counts as activity).
  */
@@ -936,7 +944,13 @@ fun EulockApp(model: LockModel) {
         Box(
             Modifier.fillMaxSize()
                 .pointerInput(Unit) {
-                    awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); model.touched() } }
+                    // THE PERSON'S HAND, NOT THE PAGE MOVING UNDER A RESTING POINTER (2026-12-25): when a page's layout
+                    // changes, Compose tells the pointer's place again as an event of its own, and that counted as use. A
+                    // notice another program caused, with the pointer left over the window, then started the idle time over.
+                    awaitPointerEventScope {
+                        var at: androidx.compose.ui.geometry.Offset? = null
+                        while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); if (byHand(e, at)) model.touched(); at = e.changes.firstOrNull()?.position ?: at }
+                    }
                 }
                 .onPreviewKeyEvent { model.touched(); false },
         ) {

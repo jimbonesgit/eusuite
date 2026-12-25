@@ -54,7 +54,7 @@ class EubrowserPasskeyEndToEndTest {
         var raised = 0
         val bridge = Bridge(model, tmp.newFolder("bridge"), File(runtime, "eusafe/agent.sock").toPath(), raise = { raised++ })
         val hash = MessageDigest.getInstance("SHA-256").digest("test-token".toByteArray()).joinToString("") { "%02x".format(it) }
-        bridge.update { it.copy(enabled = true, clients = listOf(BridgeSettings.Client("eubrowser", hash, 0))) }
+        allowTheEngine(bridge, hash)
         bridge.start()
         // the person at eusafe's window: yes to the passkey; where a proof is asked, the passphrase, as the window takes it
         val asked = java.util.concurrent.CopyOnWriteArrayList<LockModel.PasskeyAsk>()

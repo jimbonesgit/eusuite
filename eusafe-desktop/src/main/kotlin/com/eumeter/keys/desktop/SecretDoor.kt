@@ -64,6 +64,8 @@ class SecretDoor(
     private val serving = java.util.concurrent.atomic.AtomicInteger()
     private val watch = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "eusafe-cli-watch").apply { isDaemon = true } }
     private val asking = Any()
+    /** The askers from elsewhere already said ([Who.APART]): once each. */
+    private val apartSaid = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile internal var unlockMs = UNLOCK_MS
     @Volatile internal var askMs = ASK_MS
     @Volatile internal var idleMs = IDLE_MS
@@ -103,7 +105,9 @@ class SecretDoor(
             // yes counts only if it is still that process running that file, [Who.still]. It was read off `ss`, which names
             // every program connected at that moment, and looked at once.)
             val who = Who.of(c)
-            val value = if (req == null) null else try { give(req.optString("get"), req.optString("field"), askerOf(who)) { who?.still() == true } } catch (e: Throwable) { null }
+            // (one that lives in a sandbox or container of its own can carry any name there: refused and said, [Who.apart])
+            if (who?.apart == true && apartSaid.add(who.exe.orEmpty())) model.fail("A command asked eusafe for a secret: ${who.line}. ${Who.APART}")
+            val value = if (req == null || who?.apart == true) null else try { give(req.optString("get"), req.optString("field"), askerOf(who)) { who?.still() == true } } catch (e: Throwable) { null }
             val answer = (if (value != null) JSONObject().put("ok", true).put("value", value) else JSONObject().put("ok", false)).toString() + "\n"
             val out = ByteBuffer.wrap(answer.toByteArray(Charsets.UTF_8))
             val slow = watch.schedule({ runCatching { c.close() } }, idleMs, java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -279,18 +283,19 @@ internal object Askers {
         return chain(pid)
     }
 
-    internal fun chain(pid: Long, exeOf: (Long) -> String? = ::exe, parentOf: (Long) -> Long? = ::parent): String? {
+    // ([lineOf]: how one of them is shown. A program that started the asker can live elsewhere and be called anything there: said as that, [Who.line].)
+    internal fun chain(pid: Long, exeOf: ((Long) -> String?)? = null, parentOf: (Long) -> Long? = ::parent,
+                       lineOf: (Long) -> String = { p -> if (exeOf != null) Peers.line(exeOf(p), p.toString()) else Who.look(p).line }): String? {
         val out = ArrayList<String>()
         var p = pid
         while (p > 1 && out.size < 5) {
-            out += Peers.line(exeOf(p), p.toString())      // (each file's name cleaned for showing)
+            out += lineOf(p)      // (each file's name cleaned for showing)
             p = parentOf(p) ?: break
         }
         // each program on a line of its own, nearest first
         return out.takeIf { it.isNotEmpty() }?.joinToString("\nstarted by ")
     }
 
-    private fun exe(pid: Long): String? = runCatching { Files.readSymbolicLink(Path.of("/proc/$pid/exe")).toString() }.getOrNull()
     /** (the name in the second place may hold spaces and brackets: counted from the LAST closing one) */
     private fun parent(pid: Long): Long? = runCatching {
         Files.readString(Path.of("/proc/$pid/stat")).substringAfterLast(')').trim().split(' ').getOrNull(1)?.toLongOrNull()
@@ -305,7 +310,7 @@ fun TerminalSection(model: LockModel, bridge: Bridge, door: SecretDoor) {
         detail = "For a script that would otherwise keep a password in a file. This window asks every single time, naming the entry and what ran the command. There is no way to make it stop asking.") { on ->
         // (a door that cannot ask who connects is not switched on, and the switch stays off: [Peer])
         if (on) Peer.cannot()?.let { model.fail(it); return@SwitchRow }
-        bridge.update { it.copy(terminal = on) }
+        if (!bridge.update { it.copy(terminal = on) }) return@SwitchRow      // (not made, and said: Bridge.NOT_KEPT)
         if (on) runCatching { door.start() }.onFailure { model.fail("The terminal command couldn't be switched on: ${it.message ?: it.javaClass.simpleName}.") } else door.stop()
     }
     if (!bridge.settings.terminal) return

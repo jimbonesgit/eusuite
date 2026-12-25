@@ -97,7 +97,8 @@ export const Agent = {
    * pairing token with the first request, and a password with the first `save`. So before anything is sent, the
    * program that listens is asked of the kernel (SO_PEERCRED on a connection of our own, then /proc/<pid>/exe), and
    * where eusafe is installed as the package (`/opt/eusafe/bin/eusafe`, a place only an administrator writes) the
-   * listener must be that file: anything else is { ok:false, error:"stranger" } and NOTHING is sent, the token least
+   * listener must RUN that file, by device and inode, in the same mounts as this browser (`listener`: a name alone can
+   * be arranged; 2026-12-25, docs/EUSAFE.md §14.50): anything else is { ok:false, error:"stranger" } and NOTHING is sent, the token least
    * of all. Where eusafe is not installed there (a build of one's own under the home folder) no file vouches for
    * it, and it is asked as before. Not closed: a listener that changes between this look and the sending (the look
    * is made on a connection of its own: the engine's socket gives its number to no script).
@@ -108,8 +109,8 @@ export const Agent = {
     if (must) {
       const who = listener(path);
       if (who === null) return Promise.resolve({ ok: false, error: "unreachable" });
-      if (!must.includes(who.exe)) {
-        if (!this.strangerSaid) { this.strangerSaid = true; console.error("eusafe: the program answering at eusafe's place is not eusafe (" + who.exe + "). Nothing was sent to it."); }
+      if (!must.includes(who.exe) || !who.named) {
+        if (!this.strangerSaid) { this.strangerSaid = true; console.error("eusafe: the program answering at eusafe's place is not eusafe (" + who.exe + (who.here ? "" : ", in a sandbox of its own") + "). Nothing was sent to it."); }
         return Promise.resolve({ ok: false, error: "stranger" });
       }
     }
@@ -178,15 +179,40 @@ function c() {
     socket: lib.declare("socket", abi, int, int, int, int),
     connect: lib.declare("connect", abi, int, int, ctypes.voidptr_t, ctypes.uint32_t),
     getsockopt: lib.declare("getsockopt", abi, int, int, int, int, ctypes.voidptr_t, ctypes.uint32_t.ptr),
-    readlink: lib.declare("readlink", abi, int, ctypes.char.ptr, ctypes.char.ptr, ctypes.size_t),
+    readlink: lib.declare("readlink", abi, ctypes.ssize_t, ctypes.char.ptr, ctypes.char.ptr, ctypes.size_t),
+    // (statx and not stat: its answer is laid out the same on every kind of processor)
+    statx: lib.declare("statx", abi, int, int, ctypes.char.ptr, int, ctypes.unsigned_int, ctypes.voidptr_t),
     close: lib.declare("close", abi, int, int),
   };
   return libc;
 }
 
+/** What the link [path] says; null: nothing, or it may not be read. */
+function linkOf(path) {
+  const l = c(), buf = l.ctypes.char.array(4096)();
+  return Number(l.readlink(path, buf, 4095)) > 0 ? buf.readString() : null;
+}
+
 /**
- * The program listening at [path], as the kernel names it: { pid, uid, exe }; null where nothing listens or it
- * cannot be told (which is never read as "eusafe"). A connection of its own, closed at once with nothing sent.
+ * Which file stands at [path]: "device:inode", links followed; null: none, or not to be looked at. For
+ * /proc/<pid>/exe the kernel goes straight to the file the process was started from, and does not walk the link's
+ * text; any other path is walked in THIS browser's own mounts.
+ */
+function fileOf(path) {
+  const l = c(), buf = l.ctypes.uint8_t.array(256)();
+  if (l.statx(-100 /* AT_FDCWD */, path, 0, 0x100 /* STATX_INO */, buf.address()) !== 0) return null;
+  const v = new DataView(new Uint8Array(buf).buffer);
+  return v.getUint32(136, true) + "," + v.getUint32(140, true) + ":" + v.getBigUint64(32, true);
+}
+
+/**
+ * The program listening at [path], as the kernel names it: { pid, uid, exe, here, same, named }; null where nothing listens
+ * or it cannot be told (which is never read as "eusafe"). A connection of its own, closed at once with nothing sent.
+ *
+ * [exe] IS A NAME AND NO MORE: a program of the account can make mounts of its own, bind itself over eusafe's file in
+ * there, and be read as "/opt/eusafe/bin/eusafe". So (2026-12-25, eusafe's seventh read; the same three questions as
+ * the family's FamilyProgram.kt asks) [here]: it lives in the same mount and user namespace as this browser, by the
+ * kernel's numbers; [same]: the file at [exe]'s place, as this browser finds it, is the one it runs; [named]: both.
  */
 export function listener(path) {
   try {
@@ -203,10 +229,13 @@ export function listener(path) {
       if (l.connect(fd, addr.address(), 110) !== 0) return null;
       const cred = new l.ucred(), len = new ctypes.uint32_t(l.ucred.size);
       if (l.getsockopt(fd, 1 /* SOL_SOCKET */, 17 /* SO_PEERCRED */, cred.address(), len.address()) !== 0 || cred.pid <= 0) return null;
-      const buf = ctypes.char.array(4096)();
-      const n = l.readlink("/proc/" + cred.pid + "/exe", buf, 4095);
-      if (n <= 0) return null;
-      return { pid: cred.pid, uid: cred.uid, exe: buf.readString() };
+      const of = "/proc/" + cred.pid, exe = linkOf(of + "/exe");
+      if (!exe) return null;
+      const file = fileOf(of + "/exe");
+      // (where it lives is read last: a program that left these namespaces cannot come back into them)
+      const here = ["mnt", "user"].every(ns => { const mine = linkOf("/proc/self/ns/" + ns); return !!mine && mine === linkOf(of + "/ns/" + ns); });
+      const same = !!file && file === fileOf(exe);
+      return { pid: cred.pid, uid: cred.uid, exe, here, same, named: here && same };
     } finally { l.close(fd); }
   } catch (e) { return null; }
 }
@@ -533,6 +562,9 @@ async function connect() {
         r.error === "locked" ? "eusafe is locked. Unlock it in its window, then try again." :
         r.error === "no-vault" ? "eusafe has no vault on this computer yet. Set it up in its window, then try again." :
         r.error === "stranger" ? "Another program, not eusafe, is answering at eusafe\u2019s place on this computer. Nothing was sent to it. Close it, start eusafe from your apps, then try again." :
+        r.error === "sandboxed" ? "This eubrowser runs in a sandbox of its own (a Flatpak or a Snap). eusafe cannot tell there which program is asking, so it is not connected." :
+        r.error === "replaced" ? "eubrowser was updated while it was running. Close it, start it again, then try again." :
+        r.error === "read-only" ? "eusafe\u2019s vault can only be read just now, so it cannot note a new browser. eusafe\u2019s window says why. Nothing was changed." :
         r.error === "off" ? "This eusafe is an older one: switch on \u201cLet eubrowser fill and save logins\u201d in its Settings, then try again." : "eusafe didn't answer." };
     }
     Services.prefs.setBoolPref(PREF_ON, true);
