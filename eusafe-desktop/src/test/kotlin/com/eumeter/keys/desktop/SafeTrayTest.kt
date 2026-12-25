@@ -705,8 +705,14 @@ class SafeTrayTest {
         // used to write the switch into bridge.json by hand, which eusafe no longer believes (Bridge.trusted). Kept
         // beside it under another name; the play puts it in place when it comes to the terminal command.
         val kept = File(home, ".config/eusafe/bridge.json")
-        Bridge(m, File(home, ".config/eusafe"), File(home, "run/agent.sock").toPath(), raise = {}).update { it.copy(terminal = true) }
-        waitFor("sealed") { runCatching { org.json.JSONObject(kept.readText()).optString("seal").isNotEmpty() }.getOrDefault(false) }
+        // (as the running program does it: what is kept is looked at when the vault opens, Main.kt, and the switch is
+        // the person's after that. A switch turned on settings not yet seen to be eusafe's own is put back, and until
+        // 2026-12-25 that is what this wrote: a sealed file with the command OFF, which the play then found)
+        val b = Bridge(m, File(home, ".config/eusafe"), File(home, "run/agent.sock").toPath(), raise = {})
+        assertTrue(b.trusted())
+        b.update { it.copy(terminal = true) }
+        waitFor("sealed, the command on") { runCatching { org.json.JSONObject(kept.readText()).let { it.optString("seal").isNotEmpty() && it.optBoolean("terminal") } }.getOrDefault(false) }
+        assertTrue("the switch stands under the seal", b.settings.terminal)
         assertTrue(kept.renameTo(File(home, ".config/eusafe/bridge-terminal.json")))
         locked(m); m.closeNow()
         assertTrue(File(home, ".config/eusafe/device.json").isFile)

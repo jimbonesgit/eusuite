@@ -5330,6 +5330,27 @@ does not. (c) eusafe is not marked "not dumpable" (finding 3): doing it would al
 account from reading eusafe's memory where the system allows that, and would make eushell's extension and the
 family's windows stop recognising eusafe by its file, until they learn another way to know it.
 
+*Seen running and proved, 2026-12-25.* In a clean copy of the commit: `:eusafe-desktop:test` 279 tests (5 skipped
+as before), `:eusafe-core:test` 460, `:eu-desk:test` and `:eusafe:testDebugUnitTest` 249 together, and
+`:eusafe:compileDebugKotlin`. One of them failed once in the first run, under a machine short of memory:
+`TravelRoomsWiringTest.travelTakesWhatIsSharedThroughARoomOffAndTheReturnBringsItBack`, which is eusafe asking
+eusync and none of this section's code (eusync's pass had ended before eusafe's first look, so eusafe said
+"eusync hasn't said yet"); run alone three more times and in a second whole run it passed each time. It is
+written here because a test that fails once in five is a fault of its own, not looked into here. The packaged
+eusafe and eumessages built from that copy went through the `closes` play (`EUT_PLAY=closes
+eushell/tests/run.sh`, 73 checks, none failed): the core limit of the packaged program is one byte; a switch
+written into `bridge.json` by hand is not believed after the unlock, and the file is sealed; with the file
+eusafe itself sealed, the terminal command's question comes to the front and its close gives nothing. **The play
+found a fault in its own made-up vault, not in eusafe**: `SafeTrayTest.aMadeUpVaultForThePlay` turned the
+terminal command on in a `Bridge` that had never looked at what was kept, so the switch was put back, and the
+"sealed" file it left said the command was OFF; the test waited only for a seal. It now looks first, as the
+running program does when the vault opens (Main.kt), and waits for the seal with the command on. What that
+shows about eusafe itself: a switch turned in the instant between an unlock and that first look would be put
+back with the words about settings not its own; it errs to the closed side and takes a person faster than the
+window can be reached, so it is left. `checkPackedJava` for all fourteen desktop apps: thirteen in the tree as it
+stands and eubooks from the clean copy, because eubooks does not compile in the tree while another's unfinished
+work is in it; all pass, and `checkPackedFlags` for eusafe with them.
+
 ### 14.36 A hand-over asks eusync at every step, and its page says when eusync does not carry, 2026-12-23
 
 **What happened.** Jim, on his phone (the new device) and his computer (the one with the vault), release
