@@ -57,6 +57,44 @@ class StayTrayTest {
 
     private fun mark() = BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB).also { g -> for (y in 20 until 44) for (x in 20 until 44) g.setRGB(x, y, 0xFFFFA040.toInt()) }
 
+    /**
+     * WHO PRESSED (2026-12-25, docs/EUSAFE.md §14.49). The menu is on the bus, where any program of the session may
+     * "press" a line. A program that says what a press from outside does (eusafe: lock first) is told which it was:
+     * a press sent by the program that holds the tray's own name is the person's, any other is from outside. A
+     * program that says nothing of it (every other family app) is as before: every press is a press.
+     */
+    @Test fun aPressFromTheTrayIsThePersonsAndAPressFromAnotherProgramIsFromOutside() {
+        val addr = bus()
+        val wc = connect(addr); val w = FakeWatcher()
+        wc.exportObject(FamilyTray.WATCHER_PATH, w); wc.requestBusName(FamilyTray.WATCHER)
+        val opens = AtomicInteger(); val quits = AtomicInteger(); val opensOut = AtomicInteger(); val quitsOut = AtomicInteger()
+        val t = StayTray("eutest", ::mark, onOpen = { opens.incrementAndGet() }, onQuit = { quits.incrementAndGet() }, hidden = { true }, locked = { false },
+            address = addr, goneMs = 300, lookMs = 100, onOpenOutside = { opensOut.incrementAndGet() }, onQuitOutside = { quitsOut.incrementAndGet() })
+        opened += t
+        val own = AtomicInteger()
+        t.lines(listOf(FamilyTray.Item.Action("Its own line") { own.incrementAndGet() }))
+        t.set(true)
+        waitFor("in the tray") { t.up && w.got.size == 1 }
+        // the desktop's tray: the connection that holds the watcher's name
+        val tray = wc.getRemoteObject(w.got[0], FamilyTray.MENU_PATH, DbusMenu::class.java)
+        waitFor("the menu") { runCatching { tray.GetLayout(0, -1, emptyList()).b.children.size }.getOrNull() == 4 }
+        tray.Event(3, "clicked", Variant(0), UInt32(0)); waitFor("the person's Open") { opens.get() == 1 }
+        tray.Event(4, "clicked", Variant(0), UInt32(0)); waitFor("the person's Quit") { quits.get() == 1 }
+        assertEquals(0, opensOut.get() + quitsOut.get())
+        // any other program of the session
+        val other = connect(addr).getRemoteObject(w.got[0], FamilyTray.MENU_PATH, DbusMenu::class.java)
+        other.Event(3, "clicked", Variant(0), UInt32(0)); waitFor("Open from outside") { opensOut.get() == 1 }
+        other.EventGroup(listOf(MenuEvent(4, "clicked", Variant(0), UInt32(0)))); waitFor("Quit from outside, in a group too") { quitsOut.get() == 1 }
+        Thread.sleep(200)
+        assertEquals("never as the person's", 1, opens.get()); assertEquals(1, quits.get())
+        // a line that says nothing of it runs whoever pressed
+        other.Event(1, "clicked", Variant(0), UInt32(0)); waitFor("its own line") { own.get() == 1 }
+        // a panel that draws the icons while another program holds the name: by its file, in the system's folders only
+        assertTrue(FamilyTray.isHost("/usr/bin/gnome-shell")); assertTrue(FamilyTray.isHost("/usr/bin/plasmashell"))
+        assertFalse(FamilyTray.isHost("/home/someone/bin/gnome-shell")); assertFalse(FamilyTray.isHost("/usr/local/bin/gnome-shell"))
+        assertFalse(FamilyTray.isHost("/usr/bin/python3")); assertFalse(FamilyTray.isHost(null))
+    }
+
     @Test fun theWaitCountsOnlyUnlockedTimeOutOfSight() {
         val g = TrayGone(firstMs = 3_000, goneMs = 2_000, stepMs = 1_000)
         // a start at login: the longer wait, once

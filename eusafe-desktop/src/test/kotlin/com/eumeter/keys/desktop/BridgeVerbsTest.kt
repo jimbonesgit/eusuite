@@ -301,7 +301,7 @@ class BridgeVerbsTest {
         newBridge().let { b ->
             val a = secret(b, rogue)
             assertFalse("nothing of the vault goes to it: $a", a.toString().contains("bank-pw")); assertEquals("off", a.optString("error"))
-            assertEquals("everything in the file is put back: no browser, nothing on", BridgeSettings().copy(), b.settings.copy())
+            assertEquals("everything in the file is put back: no browser, and EVERY switch off (2026-12-25)", BridgeSettings.OFF, b.settings)
             assertFalse(b.settings.enabled); assertFalse(b.settings.sshAgent); assertFalse(b.settings.terminal); assertTrue(b.settings.clients.isEmpty()); assertNull(b.settings.closeLocks)
             assertEquals("the SSH agent and the terminal's door are ended with it", 1, resets)
             assertTrue("said, in words that stay", model.noticeStays && model.notice == Bridge.NOT_OWN)

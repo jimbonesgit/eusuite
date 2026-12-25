@@ -369,6 +369,23 @@ built; each is for correcting. Say nothing and they stand.
    separately whether euoffice and eutube should stop being backed up by the system (a manifest line each;
    not changed).
 
+**B24. eusafe on the computer, four choices taken in the fifth read's fixes** (25 December; docs/EUSAFE.md §14.49;
+say "fine" or name the number):
+1. The desktop's key for quick find, pressed while eusafe is open but put away (window closed, icon in the tray),
+   now asks you to unlock first. Any program can send that same request, and before, Enter then copied the first
+   password. With eusafe's window on screen, or eusafe already locked, nothing changes. Recommended: keep. The
+   alternative is quick find coming up unlocked from the key as before, with only Enter's short wait as the guard.
+2. Quit pressed in the tray's menu by another program, or asked over the family's socket (an update of eusafe asks
+   this way), still ends eusafe, and the next start now tells you when and how. Recommended: keep; a program of
+   your account can end eusafe anyway, so refusing would only break the updater.
+3. When eusafe's settings file is not its own newest writing (changed from outside, or an older copy put back),
+   every switch in it now goes off: the allowed browsers, the SSH agent and the terminal command as before, and now
+   also offer to save, the list under a box, suggestions, forms and passkeys. You are told and switch on what you
+   use. Recommended: keep.
+4. On a desktop whose tray is drawn by a program eusafe does not know (not GNOME, KDE, Cinnamon, Xfce, LXQt, MATE,
+   Budgie or waybar), every press on the tray's Open counts as from outside, so eusafe comes up locked. Recommended:
+   keep, and add a panel's name when someone meets it.
+
 ## 1. Decisions
 
 Each line says what happens if you say nothing. Since 7 December ("better to build ahead, tell me what

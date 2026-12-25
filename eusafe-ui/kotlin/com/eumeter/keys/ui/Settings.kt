@@ -872,7 +872,11 @@ fun ExportPage(model: LockModel, back: () -> Unit) {
  */
 @Composable
 fun Asks(model: LockModel) {
-    model.pairAsk?.let { ask ->
+    // ONE QUESTION AT A TIME (2026-12-25). They were drawn one over the other, and each was armed when it was first
+    // drawn: answering the one on top uncovered the next already live, under the same click or Enter. Only the one
+    // in front is drawn now ([frontAsk]); the next is drawn when it comes to the front, and is armed from then.
+    val front = model.frontAsk
+    model.pairAsk?.takeIf { it === front }?.let { ask ->
         val armed = askArmed(model, ask)
         AlertDialog(
             onDismissRequest = {},
@@ -892,11 +896,14 @@ fun Asks(model: LockModel) {
             dismissButton = { TextButton(onClick = { model.pairAsk = null; ask.answer.complete(false) }) { Label("Don't allow") } },
         )
     }
-    model.passkeyAsk?.let { ask -> PasskeyAskDialog(model, ask) }
-    model.sshAsk?.let { ask -> SshAskDialog(model, ask) }
-    model.secretAsk?.let { ask -> SecretAskDialog(model, ask) }
-    model.fillAsk?.let { ask -> FillAskDialog(model, ask) }
+    model.passkeyAsk?.takeIf { it === front }?.let { ask -> PasskeyAskDialog(model, ask) }
+    model.sshAsk?.takeIf { it === front }?.let { ask -> SshAskDialog(model, ask) }
+    model.secretAsk?.takeIf { it === front }?.let { ask -> SecretAskDialog(model, ask) }
+    model.fillAsk?.takeIf { it === front }?.let { ask -> FillAskDialog(model, ask) }
 }
+
+/** The one question that is drawn now, of those that wait ([Asks]); null: none. In a fixed order, so that it never changes while it stands. */
+val LockModel.frontAsk: Any? get() = pairAsk ?: passkeyAsk ?: sshAsk ?: secretAsk ?: fillAsk
 
 /**
  * Whether the answers of [ask] that GIVE something may be pressed yet ([LockModel.askArmed]): not for a moment after
@@ -1154,9 +1161,10 @@ fun SshAskDialog(model: LockModel, ask: LockModel.SshAsk) {
                 Text("Sign only if you started ssh or git just now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // what the tick covers, said as it is (docs/EUSAFE.md §14.35): this key, this program file, and the
                 // terminal it was started in. (It was the file alone, whoever started it and whatever was loaded into it.)
-                if (ask.mayRemember) SwitchRow("Don't ask again in this terminal for this program and this key, until eusafe locks", keep,
-                    detail = "Covers this program file asking for this key when it is started from the same terminal session as now. Started anywhere else, it is asked about again.") { keep = it }
-                else if (ask.program != null) Text("eusafe asks every time here: this is a program that runs scripts or commands given to it, or more than one program is connected, so it cannot tell which one is asking.",
+                // (and that it is the TERMINAL that is trusted, 2026-12-25: whatever runs that program there signs unasked)
+                if (ask.mayRemember) SwitchRow("Don't ask again for this key from this program in this terminal, until eusafe locks", keep,
+                    detail = "Covers everything in that terminal: any command or script run there that starts this program gets this key's signature without a question, not only what you ran just now. Started anywhere else, it is asked about again.") { keep = it }
+                else if (ask.program != null) Text("eusafe asks every time here: this is a program that runs scripts or commands given to it, or ssh's own server asking for another computer, so a tick would cover more than what you see here.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },

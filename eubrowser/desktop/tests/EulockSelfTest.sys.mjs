@@ -3,7 +3,7 @@
  * COPY of the engine and loads it from that copy's eubrowser.cfg. */
 
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
-import { openMenu, refreshStatus, bringAddresses, standDown, clearCopied, Agent } from "resource://eubrowser-eulock/EulockFill.sys.mjs";
+import { openMenu, refreshStatus, bringAddresses, standDown, clearCopied, Agent, listener } from "resource://eubrowser-eulock/EulockFill.sys.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function waitFor(what, cond, ms = 15000) {
@@ -96,6 +96,7 @@ async function run(win, url) {
     try { await forms(win, JSON.parse(Services.env.get("EULOCK_SELFTEST_FORMS")), out); } catch (e) { out.formsError = String(e) + "\n" + (e.stack || ""); }
   }
   try { await standing(out); } catch (e) { out.standError = String(e) + "\n" + (e.stack || ""); }
+  try { await stranger(out); } catch (e) { out.strangerError = String(e) + "\n" + (e.stack || ""); }
   return out;
 }
 
@@ -115,6 +116,18 @@ function own() {
  * Firefox's own password manager stands down while eusafe's filling is in use, and comes back as it was.
  * (The test's profile starts with Firefox's own password suggestion already switched off by the person.)
  */
+/**
+ * WHO LISTENS (2026-12-25, docs/EUSAFE.md §14.49): the program at eusafe's place is looked at before anything is
+ * sent. With the stand-in named as eusafe (this run), it is asked; named as another program, nothing reaches it.
+ */
+async function stranger(out) {
+  const who = listener(Agent.socketPath());
+  const was = Agent.trusted;
+  out.stranger = { who: who && who.exe, named: (Agent.trusted() || []).includes(who && who.exe), asked: (await Agent.ask({ op: "status", mark: "eusafe listens" })).ok };
+  Agent.trusted = () => ["/opt/eusafe/bin/eusafe"];
+  try { out.stranger.other = await Agent.ask({ op: "status", mark: "a stranger listens" }); } finally { Agent.trusted = was; }
+}
+
 async function standing(out) {
   const p = Services.prefs;
   const token = p.getStringPref("eubrowser.eulock.token", "");

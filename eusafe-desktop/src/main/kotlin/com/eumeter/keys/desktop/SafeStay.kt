@@ -66,12 +66,57 @@ internal object SafeStay {
      * already showing only comes forward, as it is. The tray's own Open eusafe, and its Unlock, are the person's and
      * are not this: they open what is there. (eubrowser's "open in eusafe" is asked from outside like the rest: the
      * person unlocks once more, with the PIN or the fingerprint where one is set.)
+     *
+     * ONE RULE FOR EVERY REQUEST FROM OUTSIDE (2026-12-25, the fifth read). Two ways round the above were left: the
+     * tray's menu pressed over the session bus by a program that is not the tray, and the family socket's "find"
+     * (quick find over the open vault, Enter copying the first password). Both come through here now. The whole list
+     * of what can be asked of a running eusafe from outside its windows, and what each may do:
+     *  - show, open (a link), a second start, a browser's "Open eusafe", the tray's Open pressed by another program,
+     *    find: the window or the small window, LOCKED FIRST where eusafe was not showing;
+     *  - toggle-lock, the tray's Lock now and Unlock: lock, or ask for the passphrase in eusafe's own box; nothing shown;
+     *  - quit (the family socket's, the tray's Quit pressed by another program): eusafe ends, which locks, and the
+     *    next start SAYS it was ended from outside ([EndedOutside]);
+     *  - a backup's switch (eumeter's "What is recorded"): turned, and SAID in eusafe's window ([switched]).
      */
     fun askedFor(model: com.eumeter.keys.ui.LockModel, showing: Boolean) {
         if (showing || !(model.keyHeld || model.openState() != null)) return
         model.leavePages()
         model.lock(ASKED_FOR)
     }
+    /**
+     * What a backup's switch turned over the family socket says in eusafe; null: nothing changed. [before], [after]:
+     * every switch by its id. (Any program of the account can send it; eumeter's page is the one that should.)
+     */
+    fun switched(before: Map<String, Boolean>, after: Map<String, Boolean>): String? {
+        val changed = after.filter { (k, v) -> before[k] != v }
+        if (changed.isEmpty()) return null
+        fun name(k: String) = if (k == com.eumeter.keys.ui.ProtectSwitches.CARRY) "carrying the backups with eusync" else "the backup of $k"
+        val off = changed.filterValues { !it }.keys.map(::name); val on = changed.filterValues { it }.keys.map(::name)
+        return "Changed from outside eusafe's window (eumeter's \u201cWhat is recorded\u201d page does this, and so can any program of this account): " +
+            listOfNotNull(off.takeIf { it.isNotEmpty() }?.let { "switched OFF: " + it.joinToString(", ") }, on.takeIf { it.isNotEmpty() }?.let { "switched on: " + it.joinToString(", ") }).joinToString("; ") +
+            ". Settings \u203a Protect shows how they stand and turns them back."
+    }
+
+    /**
+     * EUSAFE WAS ENDED FROM OUTSIDE ITS OWN WINDOWS AND TRAY: one small file says how, and the next start says it
+     * once. Ending eusafe cannot be kept from a program of the same account (it can end the process), and ends
+     * nothing worse than the SSH agent, the filling and the terminal command until eusafe is started again; but it
+     * used to happen without a word.
+     */
+    class EndedOutside(private val dir: File, private val clock: () -> Long = System::currentTimeMillis) {
+        private val file get() = File(dir, "ended-outside")
+        fun note(how: String) { runCatching { dir.mkdirs(); com.eumeter.common.SafeFile.writeText(file, "${clock()}|$how\n", ownerOnly = true) } }
+        /** What to say now, once; null: the last end was the person's own. */
+        fun said(): String? {
+            val t = runCatching { file.takeIf { it.isFile }?.readText()?.trim() }.getOrNull() ?: return null
+            runCatching { file.delete() }
+            val at = t.substringBefore('|').toLongOrNull() ?: return null
+            val how = com.eumeter.keys.core.Shown.name(t.substringAfter('|', ""), 120).ifEmpty { return null }
+            return "eusafe was ended on ${com.eumeter.common.EuDate.date(at)} at ${java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withNano(0).toString().take(5)} " +
+                "from outside its own window: by $how. Until this start, nothing could ask it for a login, a key or a secret."
+        }
+    }
+
     const val ASKED_FOR = "Locked: eusafe's window was asked for from outside eusafe while it was put away. Opened from its tray icon, it comes up as you left it."
 
     /** Settings › This computer: what closing the window does here, in one state with the icon. Null: nothing to say yet. */

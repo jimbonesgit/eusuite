@@ -89,10 +89,44 @@ export const Agent = {
     return PathUtils.join(base, "eusafe", "agent.sock");
   },
 
-  /** One request → one answer. Never throws: an unreachable eusafe is { ok:false, error:"unreachable" }. */
+  /**
+   * One request → one answer. Never throws: an unreachable eusafe is { ok:false, error:"unreachable" }.
+   *
+   * WHO LISTENS IS LOOKED AT FIRST (2026-12-25, docs/EUSAFE.md §14.49). The socket's place is this account's own
+   * folder: with eusafe not running, any program of the account could listen there in its stead and be handed the
+   * pairing token with the first request, and a password with the first `save`. So before anything is sent, the
+   * program that listens is asked of the kernel (SO_PEERCRED on a connection of our own, then /proc/<pid>/exe), and
+   * where eusafe is installed as the package (`/opt/eusafe/bin/eusafe`, a place only an administrator writes) the
+   * listener must be that file: anything else is { ok:false, error:"stranger" } and NOTHING is sent, the token least
+   * of all. Where eusafe is not installed there (a build of one's own under the home folder) no file vouches for
+   * it, and it is asked as before. Not closed: a listener that changes between this look and the sending (the look
+   * is made on a connection of its own: the engine's socket gives its number to no script).
+   */
   ask(request, timeoutMs = 10000) {
+    const path = this.socketPath();
+    const must = this.trusted();
+    if (must) {
+      const who = listener(path);
+      if (who === null) return Promise.resolve({ ok: false, error: "unreachable" });
+      if (!must.includes(who.exe)) {
+        if (!this.strangerSaid) { this.strangerSaid = true; console.error("eusafe: the program answering at eusafe's place is not eusafe (" + who.exe + "). Nothing was sent to it."); }
+        return Promise.resolve({ ok: false, error: "stranger" });
+      }
+    }
     const token = Services.prefs.getStringPref(PREF_TOKEN, "");
-    return askSocket(this.socketPath(), Object.assign({ token }, request), timeoutMs);
+    return askSocket(path, Object.assign({ token }, request), timeoutMs);
+  },
+
+  /** The programs that may listen at eusafe's place; null: none can be named on this computer, and nothing is checked. */
+  trusted() {
+    // (a test's own stand-in, or a build of one's own, named by whoever starts eubrowser: "*" is "do not look".
+    // Whoever sets eubrowser's environment decides everything it does, this included: nothing is given away here.)
+    const own = Services.env.get("EULOCK_SELFTEST_AGENT");
+    if (own) return own === "*" ? null : own.split(":");
+    try {
+      const f = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile); f.initWithPath(PACKAGED);
+      return f.exists() ? [PACKAGED] : null;
+    } catch (e) { return null; }
   },
 
   /** Pair once; the person answers in eusafe (up to two minutes). */
@@ -128,6 +162,54 @@ export const Agent = {
   },
 };
 
+
+// ── Who listens on a Unix socket ───────────────────────────────────────────
+
+const PACKAGED = "/opt/eusafe/bin/eusafe";
+let libc = null;
+function c() {
+  if (libc) return libc;
+  const { ctypes } = ChromeUtils.importESModule("resource://gre/modules/ctypes.sys.mjs");
+  const lib = ctypes.open("libc.so.6");
+  const abi = ctypes.default_abi, int = ctypes.int;
+  libc = {
+    ctypes,
+    ucred: new ctypes.StructType("ucred", [{ pid: ctypes.int32_t }, { uid: ctypes.uint32_t }, { gid: ctypes.uint32_t }]),
+    socket: lib.declare("socket", abi, int, int, int, int),
+    connect: lib.declare("connect", abi, int, int, ctypes.voidptr_t, ctypes.uint32_t),
+    getsockopt: lib.declare("getsockopt", abi, int, int, int, int, ctypes.voidptr_t, ctypes.uint32_t.ptr),
+    readlink: lib.declare("readlink", abi, int, ctypes.char.ptr, ctypes.char.ptr, ctypes.size_t),
+    close: lib.declare("close", abi, int, int),
+  };
+  return libc;
+}
+
+/**
+ * The program listening at [path], as the kernel names it: { pid, uid, exe }; null where nothing listens or it
+ * cannot be told (which is never read as "eusafe"). A connection of its own, closed at once with nothing sent.
+ */
+export function listener(path) {
+  try {
+    const l = c(), ctypes = l.ctypes;
+    const bytes = new TextEncoder().encode(path);
+    if (bytes.length > 107) return null;
+    // AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC (a listener that takes no one is not waited for)
+    const fd = l.socket(1, 1 | 0o4000 | 0o2000000, 0);
+    if (fd < 0) return null;
+    try {
+      const addr = ctypes.uint8_t.array(110)();
+      addr[0] = 1;
+      for (let i = 0; i < bytes.length; i++) addr[2 + i] = bytes[i];
+      if (l.connect(fd, addr.address(), 110) !== 0) return null;
+      const cred = new l.ucred(), len = new ctypes.uint32_t(l.ucred.size);
+      if (l.getsockopt(fd, 1 /* SOL_SOCKET */, 17 /* SO_PEERCRED */, cred.address(), len.address()) !== 0 || cred.pid <= 0) return null;
+      const buf = ctypes.char.array(4096)();
+      const n = l.readlink("/proc/" + cred.pid + "/exe", buf, 4095);
+      if (n <= 0) return null;
+      return { pid: cred.pid, uid: cred.uid, exe: buf.readString() };
+    } finally { l.close(fd); }
+  } catch (e) { return null; }
+}
 
 // ── One JSON line to a Unix socket, one JSON line back ─────────────────────
 
@@ -448,6 +530,9 @@ async function connect() {
     if (!r.ok) {
       return { ok: false, why: r.error === "declined" ? "Not allowed in eusafe. Nothing was changed." :
         r.error === "busy" ? "eusafe is already asking you something in its window. Answer that first." :
+        r.error === "locked" ? "eusafe is locked. Unlock it in its window, then try again." :
+        r.error === "no-vault" ? "eusafe has no vault on this computer yet. Set it up in its window, then try again." :
+        r.error === "stranger" ? "Another program, not eusafe, is answering at eusafe\u2019s place on this computer. Nothing was sent to it. Close it, start eusafe from your apps, then try again." :
         r.error === "off" ? "This eusafe is an older one: switch on \u201cLet eubrowser fill and save logins\u201d in its Settings, then try again." : "eusafe didn't answer." };
     }
     Services.prefs.setBoolPref(PREF_ON, true);

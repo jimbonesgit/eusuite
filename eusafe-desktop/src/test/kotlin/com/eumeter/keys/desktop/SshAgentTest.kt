@@ -148,6 +148,22 @@ class SshAgentTest {
         program = "/tmp/other (process 4301)"
         said = person(yes = false)
         assertArrayEquals(byteArrayOf(5), ask(signRequest(blob, data))); assertEquals("/tmp/other (process 4301)", said()!!.program)
+        // ssh's own server (a key forwarded from another computer: whoever is at the far end is not this person's
+        // program): asked every time, the tick is not offered (2026-12-25, the fifth read's finding 11)
+        for (server in listOf("/usr/sbin/sshd (process 4302)", "/usr/lib/openssh/sshd-session (process 4303)")) {
+            program = server
+            said = person(yes = true, untilLock = true)
+            verify(blob, data, ask(signRequest(blob, data))!!); assertFalse(server, said()!!.mayRemember)
+            said = person(yes = true)
+            verify(blob, data, ask(signRequest(blob, data))!!); assertTrue("$server: asked again", said() != null)
+        }
+        // a yes is for the program the question named: one that is no longer that program gets no signature, and no tick is kept for it
+        program = "/usr/bin/scp (process 4310)"
+        said = person(yes = true, untilLock = true); model.notice = null
+        assertArrayEquals(byteArrayOf(5), agent.handle(signRequest(blob, data), { program }) { false }); said()
+        assertTrue(model.notice, model.notice!!.contains("no longer the same program"))
+        said = person(yes = true)
+        verify(blob, data, ask(signRequest(blob, data))!!); assertTrue("not remembered: asked again", said() != null)
         // a program the computer could not name, or several at once: asked every time, with nothing to remember
         program = null
         said = person(yes = true, untilLock = true)

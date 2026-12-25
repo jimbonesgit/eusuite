@@ -17,5 +17,7 @@ internal fun String.withoutIds(ids: Collection<String>): String {
 /** The names of every entry the vault has held while a test looked: kept through a lock, when the vault shows none. */
 internal class SeenIds(private val now: () -> Collection<String>) {
     private val seen = LinkedHashSet<String>()
-    fun all(): Set<String> = synchronized(seen) { seen += now(); seen.toSet() }
+    // (an entry of eusafe's own keeping, what a device counts of its sealed files, is named another way and is no
+    // name a browser is ever given: it is not among them)
+    fun all(): Set<String> = synchronized(seen) { seen += now().filter { !it.startsWith("seals-") }; seen.toSet() }
 }

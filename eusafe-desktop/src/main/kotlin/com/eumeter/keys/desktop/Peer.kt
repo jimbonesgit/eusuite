@@ -21,7 +21,7 @@ import java.nio.file.Files
  * and add what a door of a vault needs on top:
  *  - [own] answers false for a connection it cannot ask about;
  *  - [cannot] makes the check for real once, on a socket of its own (this program connecting to itself must be told it
- *    is this account), and says in plain words why not; a door does not start where it cannot ([Bridge.start],
+ *    is this account, and, since 2026-12-25, that it is this very process: [Who]), and says in plain words why not; a door does not start where it cannot ([Bridge.start],
  *    [SshAgent.start], [SecretDoor.start]), and eusafe says so when it starts (Main.kt);
  *  - the packed Java is read when the package is built, and the build fails without the module (build.gradle.kts,
  *    `checkPackedJava`).
@@ -56,7 +56,8 @@ internal object Peer {
                 s.bind(UnixDomainSocketAddress.of(at))
                 SocketChannel.open(StandardProtocolFamily.UNIX).use { out ->
                     out.connect(UnixDomainSocketAddress.of(at))
-                    s.accept().use { c -> ask(c) == System.getProperty("user.name") }
+                    // (and WHICH process connected: this one. A door that cannot tell that binds no answer to its asker, [Who])
+                    s.accept().use { c -> ask(c) == System.getProperty("user.name") && Who.of(c)?.pid == ProcessHandle.current().pid() }
                 }
             }
         } finally { runCatching { Files.deleteIfExists(at) }; runCatching { Files.deleteIfExists(dir) } }

@@ -81,6 +81,7 @@ class BridgePasskeyTest {
         bridge.start()
         // (the three-noes rule has a test of its own; everywhere else each question is a long time after the last)
         val tick = java.util.concurrent.atomic.AtomicLong(0); bridge.passkeyClock = { tick.addAndGet(Bridge.PASSKEY_NO_MS + 1) }
+        bridge.trusted()        // (what is kept is looked at first, as the running program does at every unlock)
         bridge.update { it.copy(enabled = true) }
         Thread { waitFor("ask") { model.pairAsk != null }; model.pairAsk!!.answer.complete(true) }.start()
         token = ask(JSONObject().put("op", "pair").put("name", "eubrowser")).getString("token")

@@ -270,7 +270,8 @@ class VaultState(
     /** Shared WITH this person and not answered yet: news they could not have known. */
     val offered: List<ShareView> get() = shares.filter { it.tip != null && it.member && !it.mine && shareState(it.cid).isEmpty() }
     fun share(cid: String?): ShareView? = shares.firstOrNull { it.cid == cid }
-    val live: List<EntryHistory> get() = entries.filter { !it.deleted }
+    // (what a device counts of its own sealed files is in [entries] and nowhere else: never among what the vault "holds", LocalSeals)
+    val live: List<EntryHistory> get() = entries.filter { !it.deleted && it.current.kind != LocalSeals.KIND }
     val bin: List<EntryHistory> get() = entries.filter { it.deleted }
     /** Deleted entries as a person sees them: a forgotten site's settings are not among them ([sites] has its own page). */
     val binShown: List<EntryHistory> get() = bin.filter { h -> h.versions.none { inner(it.kind) } && movedTo(h) == null }
@@ -826,6 +827,10 @@ class VaultSession(
             Breach.KIND ->
                 if (here != null) with(EntryDraft.of(here)) to null
                 else null to "the answers of a known-breach check are not taken from a file: the check asks again"
+            // (a count a device keeps of its own sealed files is never a file's to say: LocalSeals)
+            LocalSeals.KIND ->
+                if (here != null) with(EntryDraft.of(here)) to null
+                else null to "what a device counts of its own sealed files is not taken from a file"
             else -> if (uid.startsWith("site-")) item to null else null to "not a site's settings as eusafe keeps them: not taken"
         }
     }

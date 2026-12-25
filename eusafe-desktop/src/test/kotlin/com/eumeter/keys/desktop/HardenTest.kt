@@ -11,6 +11,8 @@ import java.io.File
 
 /** The vault's key and the disk (docs/EUSAFE.md §2, §14.35, finding 3 of the fourth read). */
 class HardenTest {
+    @get:org.junit.Rule val tmp = org.junit.rules.TemporaryFolder()
+
     /** This test's own Java machine: the limit the kernel then says is one byte, soft and hard, by each of the two ways. */
     @Test fun aCrashWritesNoFileOfThisProgramsMemory() {
         assumeTrue("Linux's /proc", File("/proc/self/limits").isFile)
@@ -44,13 +46,42 @@ class HardenTest {
     /** The flags the program names are the ones the build starts it with and checks the packed launcher for. */
     @Test fun theBuildStartsEusafeWithTheFlagsAndChecksThePackedLauncher() {
         val build = File("build.gradle.kts").readText()
-        assertEquals(listOf("-XX:+DisableAttachMechanism", "-XX:-CreateCoredumpOnCrash"), Harden.FLAGS)
+        assertEquals(listOf("-XX:+DisableAttachMechanism", "-XX:-CreateCoredumpOnCrash", "-XX:+SuppressFatalErrorMessage", "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED"), Harden.FLAGS)
         assertTrue("the build's list is the program's", "val hardenFlags = listOf(${Harden.FLAGS.joinToString(", ") { "\"$it\"" }})" in build)
         assertTrue("the launcher is given them", "jvmArgs += hardenFlags" in build)
         assertTrue("no package without them", "tasks.matching { it.name == \"packageDeb\" }.configureEach { dependsOn(checkPackedFlags) }" in build)
         // the start itself sets the limit, before anything of a vault is read
         val main = File("src/main/kotlin/com/eumeter/keys/desktop/Main.kt").readText()
         assertTrue("Harden.now()" in main)
+    }
+
+    /**
+     * WHAT A CRASH WRITES (2026-12-25, the fifth read's finding 14). A Java that dies of a fault writes a report
+     * (`hs_err_pid<n>.log`) into the folder it was started in, or /tmp: the registers, the stack and the memory
+     * around them, the command line and the environment, readable as the account's umask has it. With
+     * `-XX:+SuppressFatalErrorMessage` it writes nothing at all and only ends. (The report cannot be sent to
+     * /dev/null by `-XX:ErrorFile`: Java makes that file new and, failing, falls back to /tmp.) Tried on a Java of
+     * this test's own, killed by a fault signal: never on a running eusafe.
+     */
+    @Test fun aJavaThatDiesOfAFaultWritesNoReport() {
+        val javaBin = File(System.getProperty("java.home"), "bin/java")
+        assumeTrue("this Java can be started", javaBin.canExecute())
+        fun reports(flags: List<String>): Int {
+            val dir = tmp.newFolder()
+            val src = File(dir, "Wait.java").apply { writeText("public class Wait { public static void main(String[] a) throws Exception { System.out.println(ProcessHandle.current().pid()); System.out.flush(); Thread.sleep(60000); } }") }
+            val p = ProcessBuilder(listOf(javaBin.path) + flags + listOf("-XX:-CreateCoredumpOnCrash", "-Djava.io.tmpdir=${dir.path}", src.path)).directory(dir)
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            try {
+                val pid = p.inputStream.bufferedReader().readLine()?.trim()?.toLongOrNull() ?: return -1
+                ProcessBuilder("kill", "-SEGV", pid.toString()).start().waitFor()
+                assertTrue("it ended", p.waitFor(30, java.util.concurrent.TimeUnit.SECONDS))
+            } finally { p.destroyForcibly() }
+            return dir.walkTopDown().count { it.name.startsWith("hs_err") }
+        }
+        val plain = reports(emptyList())
+        assumeTrue("a Java without the flag writes its report here (else there is nothing to compare with)", plain == 1)
+        assertEquals("with the flag: no report anywhere", 0, reports(listOf("-XX:+SuppressFatalErrorMessage")))
+        assertTrue("-XX:+SuppressFatalErrorMessage" in Harden.FLAGS)
     }
 
     /** A Java started with the flag has no door for jcmd or jmap: tried on a Java of this test's own, never on a running eusafe. */

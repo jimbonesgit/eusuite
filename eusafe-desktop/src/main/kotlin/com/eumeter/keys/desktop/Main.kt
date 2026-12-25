@@ -131,10 +131,17 @@ class DesktopPlatform(
 
     private fun read(f: File): DeviceRecord? = runCatching { DeviceRecord.parse(f.takeIf { it.isFile }?.readText()) }.getOrNull()
 
+    /**
+     * What decides something for safety in the record is read through eusafe's own seal ([DeviceSeal]). The running
+     * program sets it; a platform made without one (a test of something else) reads the record as it is written.
+     */
+    @Volatile internal var seal: DeviceSeal? = null
+    private fun guarded(r: DeviceRecord?): DeviceRecord? = r?.let { seal?.guard(it) ?: it }
+
     override fun loadDevice(): DeviceRecord? {
-        val record = read(recordFile) ?: return read(recordCopy)
+        val record = read(recordFile) ?: return guarded(read(recordCopy))
         mendCopy()
-        return record
+        return guarded(record)
     }
 
     /**
@@ -155,8 +162,10 @@ class DesktopPlatform(
 
     override fun saveDevice(record: DeviceRecord) {
         privateDir(configDir)
-        com.eumeter.common.SafeFile.writeText(recordFile, record.toJson(), ownerOnly = true)
-        runCatching { com.eumeter.common.SafeFile.writeText(recordCopy, record.toJson(), ownerOnly = true) }
+        val out = seal?.outgoing(record) ?: record
+        com.eumeter.common.SafeFile.writeText(recordFile, out.toJson(), ownerOnly = true)
+        runCatching { com.eumeter.common.SafeFile.writeText(recordCopy, out.toJson(), ownerOnly = true) }
+        seal?.saved(record)
     }
 
     override fun forgetDevice() {
@@ -657,17 +666,30 @@ fun main(args: Array<String>) {
         var findShown by remember { mutableStateOf(0) }
         var hideAfterFind by remember { mutableStateOf(false) }
         var awayAfter by remember { mutableStateOf(forFill) }
-        val platform = remember { DesktopPlatform().also { it.use = ComputerUse(SteadyClock::now)::now } }
-        val model = remember { LockModel(platform, scope, clock = SteadyClock::now).also { it.start(); adopted.notice?.let(it::fail); Harden.envSays()?.let(it::fail); if (startWanted != null) it.wanted = startWanted } }
+        val platform = remember { DesktopPlatform().also { it.use = ComputerUse(SteadyClock::now)::now; it.seal = DeviceSeal(DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe")) } }
+        // (ended last time by something other than the person's own Quit: said now, once)
+        val ended = remember { SafeStay.EndedOutside(DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe")) }
+        val model = remember { LockModel(platform, scope, clock = SteadyClock::now).also { m -> platform.seal?.sealSoon = { Thread({ runCatching { platform.seal?.look(m) } }, "eusafe-device-seal").apply { isDaemon = true }.start() } }.also { it.start(); adopted.notice?.let(it::fail); Harden.envSays()?.let(it::fail); ended.said()?.let(it::fail); if (startWanted != null) it.wanted = startWanted } }
         // eusafe's family socket (eu-desk): hello / status / show, and Protect's
         // switches for eumeter's "What is recorded" (ProtectSwitches) — nothing
         // of the vault; eubrowser's filling keeps its own paired bridge.
         remember {
             com.eumeter.desk.FamilySocket("eusafe", offers = com.eumeter.desk.DeskSwitches.OPS + "open" + "find" + SafeTray.OP + com.eumeter.common.SealedCarry.ASK) { op, req ->
                 val runner = model.protect?.runner
-                if (runner != null) com.eumeter.desk.DeskSwitches.answer(op, req, com.eumeter.keys.ui.ProtectSwitches.offers(runner) {
-                    if (runner.deviceId.isNotEmpty()) Thread({ runCatching { runner.runDue() } }, "eusafe-protect-soon").apply { isDaemon = true }.start()
-                })?.let { return@FamilySocket it }
+                if (runner != null) {
+                    // (a backup's switch turned over the socket is carried out, as eumeter's "What is recorded" asks it, and
+                    // SAID in eusafe: any program of the account can send it, SafeStay.switched)
+                    val before = if (op == com.eumeter.common.FamilySwitches.OP_SET) runner.state.let { s -> com.eumeter.common.EuApps.ALL.associate { it.name to s.app(it.name).on } + (com.eumeter.keys.ui.ProtectSwitches.CARRY to s.carry) } else null
+                    com.eumeter.desk.DeskSwitches.answer(op, req, com.eumeter.keys.ui.ProtectSwitches.offers(runner) {
+                        if (runner.deviceId.isNotEmpty()) Thread({ runCatching { runner.runDue() } }, "eusafe-protect-soon").apply { isDaemon = true }.start()
+                    })?.let { answer ->
+                        if (before != null) {
+                            val after = runner.state.let { s -> com.eumeter.common.EuApps.ALL.associate { it.name to s.app(it.name).on } + (com.eumeter.keys.ui.ProtectSwitches.CARRY to s.carry) }
+                            SafeStay.switched(before, after)?.let(model::fail)
+                        }
+                        return@FamilySocket answer
+                    }
+                }
                 // a family link to an entry (eu-desk FamilyOpen): shown in this window once it is unlocked
                 if (op == "open") {
                     val w = wantedOf(req.optString("link")) ?: return@FamilySocket com.eumeter.desk.FamilySocket.err("not-a-link")
@@ -681,7 +703,11 @@ fun main(args: Array<String>) {
                     return@FamilySocket if (model.protect?.handCarryKeys() == true) com.eumeter.desk.FamilySocket.ok() else com.eumeter.desk.FamilySocket.err("locked")
                 }
                 // the quick-find key's command: nothing of the vault is asked or answered, only the small window shown
-                if (op == "find") { findWanted = true; return@FamilySocket com.eumeter.desk.FamilySocket.ok() }
+                // (ASKED FROM OUTSIDE like the rest, 2026-12-25: the key's command is a second start of eusafe, which any
+                // program of the account can run. Over an open vault whose window is not showing, the small window listed
+                // the latest names and Enter copied the first one's password: locked first, SafeStay.askedFor; the small
+                // window follows the unlock. With the window showing it comes as before, its keys armed, QuickFinder.armed.)
+                if (op == "find") { SafeStay.askedFor(model, showing = (visible && !minimized) || finding); findWanted = true; return@FamilySocket com.eumeter.desk.FamilySocket.ok() }
                 // the lock and unlock key's command: it can lock, or make eusafe ask in its own box, and nothing else (SafeTray.asked)
                 if (op == SafeTray.OP) return@FamilySocket SafeTray.asked(model,
                     lock = { model.lock() }, ask = { javax.swing.SwingUtilities.invokeLater { unlockWanted = true } })
@@ -731,6 +757,12 @@ fun main(args: Array<String>) {
         val stay = remember {
             com.eumeter.desk.StayTray("eusafe", mark = { com.eumeter.desk.TrayMark.resource("/eusafe-icon.png", SafeStay::class.java) },
                 onOpen = { javax.swing.SwingUtilities.invokeLater { awayAfter = false; visible = true; raised++ } },
+                // THE MENU PRESSED BY A PROGRAM THAT IS NOT THE DESKTOP'S TRAY (eu-desk FamilyTray.pressedByTray, 2026-12-25): any
+                // program on the session bus can press a line. Its Open is asked from outside like every other (locked first
+                // where the window was not showing, SafeStay.askedFor); its Quit ends eusafe, as the family socket's does and
+                // as ending the process would, and the next start says that it was not the tray's (SafeStay.EndedOutside).
+                onOpenOutside = { javax.swing.SwingUtilities.invokeLater { SafeStay.askedFor(model, showing = visible && !minimized); awayAfter = false; visible = true; raised++ } },
+                onQuitOutside = { javax.swing.SwingUtilities.invokeLater { ended.note("the tray menu, pressed by a program that is not this desktop's tray"); platform.quit() } },
                 // the icon went (the desktop's shell or its tray extension restarted) and the window comes back unasked: locked
                 // first, so that no open vault is put on the screen by anything but the person
                 onBack = { javax.swing.SwingUtilities.invokeLater { SafeStay.cameBack(model); awayAfter = false; visible = true; raised++ } },
@@ -757,7 +789,7 @@ fun main(args: Array<String>) {
         androidx.compose.runtime.DisposableEffect(sleep) { onDispose { sleep.close() } }
         LaunchedEffect(model.keyHeld) {
             val open = model.keyHeld
-            withContext(Dispatchers.IO) { if (open) { sleep.arm(); runCatching { bridge.trusted() } } else sleep.disarm() }
+            withContext(Dispatchers.IO) { if (open) { sleep.arm(); runCatching { bridge.trusted() }; runCatching { platform.seal?.look(model) } } else sleep.disarm() }
         }
         // THE UNLOCK ASKED FOR FROM OUTSIDE THE WINDOW (the tray's Unlock…, the key): the small box, where this computer has
         // a passphrase and the window is not up; else the window's own locked page (one place asks, never two). The box
@@ -783,7 +815,7 @@ fun main(args: Array<String>) {
         androidx.compose.runtime.DisposableEffect(Unit) {
             // what shows of it, and its own Quit, for whoever asks on the family socket (euinstaller, for an update that waits)
             com.eumeter.desk.FamilyQuit.seen = { com.eumeter.desk.FamilyQuit.Seen(window = visible || finding || unlocking || model.asking, tray = stay.up) }
-            com.eumeter.desk.FamilyQuit.way = { javax.swing.SwingUtilities.invokeLater { platform.quit() } }
+            com.eumeter.desk.FamilyQuit.way = { javax.swing.SwingUtilities.invokeLater { ended.note("the family's socket (an update of eusafe asks this way)"); platform.quit() } }
             onDispose { stay.close() }
         }
         // Unlocked for eubrowser, and for nothing else: the window goes, eubrowser is in front again with its list, as a
@@ -829,8 +861,9 @@ fun main(args: Array<String>) {
             com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
                 com.eumeter.keys.ui.EuLockTheme {
                     androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
-                        if (finding) QuickFindPage(model, findShown, quickKeys, close = { finding = false },
-                            openInMain = { uid -> model.wanted = "item:$uid"; awayAfter = false; visible = true; raised++ })
+                        // (every window's text is under eusafe's own clipboard: ownText, below)
+                        if (finding) ownText(model) { QuickFindPage(model, findShown, quickKeys, close = { finding = false },
+                            openInMain = { uid -> model.wanted = "item:$uid"; awayAfter = false; visible = true; raised++ }) }
                     }
                 }
             }
@@ -844,8 +877,8 @@ fun main(args: Array<String>) {
             com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
                 com.eumeter.keys.ui.EuLockTheme {
                     androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
-                        if (unlocking) UnlockBox(model, unlockShown, cancel = { unlocking = false; model.attention = null },
-                            inWindow = { unlocking = false; awayAfter = false; visible = true; raised++ }, raised = unlockRaised)
+                        if (unlocking) ownText(model) { UnlockBox(model, unlockShown, cancel = { unlocking = false; model.attention = null },
+                            inWindow = { unlocking = false; awayAfter = false; visible = true; raised++ }, raised = unlockRaised) }
                     }
                 }
             }
@@ -867,7 +900,7 @@ fun main(args: Array<String>) {
             com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
                 com.eumeter.keys.ui.EuLockTheme {
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
-                        if (askBox) com.eumeter.keys.ui.Asks(model)
+                        if (askBox) ownText(model) { com.eumeter.keys.ui.Asks(model) }
                     }
                 }
             }
@@ -926,7 +959,7 @@ fun main(args: Array<String>) {
                 // the mouse's back button goes back, as in the family's other windows (2026-12-23: it did nothing here)
                 androidx.compose.material3.Surface(Modifier.euMouseBack { model.keys.back?.let { it(); true } ?: false }, color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
                     androidx.compose.foundation.layout.Box {
-                        com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { EulockApp(model) }
+                        com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { ownText(model) { EulockApp(model) } }
                         change?.let { com.eumeter.look.EuChip(it, onDismiss = changeSeen, modifier = Modifier.align(Alignment.BottomCenter).padding(start = 24.dp, end = 24.dp, bottom = 24.dp), action = "OK", onAction = changeSeen, lines = 4) }
                     }
                 }
@@ -934,6 +967,20 @@ fun main(args: Array<String>) {
         }
     }
 }
+
+/**
+ * ONE CLIPBOARD FOR EVERY WINDOW OF EUSAFE'S (2026-12-25, the fifth read's finding 7; eusafe-ui OwnClipboard.kt, which
+ * the phone uses the same way). Everything eusafe shows can be selected and copied, and stays so. But Ctrl+C on a
+ * selection (a revealed password, a note, the 24 words) went through Compose's own clipboard: never marked as a
+ * secret for a clipboard history, never cleared at the clearing time or at the lock, while the copy icon beside the
+ * same text did all three. A selection cannot say whether it is a secret, so every one is taken as one: it goes
+ * through the model's copy ([DesktopPlatform.copy]: the mark, the timer, cleared at lock and at quit). Each of the
+ * four windows (eusafe, quick find, the unlock box, a question) stands inside this; a dialog inside a window is
+ * eusafe-ui's own AlertDialog, which says it again for its own layer. The X11 "primary" selection (what a middle
+ * click pastes) is not written by these windows at all: Compose's desktop text never hands a selection to it.
+ */
+@Composable
+internal fun ownText(model: LockModel, content: @Composable () -> Unit) = com.eumeter.keys.ui.OwnText({ model.copy(it, sensitive = true) }, content = content)
 
 @Composable
 fun BridgeSection(bridge: Bridge, quit: () -> Unit) {

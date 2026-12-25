@@ -55,7 +55,7 @@ class RepairDeviceTest {
     }
 
     @Test fun deviceRecordRoundTrips() {
-        val d = DeviceRecord("0011223344556677", "a85b1cc58c8c556e", "content://x", "Drive/eumeter/eulock", null, 3)
+        val d = DeviceRecord("0011223344556677", "a85b1cc58c8c556e", "content://x", "Drive/eumeter/eulock", null, 30)
         assertEquals(d.toString(), DeviceRecord.parse(d.toJson()).toString())
         val told = d.copy(quickOffered = true, clipTold = true)
         assertEquals(told.toString(), DeviceRecord.parse(told.toJson()).toString())

@@ -326,7 +326,8 @@ def fake_agent(path, seen):
                 chunk = c.recv(4096)
                 if not chunk: break
                 data += chunk
-            req = json.loads(data or b"{}"); seen.append(req)
+            if not data: c.close(); continue        # (eubrowser's look at who listens: a connection with nothing sent)
+            req = json.loads(data); seen.append(req)
             op = req.get("op")
             if op == "world": world.update(req["set"]); a = {"ok": True}
             elif world["down"]: c.close(); continue
@@ -423,6 +424,9 @@ def run(engine, work, on, real_runtime=None, port=0, suggest=True, token="test-t
                EULOCK_SELFTEST_URL="http://127.0.0.1:%d/login" % srv.server_address[1], MOZ_HEADLESS="1",
                EULOCK_SELFTEST_FORMS=json.dumps(urls) if urls else "",
                EULOCK_SELFTEST_TRAPS="" if real_runtime else "1",
+               # who may listen at eusafe's place in this run: the stand-in is this test's own Python; a real eusafe
+               # given by --runtime is whatever the caller built, and is not looked at
+               EULOCK_SELFTEST_AGENT="*" if real_runtime else os.path.realpath(sys.executable),
                EULOCK_SELFTEST_MODE=offer or ("unpaired" if token != "test-token" else ""))
     env.pop("EUBROWSER_LAUNCHER", None)
     own_home(env, work)
@@ -727,6 +731,12 @@ def main():
         check(all(q.get("token") == "test-token" for q in seen if q.get("op") not in ("status",)), "every request carries the pairing token")
         check_early(r)
         print("    requests:", ops)
+        st = r.get("stranger") or {}
+        print("who listens at eusafe's place is looked at before anything is sent (docs/EUSAFE.md 14.49):")
+        check(st.get("who") == os.path.realpath(sys.executable) and st.get("named") and st.get("asked"), "the listener is named by the kernel, and the one named as eusafe is asked (%s)" % st)
+        check((st.get("other") or {}).get("error") == "stranger" and not any(q.get("mark") == "a stranger listens" for q in seen),
+              "a program that is not eusafe is sent nothing, the token least of all (%s; %s)" % (st.get("other"), r.get("strangerError")))
+        seen = [q for q in seen if q.get("mark") not in ("eusafe listens", "a stranger listens")]
         marks = [i for i, q in enumerate(seen) if q.get("mark")]
         check(len(marks) == 2, "the trap pages ran")
         trapped = seen[marks[0]:marks[1]] if len(marks) == 2 else []

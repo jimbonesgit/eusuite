@@ -173,7 +173,8 @@ def run(engine, work, name, standin, paired=True, prefs=(), runtime=None):
                      ("network.trr.mode", "5"), ("network.proxy.failover_direct", "false"),
                      ("eubrowser.eulock.fill", "true"), ("eubrowser.eulock.token", '"test-token"')] + list(prefs):
             f.write('user_pref("%s", %s);\n' % (k, v))
-    env = dict(os.environ, EULOCK_BREACH_SELFTEST=result, EULOCK_BREACH_ORIGIN=standin.origin, EULOCK_BREACH_READY=ready, EULOCK_BREACH_DONE=done,
+    # (who listens at eusafe's place is not looked at here: the stand-in is this test's Python, a real one a build of the caller's)
+    env = dict(os.environ, EULOCK_SELFTEST_AGENT="*", EULOCK_BREACH_SELFTEST=result, EULOCK_BREACH_ORIGIN=standin.origin, EULOCK_BREACH_READY=ready, EULOCK_BREACH_DONE=done,
                EULOCK_BREACH_MODE=name if name in ("carry", "real") else "quiet", MOZ_HEADLESS="1", HOME=home, XDG_RUNTIME_DIR=run_dir,
                XDG_DATA_HOME=home + "/.local/share", XDG_CONFIG_HOME=home + "/.config", XDG_CACHE_HOME=home + "/.cache")
     for k in ("DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "EUBROWSER_LAUNCHER", "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"): env.pop(k, None)

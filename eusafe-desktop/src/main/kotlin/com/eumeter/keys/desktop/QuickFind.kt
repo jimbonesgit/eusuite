@@ -63,6 +63,14 @@ object QuickFinder {
         return m.sortedBy(::rank).take(max)
     }
 
+    /**
+     * THE SMALL WINDOW'S GIVING KEYS ARE ARMED LIKE A QUESTION'S ANSWERS (2026-12-25): it comes to the front by itself,
+     * with the keyboard, when the key's command is run, and any program can run that command. An Enter (or a click, or
+     * a copying key) within [LockModel.ASK_ARM_MS] of its coming up is the end of what the person was typing
+     * elsewhere, or was sent with the window: it copies nothing and opens nothing. Typing, the arrows and Esc are live at once.
+     */
+    fun armed(shownAtMs: Long, nowMs: Long): Boolean = nowMs - shownAtMs >= LockModel.ASK_ARM_MS
+
     /** What Enter copies: the password; for a kind without one, its first hidden value. Null: the entry keeps no secret. */
     fun secretOf(v: EntryVersion): String? = v.password.takeIf { it.isNotEmpty() } ?: v.fields.firstOrNull { it.hidden && it.value.isNotEmpty() }?.value
 
@@ -87,7 +95,9 @@ fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Un
     var query by remember { mutableStateOf("") }
     var at by remember { mutableStateOf(0) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(shown) { query = ""; at = 0; runCatching { focus.requestFocus() } }
+    var shownAt by remember { mutableStateOf(System.nanoTime() / 1_000_000) }
+    LaunchedEffect(shown) { query = ""; at = 0; shownAt = System.nanoTime() / 1_000_000; runCatching { focus.requestFocus() } }
+    fun armed() = QuickFinder.armed(shownAt, System.nanoTime() / 1_000_000)
     val all = remember(model.vault, model.record?.recent) { model.byUse(model.vault.kept) }
     val hits = remember(all, query) { QuickFinder.hits(all, query) }
     if (at >= hits.size) at = maxOf(0, hits.size - 1)
@@ -105,6 +115,8 @@ fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Un
             ev.key == Key.DirectionDown -> { if (hits.isNotEmpty()) at = (at + 1) % hits.size; true }
             ev.key == Key.DirectionUp -> { if (hits.isNotEmpty()) at = (at - 1 + hits.size) % hits.size; true }
             cur == null -> false
+            // (not yet armed: the giving keys are swallowed, QuickFinder.armed)
+            !armed() && (ctrl && (ev.key == Key.O || ev.key == Key.B || ev.key == Key.T) || ev.key == Key.Enter || ev.key == Key.NumPadEnter) -> true
             ctrl && ev.key == Key.O -> { openInMain(cur.uid); close(); true }
             ctrl && ev.key == Key.B && cur.current.user.isNotBlank() -> { model.used(cur.uid); model.copy(cur.current.user, sensitive = false, what = "Copied"); close(); true }
             ctrl && ev.key == Key.T -> QuickFinder.codeOf(cur.current, System.currentTimeMillis() / 1000)?.let { model.used(cur.uid); model.copy(it, sensitive = true, what = "Copied"); close(); true } ?: false
@@ -120,7 +132,7 @@ fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Un
                 val c = h.current
                 Column(Modifier.fillMaxWidth()
                     .background(if (i == at) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background, EuShapes.Small)
-                    .clickable { at = i; if (QuickFinder.secretOf(c) != null) copySecret(h) else { openInMain(h.uid); close() } }
+                    .clickable { at = i; if (armed()) { if (QuickFinder.secretOf(c) != null) copySecret(h) else { openInMain(h.uid); close() } } }
                     .padding(horizontal = 10.dp, vertical = 6.dp)) {
                     Text(c.title.ifBlank { "(no name)" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val under = c.user.ifBlank { Kinds.of(c.kind)?.one.orEmpty() }

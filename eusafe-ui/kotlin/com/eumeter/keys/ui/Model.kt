@@ -1057,8 +1057,11 @@ class LockModel(
             s = askEusync(carry = false) ?: return null
         }
     }
-    private val eusyncUnsure get() = "eusync hasn't said yet whether your record already holds an eusafe vault, so nothing was written there. " +
-        "Open eusync, let it sync, then try again."
+    // (2026-12-25: a wait a person can meet, back from a trip while eusync is busy with the record, slow or only just
+    // started. The words say what it is: eusafe is waiting, nothing was done, and the same press again is safe.)
+    private val eusyncUnsure get() = "eusafe is still waiting on eusync: it hasn't said yet whether your record already holds an eusafe vault " +
+        "(eusync may be busy syncing, or only just started). Nothing was changed and nothing was written there. " +
+        "Trying again is safe: let eusync finish, then press this again."
 
     private fun keyIdsOf(f: VaultFolder): Set<String> {
         val ids = sortedSetOf<String>()
@@ -1622,8 +1625,8 @@ class LockModel(
                 // the record holds a vault that has not reached this device yet: wait for it, then compare
                 val start = clock()
                 while (h == Holds.NOTHING && clock() - start < EUSYNC_WAIT_MS) { kotlinx.coroutines.delay(EUSYNC_POLL_MS); h = now() }
-                if (h == Holds.NOTHING) return "eusync says your record holds an eusafe vault, and it hasn't reached this ${platform.deviceWord} yet. " +
-                    "Nothing was changed. Open eusync, let it sync, then try again."
+                if (h == Holds.NOTHING) return "eusync says your record holds an eusafe vault, and it hasn't reached this ${platform.deviceWord} yet: " +
+                    "eusafe is still waiting on eusync. Nothing was changed. Trying again is safe: let eusync finish syncing, then press this again."
             } else if (h == Holds.NOTHING && (st == null || !plainNo(st))) return eusyncUnsure
         }
         return when (h) {

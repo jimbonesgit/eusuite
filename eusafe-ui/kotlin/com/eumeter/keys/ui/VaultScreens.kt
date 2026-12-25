@@ -615,7 +615,7 @@ private const val LAST_USED = 4
 private const val GROUP_PREVIEW = 6
 
 /** How long without use before eusafe locks by itself: the one list, for the gear and the settings page. */
-internal val LOCK_MINUTES = listOf(1, 5, 10, 15, 30, 60)
+internal val LOCK_MINUTES = com.eumeter.keys.core.DeviceRecord.LOCK_CHOICES
 internal fun lockWords(m: Int) = if (m == 60) "1 hour" else "$m min"
 
 /**

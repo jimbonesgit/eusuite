@@ -507,7 +507,9 @@ class DoorTest {
         }
     }
 
-    private fun record(n: Int) = DeviceRecord("0011223344556677", "a85b1cc58c8c556e", "/sync/$n", "Sync $n", null, n)
+    private fun record(n: Int) = DeviceRecord("0011223344556677", "a85b1cc58c8c556e", "/sync/$n", "Sync $n", null,
+        // (one of the times the page offers, a different one for each: any other is no longer read as written, 2026-12-25)
+        DeviceRecord.LOCK_CHOICES[n % DeviceRecord.LOCK_CHOICES.size])
 
     /**
      * THE COPY LEFT BEHIND (2026-12-15). The record is written, the process dies before its copy is: the copy is

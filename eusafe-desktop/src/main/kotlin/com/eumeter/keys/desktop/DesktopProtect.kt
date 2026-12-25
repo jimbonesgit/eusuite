@@ -71,15 +71,30 @@ class DesktopProtect(
     override fun emptyFolder(ref: String): TreeSink? {
         val root = File(ref)
         if (!root.isDirectory || root.listFiles()?.isNotEmpty() != false || !root.canWrite()) return null
+        // WHAT A BACKUP GIVES BACK IS THE OWNER'S ALONE (2026-12-25, the fifth read's finding 14): the folder, every
+        // folder made in it and every file are made closed to others (0700 / 0600) BEFORE anything is written, where
+        // they used to be made as the account's umask has it, readable by every account of the computer on most.
+        // The person opens them to others afterwards if they mean to. A folder that cannot be closed is not written to.
+        if (!ownerOnly(root, true)) return null
         return object : TreeSink {
             override val label = root.path.replace(System.getProperty("user.home"), "~")
             override fun write(path: String, input: InputStream) {
                 if (!EuTar.safePath(path)) throw IOException("an unsafe path in the backup: $path")
-                val f = File(root, path); f.parentFile.mkdirs()
+                val f = File(root, path)
+                generateSequence(f.parentFile) { it.parentFile }.takeWhile { it != root && it.path.startsWith(root.path) }.toList().asReversed().forEach { d ->
+                    if (!d.isDirectory) { if (!d.mkdir()) throw IOException("a folder could not be made: $path"); ownerOnly(d, true) }
+                }
+                if (f.exists()) f.delete()
+                runCatching { java.nio.file.Files.createFile(f.toPath(), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))) }
+                    .onFailure { if (it is UnsupportedOperationException) { f.createNewFile(); ownerOnly(f, false) } else throw it }
                 f.outputStream().buffered(64 * 1024).use { input.copyTo(it) }
             }
         }
     }
+
+    private fun ownerOnly(f: File, dir: Boolean): Boolean = runCatching {
+        java.nio.file.Files.setPosixFilePermissions(f.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString(if (dir) "rwx------" else "rw-------")); true
+    }.getOrElse { it is UnsupportedOperationException }
 
     private val stateFile get() = File(dataDir, "protect.json")
     private val keyFile get() = File(dataDir, "protect.key")

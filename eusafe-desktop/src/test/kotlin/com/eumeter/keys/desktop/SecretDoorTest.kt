@@ -112,10 +112,30 @@ class SecretDoorTest {
     }
 
     private class Ran(val code: Int?, val out: String, val err: String)
-    private fun run(vararg args: String): Ran {
+    private fun run(vararg args: String, stdin: String = ""): Ran {
         val o = ByteArrayOutputStream(); val e = ByteArrayOutputStream()
-        val code = SecretDoor.commandLine(arrayOf(*args), PrintStream(o, true), PrintStream(e, true), door.socketPath, waitMs = 10_000)
+        val code = SecretDoor.commandLine(arrayOf(*args), PrintStream(o, true), PrintStream(e, true), door.socketPath, waitMs = 10_000, input = stdin.byteInputStream())
         return Ran(code, o.toString(), e.toString())
+    }
+
+    /**
+     * The fifth read's finding 10: while the command waits for the answer, what it was started with (the entry's
+     * name) can be read by every account of the computer (`ps`). With `-` the name comes on standard input.
+     */
+    @Test fun `the name can be given on standard input`() {
+        setUp(); person = true
+        assertEquals("deploy-pw\n", run("--get", "-", stdin = "Deploy key\n").out)
+        assertEquals("tok-123\n", run("--get", "-", "--field", "Token", stdin = "  Deploy key  \nanything after the first line is not read\n").out)
+        assertEquals("the question names the entry as ever", "Deploy key", seen.last().entry)
+        run("--get", "-", stdin = "").let { assertEquals(2, it.code); assertEquals("", it.out); assertTrue(it.err, "standard input" in it.err) }
+    }
+
+    /** The fifth read's finding 4, at this door: a yes is for the program the question named, still running the same file. */
+    @Test fun `a yes goes to nothing when the asker is no longer the program that asked`() {
+        setUp(); person = true; model.notice = null
+        assertNull(door.give("Deploy key", "password", "/usr/bin/bash (process 41)") { false })
+        assertTrue(model.notice, model.notice!!.contains("no longer the same program"))
+        assertEquals("deploy-pw", door.give("Deploy key", "password", "/usr/bin/bash (process 41)") { true })
     }
 
     @Test fun `a yes gives the value and every call asks again`() {

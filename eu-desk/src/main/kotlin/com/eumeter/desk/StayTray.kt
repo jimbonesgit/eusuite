@@ -51,6 +51,12 @@ class StayTray(
      * (eusafe locks first: its window is then on the screen by nobody's choice.)
      */
     private val onBack: () -> Unit = onOpen,
+    /**
+     * Open and Quit pressed by a program that is not the desktop's tray ([FamilyTray.pressedByTray]); null: as the
+     * person's own press. (eusafe: an Open from outside locks first, a Quit from outside is said at the next start.)
+     */
+    private val onOpenOutside: (() -> Unit)? = null,
+    private val onQuitOutside: (() -> Unit)? = null,
     /** How long the first wait may be (a start at login); [goneMs] after that. */
     firstMs: Long = goneMs,
     private val lookMs: Long = 1_000,
@@ -111,8 +117,8 @@ class StayTray(
     private fun menu(t: FamilyTray) {
         val items = ArrayList<FamilyTray.Item>(lines)
         if (items.isNotEmpty()) items += FamilyTray.Item.Separator
-        items += FamilyTray.Item.Action("Open $app") { onOpen() }
-        items += FamilyTray.Item.Action("Quit $app") { onQuit() }
+        items += FamilyTray.Item.Action("Open $app", outside = onOpenOutside) { onOpen() }
+        items += FamilyTray.Item.Action("Quit $app", outside = onQuitOutside) { onQuit() }
         t.setMenu(items)
     }
 

@@ -60,7 +60,8 @@ class SshAgent(
     val socketPath: Path = defaultSocket(),
     private val raise: () -> Unit = {},
     private val raiseToUnlock: () -> Unit = {},
-    private val peerOf: (Path) -> String? = { Peers.of(it.toString()) },
+    /** The program asking, for the question and the tick: the process that made the connection ([Who]); null: not known. */
+    private val peerOf: (Who?) -> String? = { it?.line },
     /** The terminal session a process runs in ([Peers.session]); null: none that can be told. */
     private val sessionOf: (String) -> String? = { Peers.session(it) },
     /** The one rest for every door's questions ([AskRest]); the running program gives all three doors the same one. */
@@ -112,7 +113,9 @@ class SshAgent(
                 // each request must come whole within the idle time; an answer that is never read holds no thread
                 val late = watch.schedule({ runCatching { c.close() } }, idleMs, java.util.concurrent.TimeUnit.MILLISECONDS)
                 val msg = try { readMessage(c) } finally { late.cancel(false) } ?: break
-                val answer = try { handle(msg) { peerOf(socketPath) } } catch (e: Throwable) { FAILURE }
+                // (which process made this connection, asked of the kernel for each request: [Who])
+                val who = Who.of(c)
+                val answer = try { handle(msg, { peerOf(who) }) { who?.still() == true } } catch (e: Throwable) { FAILURE }
                 val out = ByteBuffer.wrap(SshWire.Writer().bytes(answer).done())
                 val slow = watch.schedule({ runCatching { c.close() } }, idleMs, java.util.concurrent.TimeUnit.MILLISECONDS)
                 try { while (out.hasRemaining()) c.write(out) } finally { slow.cancel(false) }
@@ -161,7 +164,7 @@ class SshAgent(
         return null
     }
 
-    internal fun handle(msg: ByteArray, peer: () -> String? = { null }): ByteArray {
+    internal fun handle(msg: ByteArray, peer: () -> String? = { null }, still: () -> Boolean = { true }): ByteArray {
         val r = SshWire.Reader(msg)
         return when (r.byte()) {
             REQUEST_IDENTITIES -> {
@@ -178,7 +181,7 @@ class SshAgent(
                 val all = keysOf(state)
                 try {
                     val k = all.firstOrNull { it.key.blob.contentEquals(blob) } ?: return FAILURE
-                    if (!allow(k, peer(), whatIsSigned(data))) return FAILURE
+                    if (!allow(k, peer(), whatIsSigned(data), still)) return FAILURE
                     // (asked while it was open; locked since: nothing is signed)
                     if (model.openState() == null) return FAILURE
                     val sig = k.key.sign(data, flags) ?: return FAILURE
@@ -190,7 +193,7 @@ class SshAgent(
         }
     }
 
-    private fun allow(k: Kept, program: String?, what: String): Boolean {
+    private fun allow(k: Kept, program: String?, what: String, still: () -> Boolean = { true }): Boolean {
         // (the process number changes with every ssh; the program's file is what the person allowed)
         // A PROGRAM THAT RUNS OTHER PEOPLE'S TEXT IS NOT ONE PROGRAM (2026-12-24): python3, a shell, node or java is
         // the file behind every script of its kind, so a tick for it would let all of them sign unasked. For those
@@ -201,7 +204,9 @@ class SshAgent(
         // session's first process, which a program cannot join from outside, with that process's start time), and is
         // offered only where there is one: exactly one program named, its file read and shown as it is ([Peers.one]),
         // not a runner of scripts, in a session with a terminal. Started anywhere else, the same file is asked about.
-        val one = Peers.one(program)?.takeIf { !runsScripts(it.first) }
+        // AND NEVER FOR SSH'S OWN SERVER (2026-12-25): where the asker is sshd, the request came through a forwarded
+        // agent from another computer, and a tick would let that far end sign unasked for as long as eusafe is open.
+        val one = Peers.one(program)?.takeIf { !runsScripts(it.first) && !forwards(it.first) }
         val tag = one?.let { (file, pid) -> sessionOf(pid)?.let { k.key.fingerprint + "|" + file + "|" + it } }
         synchronized(allowed) {
             if (allowedIn != model.locks) { allowed.clear(); allowedIn = model.locks }
@@ -220,8 +225,10 @@ class SshAgent(
         }
         raise()
         val yes = try { kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(askMs) { answer.await() } } == true } finally { if (model.sshAsk === ask) model.sshAsk = null }
-        if (yes && tag != null && ask.untilLock) synchronized(allowed) { if (allowedIn == model.locks) allowed += tag }
         if (yes) rest.yes(WHO) else if (rest.no(WHO)) rest.say(model)
+        // (the yes was for what the question named: a program that became another while it stood gets no signature and no tick)
+        if (yes && !still()) { model.fail("Nothing was signed: the program that asked to use ${ask.key} was no longer the same program when you answered."); return false }
+        if (yes && tag != null && ask.untilLock) synchronized(allowed) { if (allowedIn == model.locks) allowed += tag }
         return yes
     }
 
@@ -266,6 +273,9 @@ class SshAgent(
             val name = exe.substringAfterLast('/').lowercase().replace(Regex("[-_.]?[0-9][0-9.]*([a-z]*)$"), "")
             return name in SCRIPT_RUNNERS
         }
+        /** [exe] is ssh's server, which asks on behalf of another computer (agent forwarding): "sshd", "sshd-session", "sshd-auth". */
+        internal fun forwards(exe: String): Boolean = exe.substringAfterLast('/').lowercase().let { it == "sshd" || it.startsWith("sshd-") }
+
         private val SCRIPT_RUNNERS = setOf("python", "pypy", "perl", "ruby", "node", "nodejs", "deno", "bun", "php", "lua", "luajit", "tclsh", "wish",
             "guile", "rscript", "r", "julia", "java", "kotlin", "groovy", "scala", "jshell", "dotnet", "mono", "pwsh", "powershell",
             "sh", "bash", "dash", "zsh", "fish", "ksh", "mksh", "csh", "tcsh", "ash", "busybox", "toybox", "env", "xargs", "nohup", "timeout",

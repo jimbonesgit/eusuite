@@ -180,7 +180,10 @@ class PeerTest {
         assertNull(model.openState())
         // every way in from outside goes through it: the bridge's "show", the family socket's "show" and "open"
         val main = File("src/main/kotlin/com/eumeter/keys/desktop/Main.kt").readText()
-        assertEquals("show (bridge), show and open (family socket)", 3, Regex("SafeStay\\.askedFor\\(model, showing = visible && !minimized\\)").findAll(main).count())
+        assertEquals("show (bridge), show and open (family socket), Open in the tray pressed by another program", 4, Regex("SafeStay\\.askedFor\\(model, showing = visible && !minimized\\)").findAll(main).count())
+        // and quick find asked for over the family socket (the key's command, which any program can run): 2026-12-25
+        assertTrue("find", "if (op == \"find\") { SafeStay.askedFor(model, showing = (visible && !minimized) || finding); findWanted = true" in main)
+        assertTrue("the tray's Open from outside", "onOpenOutside = { javax.swing.SwingUtilities.invokeLater { SafeStay.askedFor(model, showing = visible && !minimized)" in main)
         assertFalse("no way in from outside shows the window without it", Regex("\"show\"\\) \\{ awayAfter").containsMatchIn(main))
     }
 

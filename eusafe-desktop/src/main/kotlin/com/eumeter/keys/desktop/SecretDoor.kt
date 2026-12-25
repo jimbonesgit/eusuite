@@ -51,7 +51,8 @@ class SecretDoor(
     val socketPath: Path = defaultSocket(),
     private val raise: () -> Unit = {},
     private val raiseToUnlock: () -> Unit = {},
-    private val askerOf: (Path) -> String? = { Askers.of(it.toString()) },
+    /** What ran the command, for the question: the process that made the connection and those that started it ([Who], [Askers.chain]); null: not known. */
+    private val askerOf: (Who?) -> String? = { w -> w?.let { Askers.chain(it.pid) } },
     /** The person pressed "and switch this off" on a question: the setting goes off and the socket goes away. */
     private val switchOff: () -> Unit = {},
     /** The one rest for every door's questions ([AskRest]); the running program gives all three doors the same one. */
@@ -98,7 +99,11 @@ class SecretDoor(
             val line = try { readLine(c) } finally { late.cancel(false) } ?: return@use
             val req = runCatching { JSONObject(line) }.getOrNull()
             // (who is asking is read while the command still waits at the other end)
-            val value = if (req == null) null else try { give(req.optString("get"), req.optString("field"), askerOf(socketPath)) } catch (e: Throwable) { null }
+            // (WHICH PROCESS made this connection, asked of the kernel: the question names it and what started it, and the
+            // yes counts only if it is still that process running that file, [Who.still]. It was read off `ss`, which names
+            // every program connected at that moment, and looked at once.)
+            val who = Who.of(c)
+            val value = if (req == null) null else try { give(req.optString("get"), req.optString("field"), askerOf(who)) { who?.still() == true } } catch (e: Throwable) { null }
             val answer = (if (value != null) JSONObject().put("ok", true).put("value", value) else JSONObject().put("ok", false)).toString() + "\n"
             val out = ByteBuffer.wrap(answer.toByteArray(Charsets.UTF_8))
             val slow = watch.schedule({ runCatching { c.close() } }, idleMs, java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -140,7 +145,7 @@ class SecretDoor(
     }
 
     /** The value, after the person said yes to this one call; null for every other outcome, all alike to the command. */
-    internal fun give(name: String, field: String, asker: String?): String? {
+    internal fun give(name: String, field: String, asker: String?, still: () -> Boolean = { true }): String? {
         val state = opened() ?: return null
         if (!trusted()) return null
         // (a command refused three times is not asked about again for a while, and takes no keyboard: [AskRest])
@@ -165,6 +170,8 @@ class SecretDoor(
         // (a yes is no refusal, whatever there was to give)
         if (yes) rest.yes(WHO) else if (rest.no(WHO)) rest.say(model)
         if (!yes || value == null || found == null) return null
+        // (the yes was for what the question named: a command that became another program while it stood is given nothing)
+        if (!still()) { model.fail("Nothing was given: the command that asked for ${ask.entry ?: "a secret"} was no longer the same program when you answered."); return null }
         // (asked while it was open; locked since: nothing is given)
         if (model.openState() == null) return null
         model.used(found.uid)
@@ -222,12 +229,19 @@ class SecretDoor(
          * The command line's part: `eusafe --get NAME [--field user|code|<a field's name>]`. Null: [args] were not
          * for it. 0: the value is on [out], with a line end. 1: not given (one message, whatever the reason).
          * 2: eusafe is not running or this is switched off. Starts no window and opens no vault itself.
+         *
+         * THE NAME CAN COME ON STANDARD INPUT: `eusafe --get -` reads its first line (2026-12-25). What a command is
+         * started with can be read by every account on the computer for as long as it runs (`/proc/<pid>/cmdline`),
+         * and this command waits for the person's answer: named on the command line, which entries exist and when
+         * they are used was on show to all of them. (Never the secret, which only ever went to the command's output.)
          */
-        fun commandLine(args: Array<String>, out: java.io.PrintStream = System.out, err: java.io.PrintStream = System.err, socket: Path = defaultSocket(), waitMs: Long = CLIENT_MS): Int? {
+        fun commandLine(args: Array<String>, out: java.io.PrintStream = System.out, err: java.io.PrintStream = System.err, socket: Path = defaultSocket(), waitMs: Long = CLIENT_MS,
+                        input: java.io.InputStream = System.`in`): Int? {
             val at = args.indexOf("--get"); if (at < 0) return null
-            val name = args.getOrNull(at + 1)?.takeIf { !it.startsWith("--") }
+            val said = args.getOrNull(at + 1)
+            val name = if (said == "-") runCatching { input.bufferedReader(Charsets.UTF_8).readLine() }.getOrNull()?.take(MAX_REQUEST / 4)?.trim() else said?.takeIf { !it.startsWith("--") }
             val field = args.indexOf("--field").let { if (it < 0) "" else args.getOrNull(it + 1).orEmpty() }
-            if (name.isNullOrBlank()) { err.println("Say which entry: eusafe --get \"its name\" [--field user|code|a field's name]"); return 2 }
+            if (name.isNullOrBlank()) { err.println("Say which entry: eusafe --get \"its name\" [--field user|code|a field's name]. With - for the name it is read from standard input, where other accounts on this computer cannot see it."); return 2 }
             if (!Files.exists(socket)) { err.println("eusafe is not running, or its terminal command is switched off (eusafe, Settings, SSH keys and the terminal)."); return 2 }
             val line = runCatching {
                 SocketChannel.open(UnixDomainSocketAddress.of(socket)).use { c ->
@@ -297,6 +311,7 @@ fun TerminalSection(model: LockModel, bridge: Bridge, door: SecretDoor) {
     if (!bridge.settings.terminal) return
     val me = FindShortcut.command().removeSuffix(" --find")
     Hint("The entry's whole name, in quotes. The password is printed; add --field user, --field code (the one-time code) or --field \"a field's name\" for another value. eusafe must be running.")
-    SelectionContainer { Text("$me --get \"entry name\"\n$me --get \"entry name\" --field code", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium) }
+    SelectionContainer { Text("$me --get \"entry name\"\n$me --get \"entry name\" --field code\n$me --get - <<< \"entry name\"", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium) }
+    Hint("The last form gives the name on standard input. While the command waits for your answer, what it was started with can be read by every account on this computer; given this way, the entry's name is not among it.")
     Hint("Whatever runs the command has the value afterwards, and eusafe cannot take it back. Say yes only to a command you ran just now.")
 }

@@ -89,7 +89,9 @@ data class DeviceRecord(
             DeviceRecord(
                 o.getString("deviceId"), o.getString("keyId"),
                 o.optString("folderRef"), o.optString("folderLabel"),
-                o.optJSONObject("quick"), o.optInt("lockMinutes", 5),
+                // (one of the times the page offers, whatever the file says: a record is a plain file, and "a million
+                // minutes" meant never; 2026-12-25)
+                o.optJSONObject("quick"), o.optInt("lockMinutes", 5).takeIf { it in LOCK_CHOICES } ?: 5,
                 // An older record with quick unlock on was offered it, by definition.
                 o.optBoolean("quickOffered", o.optJSONObject("quick") != null), o.optBoolean("clipTold", false),
                 o.optInt("clipSeconds", DEFAULT_CLIP_SECONDS).takeIf { it in CLIP_CHOICES } ?: DEFAULT_CLIP_SECONDS,
@@ -104,6 +106,8 @@ data class DeviceRecord(
             )
         }.getOrNull()
 
+        /** The times offered for "lock after", in minutes. There is no "never". */
+        val LOCK_CHOICES = listOf(1, 5, 10, 15, 30, 60)
         const val DEFAULT_CLIP_SECONDS = 45
         /** The clearing times offered. There is no "never": a password left on the clipboard is the worse mistake. */
         val CLIP_CHOICES = listOf(20, 45, 120)

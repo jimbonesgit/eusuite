@@ -319,7 +319,17 @@
     "A file in the synced folder that is not your vault's is left where it is: not copied to your devices and not put back. One larger than a vault's file can be (32 MB or 100,000 lines) is not read. eusafe says which, once.",
     "The plain CSV export writes a ' before a cell a spreadsheet would run as a formula and marks the row in a last column, eusafe guarded. eusafe takes it off when it reads the file; another app keeps the '.",
     "The recovery program hides the 24 words as you type them where the terminal can, says so where it cannot, and lists any id found in more than one place.",
-    "A release is now also stopped when the built app lets the system back it up, shares its user id, is a test build, or has a part that can hand out files and is not in the written list."
+    "A release is now also stopped when the built app lets the system back it up, shares its user id, is a test build, or has a part that can hand out files and is not in the written list.",
+    "On the computer, when another program asks for eusafe's window while eusafe is put away, it now comes up locked: the quick-find key and the tray's Open pressed by a program included. Opened by you from its tray icon, it comes up as you left it. Quick find's Enter waits a moment after it appears.",
+    "A browser's permission to fill now counts only from the browser program it was given to, and eusafe's question names that one program. Before, a program that read the browser's settings could use it. After this update eubrowser asks to connect once more: one question, and it keeps its place.",
+    "eubrowser on the computer checks that it is eusafe answering before it sends anything. Another program standing in eusafe's place is sent nothing.",
+    "eusafe's settings file put back from an older copy is no longer believed: a browser you removed or a switch you turned off does not come back. Everything in such a file goes off, and eusafe tells you.",
+    "The known-breach check can be switched on only by you in Settings, never by a changed file, and the lock time is always one of the times Settings offers. A change made from outside eusafe is put back and you are told.",
+    "On the computer too, what you copy in eusafe by selecting it is treated like a copied password: marked for clipboard histories and cleared after your set time and when eusafe locks.",
+    "Questions from other programs show one at a time, and each waits a moment before its answer can be pressed. Before, answering one could uncover the next already live.",
+    "In a terminal, eusafe --get - reads the entry's name from standard input, so other accounts on the computer cannot see which entry you asked for.",
+    "Files brought back from a backup are readable only by you. If eusafe is ended by another program, the next start says so. A backup switch turned from eumeter's page is said in eusafe.",
+    "Back from a trip while eusync is busy, eusafe says plainly that it is still waiting on eusync, that nothing was changed, and that pressing again is safe."
    ]
   },
   {

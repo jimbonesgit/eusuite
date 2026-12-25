@@ -261,6 +261,37 @@ mode 0600 in a 0700 folder, on the desktop). JSON: `deviceId`, `keyId`,
 `clipTold`, `fillAsked`, `healthOldYears`, `breachOn` (the known-breach check
 is on for this device: only the JSON word `true` is on), `breachRunAt` (when
 a run of it last began here, ms; §16). None of it is needed to recover.
+`lockMinutes` is read only as one of 1, 5, 10, 15, 30, 60; anything else
+reads as 5 (2026-12-25).
+
+**What a computer seals (2026-12-25; docs/EUSAFE.md §14.35, §14.49).** Two
+files the desktop keeps in clear decide something for safety, and any program
+of the account can write them: `bridge.json` (the allowed browsers, each with
+the program file it was allowed as, `exe`; the switches of the filling, the
+SSH agent and the terminal command) and, of `device.json`, `lockMinutes` and
+`breachOn`, kept a second time in `device-seal.json` (`lockMinutes`,
+`breachOn`, `n`, `seal`). Each carries `seal`, 64 small hex characters, and
+`n`, a count:
+
+```
+seal    = HMAC-SHA-256(key = HKDF(vault key, salt "eulock/v1", info "local-seal/<label>", 32 bytes), message = text)
+label   = "bridge.json" | "device.json"
+text    = "v2|device=<deviceId>|n=<n>|enabled=…|offerSave=…|inline=…|suggest=…|forms=…|passkeys=…|lockOnClose=…|sshAgent=…|terminal=…|" +
+          each client as "<name>:<tokenHash>:<added>:<exe>", joined by ";"            (bridge.json)
+          "v1|device=<deviceId>|n=<n>|lockMinutes=<minutes>|breachOn=<true|false>"   (device.json)
+```
+
+`n` goes up by one with every writing, and its last value is kept inside the
+vault: one entry per device, uid `seals-<deviceId>`, `kind` `seals`, an
+ordinary sealed line (§3, §5) with one field per label whose value is the
+count in decimal figures. A file is believed when its seal fits its own text
+and its `n` is not lower than the vault's count; otherwise everything in it
+that is sealed reads as off (the lock time: as written, since it is one of
+the six). The entry is eusafe's own like a site's settings: never listed,
+exported, shared, or taken from an imported file, and Recover.java prints it
+like any kind it does not know. A `bridge.json` sealed before the count
+(`text` beginning `v1|enabled=`, no device, no `n`, no `exe`) is believed
+once, where the vault's count for it is 0.
 
 The words are never stored. What may be stored is the 32 bytes wrapped for
 this device by a typed secret, in `quick` (desktop: a passphrase) or `pin`

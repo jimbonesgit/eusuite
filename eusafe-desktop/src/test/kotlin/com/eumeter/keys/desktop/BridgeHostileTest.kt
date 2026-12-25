@@ -87,9 +87,15 @@ class BridgeHostileTest {
         waitFor("saved") { model.vault.live.size == 2 }
         bridge = Bridge(model, config, File(tmp.newFolder("run"), "eusafe/agent.sock").toPath(), raise = { raised++ })
         bridge.start()
+        bridge.trusted()        // (what is kept is looked at first, as the running program does at every unlock)
         bridge.update { it.copy(enabled = true) }
         Thread { waitFor("ask") { model.pairAsk != null }; model.pairAsk!!.answer.complete(true) }.start()
-        return ask(JSONObject().put("op", "pair").put("name", "eubrowser")).getString("token")
+        val token = ask(JSONObject().put("op", "pair").put("name", "eubrowser")).getString("token")
+        // (eusafe's own writing of the yes is sealed and counted in the vault a moment later, off the asker's thread:
+        // waited for, so that what a test then calls "written by a request" is not this)
+        waitFor("sealed") { JSONObject(File(config, "bridge.json").readText()).optString("seal").isNotEmpty() }
+        kotlinx.coroutines.runBlocking { model.changeNow { } }
+        return token
     }
 
     private fun tree(d: File) = d.walkTopDown().filter { it.isFile }.associate { it.relativeTo(d).path to it.readBytes().toList() }.toSortedMap()
@@ -125,10 +131,15 @@ class BridgeHostileTest {
         assertEquals(setOf("ok", "enabled", "locked", "paired", "offerSave", "inline", "suggest", "forms"), status.keySet())
         assertFalse(status.getBoolean("paired"))
         // switched off: not even that it is locked matters; nothing but "off", to the allowed browser too
+        assertEquals("nothing was written by any of it ($asked requests)", before, tree(sync) to tree(data))
+        // (the person's own switch is a writing of eusafe's: sealed and counted in the vault, 2026-12-25; looked at apart)
         bridge.update { it.copy(enabled = false) }
+        waitFor("sealed") { JSONObject(File(config, "bridge.json").readText()).let { it.optString("seal").isNotEmpty() && !it.optBoolean("enabled") } }
+        kotlinx.coroutines.runBlocking { model.changeNow { } }
+        val off = tree(sync) to tree(data)
         for (op in ops) assertEquals("off", ask(JSONObject().put("op", op).put("token", token).put("url", "https://bank.example.com").put("id", id)).getString("error"))
         assertFalse("a switched-off bridge calls nobody allowed", ask(JSONObject().put("op", "status").put("token", token)).getBoolean("paired"))
-        assertEquals("nothing was written by any of it ($asked requests)", before, tree(sync) to tree(data))
+        assertEquals("and nothing by what was asked of a switched-off bridge", off, tree(sync) to tree(data))
         assertEquals("…and nobody was added", 1, bridge.settings.clients.size)
     }
 

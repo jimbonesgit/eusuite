@@ -297,7 +297,8 @@ def main():
         result = os.path.join(work, "result.json")
         config = {"result": result, "ca": ca, "shop": site.shop, "login": "https://login.shop.localhost:%d" % site.port, "other": "https://other.localhost:%d" % site.port,
                   "mode": "real" if a.runtime else "stand-in"}
-        env = dict(os.environ, XDG_RUNTIME_DIR=runtime, EULOCK_PASSKEY_TEST=json.dumps(config), MOZ_HEADLESS="1")
+        # (who listens at eusafe's place is not looked at here: the stand-in is this test's Python, a real one a build of the caller's)
+        env = dict(os.environ, EULOCK_SELFTEST_AGENT="*", XDG_RUNTIME_DIR=runtime, EULOCK_PASSKEY_TEST=json.dumps(config), MOZ_HEADLESS="1")
         own_home(env, work)
         env.pop("EUBROWSER_LAUNCHER", None)
         p = start_engine(engine, profile, env, work, timeout=420)

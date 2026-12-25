@@ -61,13 +61,25 @@ data class BridgeSettings(
     /** A command in the terminal may ask for a secret, each time with a question in the window (2026-12-21, docs/EUSAFE.md §14.27). Off until switched on. */
     val terminal: Boolean = false,
 ) {
-    data class Client(val name: String, val tokenHash: String, val added: Long)
+    /**
+     * A browser the person allowed. [exe]: the program file that asked, as the kernel named it when the person said
+     * yes (2026-12-25): the token counts only from that file ([Bridge.handle], [Who]). "": allowed from inside this
+     * program (the tests), never through the door.
+     */
+    data class Client(val name: String, val tokenHash: String, val added: Long, val exe: String = "")
 
     /**
      * Everything here that decides what another program may do, in one fixed line: what eusafe's seal is made over
-     * ([Bridge.trusted]). Each client by its name, token hash and day, in the order kept.
+     * ([Bridge.trusted]). Each client by its name, token hash, day and program file, in the order kept. SINCE
+     * 2026-12-25 THE LINE ALSO SAYS WHERE AND WHICH WRITING IT IS: the [device] it was sealed on and a count [n] that
+     * goes up with every writing, whose last value the vault keeps (eusafe-core LocalSeals), so that an older file
+     * with its own good seal, or one from another computer of the same vault, is not believed.
      */
-    fun sealText(): String = "v1|enabled=$enabled|offerSave=$offerSave|inline=$inline|suggest=$suggest|forms=$forms|passkeys=$passkeys|lockOnClose=$closeLocks|sshAgent=$sshAgent|terminal=$terminal|" +
+    fun sealText(device: String = "", n: Long = 0): String = "v2|device=$device|n=$n|enabled=$enabled|offerSave=$offerSave|inline=$inline|suggest=$suggest|forms=$forms|passkeys=$passkeys|lockOnClose=$closeLocks|sshAgent=$sshAgent|terminal=$terminal|" +
+        clients.joinToString(";") { it.name.replace("|", "").replace(";", "") + ":" + it.tokenHash + ":" + it.added + ":" + it.exe.replace("|", "").replace(";", "") }
+
+    /** The line as it was sealed before 2026-12-25 (no device, no count, no program file), read once where the vault has never counted ([Bridge.trusted]). */
+    fun sealTextV1(): String = "v1|enabled=$enabled|offerSave=$offerSave|inline=$inline|suggest=$suggest|forms=$forms|passkeys=$passkeys|lockOnClose=$closeLocks|sshAgent=$sshAgent|terminal=$terminal|" +
         clients.joinToString(";") { it.name.replace("|", "").replace(";", "") + ":" + it.tokenHash + ":" + it.added }
 
     /** Something is switched on that other programs reach eusafe for: closing its window then puts it away, and does not end it. */
@@ -81,10 +93,10 @@ data class BridgeSettings(
      */
     val lockOnClose: Boolean get() = closeLocks ?: !staysOn
 
-    fun toJson(seal: String? = null): String = JSONObject().put("enabled", enabled).put("offerSave", offerSave).put("inline", inline).put("suggest", suggest).put("forms", forms).put("passkeys", passkeys).put("sshAgent", sshAgent).put("terminal", terminal)
+    fun toJson(seal: String? = null, n: Long = 0): String = JSONObject().put("enabled", enabled).put("offerSave", offerSave).put("inline", inline).put("suggest", suggest).put("forms", forms).put("passkeys", passkeys).put("sshAgent", sshAgent).put("terminal", terminal)
         .also { o -> closeLocks?.let { o.put("lockOnClose", it) } }   // (written only once chosen)
-        .also { o -> seal?.let { o.put("seal", it) } }                // (eusafe's mark that this is its own writing: [Bridge.trusted])
-        .put("clients", JSONArray(clients.map { JSONObject().put("name", it.name).put("tokenHash", it.tokenHash).put("added", it.added) }))
+        .also { o -> seal?.let { o.put("seal", it).put("n", n) } }    // (eusafe's mark that this is its own writing, and which writing: [Bridge.trusted])
+        .put("clients", JSONArray(clients.map { JSONObject().put("name", it.name).put("tokenHash", it.tokenHash).put("added", it.added).put("exe", it.exe) }))
         .toString(2) + "\n"
 
     companion object {
@@ -92,8 +104,16 @@ data class BridgeSettings(
             val o = JSONObject(text ?: return BridgeSettings())
             val a = o.optJSONArray("clients") ?: JSONArray()
             BridgeSettings(o.optBoolean("enabled"), o.optBoolean("offerSave", true), o.optBoolean("inline", true), o.optBoolean("suggest", true), o.optBoolean("forms", true), o.optBoolean("passkeys", true), if (o.has("lockOnClose")) o.optBoolean("lockOnClose") else null,
-                List(a.length()) { a.getJSONObject(it).let { c -> Client(c.getString("name"), c.getString("tokenHash"), c.optLong("added")) } }, o.optBoolean("sshAgent"), o.optBoolean("terminal"))
+                List(a.length()) { a.getJSONObject(it).let { c -> Client(c.getString("name"), c.getString("tokenHash"), c.optLong("added"), c.optString("exe")) } }, o.optBoolean("sshAgent"), o.optBoolean("terminal"))
         }.getOrDefault(BridgeSettings())
+
+        /**
+         * EVERYTHING OFF: what stands after a file was not believed ([Bridge.trusted]). Until 2026-12-25 the five
+         * choices under the filling (offer to save, suggestions, made passwords, identities and cards, passkeys) were
+         * kept from the file that was not believed and then sealed as eusafe's own. Nothing of such a file stands now:
+         * the person switches on what they use.
+         */
+        val OFF = BridgeSettings(enabled = false, offerSave = false, inline = false, suggest = false, forms = false, passkeys = false)
 
         /** As kept on this computer, read without starting anything (a start at login asks before it makes a window). */
         fun kept(configDir: File = DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe")): BridgeSettings =
@@ -213,21 +233,23 @@ class Bridge(
         // (a change eusafe itself makes to settings that are its own is its own; one made on top of settings not yet
         // seen to be its own is not: [trusted])
         if (own) ownText = next.sealText()
-        write(next, null)
+        write(next, null, 0)
         settings = next
         sealSoon()
     }
 
-    private fun write(s: BridgeSettings, seal: String?) {
+    private fun write(s: BridgeSettings, seal: String?, n: Long) {
         if (!configDir.exists()) { configDir.mkdirs(); runCatching { Files.setPosixFilePermissions(configDir.toPath(), PosixFilePermissions.fromString("rwx------")) } }
-        com.eumeter.common.SafeFile.writeText(file, s.toJson(seal), ownerOnly = true)
-        fileSeal = seal
+        com.eumeter.common.SafeFile.writeText(file, s.toJson(seal, n), ownerOnly = true)
+        fileSeal = seal; fileN = n
     }
 
     // ---- what this computer keeps about other programs is eusafe's own writing, or counts for nothing -------------
 
     /** The seal the file carried, or carries now; null: none. */
     @Volatile private var fileSeal: String? = runCatching { JSONObject(keptText ?: "{}").optString("seal").takeIf { it.isNotEmpty() } }.getOrNull()
+    /** The count the file's seal was made with ([BridgeSettings.sealText]); 0: none. */
+    @Volatile private var fileN: Long = runCatching { JSONObject(keptText ?: "{}").optLong("n") }.getOrDefault(0L)
     /** What was kept has been seen to be eusafe's own in this run (or was put back to nothing). */
     @Volatile private var own = false
     /** The settings as eusafe itself last wrote them, in their sealing line, where the seal could not be made yet (locked). */
@@ -235,9 +257,20 @@ class Bridge(
     /** What else is ended when the settings are put back to nothing: the SSH agent, the terminal command's door (the running program sets it). */
     @Volatile var onReset: () -> Unit = {}
 
-    private fun macOf(text: String): String? = runCatching {
-        runBlocking { model.changeNow { s -> s.localMac("bridge.json", text.toByteArray(Charsets.UTF_8)) } }?.joinToString("") { "%02x".format(it) }
-    }.getOrNull()
+    private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+    private fun macOf(s: com.eumeter.keys.core.VaultSession, set: BridgeSettings, n: Long): String = hex(s.localMac(LABEL, set.sealText(s.deviceId, n).toByteArray(Charsets.UTF_8)))
+
+    /**
+     * [set] written as eusafe's own, with the next count: the file first, then the vault's memory of the count (a
+     * stop between the two leaves a file one ahead of the vault, which is believed; the other order would leave a
+     * good file behind the vault, which is not). A vault that cannot be written just now (read-only, travelling)
+     * keeps its old count: the seal still stands, the older file is then not told from the newer.
+     */
+    private fun sealed(s: com.eumeter.keys.core.VaultSession, set: BridgeSettings, last: Long) {
+        val n = maxOf(last, fileN) + 1
+        write(set, macOf(s, set, n), n)
+        runCatching { com.eumeter.keys.core.LocalSeals.raise(s, LABEL, n) }
+    }
 
     /** As soon as it can be (the vault open), off the caller's thread: see [trusted]. */
     private fun sealSoon() { runCatching { watch.execute { runCatching { trusted() } } } }
@@ -266,19 +299,27 @@ class Bridge(
     fun trusted(): Boolean {
         if (own && fileSeal != null) return true
         val now = settings
-        val text = now.sealText()
-        val mac = macOf(text) ?: return true          // locked: nothing to check with, and nothing of the vault to give
-        val back = BridgeSettings(offerSave = now.offerSave, inline = now.inline, suggest = now.suggest, forms = now.forms, passkeys = now.passkeys)
-        val backMac = if (own) null else macOf(back.sealText())
-        val reachesNothing = !now.staysOn && now.clients.isEmpty() && now.closeLocks == null
-        val did = synchronized(this) {
-            when {
-                settings !== now -> AGAIN                 // (changed meanwhile: looked at again)
-                own || fileSeal == mac || text == ownText || reachesNothing -> { write(now, mac); own = true; ownText = null; STANDS }
-                backMac == null -> STANDS                 // (locked between the two looks: as locked)
-                else -> { write(back, backMac); settings = back; own = true; ownText = null; PUT_BACK }
+        // (one piece of work on the open vault: the count it keeps, the seal as it must be, and the writing)
+        val did = runCatching { runBlocking { model.changeNow { s ->
+            val last = com.eumeter.keys.core.LocalSeals.last(s.state, s.deviceId, LABEL)
+            // the file's own seal fits what it says, made on this device, and is not an older writing than the vault knows of
+            val fits = fileSeal != null && fileN >= last && fileSeal == macOf(s, now, fileN)
+            synchronized(this@Bridge) {
+                when {
+                    settings !== now -> AGAIN             // (changed meanwhile: looked at again)
+                    fits -> { own = true; ownText = null; runCatching { com.eumeter.keys.core.LocalSeals.raise(s, LABEL, fileN) }; STANDS }
+                    // sealed by the eusafe from before the count, on a vault that has never counted for this computer:
+                    // believed this once and sealed anew, counted from here on (after which such a file is an old one).
+                    // The browsers in it were allowed before eusafe kept which program each is: each asks once more ([from]).
+                    last == 0L && fileN == 0L && fileSeal != null && now.clients.all { it.exe.isEmpty() } &&
+                        fileSeal == hex(s.localMac(LABEL, now.sealTextV1().toByteArray(Charsets.UTF_8))) -> { sealed(s, now, last); own = true; ownText = null; STANDS }
+                    // eusafe's own writing of this run, sealed now that it can be; or a new eusafe's, with no file before it
+                    // (the last: nothing is kept but what a new eusafe starts with: there is nothing in it to believe or not)
+                    own || now.sealText() == ownText || now == BridgeSettings() -> { sealed(s, now, last); own = true; ownText = null; STANDS }
+                    else -> { sealed(s, BridgeSettings.OFF, last); settings = BridgeSettings.OFF; own = true; ownText = null; PUT_BACK }
+                }
             }
-        }
+        } } }.getOrNull() ?: return true                  // locked: nothing to check with, and nothing of the vault to give
         if (did == AGAIN) return trusted()
         if (did == STANDS) return true
         runCatching { onReset() }
@@ -324,7 +365,8 @@ class Bridge(
             val late = watch.schedule({ runCatching { c.close() } }, requestMs, java.util.concurrent.TimeUnit.MILLISECONDS)
             val request = try { readLine(c) } finally { late.cancel(false) } ?: return@use
             val answer = if (request === TOO_LONG) err("too-long") else
-                try { handle(JSONObject(request)) { peers() } } catch (e: Throwable) { err("bad request") }
+                // (WHICH PROCESS made this connection, asked of the kernel while it still waits: [Who])
+                try { handle(JSONObject(request), Who.of(c)) { peers() } } catch (e: Throwable) { err("bad request") }
             val bytes = (answer.toString() + "\n").toByteArray(Charsets.UTF_8)
             val buf = ByteBuffer.wrap(bytes)
             // …and the answer must be taken as promptly: one that is never read does not hold a thread for ever
@@ -366,7 +408,7 @@ class Bridge(
     internal fun peers(): String? = Peers.of(socketPath.toString())
 
     /** One request as its handler gets it: what was asked, the page it names, and who is at the other end (asked only when needed). */
-    private class Call(val req: JSONObject, val url: String, val host: String?, val peer: () -> String?)
+    private class Call(val req: JSONObject, val url: String, val host: String?, val peer: () -> String?, val who: Who? = Who.INSIDE)
 
     /**
      * EVERY VERB THE BRIDGE ANSWERS, EACH BESIDE ITS ROW IN [VERBS] (2026-12-24). A verb with no row, or a row with
@@ -375,8 +417,8 @@ class Bridge(
      */
     private val handlers: Map<String, (Call) -> JSONObject> = linkedMapOf(
         "show" to { _ -> show(); ok() },
-        "status" to { c -> status(c.req) },
-        "pair" to { c -> pair(c.req, c.peer) },
+        "status" to { c -> status(c.req, c.who) },
+        "pair" to { c -> pair(c.req, c.peer, c.who) },
         "logins" to { c -> logins(c) },
         "search" to { c -> search(c) },
         "secret" to { c -> secret(c) },
@@ -400,31 +442,82 @@ class Bridge(
     /** The verbs this bridge answers (the tests). */
     internal val handled: Set<String> get() = handlers.keys
 
-    fun handle(req: JSONObject, peer: () -> String? = { null }): JSONObject {
+    /**
+     * [who]: the process that made the connection ([Who]); null where the kernel could not be asked; [Who.INSIDE] for
+     * a call made inside this program. A TOKEN COUNTS ONLY FROM THE PROGRAM FILE IT WAS GIVEN TO (2026-12-25): the
+     * token lies in the browser's own settings file, where any program of the account can read it, and was the whole
+     * proof. Sent by another file, it is "not-allowed" for every verb, and eusafe's window says which file tried.
+     */
+    fun handle(req: JSONObject, who: Who? = Who.INSIDE, peer: () -> String? = { null }): JSONObject {
         val op = req.optString("op")
         val verb = VERBS[op]
+        atLock()
         if (model.openState() != null) rest.unlocked()
         // (the three that an unpaired program may ask: to bring eusafe up, how things stand, and to be allowed)
-        if (verb != null && !verb.paired) return handlers.getValue(op)(Call(req, "", null, peer))
+        if (verb != null && !verb.paired) return handlers.getValue(op)(Call(req, "", null, peer, who))
         val s = settings
         if (!s.enabled) return err("off")
         if (!known(req)) return err("not-allowed")
+        if (!from(req, who)) return err("not-allowed")
         if (verb == null) return err("unknown")
         // what this computer keeps about other programs must be eusafe's own writing before any of it counts ([trusted])
         if (!trusted()) return err("off")
         val url = (req.opt("url") as? String).orEmpty()
-        return handlers.getValue(op)(Call(req, url, Import.hostOf(url), peer))
+        return handlers.getValue(op)(Call(req, url, Import.hostOf(url), peer, who))
     }
 
-    private fun status(req: JSONObject): JSONObject {
+    /** The browser the token of [req] was given to; null: none. */
+    private fun client(req: JSONObject): BridgeSettings.Client? {
+        val token = req.optString("token").takeIf { it.isNotEmpty() } ?: return null
+        val h = hash(token).toByteArray()
+        return settings.clients.firstOrNull { MessageDigest.isEqual(it.tokenHash.toByteArray(), h) }
+    }
+
+    /** The token of [req] comes from the program file it was given to. Said in eusafe's window, once per file, where it does not. */
+    private fun from(req: JSONObject, who: Who?): Boolean {
+        val c = client(req) ?: return false
+        if (who != null && who.exe != null && who.exe == c.exe) return true
+        // (allowed by an eusafe that did not yet keep which program a browser is: nothing is given on the token alone,
+        // and the browser's next "connect" is the one question that binds it, keeping its place in the list: [pair])
+        if (c.exe.isEmpty()) {
+            if (strangers.add("unbound " + c.name)) model.fail("${c.name} was allowed before eusafe kept which program it is. Connect it once more from the browser: eusafe asks you in a question that names the program.")
+            return false
+        }
+        val line = who?.line ?: "a program eusafe could not find out"
+        if (strangers.add(line.substringBefore(" (process"))) model.fail("${c.name}'s permission to fill was used by another program: $line. It was given nothing. " +
+            "${c.name} was allowed as ${com.eumeter.keys.core.Shown.name(c.exe, 200).ifEmpty { "a program inside eusafe" }}. If you did not start that program, find out what did; removing ${c.name} in Settings and allowing it again gives it a new permission.")
+        return false
+    }
+    private val strangers = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * WHAT A YES ONCE GIVEN LEAVES IN MEMORY ENDS WITH THE LOCK (2026-12-25): the yes to a card's code for a site
+     * (it stood for its own half hour, through a lock and the next unlock), the cards already given, and the passwords
+     * suggested and not yet used. With [Released]'s count and the SSH agent's ticks, which always ended there, that is
+     * every yes this door remembers. Looked at as each request comes in.
+     */
+    private fun atLock() {
+        val n = model.locks
+        if (n == locksSeen) return
+        locksSeen = n
+        synchronized(cardsOut) { cardsOut.clear(); codeYes.clear() }
+        synchronized(candidates) { candidates.clear() }
+    }
+    @Volatile private var locksSeen = model.locks
+    /** How many suggestions, cards given and yeses to a card's code are remembered just now (the tests). */
+    internal val remembered: Int get() = synchronized(cardsOut) { cardsOut.size + codeYes.size } + synchronized(candidates) { candidates.size }
+
+    private fun status(req: JSONObject, who: Who? = Who.INSIDE): JSONObject {
         // (to a browser that gives a token, with the vault open: what is kept is looked at before it is called allowed, [trusted])
         if (settings.enabled && known(req)) trusted()
         val s = settings
+        // (allowed: its token, from the program file the token was given to; a token from another file is told nothing more than a stranger)
+        val allowed = s.enabled && known(req) && client(req)?.exe == who?.exe
         return ok().put("enabled", s.enabled).put("locked", model.openState() == null)
-            .put("paired", s.enabled && known(req)).put("offerSave", s.offerSave).put("inline", s.inline).put("suggest", s.suggest).put("forms", s.forms)
+            .put("paired", allowed).put("offerSave", s.offerSave).put("inline", s.inline).put("suggest", s.suggest).put("forms", s.forms)
             // (whether the known-breach check is on is said only to a browser the person allowed: to anyone else the word is not there at all)
             // (and so with passkeys)
-            .also { if (s.enabled && known(req)) it.put("breach", model.breach.on).put("passkeys", s.passkeys)
+            .also { if (allowed) it.put("breach", model.breach.on).put("passkeys", s.passkeys)
                 // (how long a secret eusafe copied stays on the clipboard: the browser clears what it copied after the same time)
                 .put("clipSeconds", model.record?.clipSeconds ?: com.eumeter.keys.ui.LockPlatform.CLEAR_SECONDS) }
     }
@@ -469,7 +562,8 @@ class Bridge(
         // against "update" tells a right guess from a wrong one. A person sends a sign-in form a few times a
         // minute at most; and a password that differs from the saved one a handful of times in five minutes.
         if (!checks.allow()) return err("slow-down")
-        return when (val x = Made.onSubmit(state, url, null, req.optString("user"), req.optString("password"), exact = true)) {
+        // (the user name as "save" will keep it: one cleaner, so what is asked about is what would be saved)
+        return when (val x = Made.onSubmit(state, url, null, keptWord(req.optString("user")), req.optString("password"), exact = true)) {
             Made.Submit.Known -> ok().put("known", true)
             is Made.Submit.Update -> if (!differing.allow()) err("slow-down") else ok().put("update", x.login.current.title)
             // only an entry SHARED with other people has this site and name: said as that, with whom, and with
@@ -482,25 +576,51 @@ class Bridge(
         }
     }
 
-    private fun pair(req: JSONObject, peer: () -> String?): JSONObject {
-        // (with the vault open, what is kept is looked at first, so that a yes is not given on top of settings that are
-        // then not believed; locked, it is looked at when eusafe is next unlocked: [trusted])
+    /**
+     * A PROGRAM ASKS TO BE ALLOWED. Since 2026-12-25:
+     *  - THE QUESTION IS ASKED WITH THE VAULT OPEN, after an unlock where eusafe was locked. A yes given while locked
+     *    could not be sealed (the seal is the open vault's), so the unlock that followed found settings without
+     *    eusafe's seal, switched everything off and said they had been changed from outside, of eusafe's own yes.
+     *  - THE QUESTION NAMES THE PROCESS THAT MADE THE CONNECTION, and the yes counts only if that process still runs
+     *    the file the question named ([Who.still]): a program could ask and then turn into another, which the
+     *    question then named. What is allowed is that FILE: the token it is given counts from no other ([handle]).
+     */
+    private fun pair(req: JSONObject, peer: () -> String?, who: Who? = Who.INSIDE): JSONObject {
+        if (who == null) return err("declined")       // (the kernel does not say who asks: nobody is allowed unseen)
+        // What is shown to the person is letters and figures only: a name cannot bring line breaks or signs of its own.
+        val name = req.optString("name", "A browser").filter { it.isLetterOrDigit() || it in " .-_" }.trim().take(60).ifEmpty { "A browser" }
+        if (model.openState() == null) {
+            // (no vault here yet, or one being set up: there is nothing a yes could be sealed with)
+            if (model.screen !is LockModel.Screen.Locked) return err(if (model.record == null) "no-vault" else "locked")
+            if (!settings.enabled && declinedAt?.let { System.nanoTime() - it < againMs * 1_000_000 } == true) return err("declined")
+            if (rest.resting(WHO_PAIR)) { rest.say(model); return err("declined") }
+            if (!rest.unlockAsked(WHO_PAIR)) { rest.say(model); return err("locked") }
+            val why = "$name asks to be connected to eusafe. Unlock, and eusafe asks you about it."; model.attention = why
+            raiseToUnlock()
+            val until = System.nanoTime() + pairMs * 1_000_000
+            while (model.openState() == null && System.nanoTime() < until && model.screen is LockModel.Screen.Locked) Thread.sleep(100)
+            if (model.attention === why) model.attention = null
+            if (model.openState() == null) return err("locked")
+            rest.unlocked()
+        }
+        // (what is kept is looked at first, so that a yes is not given on top of settings that are then not believed: [trusted])
         trusted()
         val off = !settings.enabled
-        if (!off && known(req)) return ok()
+        // (a token from the program it was given to: allowed already. From any other, or from a browser allowed before
+        // eusafe kept which program it is, it is a program asking to be allowed, and the question names it.)
+        if (!off && known(req) && from(req, who)) return ok()
         // (a no to being switched on stands a while: a program that asks over and over brings no window forward each time)
         if (off && declinedAt?.let { System.nanoTime() - it < againMs * 1_000_000 } == true) return err("declined")
         // (and with the filling ON there was no rest at all: a program could ask to be allowed without end. Three noes
         // rest the question, as every door's: [AskRest]. Whoever asks to be allowed has no name of its own yet.)
         if (rest.resting(WHO_PAIR)) { rest.say(model); return err("declined") }
-        // What is shown to the person is letters and figures only: a name cannot bring line breaks or signs of its own.
-        val name = req.optString("name", "A browser").filter { it.isLetterOrDigit() || it in " .-_" }.trim().take(60).ifEmpty { "A browser" }
         // One question at a time. A second asker gets "busy" at once: it cannot put its own name over the
         // question the person is reading, nor hold a thread each for two minutes.
         if (!pairing.compareAndSet(false, true)) return err("busy")
         val answer = CompletableDeferred<Boolean>()
         val yes = try {
-            model.pairAsk = LockModel.PairAsk(name, answer, runCatching(peer).getOrNull(), switchesOn = off)
+            // (the one process that made this connection, where the kernel says it; inside this program, what the caller names)
+            model.pairAsk = LockModel.PairAsk(name, answer, if (who === Who.INSIDE) runCatching(peer).getOrNull() else who.line, switchesOn = off)
             raise()
             runBlocking { withTimeoutOrNull(pairMs) { answer.await() } } == true
         } finally {
@@ -509,10 +629,22 @@ class Bridge(
         }
         if (!yes) { if (off) declinedAt = System.nanoTime(); if (rest.no(WHO_PAIR)) rest.say(model); return err("declined") }
         rest.yes(WHO_PAIR)
+        // THE YES WAS FOR WHAT THE QUESTION NAMED: the same process, still running that file. One that became another
+        // while the question stood is allowed nothing, and eusafe says so.
+        if (!who.still() || who.exe == null) {
+            model.fail("$name was not allowed: the program that asked (${who.line}) was no longer the same program when you answered. Ask again from the browser itself.")
+            return err("declined")
+        }
+        // (locked while the question stood: a yes that cannot be sealed is not kept)
+        if (model.openState() == null) return err("locked")
         // a browser allowed before the filling was switched off keeps its token: one browser, one line in the list
-        if (known(req)) { update { it.copy(enabled = true) }; return ok() }
+        if (known(req) && client(req)?.exe == who.exe) { update { it.copy(enabled = true) }; return ok() }
+        // (a browser allowed before eusafe kept which program it is: bound now, to the one the question named)
+        client(req)?.takeIf { it.exe.isEmpty() }?.let { old ->
+            update { it.copy(enabled = true, clients = it.clients.map { c -> if (c === old || c == old) c.copy(exe = who.exe) else c }) }; return ok()
+        }
         val token = ByteArray(32).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
-        update { it.copy(enabled = true, clients = it.clients + BridgeSettings.Client(name, hash(token), System.currentTimeMillis())) }
+        update { it.copy(enabled = true, clients = it.clients + BridgeSettings.Client(name, hash(token), System.currentTimeMillis(), who.exe)) }
         return ok().put("token", token)
     }
 
@@ -670,9 +802,14 @@ class Bridge(
 
     private fun save(req: JSONObject, url: String, host: String?): JSONObject {
         if (host == null) return err("no-site")
-        val user = req.optString("user"); val password = req.optString("password")
+        // WHAT A PAGE'S FORM SAID IS KEPT CLEANED AND NOT ENDLESS (2026-12-25): a user name and a title go through the
+        // one cleaner for another's words (eusafe-core Shown.kept: by code point, no control or steering marks, cut at a
+        // length); it used to be kept as sent, 300 000 characters with a line break and a mark that turns text round.
+        // The password is kept exactly as typed, and one longer than any site takes is refused, not cut.
+        val user = keptWord(req.optString("user")); val password = req.optString("password")
         if (password.isEmpty()) return err("no-password")
-        val title = req.optString("title").trim().ifBlank { host }
+        if (password.length > MAX_PASSWORD) return err("too-long")
+        val title = keptWord(req.optString("title")).ifBlank { host }
         // "shared": the id "check" gave for an entry shared with other people, said back only when the person chose
         // "Update the shared one". Without it nothing typed on a page ever goes into a shared entry (eusafe-core Made).
         val intoShared = (req.opt("shared") as? String)?.takeIf { it.isNotEmpty() }
@@ -873,7 +1010,7 @@ class Bridge(
                 val login = into?.let { s.state.entry(it) }
                 if (login != null && !overwrites.allow()) { slow = true; return@changeNow listOf(null) }
                 over = login?.current?.title?.ifBlank { Import.hostOf(url) ?: "(untitled)" }
-                listOf(Made.keep(s, req.optString("id"), url, null, req.optString("user"), into, exact = true))
+                listOf(Made.keep(s, req.optString("id"), url, null, keptWord(req.optString("user")), into, exact = true))
             } }
         } catch (e: IllegalStateException) { return err("read-only") }
             ?: return locked("${clientName(req)} asks to save the password made for this site as a login. Unlock to continue.", req))[0] ?: return err(if (slow) "slow-down" else "no-such-password")
@@ -1370,8 +1507,16 @@ class Bridge(
         const val HOUR_MS = 60 * 60_000L
         /** Said, and kept in the window, when what was kept about other programs was not eusafe's own writing ([trusted]). */
         const val NOT_OWN = "What this computer kept about other programs (which browsers may fill, the SSH agent, the terminal command, what closing the window does) " +
-            "did not carry eusafe's seal: it was changed from outside eusafe, or kept by an eusafe from before these were sealed. None of it is believed, so all of it is off again " +
-            "and no browser is allowed. Switch on again what you use, in Settings. eubrowser asks to be allowed again by itself."
+            "did not carry eusafe's own seal as it stood last: it was changed from outside eusafe, or put back from an older copy or another computer, or kept by an eusafe " +
+            "from before the seal counted its writings. None of it is believed, so every switch under it is off and no browser is allowed. Switch on again what you use, in Settings. " +
+            "eubrowser asks to be allowed again by itself."
+        /** A user name or a title as a browser's request gives it, as it is kept: [com.eumeter.keys.core.Shown.kept], at most [MAX_WORD] long. */
+        internal fun keptWord(raw: String): String = com.eumeter.keys.core.Shown.kept(raw, MAX_WORD)
+        const val MAX_WORD = 256
+        /** The longest password taken from a page's form. */
+        const val MAX_PASSWORD = 4096
+        /** The seal's name for what this file keeps ([com.eumeter.keys.core.VaultKeys.localMac], [com.eumeter.keys.core.LocalSeals]). */
+        const val LABEL = "bridge.json"
         /** Whoever asks to be allowed, to the one rest ([AskRest]). */
         const val WHO_PAIR = "pair"
 
@@ -1386,12 +1531,12 @@ class Bridge(
         val VERBS: Map<String, Verb> = linkedMapOf(
             "show" to Verb(false, false, "nothing", "nothing", "none", "none: where eusafe's window was out of sight it is locked first, so what comes up is the locked page", "none"),
             "status" to Verb(false, false, "whether filling is on, whether eusafe is locked, whether this browser is allowed; to an allowed one its switches and the clipboard time", "nothing", "none", "none", "none"),
-            "pair" to Verb(false, false, "a token, on a yes", "the list of allowed browsers, sealed", "one question at a time; three noes rest it for 10 minutes; a no while filling is off stands 1 minute", "always: Let ... fill your logins?, naming the program as the computer says it", "the question itself"),
+            "pair" to Verb(false, false, "a token, on a yes, that counts only from the program file that asked", "the list of allowed browsers, sealed and counted", "asked with the vault open, after an unlock where it was locked; one question at a time; three noes rest it for 10 minutes; a no while filling is off stands 1 minute", "always: Let ... fill your logins?, naming the process that made the connection; the yes counts only if that process still runs that file", "the question itself; and when a token comes from another program file, which file"),
             "logins" to Verb(true, false, "names and usernames of the logins saved for the page's own address", "nothing", "60 a minute, 600 an hour", "the unlock box while locked (three unused rest it)", "none"),
             "search" to Verb(true, false, "names and usernames of at most 8 logins a search", "nothing", "2 characters or more; 60 a minute; 40 different logins of other addresses named an hour", "the unlock box while locked (three unused rest it)", "none"),
             "secret" to Verb(true, false, "one login's username, password and one-time code", "the address, when the person ticks Offer it there from now on", "12 different entries in 5 minutes; 30 different entries since the unlock", "always for a login of another address or of https on an http page; past the short bound about each one; past the long bound once, with the count and the program", "none"),
             "check" to Verb(true, false, "known, update or new for a typed sign-in", "nothing", "10 a minute; 6 with a password other than the saved one in 5 minutes", "none", "none"),
-            "save" to Verb(true, true, "nothing", "a new login, or a new password into the login of exactly this host", "new: 20 in 5 minutes, 60 an hour; over a saved one: 6 in 5 minutes; waiting while locked: 8, for 15 minutes", "none: the yes was given in the browser's bar", "over a saved one: which login, and that the password before is in its history; one that waited: that it is saved, or why not"),
+            "save" to Verb(true, true, "nothing", "a new login, or a new password into the login of exactly this host", "user name and title cleaned and cut at 256 characters, a password over 4096 refused; new: 20 in 5 minutes, 60 an hour; over a saved one: 6 in 5 minutes; waiting while locked: 8, for 15 minutes", "none: the yes was given in the browser's bar", "over a saved one: which login, and that the password before is in its history; one that waited: that it is saved, or why not"),
             "suggest" to Verb(true, false, "a new suggestion; that a password is held for exactly this host (its id, when, its length)", "nothing", "the held one counts among the entries given; 32 suggestions remembered, 30 minutes", "the unlock box while locked (three unused rest it)", "none"),
             "hold" to Verb(true, false, "that it is held (its id, when, its length)", "the made password, an entry of its own for exactly this host; what was set for the site", "20 in 5 minutes, 60 an hour", "the unlock box while locked (three unused rest it)", "none"),
             "held" to Verb(true, false, "the made password", "nothing", "12 different entries in 5 minutes; 30 different entries since the unlock", "always at another host of the site than the one it was made at; past a bound as for secret", "none"),

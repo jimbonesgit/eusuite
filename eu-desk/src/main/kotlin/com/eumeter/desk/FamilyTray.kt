@@ -110,8 +110,11 @@ class FamilyTray(
     sealed class Item {
         /** Unclickable text (a status line). */
         data class Line(val text: String) : Item()
-        /** Something to do. */
-        class Action(val text: String, val enabled: Boolean = true, val run: () -> Unit) : Item()
+        /**
+         * Something to do. [outside]: what a press runs INSTEAD when it did not come from the desktop's tray itself
+         * ([pressedByTray]); null (every program but one that keeps something behind its window): [run], whoever pressed.
+         */
+        class Action(val text: String, val enabled: Boolean = true, val outside: (() -> Unit)? = null, val run: () -> Unit) : Item()
         object Separator : Item()
     }
 
@@ -339,7 +342,10 @@ class FamilyTray(
         override fun Event(id: Int, eventId: String, data: Variant<*>, timestamp: UInt32) {
             if (eventId != "clicked") return
             val it = items.getOrNull(id - 1) as? Item.Action ?: return
-            if (it.enabled) later(it.run)
+            if (!it.enabled) return
+            // (who sent this, asked of the bus while the call is still this thread's: [pressedByTray]. EventGroup comes through here.)
+            val out = it.outside
+            if (out != null && !pressedByTray()) { note("tray: \u201c${it.text}\u201d was pressed by a program that is not the desktop's tray"); later(out) } else later(it.run)
         }
 
         override fun EventGroup(events: List<MenuEvent>): List<Int> {
@@ -371,6 +377,30 @@ class FamilyTray(
         }
     }
 
+    /**
+     * WHO PRESSED (2026-12-25). A menu line is pressed by a D-Bus call, and the session bus lets any program of the
+     * account make that call: "Open" and "Quit" of a tray item were anybody's to press. For most programs that is no
+     * more than starting or ending them, which that program could do anyway. For one that keeps something behind its
+     * window (eusafe: an unlocked vault), "Open" pressed by another program put it on the screen. So a line may say
+     * what to do INSTEAD when the press is not the tray's own ([Item.Action.outside]), and this says whose it was.
+     *
+     * The tray's own: the call came from the bus name that owns the watcher the item is registered with (GNOME's
+     * AppIndicator extension is the watcher AND draws the icons, inside the shell), or from a desktop's own panel
+     * program ([HOSTS]: KDE's plasmashell draws the icons while kded holds the watcher), told by the file the bus says
+     * that connection's process runs, which must lie in the system's folders. Anything else, and anything that
+     * cannot be asked, is not the tray. Asked while the call is being handled, on its thread.
+     * What this does not close: a program that takes the watcher's name before the desktop does is "the tray" to
+     * every item on the bus (and no icon is then drawn by anyone); docs/EUSAFE.md §14.49.
+     */
+    internal fun pressedByTray(): Boolean = runCatching {
+        val c = conn ?: return false
+        val sender = org.freedesktop.dbus.connections.AbstractConnection.getCallInfo()?.source ?: return false
+        val bus = c.getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
+        if (runCatching { bus.GetNameOwner(WATCHER) }.getOrNull() == sender) return true
+        val pid = bus.GetConnectionUnixProcessID(sender).toLong()
+        isHost(runCatching { java.nio.file.Files.readSymbolicLink(java.nio.file.Path.of("/proc/$pid/exe")).toString() }.getOrNull())
+    }.getOrDefault(false)
+
     /** Off the bus's thread: an app's callback must never hold up the desktop's call. */
     private fun later(r: () -> Unit) {
         Thread({ runCatching(r).onFailure { note("tray: a click failed: ${it.message}") } }, "eu-tray-$id-click").apply { isDaemon = true; start() }
@@ -380,6 +410,12 @@ class FamilyTray(
         /** Is a watcher's entry ("<name>", "<name>/path", "<name>@/path") this item's? */
         fun held(entry: String, busName: String, unique: String): Boolean =
             listOf(busName, unique).any { n -> entry == n || entry.startsWith("$n/") || entry.startsWith("$n@") }
+
+        /** The panel programs that draw tray icons while another program holds the watcher's name. */
+        val HOSTS = setOf("plasmashell", "gnome-shell", "cinnamon", "xfce4-panel", "lxqt-panel", "mate-panel", "budgie-panel", "waybar")
+        /** [exe] is one of [HOSTS], in the system's own folders (where this account cannot put a file). */
+        fun isHost(exe: String?): Boolean = exe != null && (exe.startsWith("/usr/") || exe.startsWith("/bin/")) &&
+            !exe.startsWith("/usr/local/") && exe.substringAfterLast('/') in HOSTS
 
         const val WATCHER = "org.kde.StatusNotifierWatcher"
         const val WATCHER_PATH = "/StatusNotifierWatcher"

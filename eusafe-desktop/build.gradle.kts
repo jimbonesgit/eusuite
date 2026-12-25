@@ -23,7 +23,8 @@ val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguage
 // What eusafe's Java machine is started with so that no other program of the account takes a dump of its memory
 // through Java's own door, and Java's crash handler asks for no core file (Harden.kt says what each is for and what
 // neither does). The same list as Harden.FLAGS; HardenTest holds the two together.
-val hardenFlags = listOf("-XX:+DisableAttachMechanism", "-XX:-CreateCoredumpOnCrash")
+// (and, 2026-12-25: no crash report, which holds words of memory; and the doors' way to ask the kernel which process connected, Who.kt)
+val hardenFlags = listOf("-XX:+DisableAttachMechanism", "-XX:-CreateCoredumpOnCrash", "-XX:+SuppressFatalErrorMessage", "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED")
 
 // THE PACKED LAUNCHER CARRIES THEM, or no package is made (2026-12-24): the launcher's own list of Java options
 // (lib/app/eusafe.cfg in the app as it is put together) is read, as checkPackedJava reads the packed Java's modules.
@@ -151,6 +152,8 @@ tasks.test {
     // The end-to-end tests with eubrowser (EULOCK_E2E=1) work on a copy of the installed engine, which is not under a
     // test's own home: named here, -Peubrowser.engine=<folder> (Engine.kt; docs/TESTS.md).
     (project.findProperty("eubrowser.engine") as String?)?.let { systemProperty("eubrowser.engine", it) }
+    // the doors ask the kernel which process connected, as the packed eusafe does (Who.kt; hardenFlags above)
+    jvmArgs("--add-opens=java.base/sun.nio.ch=ALL-UNNAMED")
     // The home, settings, data and socket folder of these tests are their own, as every module's are (the root build
     // script, "A test never sees the real home"): TravelRoomsWiringTest runs the family's real desktop programs
     // together in them and refuses to start anywhere else.

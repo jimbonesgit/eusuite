@@ -289,8 +289,25 @@ check("unlocked", until(lambda: said() == "unlocked", 30), said())
 check("the switch is not believed: off again, the file sealed by eusafe, the door gone", until(lambda: kept().get("seal") and not kept().get("terminal") and not os.path.exists(DOOR), 20), open(KEPT).read())
 a = ask("eusafe", op="quit")
 check("asked to quit, eusafe ends", a.get("ok") is True and ended(p, "eusafe"), a)
-# the same switch as eusafe itself wrote it, under this vault's seal (SafeTrayTest.aMadeUpVaultForThePlay)
+# AN OLDER WRITING OF EUSAFE'S OWN, PUT BACK, IS NOT BELIEVED EITHER (docs/EUSAFE.md §14.49, the fifth read, 2026-12-25):
+# the file eusafe itself sealed with the command on, before the writing above. Its seal is good; its count is behind
+# the one this vault keeps, so every switch goes off again and eusafe says so.
 subprocess.run(["cp", f"{VAULT}/.config/eusafe/bridge-terminal.json", KEPT]); os.chmod(KEPT, 0o600)
+older = kept().get("n")
+p = start("eusafe")
+until(lambda: titled("eusafe") and any("eusafe" in i for i in icons()), 40); time.sleep(3); close("eusafe"); until(lambda: not seen("eusafe"), 15)
+press("eusafe", "Unlock…"); until(box, 15); typed(PASS)
+check("unlocked", until(lambda: said() == "unlocked", 30), said())
+check("an older file of eusafe's own, put back, is not believed: the command off, the door gone, sealed with a later count",
+      until(lambda: kept().get("seal") and not kept().get("terminal") and not os.path.exists(DOOR) and kept().get("n", 0) > (older or 0), 20), (older, open(KEPT).read()))
+a = ask("eusafe", op="quit")
+check("asked to quit, eusafe ends", a.get("ok") is True and ended(p, "eusafe"), a)
+# The terminal command as eusafe itself switched it on, under this vault's seal (SafeTrayTest.aMadeUpVaultForThePlay): the
+# made-up home as that test left it, new, with the file it sealed last in its place (since 2026-12-25 the home above
+# has counted past that file, as it should).
+subprocess.run(["rm", "-rf", f"{HOME}/.config/eusafe", f"{HOME}/.local/share/eusafe"])
+subprocess.run(["cp", "-r", f"{VAULT}/.config/eusafe", f"{HOME}/.config/eusafe"]); subprocess.run(["cp", "-r", f"{VAULT}/.local/share/eusafe", f"{HOME}/.local/share/eusafe"])
+os.rename(f"{HOME}/.config/eusafe/bridge-terminal.json", KEPT); os.chmod(KEPT, 0o600)
 p = start("eusafe")
 until(lambda: titled("eusafe") and any("eusafe" in i for i in icons()), 40); time.sleep(3); close("eusafe")
 check("eusafe in the tray, locked, its window closed, the terminal command switched on", until(lambda: not seen("eusafe"), 15) and p.poll() is None and until(lambda: said() == "locked", 15), windows())

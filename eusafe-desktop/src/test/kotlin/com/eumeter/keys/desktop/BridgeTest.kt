@@ -273,7 +273,10 @@ class BridgeTest {
         lockThere()
         ask(req("hold", shop).put("id", made.getString("id"))).let { assertTrue(it.toString(), it.optBoolean("locked")); assertFalse(it.has("error")) }
         unlock()
-        val held = ask(req("hold", shop).put("id", made.getString("id"))).getJSONObject("held").getString("id")
+        // (what was suggested before a lock is not remembered after it, 2026-12-25: the box asks for another)
+        assertEquals("no-such-suggestion", ask(req("hold", shop).put("id", made.getString("id"))).optString("error"))
+        val again = ask(req("suggest", shop).put("make", true)).getJSONObject("candidate")
+        val held = ask(req("hold", shop).put("id", again.getString("id"))).getJSONObject("held").getString("id")
         lockThere()
         ask(req("keep", shop).put("id", held).put("user", "me")).let { assertTrue(it.toString(), it.optBoolean("locked")); assertFalse(it.has("error")) }
         unlock()
@@ -479,7 +482,8 @@ class BridgeTest {
         assertTrue(ask(req("suggest").put("make", true)).getBoolean("locked"))
         assertFalse(ask(req("suggest").put("make", true)).has("candidate"))
         assertTrue(ask(req("held").put("id", heldId)).getBoolean("locked"))
-        assertTrue(ask(req("hold").put("id", c2.getString("id"))).getBoolean("locked"))
+        // (a suggestion made before the lock is not remembered through it, 2026-12-25; one that was HELD is an entry and stays)
+        assertEquals("no-such-suggestion", ask(req("hold").put("id", c2.getString("id"))).optString("error"))
         assertTrue(ask(req("keep").put("id", heldId)).getBoolean("locked"))
         model.unlockQuick("computer pass".toCharArray())
         waitFor("open") { model.screen == LockModel.Screen.Open && model.vault.made.size == 1 }
@@ -751,9 +755,18 @@ class BridgeTest {
         bridge = Bridge(model, tmp.newFolder("b2"), File(tmp.newFolder("r2"), "eusafe/agent.sock").toPath(), raise = {})
         bridge.update { it.copy(enabled = true) }
         bridge.start()
-        Thread { waitFor("ask") { model.pairAsk != null }; model.pairAsk!!.answer.complete(false) }.start()
+        // NO VAULT ON THIS COMPUTER YET (2026-12-25): a yes could not be sealed, so nobody is asked and nobody allowed;
+        // the browser is told which it is. (It used to ask, and what a yes wrote was "changed from outside" later.)
+        waitFor("welcome") { model.screen == LockModel.Screen.Welcome }
         val r = ask(JSONObject().put("op", "pair").put("name", "eubrowser"))
-        assertEquals("declined", r.getString("error"))
+        assertEquals("no-vault", r.getString("error")); assertTrue(model.pairAsk == null)
         assertTrue(bridge.settings.clients.isEmpty())
+        // with a vault, open: asked, and a no gives no token
+        runCatching { bridge.stop() }
+        setUp()
+        Thread { waitFor("ask") { model.pairAsk != null }; model.pairAsk!!.answer.complete(false) }.start()
+        val no = ask(JSONObject().put("op", "pair").put("name", "another browser"))
+        assertEquals("declined", no.getString("error")); assertFalse(no.has("token"))
+        assertEquals(1, bridge.settings.clients.size)
     }
 }

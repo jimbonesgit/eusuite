@@ -64,7 +64,14 @@ internal object Harden {
         limits.lineSequence().firstOrNull { it.startsWith("Max core file size") }?.trim()?.split(Regex("\\s+"))?.let { it.size >= 6 && it[4] == "1" && it[5] == "1" } == true
 
     /** The flags the launcher must carry (the build checks the packed launcher for each: eusafe-desktop/build.gradle.kts). */
-    val FLAGS = listOf("-XX:+DisableAttachMechanism", "-XX:-CreateCoredumpOnCrash")
+    val FLAGS = listOf("-XX:+DisableAttachMechanism", "-XX:-CreateCoredumpOnCrash",
+        // A CRASH WRITES NO REPORT (2026-12-25). Java's crash report (hs_err_pid<n>.log, in the folder eusafe was started
+        // in or the shared temp folder, readable by whoever can read there) holds the command line, the libraries and
+        // the words of memory around the place it crashed at, which can be part of anything eusafe held. It is not
+        // written at all: a crash of eusafe leaves its exit code and nothing else.
+        "-XX:+SuppressFatalErrorMessage",
+        // (the door's own means of asking the kernel which process connected: Who.kt)
+        "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED")
 
     /**
      * Java options given from outside eusafe, which the Java machine reads beside eusafe's own: what to say of them,

@@ -63,7 +63,7 @@ object Sharing {
     }
 
     /** Kinds that are eusafe's own records and never among the person's entries, lists, CSV or filling. */
-    fun inner(kind: String): Boolean = kind == EntryVersion.KIND_SITE || kind == Breach.KIND || kind == KIND_PERSON || kind == KIND_SHARE
+    fun inner(kind: String): Boolean = kind == EntryVersion.KIND_SITE || kind == Breach.KIND || kind == KIND_PERSON || kind == KIND_SHARE || kind == LocalSeals.KIND
 
     /**
      * THE IDS OF EUSAFE'S OWN RECORDS (docs/EUSAFE.md §14.12): a person (`person-…`), what was said of a
@@ -72,7 +72,7 @@ object Sharing {
      * another kind from a file brought in.
      */
     fun reserved(uid: String): Boolean = RESERVED.any { uid.startsWith(it) }
-    private val RESERVED = listOf("person-", "share-", "site-", "breach-")
+    private val RESERVED = listOf("person-", "share-", "site-", "breach-", "seals-")
 
     /** An entry's id as eusafe makes one (EUSAFE_FORMAT §5): 32 hex letters. The only ids a collection's entries may have (§19.5). */
     fun isEntryUid(uid: String): Boolean = uid.length == 32 && uid.all { it in '0'..'9' || it in 'a'..'f' }

@@ -318,6 +318,31 @@ class HandoverFlowTest {
         assertFalse("and takes no figures", c.m.handFigures("123456"))
     }
 
+    /**
+     * THE FOURTH READ'S PROBE, AS A TEST (2026-12-25): forty asks put into this computer's hand-over folder one after
+     * the other, as a program that only writes eusync's files would, each waited for as long as an answer could take.
+     * It used to get forty answers, each a fresh try at the six figures. It gets [Handover.MAX_ASKS], the hand-over
+     * ends at the next, and the thirty-six after that are answered by nothing at all.
+     */
+    @Test fun fortyAsksOnTheComputerGetThreeAnswers() {
+        val cloud = Cloud(); val c = computer(cloud)
+        c.m.handPollMs = 20
+        give(c)
+        val dir = File(c.data, "carry/" + Handover.DIR).also { it.mkdirs() }
+        val answered = HashSet<String>()
+        repeat(40) { i ->
+            val ask = Handover.begin(System.currentTimeMillis())
+            File(dir, Handover.NEW).writeText(ask.ask)
+            fun mine() = Handover.parse(c.file(Handover.HAVE))?.let { it.optString("id") == ask.id && it.optString("t") != "end" } == true
+            if (i < Handover.MAX_ASKS) until("ask $i answered") { mine() }
+            else { if (i == Handover.MAX_ASKS) until("ended") { c.m.handHave is LockModel.HandHave.Failed }; Thread.sleep(120) }
+            if (mine()) answered += ask.id
+        }
+        assertEquals("forty asks, three answers", Handover.MAX_ASKS, answered.size)
+        assertEquals(LockModel.HAND_TOO_MANY, (c.m.handHave as LockModel.HandHave.Failed).why)
+        assertFalse("and no figures are taken after it ended", c.m.handFigures("123456"))
+    }
+
     @Test fun onlyWhereEusyncCarriesTheVault() {
         val d = Device("alone", Cloud(), phone = false)
         until("welcome") { d.m.screen == LockModel.Screen.Welcome }

@@ -465,6 +465,33 @@ abstract class TravelRoomsScenarios {
         assertTrue("it holds no person", a.m.people().isEmpty())
     }
 
+    /**
+     * BACK FROM A TRIP WHILE EUSYNC IS BUSY (2026-12-25). eusafe waits for eusync to say whether the record holds a
+     * vault; when eusync does not say in time, the person is told plainly that eusafe is still waiting on eusync, that
+     * nothing was changed, and that the same press again is safe. Then it is: pressed again with eusync done, the
+     * vault is back. Nothing here depends on how fast anything runs: the first press is made with an eusync that
+     * takes longer than eusafe waits, the second with an eusync at rest.
+     */
+    @Test fun backFromATripWhileEusyncIsBusyIsSaidPlainlyAndTheSecondPressBringsItBack() {
+        val s = shared(); val a = s.ada as? Phone ?: return     // (the made-up eusync that can be slowed is the phone's)
+        s.travel().let { assertTrue(s.last, it) }
+        until("eusync at rest") { a.atRest() }
+        val wait = LockModel.EUSYNC_WAIT_MS; val poll = LockModel.EUSYNC_POLL_MS
+        LockModel.EUSYNC_WAIT_MS = 300; LockModel.EUSYNC_POLL_MS = 50; a.eusyncTakes = 3_000
+        try {
+            settled(a.m); a.m.keepWithEusync()
+            until("said") { !a.m.eusyncChecking && !a.m.busy && a.m.notice != null }
+            val said = a.m.notice!!
+            assertTrue(said, "still waiting on eusync" in said && "Nothing was changed" in said && "Trying again is safe" in said)
+            assertFalse("no em dash in what is shown", '\u2014' in said)
+            assertFalse("and nothing was changed", a.m.withEusync)
+        } finally { LockModel.EUSYNC_WAIT_MS = wait; LockModel.EUSYNC_POLL_MS = poll; a.eusyncTakes = 0 }
+        until("eusync at rest") { a.atRest() }
+        a.keepWithEusync()
+        until("the vault is back") { "Mail" in a.titles() }
+        assertTrue(a.m.withEusync)
+    }
+
     @Test fun travelTakesWhatIsSharedThroughARoomOffAndTheReturnBringsItBack() {
         val s = shared(); val a = s.ada; val b = s.ben
         val roomBefore = a.room.files.keys.toSet()
@@ -501,8 +528,9 @@ abstract class TravelRoomsScenarios {
         assertFalse("the first page of a travelling eusafe says nothing of it", "hrough a room" in home(a))
 
         // HOME AGAIN: the vault first, as the page says. Then eusafe says, by itself, that sharing through a room is off here.
-        settled(a.m)        // (a press while eusafe is still at something does nothing: see [Device.keepWithEusync])
-        a.m.keepWithEusync()
+        // (pressed with eusync at rest and waited for by what eusafe itself says, never by the clock: 2026-12-25)
+        until("eusync at rest") { a.atRest() }
+        a.keepWithEusync()
         until("the vault is back") { a.titles() == setOf("Mail", "Border", "Alarm", "Bought on the trip") }
         settled(a.m)
         assertTrue("the first page offers to switch it on again", a.m.roomsToSwitchOn)

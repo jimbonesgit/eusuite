@@ -927,7 +927,9 @@ class SyncManager(
         }
         DeskPrefs.saveSyncState(key, state)
         DeskVault.why = outcome.error?.let { it.message ?: it.javaClass.simpleName }
-        if (!outcome.failed) DeskPrefs.setVaultAt(room.key, System.currentTimeMillis())
+        // (always later than the pass before: eusafe tells a new pass by its later time, and two passes that ended in
+        // one millisecond read as "eusync hasn't said yet" until eusafe gave up waiting; 2026-12-25)
+        if (!outcome.failed) DeskPrefs.setVaultAt(room.key, maxOf(DeskPrefs.vaultAt(room.key) + 1, System.currentTimeMillis()))
         outcome.error?.let { Forensics.note("eusafe's vault was not carried: ${it.stackTraceToString()}") }
         if (outcome.moved || outcome.failed) {
             val r = outcome.result
