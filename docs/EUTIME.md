@@ -834,6 +834,9 @@ Compiled and unit-tested (`:eutime:testDebugUnitTest` 129, `:eutime-desktop:test
   instead of 30: about thirty times the energy at the same slider, on the phone and the desktop. Beside it, on the phone,
   a switch **Lower other sound while it ticks** (off by default: his first words for it were "over other sound without
   pausing or quietening it"), which asks Android's other players to go quieter while it runs.
+  (2026-12-25, Jim: "only works if you turn it on with music playing". The ask held only for what was playing when it
+  was made; a player started later ended it. It is asked again once such a player has the sound: core `Quietening`. Not
+  heard on a phone yet.)
   Not heard yet: whether the new tick is loud enough, and whether it is too harsh.
 
 ## Round of 2026-12-08 (Jim, from the phone): sounds

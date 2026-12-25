@@ -187,6 +187,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-25",
+   "items": [
+    "Music started while the metronome is ticking goes quieter too, when \"Lower other sound while it ticks\" is on. Before, only what was already playing did."
+   ]
+  },
+  {
    "date": "2026-12-22",
    "items": [
     "The one-tap timer lengths stand in order of size, the ones you used lately among them, and 20 min is offered beside 15 and 25."

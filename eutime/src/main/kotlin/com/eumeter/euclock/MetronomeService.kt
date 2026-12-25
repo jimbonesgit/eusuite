@@ -16,6 +16,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import com.eumeter.euclock.core.Beat
 import com.eumeter.euclock.core.MetronomeState
+import com.eumeter.euclock.core.Quietening
 import com.eumeter.euclock.core.TickStream
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -76,23 +77,33 @@ class PhoneMetronome private constructor(private val app: Context) : Metronome {
     }
 
     private var ducking: android.media.AudioFocusRequest? = null
+    private val quietening = Quietening()
+    private val hand = android.os.Handler(android.os.Looper.getMainLooper())
+    private val askAgain = Runnable { if (stream != null && _state.value.quieten) duck(true) }
 
     /**
      * Asks the other players to go quieter ([on]) or gives the sound back.
      * Only ever with the person's switch on: the plain metronome asks for
      * nothing and leaves other sound as it is. "May duck" is the gentlest ask
-     * Android has; a player that cannot go quieter pauses instead.
+     * Android has; a player that cannot go quieter pauses instead. A player
+     * started later takes the sound and so ends the ask: it is asked again
+     * ([Quietening]). A call or a spoken direction takes it only for a while,
+     * and Android gives it back by itself.
      */
     @Synchronized internal fun duck(on: Boolean) {
         val am = app.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+        hand.removeCallbacks(askAgain)
         ducking?.let { runCatching { am.abandonAudioFocusRequest(it) } }; ducking = null
         if (!on) return
         val req = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            .setOnAudioFocusChangeListener { }     // losing it changes nothing: the ticks carry on, as they always did
+            // losing it never stops the ticks: they carry on, as they always did
+            .setOnAudioFocusChangeListener({ if (it == android.media.AudioManager.AUDIOFOCUS_LOSS) taken() }, hand)
             .build()
-        if (runCatching { am.requestAudioFocus(req) }.getOrNull() == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED) ducking = req
+        if (runCatching { am.requestAudioFocus(req) }.getOrNull() == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED) ducking = req else taken()
     }
+
+    private fun taken() { hand.removeCallbacks(askAgain); hand.postDelayed(askAgain, quietening.again(android.os.SystemClock.elapsedRealtime())) }
 
     companion object {
         @Volatile private var it: PhoneMetronome? = null
@@ -182,7 +193,7 @@ class MetronomeService : Service() {
 
     override fun onDestroy() {
         running = false
-        PhoneMetronome.get(this).let { it.stream = null; if (it.state.value.running) it.stopped(null) }
+        PhoneMetronome.get(this).let { it.stream = null; it.duck(false); if (it.state.value.running) it.stopped(null) }
         runCatching { wake?.release() }; wake = null
         super.onDestroy()
     }
