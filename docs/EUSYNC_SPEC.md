@@ -879,7 +879,17 @@ computer a room's folder keeps its first name, and on the phone eumeter makes a 
 the old folder aside is not safe either: the record's own carry never takes a journal away (§3), so the old room's
 journals would come back into the folder that is now the shared room's, and go on to its members. A second folder
 ("Health (2)") would be right on the computer and wrong on the phone, where eumeter finds a room's folder by its name
-(a design that ends that is to follow).
+(docs/SYNC_ENGINE_SPEC.md §10.7 is the design that ends that).
+
+**The other way in.** eumeter refuses to make a room, or to rename one, to the name another live room beside it has, in the
+name field as it is typed (phone and computer; eu-common `RoomNames`, the same rule as above), and in what eufiles asks of
+it; a room that arrives whole (a file, a vault brought in, a deleted room brought back) gets "name (2)". A name that
+arrives by sync cannot be refused: the host renames their room to the name of one of yours, or two of your devices do it
+apart. On the computer nothing comes of it (folders keep their names). On the phone eumeter gives both rooms new folders with a
+number; both keep all their content, but the shared one is no longer written where it is carried from. eusync on the phone sees that
+folder (`writtenElsewhere`) and says it on the room's card for as long as it is so, with what to do; once one of the two has
+another name, eumeter goes back to the folder and what was recorded meanwhile goes with it. eumeter saying it itself
+belongs to docs/SYNC_ENGINE_SPEC.md §10.7.
 
 **Hosting on a server** still takes the folder of the name given, since there the person shares a room of their own on
 purpose; the question before every pass is asked there too.

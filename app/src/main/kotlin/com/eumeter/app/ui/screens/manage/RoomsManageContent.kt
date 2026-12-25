@@ -241,14 +241,15 @@ class RoomsManageViewModel @Inject constructor(
             val config = org.json.JSONObject(portable.config)
                 .apply { surveyId?.let { put("startSurveyId", it) } }
                 .toString()
+            val name = com.eumeter.common.RoomNames.free(portable.name, null, null, com.eumeter.app.domain.usecase.RoomSyncSupport.named(roomDao.getAllRoomsForBackup()))
             val id = roomDao.insertRoom(
                 RoomEntity(
-                    name      = portable.name,
+                    name      = name,
                     config    = config,
                     createdAt = System.currentTimeMillis(),
                 )
             )
-            addDoorPanel(id, portable.name)
+            addDoorPanel(id, name)
             onResult(null)
         }
     }

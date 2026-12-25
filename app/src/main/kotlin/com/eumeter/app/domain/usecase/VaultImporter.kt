@@ -140,7 +140,7 @@ class VaultImporter @Inject constructor(
                 val roomId = roomDao.insertRoom(
                     RoomEntity(
                         // Sessions OFF, explicitly: absent means on (legacy).
-                        name = destination.name, config = "{\"requireSession\":false}", createdAt = System.currentTimeMillis(),
+                        name = com.eumeter.common.RoomNames.free(destination.name, null, destination.parentRoomUid, RoomSyncSupport.named(roomDao.getAllRoomsForBackup())), config = "{\"requireSession\":false}", createdAt = System.currentTimeMillis(),
                         parentRoomUid = destination.parentRoomUid,
                     ),
                 )

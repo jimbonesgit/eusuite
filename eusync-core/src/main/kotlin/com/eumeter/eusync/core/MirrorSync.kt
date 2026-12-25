@@ -296,8 +296,11 @@ class MirrorSync(
         /** Folders this run saw in the storage: ref to path from the root. For [CheapLook], which places a new file
          *  the change feed names by the folder it is in. */
         val dirs: Map<String, String> = emptyMap(),
+        /** Something about the room a person has to know beside what moved ([RoomFolder.writtenElsewhere]); null: nothing. */
+        val aside: String? = null,
     ) {
-        fun note(): String = SyncNote.summarise(
+        fun note(): String = moved() + (aside?.let { " · $it" } ?: "")
+        private fun moved(): String = SyncNote.summarise(
             pulled = pulled, pushed = pushed, conflicts = conflicts, deleted = deleted,
             skipped = skipped, declined = declined, untaken = untaken.size, lookFailed = lookFailed,
         )

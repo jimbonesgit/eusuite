@@ -76,7 +76,8 @@ class FamilyRecordOps @Inject constructor(
                 }
                 RecordAsk.Kind.ROOM -> if (r.op == RecordAsk.RESTORE) roomDao.getAllRoomsForBackup().firstOrNull { it.uid == i.uid && it.deletedAt != null }
                     ?.let { RecordAsk.Found(i.copy(name = it.name.ifBlank { i.name }), "room") }
-                else rooms[i.uid]?.let { room ->
+                // (to a name another room has: refused as a whole, as in eumeter's own name field)
+                else rooms[i.uid]?.takeUnless { room -> r.op == RecordAsk.RENAME && com.eumeter.common.RoomNames.taken(r.to.orEmpty(), room.uid, room.parentRoomUid, RoomSyncSupport.named(roomDao.getAllRoomsForBackup()), was = room.name) != null }?.let { room ->
                     RecordAsk.Found(i.copy(name = room.name.ifBlank { i.name }), "room", sharedWithYou = links[room.uid] == false)
                 }
             }

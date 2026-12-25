@@ -895,6 +895,7 @@ fun HomeScreen(
                 RoomSettingsDialog(
                     onCreateTag     = { viewModel.addTag(it) },
                     room          = chromeRoom,
+                    rooms         = rooms.values,
                     // Shared = linked here, marked live, OR CARRIED BY EUSYNC —
                     // the last is what a room shared in place looks like,
                     // and without it the dialog offered "Store in personal
@@ -2324,6 +2325,7 @@ fun HomeScreen(
                     RoomSettingsDialog(
                     onCreateTag     = { viewModel.addTag(it) },
                         room          = room,
+                        rooms         = rooms.values,
                         isShared      = room.uid in linkedUids || runCatching {
                             org.json.JSONObject(room.config).optBoolean("sharedLive")
                         }.getOrDefault(false) ||
@@ -6060,6 +6062,8 @@ private fun RoomParamsDialog(
 @Composable
 private fun RoomSettingsDialog(
     room            : RoomEntity,
+    /** Every live room, for the name field: a name another room beside this one has is refused as it is typed. */
+    rooms           : Collection<RoomEntity>,
     onSave          : (RoomEntity) -> Unit,
     onDismiss       : () -> Unit,
     onCreateSurvey  : (() -> Unit)? = null,
@@ -6087,6 +6091,7 @@ private fun RoomSettingsDialog(
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var showDeleteConfirm by remember(room.id) { mutableStateOf(false) }
     var name by rememberSaveable(room.id) { mutableStateOf(room.name) }
+    val nameTaken = remember(name, rooms) { com.eumeter.common.RoomNames.taken(name, room.uid, room.parentRoomUid, com.eumeter.app.domain.usecase.RoomSyncSupport.named(rooms), was = room.name) }
     var colorHex by rememberSaveable(room.id) { mutableStateOf(HomeViewModel.roomBannerColor(room) ?: "") }
     // (colour edited below with the app's ONE standard picker — the banner is
     // simply the room's colour, not a separate decision)
@@ -6151,7 +6156,8 @@ private fun RoomSettingsDialog(
         // never sit in the personal record, so shared always clears it.
         if (storeInPersonal && !isShared) cfg.put("personalRecord", true)
         else cfg.remove("personalRecord")
-        return room.copy(name = name.trim().ifBlank { room.name },
+        // (a draft saved on the way to a survey keeps the name the room has while the typed one is taken)
+        return room.copy(name = name.trim().takeIf { nameTaken == null }.orEmpty().ifBlank { room.name },
             config = com.eumeter.common.HouseRules.into(cfg.toString(), houseRules))
     }
     AlertDialog(
@@ -6176,6 +6182,8 @@ private fun RoomSettingsDialog(
                     onValueChange = { name = it },
                     label         = { Text("Name") },
                     singleLine    = true,
+                    isError       = nameTaken != null,
+                    supportingText = nameTaken?.let { { Text(com.eumeter.common.RoomNames.words(it)) } },
                     modifier      = Modifier.fillMaxWidth(),
                 )
                 Text(
@@ -6587,7 +6595,7 @@ private fun RoomSettingsDialog(
             }
         },
         confirmButton = {
-            FilledTonalButton(onClick = { onSave(builtRoom()) }) { EuLabel("Save") }
+            FilledTonalButton(onClick = { onSave(builtRoom()) }, enabled = nameTaken == null) { EuLabel("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )

@@ -65,7 +65,10 @@ class LeaveRoomUseCase @Inject constructor(
     suspend fun restore(roomId: Long): Boolean {
         val room = roomDao.getRoomById(roomId) ?: return false
         if (room.deletedAt == null) return false
+        // its name went to another room meanwhile: it comes back beside it, under a name of its own (RoomNames)
+        val name = com.eumeter.common.RoomNames.free(room.name, room.uid, room.parentRoomUid, RoomSyncSupport.named(roomDao.getAllRoomsForBackup()))
         roomDao.restoreRoom(roomId, restoredConfig(room.config))
+        if (name != room.name) roomDao.getRoomById(roomId)?.let { roomDao.updateRoom(it.copy(name = name)) }
         repairMissingDoors(listOf(roomId))
         return true
     }

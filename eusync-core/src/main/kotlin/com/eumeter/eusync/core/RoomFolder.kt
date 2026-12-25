@@ -85,6 +85,18 @@ object RoomFolder {
     private const val AFTER = "\n\nWhat was sent before cannot be called back from here: anyone in the shared room may have it. The history names every file of this folder that is in the shared room's storage too, under “Sent up”. " +
         "What to do: remove this shared room from eusync (your files stay). Ask whoever invited you to give their room another name in eumeter and sync once, then join again with the same invite."
 
+    /**
+     * EUMETER ON THE PHONE WRITES THIS ROOM SOMEWHERE ELSE. Two live rooms of one name (one was renamed on another device, or by
+     * the shared room's host: eumeter refuses it only where it is typed) get folders with a number, `Health-9`, and the
+     * folder carried here is written no more: what the person records does not reach the others, and nobody says so.
+     * [beside]: the folders of rooms/ by name, [record] the record in one. In words, or null; reads a record only where a name says it may be.
+     */
+    fun writtenElsewhere(name: String, uid: String?, beside: Collection<String>, record: (String) -> Id?): String? {
+        val numbered = Regex("(.+)-\\d+")
+        val at = if (uid == null) null else beside.filter { b -> numbered.matchEntire(b)?.let { same(it.groupValues[1], name) } == true }.firstOrNull { record(it)?.uids?.contains(uid) == true }
+        return at?.let { "two rooms here are called “$name”, so eumeter keeps this one in another folder (“$it”) and what you record in it does not reach the others. Give one of the two another name in eumeter" }
+    }
+
     /** What is known of a carried room between passes: its uid, and other rooms' rows its storage already held ([also]). */
     data class Known(val uid: String, val also: Set<String> = emptySet()) {
         fun text(): String = (listOf(uid) + also.sorted()).joinToString(" ")

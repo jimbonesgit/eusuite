@@ -509,6 +509,53 @@ with personal data and vice versa." As built:
   directly is the next small step (it already speaks the format). QR/invite
   tokens and per-entry attribution chips remain deferred.
 
+### 10.7 DESIGN, not built: the phone finds a room's folder by its uid (2026-12-25)
+
+To be built after the test round with Jim, not before. Today the phone names every room's folder from the room's NAME
+(`RoomSyncSupport.roomDirNames`, `scopeDirPaths`): two live rooms with one name become `Health-5` and `Health-9` (local
+ids, so different on each phone), a renamed room gets a new folder and its old one stays, and the sweep that reads
+`rooms/` takes a folder for the room that has its name before it looks at the record inside.
+
+**The rule.** One map, made once a run from ONE listing of `rooms/` at every depth: uid in the folder's `data.json` →
+folder. Every place that asks for a room's folder asks that map (`roomDirOf`, the sweep, `BackgroundRepository.roomDir`,
+`RoomLayoutUseCase`, `HomeViewModel`'s open-folder), and none builds a path from a name.
+1. A folder whose record says the room's uid is the room's, whatever it is called. It is not renamed when the room is.
+2. No such folder: a new one, under the room's name if that is free, else `<name> (2)`, `(3)`. Never a local id.
+3. A folder with a name and no readable record is nobody's: not read as a room, not written into.
+4. The sweep goes by the record inside first; the name only where a folder holds a room's journals and no record yet
+   AND no other live room has that name.
+
+**Every existing phone's folders stay found.** Before the first run with the rule, each live room's folder by today's
+names is looked up as today. If its record says the room's uid, it is the folder. If it says another's, it is not, and
+the room's own is looked for by uid. Several folders of one uid (left by renames and by numbers): the one today's rule
+gives is kept as the home, because that is where the room has been written; the others are READ (merged by uid, as any
+copy is) and never written, moved or deleted. Which was chosen is kept on the phone (uid → document), so a listing that
+misses it for a moment does not make a new one: a remembered folder that is not listed ends the room's part of the run.
+
+**What could go wrong.**
+- A flaky listing read as "no folder" makes a second one: the memory above, and the second look every create has.
+- A record too large or torn to read: the room is left out of this run, never given a new folder.
+- Two devices choose different homes for one uid: harmless to the data (both are read), but shared rooms must go where
+  eusync carries: a folder eusync names as a shared room's home (it knows uid and folder) wins over the rest.
+- Files a person put into an old folder by hand stay where they are; the app must show them (the folder is still the room's).
+- The pruning of readable copies (`pruneStaleProjections`) goes by label: with folders by uid it must go by folder, or
+  it would remove copies in one that is no longer the home.
+- Time: one `data.json` read a room at every run. Keep uid by document and size and time.
+
+**A name that arrives by sync and makes two rooms of one name** (the host's rename, two devices apart): with folders by uid nothing
+moves and nothing stops. eumeter then says it to the person once, at the first look after it arrived ("Two rooms are called
+“Health” now: yours, and the one shared by Ann"), with Rename on it, and keeps which pairs it has said. Not built now, because
+a word without the folders put right would only repeat what eusync's card says (docs/EUSYNC_SPEC.md §18).
+
+**Then** eusync gives a joined room whose name is taken a folder of its own, and the refusal in docs/EUSYNC_SPEC.md §18
+goes. eumeter shows which room is whose where two have one name (the host's name beside the shared one).
+
+**Tests.** A folder stand-in over real files, run through the whole backup: a phone of today with renamed, numbered,
+nested, deleted, joined and archived rooms before and after (every row, every file still there, no new folder on the
+second and third run); two rooms of one name, made in either order, one joined; a rename each way and back; the host's
+rename; a listing that misses a folder once; a torn record; a record that says another room; two devices with different
+homes; the same folder on a phone with the old and one with the new version in turn.
+
 ## 10a. Stage-2 implementation notes (as built, 2026-08-24)
 
 Decisions made at implementation time, all within the approved defaults:

@@ -27,6 +27,10 @@ import org.json.JSONObject
  * about what a room owns or what its folder is called.
  */
 object RoomSyncSupport {
+    /** The live rooms as eu-common's RoomNames asks for them: is a name taken beside a room? */
+    fun named(rooms: Collection<RoomEntity>): List<com.eumeter.common.RoomNames.Room> =
+        rooms.filter { it.deletedAt == null }.map { com.eumeter.common.RoomNames.Room(it.uid, it.name, it.parentRoomUid) }
+
 
     /**
      * THE ROOMS THAT OWN CONTENT: every room that has a row, live or deleted.

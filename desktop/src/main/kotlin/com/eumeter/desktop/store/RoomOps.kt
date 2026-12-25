@@ -23,6 +23,22 @@ object RoomOps {
             ?.takeIf { it.isNotBlank() }
     }.getOrNull()
 
+    /** The live rooms as eu-common's RoomNames asks for them: the main record's rows, and rooms that are here only as folders. */
+    fun named(store: DesktopStore): List<com.eumeter.common.RoomNames.Room> {
+        val rows = store.rows(T.ROOMS); val known = rows.mapNotNull { it.strOrNull("uid") }.toSet()
+        val out = ArrayList<com.eumeter.common.RoomNames.Room>()
+        for (r in rows) if (r.isLive) r.strOrNull("uid")?.let { out += com.eumeter.common.RoomNames.Room(it, r.optString("name"), r.strOrNull("parentRoomUid")) }
+        fun walk(dir: File, parent: String?, depth: Int) {
+            for (d in dir.listFiles().orEmpty().filter { it.isDirectory }) {
+                val uid = roomRecordUidOf(d)
+                if (uid != null && uid !in known && out.none { it.uid == uid }) out += com.eumeter.common.RoomNames.Room(uid, runCatching { JSONObject(File(d, "data.json").readText()).getJSONArray("rooms").getJSONObject(0).optString("name") }.getOrDefault("").ifBlank { d.name }, parent)
+                File(d, "rooms").takeIf { it.isDirectory && depth < 8 }?.let { walk(it, uid ?: parent, depth + 1) }
+            }
+        }
+        walk(File(store.folder, "rooms"), null, 1)
+        return out
+    }
+
     /** The folder holding the room whose record uid is [roomUid], if reachable. */
     fun folderFor(store: DesktopStore, roomUid: String): File? {
         if (roomUid.isBlank()) return null
@@ -213,12 +229,15 @@ object RoomOps {
     fun restoreRoom(store: DesktopStore, uid: String, doorStore: DesktopStore = store): Boolean {
         val row = store.row(T.ROOMS, uid) ?: return false
         if (row.isLive) return false
+        // its name went to another room meanwhile: it comes back beside it, under a name of its own (RoomNames)
+        val name = com.eumeter.common.RoomNames.free(row.optString("name"), uid, row.strOrNull("parentRoomUid"), named(store))
         store.editRow(T.ROOMS, uid) {
+            if (name != optString("name")) put("name", name)
             put("deletedAt", JSONObject.NULL)
             put("config", configWith(optString("config")) { remove(LEFT_SHARED); remove("sharedLive") })
         }
         if (!row.optBoolean("isArchived") && doorPanelIds(doorStore, uid).isEmpty()) {
-            PanelOps.addDoorForRoom(doorStore, uid, row.optString("name").ifBlank { "Room" }, null)
+            PanelOps.addDoorForRoom(doorStore, uid, name.ifBlank { "Room" }, null)
         }
         return true
     }

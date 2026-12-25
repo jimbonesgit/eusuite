@@ -228,7 +228,7 @@ class RoomSync(
                     // status never reads a room's file as the record's.
                     reportRunning(context, room.name, "$lineSubject: $op")
                 }
-            }
+            }.let { r -> if (room.kind == "main") r else r.copy(aside = writtenElsewhere(room)) }
             // EVERY run is recorded, including the ones that ended on the
             // fast path. Hiding those made the history lie by omission: a
             // user watching for "did it check?" saw nothing at all, which
@@ -667,6 +667,16 @@ class RoomSync(
      * re-send rather than inventing a count for it.
      */
     @Volatile private var lastPreSizes: Map<String, Long>? = null
+
+    /** eumeter keeps this room in another folder than the one carried ([com.eumeter.eusync.core.RoomFolder.writtenElsewhere]); null: no, or it cannot be told. */
+    private fun writtenElsewhere(room: EusyncStore.Room): String? = runCatching {
+        val base = store.baseFolderUri ?: return null
+        val rooms = DocumentFile.fromTreeUri(context, android.net.Uri.parse(base))?.findFile("rooms")?.takeIf { it.isDirectory } ?: return null
+        val beside = rooms.listFiles().filter { it.isDirectory }.mapNotNull { d -> d.name?.let { it to d } }.toMap()
+        com.eumeter.eusync.core.RoomFolder.writtenElsewhere(room.name, store.roomIs(room.key)?.uid, beside.keys) { n ->
+            beside.getValue(n).findFile("data.json")?.let { f -> context.contentResolver.openInputStream(f.uri)?.use { com.eumeter.eusync.core.RoomFolder.id(it.readBytes()) } }
+        }
+    }.getOrNull()
 
     /** A walk may be (re)attempted for [room]: hand-pressed thorough runs always; otherwise not within WALK_RETRY_MS of the last attempt,
      *  and not on mobile data when the person chose "Wi-Fi only for the full check" ([Net.holdFullCheck]). Every unattended walk

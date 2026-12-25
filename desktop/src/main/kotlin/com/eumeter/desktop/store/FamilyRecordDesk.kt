@@ -121,6 +121,8 @@ object FamilyRecordDesk {
                     val row = (known ?: recordOf(i.uid)?.takeIf { it !== main }?.row(T.ROOMS, i.uid))?.takeIf { it.isLive } ?: continue
                     val name = row.optString("name")
                     val isShared = r.op == RecordAsk.DELETE && shared(i.uid, name)
+                    // (to a name another room has: refused as a whole, as in eumeter's own name field)
+                    if (r.op == RecordAsk.RENAME && RoomOps.named(main).let { all -> com.eumeter.common.RoomNames.taken(r.to.orEmpty(), i.uid, all.firstOrNull { it.uid == i.uid }?.parent, all, was = name) } != null) continue
                     found += RecordAsk.Found(i.copy(name = name.ifBlank { i.name }), "room", sharedWithYou = isShared)
                     if (r.op == RecordAsk.DELETE) backs.add { RoomOps.restoreRoom(main, i.uid, doorStoreOf(row)) }
                     steps.add {

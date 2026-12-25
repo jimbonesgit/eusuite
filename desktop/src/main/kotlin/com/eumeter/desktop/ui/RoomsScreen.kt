@@ -68,6 +68,7 @@ fun RoomsScreen(
     // row, so the folder is self-contained from its first second.
     fun createRoom(rawName: String) {
         val name = rawName.trim().ifBlank { return }
+        if (com.eumeter.common.RoomNames.taken(name, null, null, com.eumeter.desktop.store.RoomOps.named(store)) != null) return
         val row = store.newRow(T.ROOMS) {
             put("name", name)
             put("config", "{}")
@@ -307,6 +308,8 @@ fun RoomsScreen(
     }
     renaming?.let { (dir, uid, current) ->
         var name by remember(uid) { mutableStateOf(current) }
+        val all = remember(uid) { com.eumeter.desktop.store.RoomOps.named(store) }
+        val taken = remember(name) { com.eumeter.common.RoomNames.taken(name, uid, all.firstOrNull { it.uid == uid }?.parent, all, was = current) }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { renaming = null },
             title = { Text("Rename room") },
@@ -321,6 +324,8 @@ fun RoomsScreen(
                         onValueChange = { name = it },
                         singleLine = true,
                         label = { Text("Room name") },
+                        isError = taken != null,
+                        supportingText = taken?.let { { Text(com.eumeter.common.RoomNames.words(it)) } },
                     )
                     Spacer(Modifier.padding(4.dp))
                     Text(
@@ -334,7 +339,7 @@ fun RoomsScreen(
             confirmButton = {
                 FilledTonalButton(
                     onClick = { renameRoom(dir, uid, name); renaming = null },
-                    enabled = name.isNotBlank() && name.trim() != current,
+                    enabled = name.isNotBlank() && name.trim() != current && taken == null,
                 ) { EuLabel("Rename") }
             },
             dismissButton = {

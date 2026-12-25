@@ -374,6 +374,11 @@ class CreateMetricViewModel @Inject constructor(
                         ?.let { pid -> roomDao.getRoomById(pid) }
                         ?.takeIf { it.deletedAt == null }
                         ?.uid?.takeIf { it.isNotBlank() }
+                    // A second room of one name would take the first one's folder from it (RoomNames): said, not made.
+                    com.eumeter.common.RoomNames.taken(imported?.name ?: state.name, null, parentUid, com.eumeter.app.domain.usecase.RoomSyncSupport.named(roomDao.getAllRoomsForBackup()))?.let { other ->
+                        _uiState.value = _uiState.value.copy(isSaving = false, error = com.eumeter.common.RoomNames.words(other))
+                        return@launch
+                    }
                     val roomId = roomDao.insertRoom(
                         RoomEntity(
                             parentRoomUid = parentUid,

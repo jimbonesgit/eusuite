@@ -167,6 +167,9 @@ internal fun RoomSettingsDialog(
     val config = room?.optString("config").orEmpty().ifBlank { "{}" }
     var showDeleteConfirm by remember(uid) { mutableStateOf(false) }
     var name by remember(uid) { mutableStateOf(room?.optString("name").orEmpty()) }
+    // a name another room beside this one has is refused as it is typed (RoomNames)
+    val rooms = remember(uid) { RoomOps.named(store) }
+    val nameTaken = remember(name, uid) { com.eumeter.common.RoomNames.taken(name, uid.ifBlank { null }, parent?.first ?: rooms.firstOrNull { it.uid == uid }?.parent, rooms, was = room?.optString("name")) }
     var colorHex by remember(uid) {
         mutableStateOf(
             runCatching { JSONObject(config).optString("bannerColorHex") }.getOrDefault("")
@@ -241,11 +244,11 @@ internal fun RoomSettingsDialog(
     fun save() {
         if (room == null) {
             val n = name.trim()
-            if (n.isBlank()) return
+            if (n.isBlank() || nameTaken != null) return
             val (row, dir) = RoomOps.createRoom(store, n, builtConfig(), parent)
             onCreated(row.optString("uid"), dir, n)
         } else {
-            RoomOps.saveRoom(store, uid, name.trim().ifBlank { room.optString("name") }, builtConfig())
+            RoomOps.saveRoom(store, uid, name.trim().takeIf { nameTaken == null }.orEmpty().ifBlank { room.optString("name") }, builtConfig())
             // Sessions off ends the one running (the phone's updateRoom rule).
             if (!requireSession && roomStore != null) {
                 Ops.activeSession(roomStore)?.let { Ops.endSession(roomStore, it) }
@@ -269,6 +272,8 @@ internal fun RoomSettingsDialog(
                     onValueChange = { name = it },
                     label         = { Text("Name") },
                     singleLine    = true,
+                    isError       = nameTaken != null,
+                    supportingText = nameTaken?.let { { Text(com.eumeter.common.RoomNames.words(it)) } },
                     modifier      = Modifier.fillMaxWidth(),
                 )
                 Text(
@@ -617,7 +622,7 @@ internal fun RoomSettingsDialog(
             }
         },
         confirmButton = {
-            FilledTonalButton(onClick = { save() }, enabled = room != null || name.isNotBlank(), modifier = Modifier.handCursor()) {
+            FilledTonalButton(onClick = { save() }, enabled = nameTaken == null && (room != null || name.isNotBlank()), modifier = Modifier.handCursor()) {
                 EuLabel(if (room == null) "Create & enter" else "Save")
             }
         },

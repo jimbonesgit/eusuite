@@ -76,4 +76,12 @@ class RoomFolderTest {
         val e = runCatching { RoomFolder.check("Choir", here, far, emptyMap(), RoomFolder.Known("t"), false) }.exceptionOrNull(); assertTrue(e is java.io.IOException && e !is OtherRoomException)
         no { RoomFolder.check("Choir", here, far, emptyMap(), null, false) }
     }
+
+    @Test fun `a room that eumeter writes into a numbered folder is said, and records are read only where a name says so`() {
+        val read = ArrayList<String>(); val recs = mapOf("Health-5" to id("m" to "Health"), "Health-9" to id("t" to "Health"))
+        fun ask(name: String, uid: String?) = RoomFolder.writtenElsewhere(name, uid, listOf("Health", "Work", "Health-5", "Health-9", "Healthy-3")) { read += it; recs[it] }
+        val said = ask("Health", "t")!!; assertTrue(said, "“Health-9”" in said && "another name in eumeter" in said); assertEquals(listOf("Health-5", "Health-9"), read)
+        assertNull(ask("Work", "w")); assertNull(ask("Health", "x")); assertNull(ask("Health", null))
+        assertEquals("nothing had changed · said", MirrorSync.Result(0, 0, 0, 0, aside = "said").note().replace(Regex("^.* · "), "nothing had changed · "))
+    }
 }

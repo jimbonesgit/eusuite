@@ -414,7 +414,8 @@
   {
    "date": "2026-12-25",
    "items": [
-    "On the phone, a backup takes sound only from where eumeter keeps your recordings, whatever a row that came with your record says. Your recordings, the old ones too, are copied as before."
+    "On the phone, a backup takes sound only from where eumeter keeps your recordings, whatever a row that came with your record says. Your recordings, the old ones too, are copied as before.",
+    "Two rooms beside each other can no longer be given one name: the name field says which room has it. A room from a file, or a deleted room brought back, gets a number after its name when that is taken."
    ]
   },
   {
