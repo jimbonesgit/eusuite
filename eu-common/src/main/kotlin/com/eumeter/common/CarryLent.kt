@@ -17,8 +17,69 @@ import java.io.RandomAccessFile
  *
  * Nothing is deleted from a carry folder by being missing somewhere (eusync's carry mode), so a file taken away
  * everywhere is made HOLLOW: its pieces go on as empty ones.
+ *
+ * THE LIST IS BELIEVED ONLY SO FAR (2026-12-25, docs/EUSYNC_SPEC.md §17). It says "read these bytes there", and until
+ * then a list put into the record's storage by someone else came down like any file and was obeyed: eusync read and
+ * uploaded any file of the account. Now it is the app's own word twice over: no list comes from outside ([CarryNames]),
+ * and whoever reads one says which app's it is and so where its files can be ([From]), asked again at every read.
  */
 object CarryLent {
+    /** WHERE AN APP'S LENT FILES CAN BE. Known to the reader from which app it is, never from the list. */
+    sealed class From {
+        /** The app lends nothing: a list found in its folder is nobody's, and is removed ([clean]). */
+        object Nothing : From()
+        /** Files of [dir], the app's library, themselves: no link that leads out of it, no way round through `..`. */
+        class Folder(val dir: File) : From()
+        /**
+         * eureferences on a computer: the person links PDFs wherever they stand (Zotero's folder, a folder of papers), so
+         * no one folder holds them. A file is read only if it IS a PDF and its content is what its pieces are named by:
+         * a list can then name nothing whose content is not known already.
+         */
+        object Pdfs : From()
+
+        /** [l] may stand in a list here (its file need not be there just now). Nothing is read but a PDF's first bytes. */
+        internal fun takes(l: Lent): Boolean = when (this) {
+            is Nothing -> false
+            is Folder -> l.hollow || runCatching { l.file.path.split('/').none { it == ".." } && l.file.canonicalPath.startsWith(dir.canonicalPath + File.separator) }.getOrDefault(false)
+            is Pdfs -> l.hollow || !l.file.exists() || l.file.isFile && Known.pdf(l.file)
+        }
+        /** The bytes of [l]'s file may leave: [takes], and for [Pdfs] the content is what the name says. */
+        internal fun gives(l: Lent): Boolean = takes(l) && l.file.isFile && (this !is Pdfs || Known.hash(l.file) == l.path.substringAfterLast('/'))
+
+        companion object {
+            /** On a computer, by the app's name in [EuApps]: [home] is the person's home. */
+            fun onComputer(app: EuApps.App, home: File): From = when (app) {
+                EuApps.EUBOOKS -> Folder(File(home, "Documents/eubooks"))
+                EuApps.EUREFERENCES -> Pdfs
+                else -> Nothing
+            }
+            /** On a phone, by the app's package: [files] is that app's own private folder. */
+            fun onPhone(pkg: String, files: File): From = if (pkg == EuApps.EUBOOKS.androidPackage) Folder(File(files, "books")) else Nothing
+        }
+    }
+
+    /** What was learnt of a file by reading it, while its size and time stay as they were. */
+    private object Known {
+        private val pdfs = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+        private val hashes = java.util.concurrent.ConcurrentHashMap<String, String>()
+        private fun key(f: File) = "${f.length()}:${f.lastModified()}:${f.path}"
+        private fun <T : Any> of(m: java.util.concurrent.ConcurrentHashMap<String, T>, f: File, read: () -> T): T? {
+            val k = key(f); m[k]?.let { return it }
+            val v = runCatching(read).getOrNull() ?: return null
+            if (m.size > 50_000) m.clear()
+            // (written while it was read: not kept, asked again)
+            if (key(f) == k) m[k] = v
+            return v
+        }
+        fun pdf(f: File): Boolean = of(pdfs, f) { String(f.inputStream().use { i -> val b = ByteArray(1024); var n = 0; while (n < b.size) { val r = i.read(b, n, b.size - n); if (r < 0) break; n += r }; b.copyOf(n) }, Charsets.ISO_8859_1).contains("%PDF-") } == true
+        /** As the apps name content: the first 32 hex digits of its SHA-256. As a stream. */
+        fun hash(f: File): String? = of(hashes, f) {
+            val md = java.security.MessageDigest.getInstance("SHA-256"); val b = ByteArray(1 shl 16)
+            f.inputStream().use { i -> while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }
+            md.digest().take(16).joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+        }
+    }
+
     const val FILE = ".lent"
     const val PIECE = 500 * 1024
 
@@ -36,20 +97,40 @@ object CarryLent {
     /** How a piece stands: its size alone. Null for a file that is no piece. */
     fun stat(relpath: String, size: Long): String? = if (piece(relpath) == null) null else "$size:0"
 
-    fun write(root: File, all: List<Lent>) {
-        val text = all.joinToString("") { "${it.path}\t${it.size}\t${if (it.hollow) 1 else 0}\t${it.file.path}\n" }
+    /** The app says what it lends. What does not lie where its lent files can be ([from]) is not written down. */
+    fun write(root: File, all: List<Lent>, from: From) {
+        val text = all.filter(from::takes).joinToString("") { "${it.path}\t${it.size}\t${if (it.hollow) 1 else 0}\t${it.file.path}\n" }
         val f = File(root, FILE)
-        if (!f.isFile && all.isEmpty() || f.isFile && f.readText() == text) return
+        if (!f.isFile && text.isEmpty() || f.isFile && f.readText() == text) return
         root.mkdirs(); SafeFile.writeText(f, text)
     }
 
+    /** The list as it stands, not yet judged ([From]). */
     fun read(root: File): List<Lent> = runCatching { File(root, FILE).takeIf { it.isFile }?.readLines() }.getOrNull().orEmpty().mapNotNull { l ->
         val p = l.split('\t', limit = 4)
-        if (p.size < 4 || piece(name(p[0], 0)) == null) null else Lent(p[0], p[1].toLongOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null, File(p[3]), p[2] == "1")
+        if (p.size < 4 || piece(name(p[0], 0)) == null || !CarryNames.carried(p[0])) null else Lent(p[0], p[1].toLongOrNull()?.takeIf { it in 0..MAX } ?: return@mapNotNull null, File(p[3]), p[2] == "1")
+    }
+
+    /** What of the list holds: it may be lent ([from]) and stands as it was lent. */
+    private fun standing(root: File, from: From): List<Lent> = if (from is From.Nothing) emptyList() else read(root).filter { from.takes(it) && (it.hollow || it.file.length() == it.size) }
+
+    /**
+     * A LIST THAT IS NOT THE APP'S, FOUND HERE (a device that took one from the storage before 2026-12-25): the lines that
+     * point where the app's files cannot be are taken out, and the whole list where the app lends nothing. Only the list
+     * is changed, never a file it names. How many lines went; 0 is the usual answer and writes nothing.
+     */
+    fun clean(root: File, from: From): Int {
+        val f = File(root, FILE); if (!f.exists()) return 0
+        if (from is From.Nothing || !f.isFile) { val n = read(root).size; return if (f.deleteRecursively()) maxOf(n, 1) else 0 }
+        val lines = runCatching { f.readLines() }.getOrNull()?.filter { it.isNotEmpty() } ?: return 0
+        val good = read(root).filter(from::takes)
+        if (good.size == lines.size) return 0
+        SafeFile.writeText(f, good.joinToString("") { "${it.path}\t${it.size}\t${if (it.hollow) 1 else 0}\t${it.file.path}\n" })
+        return lines.size - good.size
     }
 
     /** The pieces as they stand: relpath → "size:0". One whose file is not there as it was lent is not listed. */
-    fun list(root: File): Map<String, String> = expand(read(root).filter { it.hollow || it.file.length() == it.size })
+    fun list(root: File, from: From): Map<String, String> = expand(standing(root, from))
 
     /** The same for a list that came as words ([pack]). */
     fun expand(all: List<Lent>): Map<String, String> {
@@ -59,19 +140,20 @@ object CarryLent {
     }
 
     /** One line a file instead of one a piece, for a door that takes little at a time. No place on the disk is said. */
-    fun pack(root: File): String = read(root).filter { it.hollow || it.file.length() == it.size }.joinToString("\n") { "${it.path}\t${it.size}\t${if (it.hollow) 1 else 0}" }
+    fun pack(root: File, from: From): String = standing(root, from).joinToString("\n") { "${it.path}\t${it.size}\t${if (it.hollow) 1 else 0}" }
     fun unpack(text: String?): List<Lent> = text.orEmpty().lines().mapNotNull { l ->
-        val p = l.split('\t'); if (p.size < 3 || piece(name(p[0], 0)) == null) null else Lent(p[0], p[1].toLongOrNull()?.takeIf { it in 0..MAX } ?: return@mapNotNull null, File(""), p[2] == "1")
+        val p = l.split('\t'); if (p.size < 3 || piece(name(p[0], 0)) == null || !CarryNames.carried(p[0])) null else Lent(p[0], p[1].toLongOrNull()?.takeIf { it in 0..MAX } ?: return@mapNotNull null, File(""), p[2] == "1")
     }
 
     private fun sizeOf(size: Long, n: Int): Long = (size - n.toLong() * PIECE).coerceIn(0, PIECE.toLong())
 
-    /** The bytes of a lent piece; null when [relpath] is none, or its file is no longer what was lent. */
-    fun bytes(root: File, relpath: String): ByteArray? {
+    /** The bytes of a lent piece; null when [relpath] is none, its file is no longer what was lent, or it is not where the app's files are ([from], asked at every read). */
+    fun bytes(root: File, relpath: String, from: From): ByteArray? {
+        if (from is From.Nothing) return null
         val (path, n) = piece(relpath) ?: return null
         val l = read(root).firstOrNull { it.path == path && n < it.pieces } ?: return null
         if (l.hollow) return ByteArray(0)
-        if (l.file.length() != l.size) return null
+        if (l.file.length() != l.size || !from.gives(l)) return null
         return runCatching { RandomAccessFile(l.file, "r").use { f -> f.seek(n.toLong() * PIECE); ByteArray(sizeOf(l.size, n).toInt()).also { f.readFully(it) } } }.getOrNull()
     }
 

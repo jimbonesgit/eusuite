@@ -54,7 +54,7 @@ object EuCarry {
     fun without(ctx: Context): String? = prefs(ctx).getString("without", null)
 
     /** The door as it stands now: the folder, and the three switches ([CarryDoor], plain Kotlin, where the rules are). */
-    fun door(ctx: Context): CarryDoor = CarryDoor(root(ctx), enabled(ctx), only(ctx), without(ctx))
+    fun door(ctx: Context): CarryDoor = CarryDoor(root(ctx), enabled(ctx), only(ctx), without(ctx), com.eumeter.common.CarryLent.From.onPhone(ctx.packageName, ctx.filesDir))
 
     /** Does a door narrowed to [only] and kept out of [without] let [relpath] through? */
     fun lets(only: String?, without: String?, relpath: String?): Boolean = CarryDoor.lets(only, without, relpath)

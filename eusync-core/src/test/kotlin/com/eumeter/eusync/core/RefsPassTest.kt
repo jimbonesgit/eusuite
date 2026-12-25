@@ -19,14 +19,16 @@ import java.io.File
  */
 class RefsPassTest {
     @get:Rule val tmp = TemporaryFolder()
-    private val small = "a".repeat(32); private val large = "b".repeat(32); private val third = "c".repeat(32)
-    private val smallBytes = ByteArray(40_000) { (it % 97).toByte() }
-    private val largeBytes = ByteArray(1_200_000) { (it % 251).toByte() }
-    private val thirdBytes = ByteArray(700_000) { (it % 13).toByte() }
+    /** Made-up bytes that begin as a PDF does: only a PDF is lent, and only under what names its content (CarryLent.From.Pdfs). */
+    private fun paper(size: Int, turn: Int) = "%PDF-1.4\n".toByteArray().let { h -> h + ByteArray(size - h.size) { (it % turn).toByte() } }
+    private fun name(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).take(16).joinToString("") { "%02x".format(it) }
+    private val smallBytes = paper(40_000, 97); private val largeBytes = paper(1_200_000, 251); private val thirdBytes = paper(700_000, 13)
+    private val small = name(smallBytes); private val large = name(largeBytes); private val third = name(thirdBytes)
+    private val from = CarryLent.From.Pdfs
 
     private inner class Device(name: String, val remote: File) {
         val carry: File = tmp.newFolder(name); val kept = FileTree(tmp.newFolder("$name-kept")); val state = HashMap<String, FileState>()
-        val tree = CarryFolderTree(carry)
+        val tree = CarryFolderTree(carry, from)
         var want = ""
         var up = 0; var down = 0; var deleted = 0
         fun run(budget: Long = 60_000, giveWay: () -> Boolean = { false }): RefsPass.Outcome {
@@ -47,7 +49,7 @@ class RefsPassTest {
         val remote = tmp.newFolder("remote"); val c = Device("computer", remote)
         val lib = tmp.newFolder("papers")
         val files = listOf(small to smallBytes, large to largeBytes, third to thirdBytes).map { (h, b) -> h to File(lib, "$h.pdf").apply { writeBytes(b) } }
-        CarryLent.write(c.carry, files.map { (h, f) -> CarryLent.Lent("files/$h", f.length(), f) })
+        CarryLent.write(c.carry, files.map { (h, f) -> CarryLent.Lent("files/$h", f.length(), f) }, from)
         assertTrue(RefsPass.waiting(c.tree, c.state))
         val o = c.run()
         assertFalse(o.failed); assertFalse(RefsPass.waiting(c.tree, c.state))
@@ -97,7 +99,7 @@ class RefsPassTest {
         repeat(2) { p.run() }
         assertEquals(0, p.down); assertEquals(0, p.up); assertEquals("nothing is deleted in the folder", 0, p.deleted)
         assertEquals(6, File(remote, "eusuite/eureferences/files").list()!!.size)
-        c.run(); assertEquals(6, CarryLent.list(c.carry).size)
+        c.run(); assertEquals(6, CarryLent.list(c.carry, from).size)
         // let go, and asked for again: it comes again
         p.want = "files/$large\t${largeBytes.size}\n"
         val o = p.run()
@@ -107,7 +109,7 @@ class RefsPassTest {
 
     @Test fun aFileNoLongerLentComesEmptySoTheAppCanSaySo() {
         val (c, remote) = lending(); val p = Device("phone", remote)
-        CarryLent.write(c.carry, CarryLent.read(c.carry).map { if (it.path == "files/$third") it.copy(hollow = true) else it })
+        CarryLent.write(c.carry, CarryLent.read(c.carry).map { if (it.path == "files/$third") it.copy(hollow = true) else it }, from)
         c.run()
         assertTrue(File(remote, "eusuite/eureferences/files").listFiles { f -> f.name.startsWith(third) }!!.all { it.length() == 0L })
         p.want = "files/$third\t${thirdBytes.size}\n"

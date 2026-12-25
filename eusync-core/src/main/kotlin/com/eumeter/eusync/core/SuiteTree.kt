@@ -24,7 +24,8 @@ class SuiteTree(
     private fun split(relpath: String): Pair<String, String>? {
         val app = relpath.substringBefore('/', "")
         val rest = relpath.substringAfter('/', "")
-        if (app.isEmpty() || rest.isEmpty()) return null
+        // a name from outside (CarryNames): an app's name is a plain word, and the rest is a carried file's name
+        if (com.eumeter.common.CarryNames.word(app) == null || !com.eumeter.common.CarryNames.carried(rest)) return null
         return app to rest
     }
 
@@ -37,7 +38,8 @@ class SuiteTree(
     fun adopt(): Int {
         var moved = 0
         for (path in elsewhere.files()) {
-            val (app, rest) = split(path) ?: continue
+            // what waits here came from outside: a name no app may be given (an older eusync kept it) is let go
+            val (app, rest) = split(path) ?: run { if ('/' in path) elsewhere.delete(path); null } ?: continue
             if (keptAside(path)) continue   // a header kept aside stays here, never handed on
             if (vaultLeft && VaultPass.isVault("${MirrorSync.SUITE_DIR}/$path")) continue   // (none should be here: not handed to eusafe either)
             val part = parts[app] ?: continue
@@ -73,20 +75,24 @@ class SuiteTree(
 
     /** This device does not carry eusafe's vault ([VaultPass.LEFT]): the passes then leave every path of it alone. */
     val vaultLeft: Boolean get() = VaultPass.left(elsewhere)
-    private fun vaultKey(b: ByteArray): String? = runCatching { org.json.JSONObject(String(b, Charsets.UTF_8)).optString("keyId").takeIf { it.isNotBlank() } }.getOrNull()
+    /** (it becomes part of a file's name here, and the header may be the storage's: a plain word or nothing) */
+    private fun vaultKey(b: ByteArray): String? = com.eumeter.common.CarryNames.word(runCatching { org.json.JSONObject(String(b, Charsets.UTF_8)).optString("keyId") }.getOrNull())
 
     override fun files(): Set<String> {
         val out = HashSet<String>()
         for ((app, t) in parts) for (f in t.files()) out += "$app/$f"
-        for (f in elsewhere.files()) if (split(f)?.first !in parts && !keptAside(f)) out += f
+        for (f in elsewhere.files()) if (waits(f)) out += f
         return out
     }
+
+    /** A file of [elsewhere] that is carried: an app's that is not here, by a name that is a carried file's. */
+    private fun waits(f: String): Boolean = split(f)?.first.let { it != null && it !in parts } && !keptAside(f)
 
     /** Null when any part could not be listed (see [LocalTree.listedFiles]). */
     override fun listedFiles(): Set<String>? {
         val out = HashSet<String>()
         for ((app, t) in parts) for (f in t.listedFiles() ?: return null) out += "$app/$f"
-        for (f in elsewhere.listedFiles() ?: return null) if (split(f)?.first !in parts && !keptAside(f)) out += f
+        for (f in elsewhere.listedFiles() ?: return null) if (waits(f)) out += f
         return out
     }
 
@@ -115,7 +121,7 @@ class SuiteTree(
     override fun statAll(): Map<String, String>? {
         val out = HashMap<String, String>()
         for ((app, t) in parts) for ((f, s) in t.statAll() ?: return null) out["$app/$f"] = s
-        for ((f, s) in elsewhere.statAll() ?: return null) if (split(f)?.first !in parts && !keptAside(f)) out[f] = s
+        for ((f, s) in elsewhere.statAll() ?: return null) if (waits(f)) out[f] = s
         return out
     }
 }
@@ -145,6 +151,7 @@ class PortTree(private val port: CarryPort) : LocalTree {
     override fun files(): Set<String> = listing().keys
     override fun read(relpath: String): ByteArray? = port.read(relpath)
     override fun write(relpath: String, bytes: ByteArray) {
+        require(com.eumeter.common.CarryNames.carried(relpath)) { "not a carried file's name" }
         check(port.write(relpath, bytes)) { "the app didn't take $relpath" }
     }
     override fun delete(relpath: String) = port.delete(relpath)
@@ -298,26 +305,31 @@ class SuitePass(
  * A computer's carry folder (`~/.local/share/<app>/carry`) as a [LocalTree]:
  * a plain [FileTree] that doesn't list a write in flight (`.<name>.part`,
  * SafeFile's temp, or FileTree's own `<name>.part`) or any dot-file — the
- * same files eu-seam's EuCarry leaves out on the phone.
+ * same files eu-seam's EuCarry leaves out on the phone. Nor is one of them written, read or deleted here: they are
+ * the app's own words on this computer (eu-common CarryNames).
+ *
+ * [lends]: where files the app lends in pieces can be (CarryLent.From). Said by whoever knows the app; nothing by default.
+ * A list in the folder that points anywhere else is mended as the folder is opened, and [mended] says how many lines went.
  */
-class CarryFolderTree(private val root: java.io.File) : LocalTree {
+class CarryFolderTree(private val root: java.io.File, private val lends: com.eumeter.common.CarryLent.From = com.eumeter.common.CarryLent.From.Nothing) : LocalTree {
     private val inner = FileTree(root)
+    val mended: Int = runCatching { com.eumeter.common.CarryLent.clean(root, lends) }.getOrDefault(0)
 
-    private fun listed(relpath: String): Boolean {
-        val name = relpath.substringAfterLast('/')
-        return !name.startsWith(".") && !name.endsWith(".part")
-    }
+    private fun listed(relpath: String): Boolean = com.eumeter.common.CarryNames.carried(relpath)
 
     /** Pieces of the app's own large files, read out of those files (eu-common CarryLent). A piece really here goes before one lent. */
-    private fun lent() = com.eumeter.common.CarryLent.list(root)
+    private fun lent() = com.eumeter.common.CarryLent.list(root, lends)
 
     override fun files(): Set<String> = inner.files().filterTo(HashSet(), ::listed).apply { addAll(lent().keys) }
     override fun listedFiles(): Set<String>? = inner.listedFiles()?.filterTo(HashSet(), ::listed)?.apply { addAll(lent().keys) }
-    override fun read(relpath: String): ByteArray? = inner.read(relpath) ?: com.eumeter.common.CarryLent.bytes(root, relpath)
+    override fun read(relpath: String): ByteArray? = if (!listed(relpath)) null else inner.read(relpath) ?: com.eumeter.common.CarryLent.bytes(root, relpath, lends)
     // (a piece of a lent file is 500 KB at most, and is never asked: it has no time, so its size is believed, StatTrust)
-    override fun md5(relpath: String): String? = inner.md5(relpath) ?: com.eumeter.common.CarryLent.bytes(root, relpath)?.let { Digest.md5(it) }
-    override fun write(relpath: String, bytes: ByteArray) = inner.write(relpath, bytes)
-    override fun delete(relpath: String) = inner.delete(relpath)
+    override fun md5(relpath: String): String? = if (!listed(relpath)) null else inner.md5(relpath) ?: com.eumeter.common.CarryLent.bytes(root, relpath, lends)?.let { Digest.md5(it) }
+    override fun write(relpath: String, bytes: ByteArray) {
+        require(listed(relpath)) { "not a carried file's name" }
+        inner.write(relpath, bytes)
+    }
+    override fun delete(relpath: String) { if (listed(relpath)) inner.delete(relpath) }
     override fun siblingNames(relpath: String): Set<String> = inner.siblingNames(relpath)
     private fun here(relpath: String): String? = inner.stat(relpath)?.let { s -> com.eumeter.common.CarryLent.stat(relpath, s.substringBefore(':').toLongOrNull() ?: return s) ?: s }
     override fun stat(relpath: String): String? = here(relpath) ?: if (com.eumeter.common.CarryLent.piece(relpath) != null) lent()[relpath] else null

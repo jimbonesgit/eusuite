@@ -76,7 +76,7 @@ class PdfPhoneTest {
         val brought = ArrayList<String>()
         fun pass() {
             // the computer's half: every lent piece, read out of the PDF itself (eu-common's own reading of `.lent`)
-            for ((rel, stat) in CarryLent.list(computer)) { val f = File(cloud, rel); val bytes = CarryLent.bytes(computer, rel)!!; assertEquals(stat, "${bytes.size}:0"); f.parentFile.mkdirs(); f.writeBytes(bytes) }
+            for ((rel, stat) in CarryLent.list(computer, CarryLent.From.Pdfs)) { val f = File(cloud, rel); val bytes = CarryLent.bytes(computer, rel, CarryLent.From.Pdfs)!!; assertEquals(stat, "${bytes.size}:0"); f.parentFile.mkdirs(); f.writeBytes(bytes) }
             // the phone's half: only when its door is open, and only what its list of wants names
             if (!phone.door.allowed) return
             val want = PdfKeep(phone.door.carry, phone.door.keep) { f, t -> f.writeText(t) }.wantText().lines().filter { it.isNotEmpty() }.map { it.substringBefore('\t') }
@@ -99,7 +99,7 @@ class PdfPhoneTest {
         return f
     }
     /** Not a PDF anyone opens: 1.2 MB of made-up bytes under a PDF's name, so it is more than two pieces. */
-    private fun big(f: File): File { val r = java.util.Random(7); f.outputStream().use { o -> repeat(12) { o.write(ByteArray(100_000).also(r::nextBytes)) } }; return f }
+    private fun big(f: File): File { val r = java.util.Random(7); f.outputStream().use { o -> repeat(12) { n -> o.write(ByteArray(100_000).also(r::nextBytes).also { b -> if (n == 0) "%PDF-1.4\n".toByteArray().copyInto(b) }) } }; return f }
 
     private class Both(val computer: Store, val phone: Store, val side: PdfPhoneTest.Phone, val carrier: PdfPhoneTest.Carrier, val small: File, val large: File)
 
@@ -126,12 +126,12 @@ class PdfPhoneTest {
         val f = c.file("Tidal"); assertEquals(PdfCarry.hash(b.small), f.hash); assertEquals(b.small.length(), f.size); assertTrue(PdfCarry.isHash(f.hash))
         assertEquals(CarryLent.name("files/${f.hash}", 3), PdfCarry.piece(f.hash, 3)); assertEquals(CarryLent.pieces(1_200_000), PdfCarry.pieces(1_200_000))
         val lent = CarryLent.read(File(tmp.root, "computer/carry")); assertEquals(setOf("files/${f.hash}", "files/${c.file("Archives").hash}"), lent.map { it.path }.toSet())
-        assertEquals("nothing is copied: the piece is read out of the PDF where it is", b.small.readBytes().toList(), CarryLent.bytes(File(tmp.root, "computer/carry"), PdfCarry.piece(f.hash, 0))!!.toList())
+        assertEquals("nothing is copied: the piece is read out of the PDF where it is", b.small.readBytes().toList(), CarryLent.bytes(File(tmp.root, "computer/carry"), PdfCarry.piece(f.hash, 0), CarryLent.From.Pdfs)!!.toList())
         assertEquals(3, lent.first { it.size == 1_200_000L }.pieces); assertTrue(c.lendSaid, c.lendSaid.startsWith("2 PDFs, 1.1 MB"))
         // the mark made before the file was read follows its content now
         assertTrue(File(tmp.root, "computer/annotations.json").readText().contains("\"${f.hash}\"")); assertEquals(listOf("m-early"), c.marksNow(c.id("Tidal"), f.hash).map { it.id })
         // switched off: what was lent goes on as empty pieces, so its room is given back; and on again it is whole again
-        c.lend(false); assertTrue(CarryLent.read(File(tmp.root, "computer/carry")).all { it.hollow }); assertEquals("0:0", CarryLent.list(File(tmp.root, "computer/carry")).values.first())
+        c.lend(false); assertTrue(CarryLent.read(File(tmp.root, "computer/carry")).all { it.hollow }); assertEquals("0:0", CarryLent.list(File(tmp.root, "computer/carry"), CarryLent.From.Pdfs).values.first())
         c.lend(true); assertTrue(CarryLent.read(File(tmp.root, "computer/carry")).none { it.hollow })
         // a PDF that is no longer linked is no longer lent
         c.unlink(c.id("Archives"), b.large.path); c.lendNow(); assertEquals(listOf(true), CarryLent.read(File(tmp.root, "computer/carry")).filter { it.size == 1_200_000L }.map { it.hollow })

@@ -458,9 +458,9 @@ class StatTrustTest {
         val carry = File(top, "eubooks-carry").apply { mkdirs() }
         val library = File(top, "library")
         val lent = (0 until 4).map { n -> File(library, "book$n.pdf").also { hollow(it, 512L * 1024 * 1024) }.let { com.eumeter.common.CarryLent.Lent("files/" + "%032x".format(n + 1), it.length(), it) } }
-        com.eumeter.common.CarryLent.write(carry, lent)
+        com.eumeter.common.CarryLent.write(carry, lent, com.eumeter.common.CarryLent.From.Folder(library))
         File(carry, "books").mkdirs(); File(carry, "books/a.jsonl").apply { writeText("{\"id\":\"book0\"}\n"); setLastModified(t) }
-        val inner = CarryFolderTree(carry)
+        val inner = CarryFolderTree(carry, com.eumeter.common.CarryLent.From.Folder(library))
         val counting = object : LocalTree by inner {
             override fun statAll(): Map<String, String>? = inner.statAll()
             override fun read(relpath: String): ByteArray? { reads += relpath; return inner.read(relpath) }
