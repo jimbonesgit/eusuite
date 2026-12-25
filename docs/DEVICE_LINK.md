@@ -513,3 +513,17 @@ notification and eusafe's door); eusafe desktop (Settings, the locked page); eus
 prompt, the computer it opens).
 
 Status: **design v2; the crypto of both ends is built** (`eusafe-core` PhoneUnlock.kt, every message checked by PhoneUnlockTest: enrol, unlock, rotation retired by use, tamper on every field, replay, stale asks, a forged ask key, a wrong vault's root). The one-time keys are X25519 (eusafe-core already carries it for sharing); the phone's keystore key stays RSA-OAEP. Not wired yet: the link's UNLOCK channel, eusync's relay, eusafe's pages on both ends, the phone's keystore key. Not seen on real hardware until Jim and I test it together.
+
+## 10. The phone's internet over Bluetooth (wanted by Jim, 2026-12-25; to build after the coming test round)
+
+Jim: "can the bluetooth link carry internet like ubuntus built in bluetooth tether? … useful when not wanting to fully
+go hotspot". Not through eusync's own link: Android's Bluetooth tethering and Ubuntu's side of it exist already.
+eusync adds what is missing around them.
+
+- **Computer:** "Use the phone's internet" in Nearby: connect, disconnect, and whether it is in use.
+- **Phone:** an ordinary app may not switch tethering on. eusync opens Android's own settings page for it, once if the
+  phone keeps the switch on. To find out: whether a Samsung does.
+- **While it is in use** eusync holds back large transfers on the computer and euinstaller its downloads, and both say
+  so: it is slow (an estimate, not measured: 1 to 2 Mbit/s) and spends the person's mobile data.
+- No new permission. Off unless pressed. Sound over the same Bluetooth beside it: to be tried on real devices.
+- First ask Jim whether the plain tether, tried by hand, was fast enough to be worth the button.
