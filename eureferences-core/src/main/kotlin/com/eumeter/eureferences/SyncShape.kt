@@ -20,6 +20,7 @@ internal object SyncShape {
 
     private fun note(n: Note): Map<String, Any?> = SyncJson.norm(linkedMapOf("text" to n.text, "changed" to n.changed.ifEmpty { null }, "html" to n.html.ifEmpty { null }, "from" to n.from.ifEmpty { null })) as Map<String, Any?>
     private fun note(id: String, v: Any?): Note? = Json.obj(v)?.let { Note(id, Json.text(it["text"]), Json.text(it["changed"]), Json.text(it["html"]), Json.text(it["from"])) }?.takeIf { it.text.isNotEmpty() }
+    fun fileKey(f: Linked): String = "file/${f.from.ifEmpty { f.path }}"
     private fun file(f: Linked): Map<String, Any?> = SyncJson.norm(linkedMapOf("path" to f.path, "title" to f.title.ifEmpty { null }, "from" to f.from.ifEmpty { null }, "hash" to f.hash.ifEmpty { null }, "size" to f.size.takeIf { f.hash.isNotEmpty() })) as Map<String, Any?>
     private fun file(v: Any?): Linked? = Json.obj(v)?.let { Linked(Json.text(it["path"]), Json.text(it["title"]), Json.text(it["from"]), Json.text(it["hash"]).takeIf(PdfCarry::isHash).orEmpty(), (it["size"] as? Number)?.toLong() ?: 0) }?.takeIf { it.path.isNotEmpty() }
 
@@ -29,7 +30,7 @@ internal object SyncShape {
         for (f in a.folders) o["f/$f"] = true
         for (t in a.tags) for (id in tags.of(t.name, had)) o["t/$id"] = if (t.zotero) "z" else true
         for (n in a.notes) o["n/${n.id}"] = note(n)
-        for (f in a.files) o["file/${f.from.ifEmpty { f.path }}"] = file(f)
+        for (f in a.files) o[fileKey(f)] = file(f)
         for (r in a.related) o["r/$r"] = true
         if (goneAt != null) { o[GONE] = true; if (goneAt.isNotEmpty()) o[AT] = goneAt }
         return o

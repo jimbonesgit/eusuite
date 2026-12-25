@@ -48,6 +48,35 @@ object PdfCarry {
 }
 
 /**
+ * WHICH LINKS WERE NOT MADE ON THIS COMPUTER (2026-12-25, docs/EUREFERENCES.md; docs/EUSYNC_SPEC.md §17). A linked file
+ * is named by its path, and with one library on every device a path can come in a line that another device wrote, or
+ * that someone else put into the storage: `~/.ssh/…` under the title "paper.pdf". Lending read whatever stood there and
+ * eusync sent it. So [LibrarySync] writes down each path that came from outside ([came]), and such a file is read out
+ * only when its content is what the line already says it is ([mayLend]): the other side then learns nothing it did not
+ * know. A link the person makes here is their own word ([ours]). The list is this device's alone, beside the library
+ * and never in the carry folder.
+ */
+class LinksFromElsewhere(home: File, private val save: (File, String) -> Unit) {
+    private val file = File(home, "links-elsewhere.txt"); private val state = File(home, "sync.json")
+    /** Null: never written on this device. */
+    private fun read(): Set<String>? = if (!file.exists()) null else runCatching { file.readLines().filter { it.isNotEmpty() }.toSet() }.getOrNull()
+    val begun: Boolean get() = file.exists()
+    private fun put(s: Set<String>) { file.absoluteFile.parentFile?.mkdirs(); save(file, s.joinToString("") { it + "\n" }) }
+    private fun line(p: String) = p.replace('\n', ' ').replace('\r', ' ')
+    @Synchronized fun came(paths: Collection<String>) { val had = read(); val now = had.orEmpty() + paths.map(::line); if (now != had) put(now) }
+    @Synchronized fun ours(path: String) { val had = read() ?: return; if (line(path) in had) put(had - line(path)) }
+    /** The path came from another device. Unknown (this device carried the library before the list was kept, and the list is not made yet): yes, to be sure. */
+    @Synchronized fun elsewhere(path: String): Boolean = read()?.let { line(path) in it } ?: state.exists()
+
+    companion object {
+        /** [f] is a PDF by what is in it, not by what it is called. */
+        fun isPdf(f: File): Boolean = runCatching { f.isFile && f.inputStream().use { i -> val b = ByteArray(1024); var n = 0; while (n < b.size) { val r = i.read(b, n, b.size - n); if (r < 0) break; n += r }; String(b, 0, n, Charsets.ISO_8859_1) }.contains("%PDF-") }.getOrDefault(false)
+    }
+    /** [f] may be read out of this computer: a PDF, and where the link came from elsewhere, one whose content the link already names. */
+    fun mayLend(f: Linked): Boolean { val x = File(f.path); return isPdf(x) && (!elsewhere(f.path) || f.hash.isNotEmpty() && f.size == x.length() && runCatching { PdfCarry.hash(x) }.getOrNull() == f.hash) }
+}
+
+/**
  * THE COMPUTER'S HALF: which files stand for which pieces. [carry] is the folder eusync looks into
  * (`~/.local/share/eureferences/carry`). Nothing is copied: eusync reads each piece out of the PDF where it is.
  */
@@ -68,7 +97,7 @@ class PdfLend(private val carry: File, private val save: (File, String) -> Unit)
      */
     fun lend(now: List<Lent>) {
         val by = LinkedHashMap<String, Lent>()
-        for (l in now) if (PdfCarry.isHash(l.hash)) by.putIfAbsent(l.hash, l.copy(hollow = false))
+        for (l in now) if (PdfCarry.isHash(l.hash) && LinksFromElsewhere.isPdf(l.file)) by.putIfAbsent(l.hash, l.copy(hollow = false))
         for (old in lent()) if (old.hash !in by) by[old.hash] = old.copy(hollow = true)
         val text = by.values.joinToString("") { "${PdfCarry.path(it.hash)}\t${it.size}\t${if (it.hollow) 1 else 0}\t${it.file.path}\n" }
         if (!list.isFile && by.isEmpty() || list.isFile && list.readText() == text) return
