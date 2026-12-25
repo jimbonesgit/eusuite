@@ -111,7 +111,10 @@ object SyncRowCodec {
     /** Audio METADATA. [filePath] is device-local — inserts store the folder-
      *  relative "audio/<name>" so a later device-side resolution (stage 3)
      *  can find the media in the backup folder; playback of a not-yet-local
-     *  file simply fails gracefully today. */
+     *  file simply fails gracefully today. What a carried row says here is
+     *  kept word for word and is NOT a place to read from: every use asks
+     *  [com.eumeter.app.data.audio.OwnRecordings] first (a row put into the
+     *  storage by someone else once named any file of the app). */
     fun audio(row: JSONObject, sessionId: Long?, roomId: Long?, uid: String) = AudioEntity(
         filePath = row.str("audioFile") ?: row.str("legacyFilePath") ?: "",
         durationMs = row.reqLong("durationMs", "audioRecordings"),

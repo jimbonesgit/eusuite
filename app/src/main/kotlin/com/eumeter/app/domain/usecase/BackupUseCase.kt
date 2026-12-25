@@ -2953,6 +2953,26 @@ class BackupUseCase @Inject constructor(
         // offset; the database repoints when the provider returns a new URI.
         // New recordings are born with these names.
         val audioRenamedBases = mutableMapOf<String, String>()   // old base → new base
+        // A row may have come from outside: only a path that is one of this phone's own recordings is read, renamed
+        // or moved by (OwnRecordings). Any other stays in its row as it came, and nothing is done with it.
+        val recordingHomes = com.eumeter.app.data.audio.OwnRecordings.homes(context)
+        val recordingGrants = com.eumeter.app.data.audio.OwnRecordings.granted(context)
+        // One recording is one row's: a later row that names a place an earlier one has (a shared room's member could
+        // write one, to have a recording of the main record moved into the room) does nothing with it.
+        val recordingOwner = com.eumeter.app.data.audio.OwnRecordings.owners(liveAudios.map { it.id to it.filePath })
+        fun ownFile(a: com.eumeter.app.data.local.entity.AudioEntity): File? = com.eumeter.app.data.audio.OwnRecordings.file(recordingHomes, a.filePath)?.takeIf { a.id in recordingOwner }
+        fun ownDocument(a: com.eumeter.app.data.local.entity.AudioEntity): Boolean = a.id in recordingOwner && com.eumeter.app.data.audio.OwnRecordings.document(a.filePath, recordingGrants)
+        // NEVER SILENT: a row passed over although something does stand at its path is said once a run, in the
+        // diagnostics and in the report Settings shows. An honest old recording refused by mistake is found by this.
+        val refusedRecordings = LinkedHashSet<String>()
+        fun refused(a: com.eumeter.app.data.local.entity.AudioEntity, stands: () -> Boolean) {
+            val who = a.uid.filter { it.isLetterOrDigit() || it in "-_" }.take(64).ifBlank { "row ${a.id}" }
+            if (!runCatching(stands).getOrDefault(false)) return
+            // (a second row naming a recording that is another row's: that one has it, nothing is missed)
+            if (a.id !in recordingOwner) { diag("REFUSED audio $who: its recording is another row's: left where it is"); return }
+            refusedRecordings += who
+            diag("REFUSED audio $who: not one of this phone's own recordings: left where it is")
+        }
         run {
             val epochBase = Regex("^(audio_)?\\d{10,}$")
             val audioDirNamesForRename by lazy { namesOf(audioDir.listFiles()) }
@@ -2961,6 +2981,10 @@ class BackupUseCase @Inject constructor(
                     .formatAtRecordedOffset(audio.timestamp, audio.tzOffsetMin, "yyyy-MM-dd_HHmmss")
                     .substringBeforeLast(' ')
                 if (audio.filePath.startsWith("content://")) {
+                    if (!ownDocument(audio)) {
+                        refused(audio) { DocumentFile.fromSingleUri(context, Uri.parse(audio.filePath))?.exists() == true }
+                        continue
+                    }
                     val doc = runCatching {
                         DocumentFile.fromSingleUri(context, Uri.parse(audio.filePath))
                     }.getOrNull() ?: continue
@@ -2984,7 +3008,7 @@ class BackupUseCase @Inject constructor(
                         diag("RENAME audio '$curName' → '${doc.name}' (readable, name-sortable)")
                     }
                 } else {
-                    val f = File(audio.filePath)
+                    val f = ownFile(audio) ?: run { refused(audio) { File(audio.filePath).exists() }; null } ?: continue
                     if (!f.exists() || !f.nameWithoutExtension.matches(epochBase)) continue
                     val ext = f.extension.ifBlank { "m4a" }
                     var target = File(f.parentFile, "$newBase.$ext")
@@ -3575,7 +3599,7 @@ class BackupUseCase @Inject constructor(
                 val alreadyCopied = src.name in audioDirNames ||
                     audioDirNames.any { it.matches(mangled) || (dedup != null && it.matches(dedup)) }
                 if (alreadyCopied) manifest?.recordWritten("audio/${src.name}", "len:${src.length()}")
-                if (src.exists() && !alreadyCopied) {
+                if (ownFile(audio) != null && src.exists() && !alreadyCopied) {
                     // Second-listing guard via the per-run memoized fresh
                     // listing: one extra listing for the WHOLE audio folder,
                     // not one per candidate file.
@@ -3715,17 +3739,19 @@ class BackupUseCase @Inject constructor(
                     }.getOrNull()
                     val srcAlive = src != null && runCatching { src.exists() }.getOrDefault(false)
                     val srcInRoom = audio.filePath == existing?.uri?.toString()
+                    // (a document that is there and is no recording's place is neither copied nor deleted)
+                    val srcMine = srcAlive && ownDocument(audio)
                     if (existing != null && !srcInRoom) {
                         // Already in the room from an earlier run — repoint the
                         // DB; drop the general copy only when verified identical.
-                        if (srcAlive && contentsIdentical(existing, src!!)) {
+                        if (srcMine && contentsIdentical(existing, src!!)) {
                             audioDao.updateFilePath(audio.id, existing.uri.toString())
                             runCatching { src.delete() }
                             diag("ROOM-MOVE audio '$name' already in $label — DB repointed, verified general copy removed")
                         } else if (!srcAlive) {
                             audioDao.updateFilePath(audio.id, existing.uri.toString())
                         }
-                    } else if (existing == null && srcAlive) {
+                    } else if (existing == null && srcMine) {
                         val moved = runCatching { copyIntoVerified(cr, src!!, rAudioDir, name) }.getOrNull()
                         if (moved != null) {
                             audioDao.updateFilePath(audio.id, moved.uri.toString())
@@ -3738,8 +3764,8 @@ class BackupUseCase @Inject constructor(
                 } else if (existing == null) {
                     // Legacy internal-storage recording: export a copy into the
                     // room; the app keeps playing the local file.
-                    val srcFile = File(audio.filePath)
-                    if (srcFile.exists()) {
+                    val srcFile = ownFile(audio)
+                    if (srcFile != null && srcFile.exists()) {
                         runCatching {
                             rAudioDir.createFile(mimeTypeFor(srcFile.name), name)?.let { dest ->
                                 cr.openOutputStream(dest.uri)?.use { out ->
@@ -4097,6 +4123,7 @@ class BackupUseCase @Inject constructor(
             (if (journalGaps.isNotEmpty()) " · " + journalGaps.distinct().joinToString(" · ") else "") +
             (if (reportNotes.isNotEmpty()) " · " + reportNotes.distinct().joinToString(" · ") else "") +
             (if (healedDuplicates > 0) " · healed $healedDuplicates duplicate(s)" else "") +
+            (if (refusedRecordings.isNotEmpty()) " · ${refusedRecordings.size} recording${if (refusedRecordings.size == 1) "" else "s"} left where ${if (refusedRecordings.size == 1) "it is" else "they are"}, not copied: not one of this phone's own (the diagnostics name the rows)" else "") +
             (if (flakesCaught > 0) " · caught $flakesCaught listing flake(s), duplicates PREVENTED" else "") +
             " · took ${"%.1f".format((System.currentTimeMillis() - runT0) / 1000.0)}s"
         settings.setLastBackupReport(finalReport)
