@@ -36,7 +36,8 @@ class WalkSevenCoreTest {
     @Test fun twoDevicesThatEachReadTheSameZoteroHaveItsFoldersAndNotesOnce() {
         val z = MadeUpZotero(tmp.newFolder()).build(extra = 20, extraFolders = 8); val alone = Dev("One"); alone.s.bringIn(z.read(), now); val right = seen(alone)
         for (how in 0..2) { val a = Dev("Desk"); val b = Dev("Laptop")
-            when (how) { 0 -> { a.s.bringIn(z.read(), now); b.s.bringIn(z.read(), now); settle(a, b) }                              // each read, then shared
+            when (how) { 0 -> { a.s.bringIn(z.read(), now); b.s.bringIn(z.read(), now); fun ids(d: Dev) = d.s.arrangement.let { x -> x.folders.map { it.id } + x.about.values.flatMap { it.notes }.map { it.id } + x.loose.map { it.note.id } }.sorted()
+                    assertEquals("named alike before either heard of the other", ids(a), ids(b)); settle(a, b) }                              // each read, then shared
                 1 -> { a.sync.step(); settle(a, b); a.s.bringIn(z.read(), now); b.s.bringIn(z.read(), now); settle(a, b) }           // shared, then each read before the other's lines came
                 else -> { a.s.bringIn(z.read(), now); a.sync.step(); settle(a, b); b.s.bringIn(z.read(), now); settle(a, b) } }
             for (d in listOf(a, b)) assertEquals("$how ${d.name}", right, seen(d)); a.s.bringIn(z.read(), now); b.s.bringIn(z.read(), now); settle(a, b); for (d in listOf(a, b)) assertEquals("read again: $how ${d.name}", right, seen(d)) }
