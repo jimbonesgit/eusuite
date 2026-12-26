@@ -240,7 +240,9 @@ internal fun Quiet(text: String, modifier: Modifier = Modifier, centred: Boolean
     // (on a page and in an ask a quiet line can be selected and copied by itself ([LocalQuietSelects]). Each line its own, and
     // never the whole page around its buttons: inside one selection of a page, the second of two quick presses on a button
     // was taken for a double click on its word, and did nothing; seen in SpeedTest, 2026-12-25)
-    if (LocalQuietSelects.current) SelectionContainer(modifier) { QuietWords(text, if (centred) Modifier.fillMaxWidth() else Modifier, centred) } else QuietWords(text, modifier, centred)
+    // (on the computer a SelectionContainer stands inside a box of its own, and a weight given to it is lost: beside a longer sentence
+    // "Merge all" was pushed off the page. So the weight is given to a box around it)
+    if (LocalQuietSelects.current) Box(modifier, propagateMinConstraints = true) { SelectionContainer { QuietWords(text, if (centred) Modifier.fillMaxWidth() else Modifier, centred) } } else QuietWords(text, modifier, centred)
 }
 @Composable
 private fun QuietWords(text: String, modifier: Modifier, centred: Boolean) = Text(text, modifier, textAlign = if (centred) androidx.compose.ui.text.style.TextAlign.Center else null, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
