@@ -73,7 +73,7 @@ are being mended for the next round. Until then:
 - A book you take off may come back. If a book stands there **twice**, take neither off: the other device could lose its
   only copy. Keep your own copies of the files.
 - If you take a book off and want it back, wait a minute before you put it in again: put back at once, this version
-  may throw it away again. Your own file is not touched; put it in once more.
+  may throw it away again. Put it in once more from your own copy of the file.
 - After bringing your Kindle, look at a few **very short** highlights. The same words marked in several places become
   one, and a short one may stand in the wrong chapter.
 - At "which copy is yours?", check the title before you press. Undo there does not yet take the highlights back.
