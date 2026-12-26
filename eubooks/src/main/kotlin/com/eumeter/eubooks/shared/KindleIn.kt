@@ -87,7 +87,8 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
      * named My Clippings once became the books "page" and "My Clippings". Given as books (Add books on the shelf), the
      * same file is a book like any other, and one that is no book is refused in words about books, not about Kindle.
      */
-    suspend fun receive(files: List<Pair<String, () -> InputStream>>, quiet: Boolean = false, notesOnly: Boolean = false, forKindle: Boolean = watching): List<String> = work {
+    suspend fun receive(files: List<Pair<String, () -> InputStream>>, quiet: Boolean = false, notesOnly: Boolean = false, forKindle: Boolean = watching,
+                        /** Filled with the files that could not be taken in because nothing could be written: they are not done with. */ unwritten: MutableSet<String>? = null): List<String> = work {
         val lines = ArrayList<String>()
         val refused = ArrayList<String>()
         fun refuse(line: String) { lines += line; refused += line }
@@ -104,14 +105,14 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
             if (!words && (BookFiles.named(name) || BookFiles.KNOWN_NOT.any { low.endsWith(".$it") })) {
                 // a book: straight into the library, never held in memory whole. Kindle's own PDF of notes beside its CSV is none
                 if (notesOnly || low.endsWith(".pdf") && BookFiles.plainName(low) + ".csv" in names) continue
-                lines += runCatching { store.add(name, store.sidesOf(name, byName), open) }.getOrElse { notAdded(name, it) }
+                lines += runCatching { store.add(name, store.sidesOf(name, byName), open) }.getOrElse { if (it is com.eumeter.eubooks.core.CantWrite) unwritten?.add(name); notAdded(name, it) }
                 continue
             }
             val bytes = runCatching { open().use { readCapped(it) } }.getOrElse { lines += "$name couldn't be read: ${it.message}"; null } ?: continue
             // what cannot be kept (a full disk) is said not to have come: it can be given again, and a file found by itself is found again
-            val pieces = runCatching { transfer.receive(name, bytes) }.getOrElse { e -> if (quiet) throw e; lines += "$name couldn't be added: ${com.eumeter.eubooks.core.Keeper.why(e)}. Give it again when that is put right."; null } ?: continue
+            val pieces = runCatching { transfer.receive(name, bytes) }.getOrElse { e -> unwritten?.add(name); lines += "$name couldn't be added: ${com.eumeter.eubooks.core.Keeper.why(e)}. Give it again when that is put right."; null } ?: continue
             for (p in pieces) when {
-                p.format == KindleIntake.Format.BOOK -> if (!notesOnly) lines += runCatching { store.add(p.name) { ByteArrayInputStream(p.bytes) } }.getOrElse { notAdded(p.name, it) }
+                p.format == KindleIntake.Format.BOOK -> if (!notesOnly) lines += runCatching { store.add(p.name) { ByteArrayInputStream(p.bytes) } }.getOrElse { if (it is com.eumeter.eubooks.core.CantWrite) unwritten?.add(name); notAdded(p.name, it) }
                 p.isNotes -> notes += p.books
                 // a folder looked through by itself takes only what is Kindle's, and says nothing of the rest
                 quiet -> {}
@@ -306,6 +307,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
         looking.withLock { lookNow() }
     }
     private val looking = Mutex()
+    private val later = HashMap<String, Long>()
 
     private suspend fun lookNow() {
         // the door folder always; a connected e-reader, Kindle for PC's folder and (by the person's leave) Downloads only
@@ -317,15 +319,17 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
             places.flatMap { place ->
                 if (!place.dir.isDirectory) return@flatMap emptyList()
                 FileFolder(place.dir).files(place.depth, 2000).filter { f ->
-                    seen.getProperty(f.key) == null && f.size in 1..(if (place.notesOnly) 32L shl 20 else Long.MAX_VALUE) && wanted(f.name, place.notesOnly)
+                    seen.getProperty(f.key) == null && (later[f.key] ?: 0L) <= System.currentTimeMillis() && f.size in 1..(if (place.notesOnly) 32L shl 20 else Long.MAX_VALUE) && wanted(f.name, place.notesOnly)
                 }.map { it to place }
             }
         }
         if (fresh.isEmpty()) return
         // one pass per kind of place, so the library is read and placed once, however many files came
         for ((notesOnly, group) in fresh.groupBy { it.second.notesOnly }) {
-            receive(group.map { it.first.name to it.first.open }, quiet = true, notesOnly = notesOnly)
-            for ((f, _) in group) seen.setProperty(f.key, "1")
+            val not = HashSet<String>()
+            receive(group.map { it.first.name to it.first.open }, quiet = true, notesOnly = notesOnly, unwritten = not)
+            // (one that could not be kept because nothing could be written is not read: it is tried again a minute later)
+            for ((f, _) in group) if (f.name in not) later[f.key] = System.currentTimeMillis() + 60_000 else { seen.setProperty(f.key, "1"); later.remove(f.key) }
         }
         withContext(Dispatchers.IO) { store.keeper.properties(seenFile, seen, "eubooks: files already read for Kindle notes") }
     }

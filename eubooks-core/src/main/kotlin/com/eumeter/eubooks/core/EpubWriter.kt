@@ -7,6 +7,23 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
+ * THE DISK REFUSED (full, a folder that cannot be written), which says nothing of the book that was being read: never kept
+ * as a fault of the book's, never taken for done (the fourth walk: a book met on such a day was "damaged" for good).
+ */
+class CantWrite(cause: java.io.IOException) : java.io.IOException(cause.message, cause)
+
+/** What [write] writes to the disk; its failure is the disk's ([CantWrite]). */
+inline fun <T> cantWrite(write: () -> T): T = try { write() } catch (e: CantWrite) { throw e } catch (e: java.io.IOException) { throw CantWrite(e) }
+
+/** A stream to the disk whose failures are known for what they are, whoever is reading at the same time. */
+class Outward(private val to: java.io.OutputStream) : java.io.OutputStream() {
+    override fun write(b: Int) = cantWrite { to.write(b) }
+    override fun write(b: ByteArray, off: Int, len: Int) = cantWrite { to.write(b, off, len) }
+    override fun flush() = cantWrite { to.flush() }
+    override fun close() = cantWrite { to.close() }
+}
+
+/**
  * A BOOK OF ANOTHER KIND, MADE INTO AN EPUB OF OUR OWN (docs/EUBOOKS.md §6).
  * Every format is turned into this once, beside the person's file (which is
  * never changed), so one reader, one search, one kind of highlight and one
@@ -103,11 +120,11 @@ class EpubWriter(out: OutputStream) : AutoCloseable {
         private const val EPOCH = 315_532_800_000L + 86_400_000L      // a zip's own first day, whatever the time zone
 
         fun write(file: File, make: (EpubWriter) -> Unit) {
-            file.parentFile?.mkdirs()
+            cantWrite { file.parentFile?.mkdirs() }
             val tmp = File(file.parentFile, ".${file.name}.part")
             try {
-                EpubWriter(tmp.outputStream().buffered()).use(make)
-                if (!tmp.renameTo(file)) { tmp.copyTo(file, overwrite = true) }
+                EpubWriter(cantWrite { Outward(tmp.outputStream()) }.buffered()).use(make)
+                if (!tmp.renameTo(file)) cantWrite { tmp.copyTo(file, overwrite = true) }
             } finally { tmp.delete() }
         }
 

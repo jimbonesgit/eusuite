@@ -18,6 +18,9 @@ interface BooksHost {
     /** Used with a mouse and keys (the desktop). */
     val pointer: Boolean
 
+    /** What names this very machine and is not in the person's home (so a copied home does not bring it along); null where nothing does, or nothing needs it. Never shown, never sent: only a mark made of it is kept, in eubooks' own settings. */
+    val machine: String? get() = null
+
     /** eubooks' own library folder: the person's books, as files (docs/EUBOOKS.md §5½). */
     val libraryDir: File
 

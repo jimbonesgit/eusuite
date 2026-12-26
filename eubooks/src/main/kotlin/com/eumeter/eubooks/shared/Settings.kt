@@ -302,6 +302,16 @@ internal fun Quiet(text: String, modifier: Modifier = Modifier) = SelectionConta
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** The library's folder is empty or not there, though books stood in it (core BookCarry): said, and the person says what it means. */
+@Composable
+internal fun LibraryAway(store: Store, modifier: Modifier = Modifier) {
+    val host = LocalHost.current; val scope = androidx.compose.runtime.rememberCoroutineScope()
+    Column(modifier) {
+        SelectionContainer { Text("Your library's folder is empty or not there just now: ${host.libraryDir.path}. If it is on a disk or a network folder that is away, your books are back when it is. Nothing is taken off your other devices, and nothing is brought here meanwhile.", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
+        androidx.compose.material3.FilledTonalButton(onClick = { scope.launch(kotlinx.coroutines.Dispatchers.IO) { store.bringAll() } }) { EuLabel("Bring my books here again") }
+    }
+}
+
 /** The switch that lets eusync carry the books, and how they stand between the devices. */
 @Composable
 internal fun Between(store: Store) {
@@ -317,6 +327,7 @@ internal fun Between(store: Store) {
     val b = store.between
     if (!store.carrying) return
     if (b == null) { Quiet("Looking at your books…"); return }
+    if (b.away) { LibraryAway(store); return }
     Text("${b.here} here" + if (b.coming.isEmpty()) "." else ", ${b.coming.size} on the way.", color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
     var unwanted by remember { mutableStateOf<com.eumeter.eubooks.core.BookCarry.Row?>(null) }
     if (b.broken > 0) Quiet("${b.broken} came damaged and will come again.")

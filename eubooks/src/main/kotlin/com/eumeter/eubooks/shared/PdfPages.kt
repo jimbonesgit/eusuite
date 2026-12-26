@@ -164,7 +164,7 @@ internal class PdfDoc(val src: PdfSource, val id: String, private val host: Book
     private fun read(i: Int): PageText {
         synchronized(layers) { layers[i] }?.let { return it }
         if (closed) return size(i).let { (w, h) -> PageText.none(w, h) }
-        val t = runCatching { PageText.of(src.page(i)) }.getOrElse { size(i).let { (w, h) -> PageText.none(w, h) } }
+        val t = runCatching { val p = src.page(i); if (p.turned && p.glyphs.isNotEmpty()) sideways = true; PageText.of(p) }.getOrElse { size(i).let { (w, h) -> PageText.none(w, h) } }
         synchronized(layers) { layers[i] = t; if (texts[i] == null && textChars < 12_000_000) { texts[i] = t.text; textChars += t.text.length } }
         return t
     }
@@ -188,6 +188,8 @@ internal class PdfDoc(val src: PdfSource, val id: String, private val host: Book
     @Volatile var labels: List<String>? = null; private set
     /** No page asked so far has any word: a scan. Null until enough pages were read to say. */
     var scan by mutableStateOf<Boolean?>(null); private set
+    /** A page was read whose words stand another way than the page is shown: no scan, though none of them can be chosen on it. */
+    var sideways by mutableStateOf(false); private set
 
     suspend fun about() = withContext(wordLane) {
         outline = runCatching { src.outline }.getOrDefault(emptyList())

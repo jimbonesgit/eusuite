@@ -1,6 +1,7 @@
 package com.eumeter.eubooks
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -30,10 +31,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** The note being written: on [row], which is made when the note is kept where it is [fresh], [joins] then becoming one with it. [text]: what stands in the box at first. */
-internal class Noting(val row: Annotation, val fresh: Boolean = false, val joins: List<Annotation> = emptyList(), val text: String = row.note, val over: List<String> = row.heads)
+internal class Noting(val row: Annotation, val fresh: Boolean = false, val joins: List<Annotation> = emptyList(), val text: String = row.note, /** The notes that were shown when the box was opened, of the highlights that become one too. */ val over: List<String> = if (fresh) joins.flatMap { it.heads } else row.heads)
 
 /** The note that was being typed in [book] when eubooks was closed or ended, to go on with; null when none was. */
-internal fun Store.halfTyped(book: String): Noting? = draft(book)?.let { d -> Noting(if (d.fresh) d.row else mark(d.row.uid) ?: d.row, d.fresh, d.joins.mapNotNull { mark(it) }, d.text, d.over) }
+internal fun Store.halfTyped(book: String): Noting? = draft(book)?.let { d ->
+    val joins = d.joins.mapNotNull { mark(it) }
+    // (kept half typed by the eubooks before, which did not say which notes it had shown: those that stand in the note it began with)
+    val over = if (d.fresh && d.over.isEmpty()) joins.filter { j -> j.note.isNotBlank() && d.row.note.contains(j.note.trim()) }.flatMap { it.heads } else d.over
+    Noting(if (d.fresh) d.row else mark(d.row.uid) ?: d.row, d.fresh, joins, d.text, over) }
 
 /**
  * THE NOTE'S BOX, one for a book and for a PDF. What is typed is kept while it is typed ([Draft]). WHAT WAS TYPED IS
@@ -56,24 +61,29 @@ internal fun NoteBox(n: Noting, book: String, store: Store, onLeave: () -> Unit,
     fun leave() { store.typed(book); onLeave() }
     fun keep(by: Boolean) {
         val text = field.text.trim()
-        if (n.fresh) { store.make(a.copy(note = text), n.joins, merged = a.note); store.chooseMark(Mark.of(a.colour)) }
+        if (n.fresh) { store.make(a.copy(note = text), n.joins, merged = a.note, over = n.over); store.chooseMark(Mark.of(a.colour)) }
         // (only a note that was changed is said: the same words said again would bring back an old note over a newer one)
         else if (text != a.note.trim()) store.note(a, text, n.over)
         store.typed(book); onKept(store.mark(a.uid) ?: a.copy(note = text), by)
     }
     fun dismiss() { if (field.text.isNotBlank() && field.text.trim() != a.note.trim()) keep(true) else leave() }
     host.Back(true) { dismiss() }
+    // WHERE THERE IS LITTLE HEIGHT (a phone on its side with its keyboard up leaves some 150 dp) the box is the field and
+    // its two buttons: no name over it, one line to begin with, and what is over it scrolls, so Keep and Cancel stay in sight
+    // (the page this stands over is what the keyboard leaves)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) { val low = maxHeight < 320.dp
     AlertDialog(onDismissRequest = { dismiss() },
-        title = { Text(if (a.note.isBlank()) "Note" else "Edit note") },
-        text = { Column {
+        title = if (low) null else ({ Text(if (a.note.isBlank()) "Note" else "Edit note") }),
+        text = { Column(Modifier.verticalScroll(rememberScrollState(), reverseScrolling = low)) {
             // the words the note is about
             Text("“" + a.words.replace('\n', ' ').trim() + "”", Modifier.padding(bottom = 10.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
             if (a.apart) Text(APART, Modifier.padding(bottom = 10.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             // the field has the keys the moment it is there, and what was typed before they landed (Keys.kt)
-            OutlinedTextField(field, { typed(it) }, Modifier.fillMaxWidth().typedAtOnce { typed(field.typed(it)) }, minLines = 3, placeholder = { Text("Your note") })
+            OutlinedTextField(field, { typed(it) }, Modifier.fillMaxWidth().typedAtOnce { typed(field.typed(it)) }, minLines = if (low) 1 else 3, placeholder = { Text("Your note") })
         } },
         confirmButton = { FilledTonalButton(onClick = { keep(false) }) { Text("Keep") } },
         dismissButton = { TextButton(onClick = { leave() }) { Text("Cancel") } })
+    }
 }
 
 /** Said under a note that two devices wrote apart (core Marks). */

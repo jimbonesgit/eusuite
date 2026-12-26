@@ -10,8 +10,11 @@ package com.eumeter.eubooks.core
  *  - A NOTE is words, and words are not outvoted. Each note names the notes it was written over; those are replaced, and
  *    a note nobody wrote over stands. Two that stand were written apart: the lines each changed go together where the
  *    note both began from is known, and what truly collides is kept, one under the other ([Annotation.apart]).
- *  - A REMOVAL takes the notes its device had seen. A note it had not seen keeps its highlight ([Annotation.rescued]);
- *    where the highlight became one with another, the note goes on to that one.
+ *  - A REMOVAL takes the notes its device had seen. A note NO removal had seen keeps its highlight ([Annotation.rescued]):
+ *    removed on two devices, it is held against what either of them had seen. Where the highlight became one with
+ *    another, the note goes on to that one.
+ *  - NO NOTE IS TAKEN FOR ANOTHER BY ITS LETTERS. Which notes were seen is said by their ids; two of the very same words
+ *    are one, and nothing else is ("true" was swallowed by "I doubt this is untrue").
  *  - WHAT AN IMPORT SAYS ([Annotation.by]) stands only where the person said nothing of that fact.
  *
  * ROWS OF AN OLDER EUBOOKS name no facts: each is a whole copy of how the highlight stood there, with one thing changed.
@@ -23,7 +26,8 @@ package com.eumeter.eubooks.core
 class Marks {
     private class Entry(val id: String, val text: String, val over: List<String>, val own: Boolean, val order: Int)
     /** One highlight by its own rows alone. */
-    private class Core(val state: Annotation, val heads: List<Entry>, val entries: Map<String, Entry>, val removal: Annotation?)
+    private class Core(val state: Annotation, val heads: List<Entry>, val entries: Map<String, Entry>, val removal: Annotation?,
+        /** The notes that the removals (all since it last stood) had seen, by id; and, of an older eubooks' rows, as they stood in them. */ val taken: Set<String>, val shown: List<String>)
     private class Of { val rows = ArrayList<Annotation>(2); var core: Core? = null; var state: Annotation? = null }
 
     private val of = LinkedHashMap<String, Of>()
@@ -91,6 +95,7 @@ class Marks {
         val own = HashSet<Fact>()
         var colour: Annotation? = null; var place: Annotation? = null; var gone: Annotation? = null
         var ownColour = false; var ownPlace = false
+        val gonesSaw = HashSet<String>(); val gonesShow = ArrayList<String>()
         for ((i, r) in rows.withIndex()) {
             var says: Set<Fact>; val import: Boolean; var over = r.over; var before = emptyList<String>()
             if (r.says != null) { says = r.says; import = r.by.isNotEmpty(); before = r.over }
@@ -116,7 +121,8 @@ class Marks {
             } else seen += before
             if (Fact.COLOUR in says && (!import || !ownColour && r.colour.isNotEmpty())) { colour = r; if (!import) { ownColour = true; own += Fact.COLOUR } }
             if (Fact.PLACE in says && (!import || !ownPlace && (place == null || r.placement != Placement.UNPLACED || place.placement == Placement.UNPLACED))) { place = r; if (!import) { ownPlace = true; own += Fact.PLACE } }
-            if (Fact.GONE in says) gone = r
+            if (Fact.GONE in says) { gone = r
+                if (r.deleted) { gonesSaw += r.over; if (r.says == null) gonesShow += r.note } else { gonesSaw.clear(); gonesShow.clear() } }
         }
         // the notes that stand: the person's own that no other took the place of; else the import's newest
         val mine = entries.values.filter { it.own && it.id !in replaced }
@@ -132,7 +138,7 @@ class Marks {
             colour = colour?.colour ?: newest.colour, note = if (entries.isEmpty()) newest.note else "", deleted = gone?.deleted == true,
             updatedAt = rows.lastOrNull { it.says == null || it.says.isNotEmpty() }?.updatedAt ?: newest.updatedAt, writer = newest.writer,
             says = null, by = "", over = emptyList(), into = gone?.into.orEmpty(), own = own)
-        return Core(state, heads, entries, gone?.takeIf { it.deleted })
+        return Core(state, heads, entries, gone?.takeIf { it.deleted }, gonesSaw, gonesShow)
     }
 
     private fun whole(r: Annotation) = buildSet { add(Fact.PLACE); if (r.colour.isNotEmpty()) add(Fact.COLOUR); if (r.note.isNotBlank()) add(Fact.NOTE); if (r.deleted) add(Fact.GONE) }
@@ -189,12 +195,15 @@ class Marks {
     // ── with those it became one with, or they with it ──────────────────────
 
     /** Whether what was said of [uid] (a note over them, a removal) took [e] along. */
-    private fun covers(uid: String, e: Entry): Boolean = of[uid]?.rows.orEmpty().any { r -> e.id in r.over && (r.says == null || Fact.NOTE in r.says || Fact.GONE in r.says) || (r.deleted || Fact.NOTE in r.says.orEmpty()) && r.note.contains(e.text) }
+    private fun covers(uid: String, e: Entry): Boolean = of[uid]?.rows.orEmpty().any { r -> e.id in r.over && (r.says == null || Fact.NOTE in r.says || Fact.GONE in r.says) || r.says == null && r.deleted && shows(r.note, e.text) }
+
+    /** Whether [note], as an older eubooks wrote it whole, shows [text]: line for line. */
+    private fun shows(note: String, text: String): Boolean { val l = note.lines().mapTo(HashSet()) { it.trim() }; return text.lines().all { it.trim() in l } }
 
     /** The person's notes on [uid], which is removed, that the removal had not seen. */
     private fun loose(uid: String): List<Entry> {
-        val c = core(uid); val d = c.removal ?: return emptyList()
-        return if (Fact.NOTE !in c.state.own) emptyList() else c.heads.filter { it.text.isNotEmpty() && it.id !in d.over && !d.note.contains(it.text) }
+        val c = core(uid); if (c.removal == null) return emptyList()
+        return if (Fact.NOTE !in c.state.own) emptyList() else c.heads.filter { e -> e.text.isNotEmpty() && e.id !in c.taken && c.shown.none { shows(it, e.text) } }
     }
 
     /** Where a loose note of the removed [uid] goes: the highlight it became one with, if that stands; [uid] itself when none does; null when it was taken along on the way. */
@@ -225,7 +234,7 @@ class Marks {
     private fun told(s: Annotation, heads: List<Entry>, entries: Map<String, Entry>): Annotation {
         if (heads.isEmpty()) return s
         val ids = heads.map { it.id }
-        val words = heads.filter { it.text.isNotEmpty() }.distinctBy { it.text }.let { l -> l.filter { e -> l.none { o -> o !== e && o.text.contains(e.text) } } }.sortedBy { it.id }
+        val words = heads.filter { it.text.isNotEmpty() }.distinctBy { it.text }.sortedBy { it.id }
         if (words.size < 2) return s.copy(note = words.firstOrNull()?.text.orEmpty(), heads = ids)
         var text = words[0].text; var apart = false
         for (e in words.drop(1)) {
@@ -281,6 +290,29 @@ object Merge3 {
         }
         chunk(o.size, x.size, y.size)
         return out.joinToString("\n") to clean
+    }
+
+    /**
+     * [whole] was put together of [parts], one under the other, and is now [now]: what of [now] belongs to each part. A line
+     * that stood stays with its part, a new one goes with the line before it. A part of which nothing is left is as it was.
+     */
+    fun share(parts: List<String>, whole: String, now: String): List<String> {
+        if (parts.isEmpty() || whole.trim() == now.trim()) return parts
+        val w = whole.trim().lines(); val n = now.trim().lines()
+        // whose each line of the whole is
+        val of = IntArray(w.size) { -1 }; var from = 0
+        for ((k, p) in parts.withIndex()) { val l = p.trim().lines(); if (p.isBlank()) continue
+            val at = (from..w.size - l.size).firstOrNull { i -> l.indices.all { w[i + it] == l[it] } } ?: continue
+            for (i in l.indices) of[at + i] = k; from = at + l.size }
+        val m = match(w, n); val lineOf = IntArray(n.size) { -1 }; for (i in w.indices) if (m[i] >= 0) lineOf[m[i]] = i
+        val out = Array(parts.size) { ArrayList<String>() }; var k = of.firstOrNull { it >= 0 } ?: 0; var last = -1
+        for ((i, line) in n.withIndex()) {
+            if (lineOf[i] >= 0) { last = lineOf[i]; if (of[last] >= 0) k = of[last] }
+            // (a line changed in the place of another is that one's)
+            else if (last + 1 < w.size && m[last + 1] < 0 && of[last + 1] >= 0) { last++; k = of[last] }
+            out[k] += line
+        }
+        return parts.mapIndexed { i, p -> out[i].joinToString("\n").trim().ifEmpty { p } }
     }
 
     /** For each line of [o], where it stands in [n] (the longest run of lines both have), or -1. */

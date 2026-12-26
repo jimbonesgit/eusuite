@@ -92,13 +92,13 @@ object BookFiles {
         val kind = kind(file, name)
         try {
             when (kind) {
-                BookKind.EPUB -> file.copyTo(out, overwrite = true)
+                BookKind.EPUB -> file.inputStream().use { i -> cantWrite { Outward(out.outputStream()) }.use { o -> i.copyTo(o) } }
                 BookKind.PDF -> pdf(file, called, out, pdf)
                 BookKind.KFX -> Kfx.convert(file, out, called)
                 BookKind.MOBI -> Mobi.convert(file, out, called)?.let { inner ->
                     // a Kindle book that is a PDF inside ("print replica"): kept beside the book, for its own pages
                     val own = innerPdf(out)
-                    out.parentFile?.mkdirs(); own.writeBytes(inner)
+                    out.parentFile?.mkdirs(); cantWrite { own.writeBytes(inner) }
                     try { pdf(own, called, out, pdf) } catch (e: Throwable) { own.delete(); throw e }
                 }
                 else -> EpubWriter.write(out) { w ->
@@ -120,6 +120,7 @@ object BookFiles {
                 }
             }
         } catch (e: BookException) { out.delete(); throw e }
+        catch (e: CantWrite) { out.delete(); throw e }
         catch (e: OutOfMemoryError) { out.delete(); throw BookException("This book is too large for this device's memory.") }
         catch (e: StackOverflowError) { out.delete(); throw BookException("This ${kind.label} file is nested deeper than a book is, and can't be read.") }
         catch (e: Exception) { out.delete(); throw BookException("This ${kind.label} file is damaged or made in a way eubooks doesn't know (${e.message ?: e.javaClass.simpleName}).") }

@@ -185,6 +185,12 @@ fun BookPage(book: Shelved, store: Store, kindle: KindleIn?, onClose: () -> Unit
                         TextButton(onClick = { store.notSame(e, b.id) }) { EuLabel("It is another book") }
                     }
                 }
+                // an older file of it that still lies in the library, put out of sight by the newer one: said, and it can go
+                val older = remember(store.libraryVersion, b.id) { store.older(b.id) }
+                for (f in older) {
+                    Text("Its older file, ${f.name}, is still in your library. This newer one took its place on another device, so the shelf shows this one.", color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { scope.launch { if (!withContext(Dispatchers.IO) { store.removeOlder(f) }) said = "${f.name} couldn't be removed." } }) { EuLabel(if (host.pointer) "Put the older file in the wastebasket" else "Delete the older file") }
+                }
 
                 EuSection("The file")
                 val d = details

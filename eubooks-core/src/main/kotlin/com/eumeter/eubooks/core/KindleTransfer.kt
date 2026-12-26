@@ -133,7 +133,7 @@ class KindleTransfer(val dir: File, private val device: String, /** The one way 
 
     // (later than whatever was said of it before, whichever clock that was said by)
     private fun say(incoming: Incoming, book: String, now: Long) {
-        val had = rows().filter { it.optString("t") == "pair" && it.optString("keys").split('\n').any { k -> k in incoming.keys } }.maxOfOrNull { it.optLong("at") } ?: 0L
+        val had = rows().filter { (it.optString("t") == "pair" || it.optString("t") == "placed") && it.optString("keys").split('\n').any { k -> k in incoming.keys } }.maxOfOrNull { it.optLong("at") } ?: 0L
         append(JSONObject().put("t", "pair").put("keys", incoming.keys.joinToString("\n")).put("book", book).put("at", maxOf(now, had + 1)))
     }
 
@@ -275,7 +275,10 @@ class KindleTransfer(val dir: File, private val device: String, /** The one way 
             val home = s.book?.id?.let { id -> if (lastBook.isNotEmpty() && now0(lastBook) == id) lastBook else id }
             // the person paired it elsewhere, or said they have no copy: what was imported into the old book goes
             // (their own rows there stay). A book merely missing from the library is left alone.
-            val moved = lastBook.isNotEmpty() && ((s.state == State.IN_BOOK && home != lastBook) || s.state == State.NO_COPY)
+            // SO DO THEY WHEN THE PERSON TAKES THEIR WORD BACK (the Undo of "This is my copy"): said after they went in,
+            // and nothing else says that they belong there
+            val takenBack = s.book == null && s.state != State.NO_COPY && last != null && wordAt(inc)?.let { (at0, word) -> word.isEmpty() && at0 > last.optLong("at") } == true
+            val moved = lastBook.isNotEmpty() && ((s.state == State.IN_BOOK && home != lastBook) || s.state == State.NO_COPY || takenBack)
             // WHAT THE PERSON SAID OF THEM THERE GOES ALONG to the copy they go into next (their note, their colour, a
             // place given by hand, that they removed one): the rows of the book they were last taken out of
             val from = if (moved) lastBook else if (lastBook.isEmpty()) last?.optString("from").orEmpty() else ""
@@ -285,7 +288,7 @@ class KindleTransfer(val dir: File, private val device: String, /** The one way 
                 val rows = if (there.isNotEmpty()) there else rowsOf(lastBook)
                 val gone = org.json.JSONArray()
                 for (c in inc.book.clips) {
-                    val r = rows[Annotation.importUid(lastBook, c.kind, c.locStart, c.text)] ?: continue
+                    val r = rows[Annotation.importUid(lastBook, c)] ?: continue
                     if (!r.deleted && r.source.startsWith("kindle")) { write(r.copy(deleted = true, says = setOf(Fact.GONE), over = r.heads, updatedAt = now)); gone.put(r.uid) }
                 }
                 takenOut = (0 until gone.length()).map { gone.getString(it) }.toSet()
@@ -304,7 +307,7 @@ class KindleTransfer(val dir: File, private val device: String, /** The one way 
             var written = 0
             val placed = Placer.place(text, inc.book, home, device, now)
             // the clips' own rows in the book they come from
-            val were = if (there.isEmpty()) emptyMap() else inc.book.clips.mapNotNull { c -> there[Annotation.importUid(from, c.kind, c.locStart, c.text)]?.let { Annotation.importUid(home, c.kind, c.locStart, c.text) to it } }.toMap()
+            val were = if (there.isEmpty()) emptyMap() else inc.book.clips.mapNotNull { c -> there[Annotation.importUid(from, c)]?.let { Annotation.importUid(home, c) to it } }.toMap()
             // A HIGHLIGHT THE PERSON MADE LONGER AT ITS START on Kindle comes back under another id (the id is where it
             // starts and how it begins): the row an earlier import wrote for it is the same highlight, not a second
             // one. It gives way to the new row (its colour and note, when the person set them here, go with it); and
@@ -312,6 +315,7 @@ class KindleTransfer(val dir: File, private val device: String, /** The one way 
             val fresh = placed.mapTo(HashSet()) { it.uid }
             val older = rows.values.filter { it.kind == Kind.HIGHLIGHT && it.source.startsWith("kindle") && it.uid !in fresh && '-' !in it.uid }
             fun put(a: Annotation) { write(a); written++ }
+            val clips = inc.book.clips.associateBy { Annotation.importUid(home, it) }
             for (r0 in placed) {
                 // the numbers of the place are of the file they were found in
                 val r = if (book.id == home) r0 else r0.copy(file = book.id)
@@ -322,7 +326,7 @@ class KindleTransfer(val dir: File, private val device: String, /** The one way 
                 val ownThere = kept?.own.orEmpty()
                 if (had == null) {
                     // the import's word first, then what the person had said of the same highlight
-                    val row = r.copy(colour = kept?.colour?.ifEmpty { null } ?: r.colour, note = kept?.note?.ifEmpty { null } ?: r.note, by = BY)
+                    val row = r.copy(colour = r.colour.ifEmpty { kept?.colour.orEmpty() }, note = r.note.ifEmpty { kept?.note.orEmpty() }, by = BY)
                     put(row.copy(says = said(row)))
                     for (o in was) if (!o.deleted) put(o.copy(deleted = true, says = setOf(Fact.GONE), over = o.heads, into = r.uid, updatedAt = now))
                     along(row, kept, ownThere, from)?.let(::put)
@@ -336,11 +340,19 @@ class KindleTransfer(val dir: File, private val device: String, /** The one way 
                     stands = had.copy(deleted = false, into = "", says = setOf(Fact.GONE), over = had.heads); put(stands)
                 }
                 were[r.uid]?.let { w -> along(stands, w, w.own, from)?.let { a -> put(a); stands = a.copy(own = stands.own + a.says.orEmpty()) } }
-                if (!had.source.startsWith("kindle") || !better(r, stands)) continue
-                val place = Fact.PLACE !in stands.own && !(r.placement == Placement.UNPLACED && stands.placement != Placement.UNPLACED)
-                val says = buildSet { if (place) add(Fact.PLACE); if (Fact.COLOUR !in stands.own && stands.colour.isEmpty() && r.colour.isNotEmpty()) add(Fact.COLOUR); if (Fact.NOTE !in stands.own && stands.note.isEmpty() && r.note.isNotEmpty()) add(Fact.NOTE) }
+                if (!had.source.startsWith("kindle")) continue
+                val says = changed(r, clips.getValue(r.uid), stands)
+                if (says.isEmpty() && !told(r, stands)) continue
+                val place = Fact.PLACE in says
                 put(r.copy(anchor = if (place) r.anchor else stands.anchor, placement = if (place) r.placement else stands.placement, score = if (place) r.score else stands.score, endGuessed = if (place) r.endGuessed else stands.endGuessed, file = if (place) r.file else stands.file,
                     colour = if (Fact.COLOUR in says) r.colour else stands.colour, note = if (Fact.NOTE in says) r.note else stands.note, over = stands.heads, says = says, by = BY))
+            }
+            // a row an earlier reading of the files made of words that are a highlight's note (a note that stood loose, a note
+            // taken for a highlight): one with that highlight now. Never one the person wrote on.
+            for (o in rows.values) if (!o.deleted && o.uid !in fresh && o.own.isEmpty() && '-' !in o.uid && o.source.startsWith("kindle") && (o.kind == Kind.NOTE || o.kind == Kind.HIGHLIGHT && o.placement == Placement.UNPLACED)) {
+                val at0 = clipOf(o).locStart ?: continue
+                val now1 = clips.entries.firstOrNull { (_, c) -> o.quote.trim() in c.notes && c.locStart?.let { at0 in it..(c.locEnd ?: it) } == true } ?: continue
+                put(o.copy(deleted = true, says = setOf(Fact.GONE), by = BY, over = o.heads, into = now1.key, updatedAt = now))
             }
             append(JSONObject().put("t", "placed").put("keys", inc.keys.joinToString("\n")).put("book", home).put("print", p).put("rows", written).put("at", maxOf(at, now) + 1))
             out += Settled(book, inc.book, written)
@@ -368,7 +380,7 @@ class KindleTransfer(val dir: File, private val device: String, /** The one way 
         val last = rows().filter { it.optString("t") == "placed" && it.optString("keys").split('\n').any { k -> k in inc.keys } }.maxByOrNull { it.optLong("at") } ?: return emptyMap()
         val from = last.optString("from").ifEmpty { return emptyMap() }
         val rows = rowsOf(from)
-        return inc.book.clips.withIndex().mapNotNull { (i, c) -> rows[Annotation.importUid(from, c.kind, c.locStart, c.text)]?.takeIf { Fact.NOTE in it.own && it.note.isNotBlank() }?.let { i to it } }.toMap()
+        return inc.book.clips.withIndex().mapNotNull { (i, c) -> rows[Annotation.importUid(from, c)]?.takeIf { Fact.NOTE in it.own && it.note.isNotBlank() }?.let { i to it } }.toMap()
     }
 
     /** A row as the clip it came from, for [KindleImport.sameHighlight]: its words and Kindle's own location ("98-100"). */
@@ -377,15 +389,32 @@ class KindleTransfer(val dir: File, private val device: String, /** The one way 
         return KindleClip(Kind.HIGHLIGHT, a.quote, locStart = loc.getOrNull(0), locEnd = loc.getOrNull(1), source = a.source, seq = 0)
     }
 
-    // (of what the person said themselves nothing is better)
-    private fun better(n: Annotation, had: Annotation): Boolean =
-        Fold.key(n.quote).length > Fold.key(had.quote).length + 3 ||
-            (Fact.PLACE !in had.own && had.placement == Placement.UNPLACED && n.placement != Placement.UNPLACED) ||
-            (Fact.COLOUR !in had.own && had.colour.isEmpty() && n.colour.isNotEmpty()) ||
-            (Fact.NOTE !in had.own && had.note.isEmpty() && n.note.isNotEmpty()) ||
-            // Kindle's own date, page or location came with a later file (the e-reader's My Clippings after an app's export)
-            (had.made.isEmpty() && n.made.isNotEmpty()) || (had.kindlePage.isEmpty() && n.kindlePage.isNotEmpty()) ||
-            (had.kindleLocation.isEmpty() && n.kindleLocation.isNotEmpty())
+    /**
+     * WHAT A LATER FILE CHANGES in [had], which an earlier one brought ([r], made of [c], is how the files say it now): the
+     * facts that changed on the Kindle, wherever the person said nothing of them here. A note or a colour gives way only
+     * where this device's own files show it to be the older one; what another device brought from a file that never came
+     * here is left as it is.
+     */
+    private fun changed(r: Annotation, c: KindleClip, had: Annotation): Set<Fact> = buildSet {
+        if (Fact.COLOUR !in had.own && r.colour.isNotEmpty() && r.colour != had.colour && (had.colour.isEmpty() || had.colour in c.colours)) add(Fact.COLOUR)
+        if (Fact.NOTE !in had.own && r.note.isNotBlank() && r.note.trim() != had.note.trim() && madeOf(had.note, c.notes)) add(Fact.NOTE)
+        val q = Fold.key(r.quote); val q0 = Fold.key(had.quote)
+        if (Fact.PLACE !in had.own && r.placement != Placement.UNPLACED && (had.placement == Placement.UNPLACED || q.length > q0.length + 3 || q != q0 && had.anchor?.exact != r.anchor?.exact && q0 in c.texts && q.length < q0.length)) add(Fact.PLACE)
+    }
+
+    /** Whether [note] holds nothing but [known] notes. */
+    private fun madeOf(note: String, known: Set<String>): Boolean {
+        var left = note; for (k in known.sortedByDescending { it.length }) if (k.isNotBlank()) left = left.replace(k.trim(), "")
+        return left.isBlank()
+    }
+
+    /** Whether [n] tells more of where [had] came from: longer words, or Kindle's own date, page or location (the e-reader's My Clippings after an app's export). */
+    private fun told(n: Annotation, had: Annotation): Boolean = Fold.key(n.quote).length > Fold.key(had.quote).length + 3 ||
+        (had.made.isEmpty() && n.made.isNotEmpty()) || (had.kindlePage.isEmpty() && n.kindlePage.isNotEmpty()) ||
+        (had.kindleLocation.isEmpty() && n.kindleLocation.isNotEmpty())
+
+    /** The person's last word on which book [inc] is, and when. */
+    private fun wordAt(inc: Incoming): Pair<Long, String>? = rows().filter { it.optString("t") == "pair" && it.optString("keys").split('\n').any { k -> k in inc.keys } }.maxByOrNull { it.optLong("at") }?.let { it.optLong("at") to it.optString("book") }
 
     private fun print(bookId: String, b: KindleBook): String {
         val md = MessageDigest.getInstance("SHA-256")

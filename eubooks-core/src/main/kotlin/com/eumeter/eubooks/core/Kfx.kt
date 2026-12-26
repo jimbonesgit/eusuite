@@ -377,7 +377,7 @@ internal class Kfx private constructor() {
                             if (!isContainer(h)) continue
                             out.parentFile?.mkdirs()
                             val tmp = File(out.parentFile, ".${out.name}.k${temps.size}"); temps += tmp
-                            z.getInputStream(e).use { s -> tmp.outputStream().use { o -> val buf = ByteArray(1 shl 16); while (true) { val n = s.read(buf); if (n < 0) break; total += n; if (total > MAX_PART) throw BookException(TOO_LARGE); o.write(buf, 0, n) } } }
+                            z.getInputStream(e).use { s -> cantWrite { Outward(tmp.outputStream()) }.use { o -> val buf = ByteArray(1 shl 16); while (true) { val n = s.read(buf); if (n < 0) break; total += n; if (total > MAX_PART) throw BookException(TOO_LARGE); o.write(buf, 0, n) } } }
                             k.container(RandomAccessFile(tmp, "r").also { open += it })
                         }
                     }
@@ -385,6 +385,7 @@ internal class Kfx private constructor() {
                     if (k.containers == 0) throw IonException()
                     EpubWriter.write(out) { w -> k.write(w, called) }
                 } catch (e: BookException) { if (k.locked) throw BookException(BookFiles.LOCKED) else throw e }
+                catch (e: CantWrite) { throw e }
                 catch (e: OutOfMemoryError) { throw BookException(TOO_LARGE) }
                 catch (e: StackOverflowError) { throw BookException(unknown("its parts are nested deeper than a book's are"), keep = true) }
                 catch (e: Exception) {

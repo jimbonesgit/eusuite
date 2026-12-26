@@ -61,6 +61,17 @@ internal class Stage(val w: Int = 720, val h: Int = 1000, val touch: Boolean = f
     private val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(w, h)
     val scene: androidx.compose.ui.scene.ComposeScene
 
+    /**
+     * The window's own thread, as in the app: what a worker or a clock hands over is run when a frame is drawn, on the
+     * thread the test runs on. (It ran there and then on the clock's thread, and once in many runs that thread and the one
+     * drawing a frame waited for each other for ever.)
+     */
+    private val owner = Thread.currentThread(); private val handed = java.util.concurrent.ConcurrentLinkedQueue<Runnable>()
+    private val window = object : kotlinx.coroutines.CoroutineDispatcher() {
+        override fun isDispatchNeeded(context: kotlin.coroutines.CoroutineContext) = Thread.currentThread() !== owner
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { handed += block }
+    }
+
     init {
         System.setProperty("eubooks.library", lib.path)
         System.setProperty("eubooks.data", data.path)
@@ -68,12 +79,12 @@ internal class Stage(val w: Int = 720, val h: Int = 1000, val touch: Boolean = f
         // no program of this computer is ever run by a test: none is found unless a test puts its own in
         host = DeskHost(backs).apply { programs = { false }; start = { } }
         store = Store(host, "test").apply { chooseCarrying(false) }
-        scene = CanvasLayersComposeScene(Density(1f), size = IntSize(w, h), coroutineContext = kotlinx.coroutines.Dispatchers.Unconfined,
+        scene = CanvasLayersComposeScene(Density(1f), size = IntSize(w, h), coroutineContext = window,
             composeSceneContext = object : ComposeSceneContext { override val platformContext: PlatformContext get() = ctx })
         scene.setContent { CompositionLocalProvider(LocalHost provides host) { EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { BooksApp(store) } } } }
     }
 
-    private fun draw() { surface.canvas.clear(0); scene.render(surface.canvas.asComposeCanvas(), t * 1_000_000) }
+    private fun draw() { var n = handed.size; while (n-- > 0) handed.poll()?.run(); surface.canvas.clear(0); scene.render(surface.canvas.asComposeCanvas(), t * 1_000_000) }
     /** Frames drawn, each a real moment long: what waits on the clock (a double click's time, a fade) passes. */
     fun pump(n: Int = 30) = repeat(n) { draw(); Thread.sleep(12); t += 16 }
     /** How long [act] and the frame that shows what it did take, in thousandths of a second: what a press costs the person. No waiting is counted. */

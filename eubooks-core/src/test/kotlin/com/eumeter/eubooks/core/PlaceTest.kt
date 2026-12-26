@@ -78,7 +78,8 @@ class PlaceTest {
         val rows = place(*(calibrating + clip(repeated, 4, seq = 5)).toTypedArray())
         val a = rows.last()
         assertEquals(4, a.anchor!!.chapter)
-        assertEquals(Placement.PLACED, a.placement)
+        // (a few words that stand in several places are for the person to check, wherever they go: the fourth walk)
+        assertEquals(Placement.CHECK, a.placement)
         val early = place(*(calibrating + clip(repeated, 1, seq = 5)).toTypedArray()).last()
         assertEquals(1, early.anchor!!.chapter)
     }

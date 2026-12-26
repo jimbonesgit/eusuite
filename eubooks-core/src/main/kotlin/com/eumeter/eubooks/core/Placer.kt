@@ -62,6 +62,9 @@ object Placer {
     const val PLACED_AT = 0.9
     const val CHECK_AT = 0.75
 
+    /** Under this many letters, words found in several places are to check wherever they are put. */
+    const val SHORT = 40
+
     private data class Hit(val start: Int, val end: Int, val score: Double, val sure: Boolean)
 
     fun place(text: BookText, book: KindleBook, bookId: String, writer: String = "", now: Long = 0): List<Annotation> {
@@ -82,20 +85,37 @@ object Placer {
         val found = rising(hits.mapNotNull { (c, hit) -> c.locStart?.let { it to hit.start } })
         // the book's own word on its locations (a Kindle file's), when what was found agrees with it: the same edition
         val own = rising(text.known)
-        val calibration = if (own.size >= 2 && found.count { (l, p) -> kotlin.math.abs(expectedAt(l, own, totalLoc, g.length) - p) <= 1500 } * 5 >= found.size * 4) own else found
+        val byBook = own.size >= 2 && found.count { (l, p) -> kotlin.math.abs(expectedAt(l, own, totalLoc, g.length) - p) <= 1500 } * 5 >= found.size * 4
+        val calibration = if (byBook) own else found
+        /** Whether the location alone says which of several places it is: for a few words only where the book itself names its locations. */
+        fun clear(q: String, d0: Int, d1: Int) = (q.length >= SHORT || byBook) && d1 > 3 * d0 + 2000
         fun expected(loc: Int): Int = expectedAt(loc, calibration, totalLoc, g.length)
 
-        // 2. the rest
-        for (h in highlights) {
+        // 2. words that stand in several places: WHERE KINDLE SAYS decides. Those highlighted more than once go in the
+        // order of their locations, each to a place of its own; and short ones are always for the person to check
+        val rest = highlights.filter { it !in hits }
+        for ((q, same) in rest.groupBy { query(it) }) {
+            val located = same.filter { it.locStart != null }.sortedWith(compareBy({ it.locStart }, { it.nth })); if (located.size < 2) continue
+            val occ = occurrences(g, q, 0, g.length, 400); if (occ.size < located.size) continue
+            inOrder(occ, located.map { expected(it.locStart!!) }).forEachIndexed { i, k ->
+                val e = expected(located[i].locStart!!); val d0 = kotlin.math.abs(occ[k] - e)
+                hits[located[i]] = Hit(occ[k], occ[k] + q.length, 1.0, byBook && clear(q, d0, occ.filterIndexed { j, _ -> j != k }.minOf { kotlin.math.abs(it - e) })) }
+        }
+        // 3. the rest
+        for (h in rest) {
             if (h in hits) continue
             val q = query(h)
             val exp = h.locStart?.let { expected(it) }
-            findNear(g, q, exp)?.let { hits[h] = it }
+            findNear(g, q, exp, ::clear)?.let { hit ->
+                // one or two words that stand once, and far from where Kindle says: another edition's, to check
+                val astray = q.length < 20 && exp != null && calibration.size >= 2 && kotlin.math.abs(hit.start - exp) > maxOf(g.length / 20, 15_000)
+                hits[h] = if (astray) hit.copy(sure = false) else hit
+            }
         }
 
         return clips.map { c ->
             val base = Annotation(
-                uid = Annotation.importUid(bookId, c.kind, c.locStart, c.text),
+                uid = Annotation.importUid(bookId, c),
                 book = bookId, kind = c.kind, anchor = null, placement = Placement.UNPLACED,
                 quote = c.text, note = if (c.kind == Kind.NOTE) c.text else c.note, colour = c.colour,
                 source = c.source, score = 0.0, kindlePage = c.page, kindleLocation = c.locationText,
@@ -131,24 +151,24 @@ object Placer {
     }
 
     /** Where [words] stand in the book, as they are or nearly; null when nowhere surely enough. */
-    fun find(text: BookText, words: String): Anchor? {
+    fun find(text: BookText, words: String): Refind.Found? {
         val q = Fold.key(words); if (q.length < 8) return null
-        val h = findNear(text.all, q, null)?.takeIf { it.score >= CHECK_AT } ?: return null
-        return anchorFor(text, h.start, h.end)?.first
+        val h = findNear(text.all, q, null) { _, _, _ -> false }?.takeIf { it.score >= CHECK_AT } ?: return null
+        return anchorFor(text, h.start, h.end)?.let { Refind.Found(it.first, it.second && h.sure && h.score >= PLACED_AT) }
     }
 
     /** The words to search for: folded, a cut's ellipsis off. */
     private fun query(c: KindleClip): String = Fold.key(c.text).removeSuffix("...").trim()
 
-    private fun findNear(g: String, q: String, exp: Int?): Hit? {
+    private fun findNear(g: String, q: String, exp: Int?, clear: (String, Int, Int) -> Boolean): Hit? {
         val all = occurrences(g, q, 0, g.length, 50)
         if (all.isNotEmpty()) {
             if (all.size == 1) return Hit(all[0], all[0] + q.length, 1.0, true)
             if (exp == null) return Hit(all[0], all[0] + q.length, 1.0, false)
             val byDistance = all.sortedBy { kotlin.math.abs(it - exp) }
             val d0 = kotlin.math.abs(byDistance[0] - exp); val d1 = kotlin.math.abs(byDistance[1] - exp)
-            // several places: sure only when the nearest is clearly the one the location points at
-            return Hit(byDistance[0], byDistance[0] + q.length, 1.0, d1 > 3 * d0 + 2000)
+            // several places: sure only when the nearest is clearly the one the location points at, and never for a few words
+            return Hit(byDistance[0], byDistance[0] + q.length, 1.0, clear(q, d0, d1))
         }
         val reach = maxOf(g.length / 20, 15_000)
         val from = if (exp == null) 0 else maxOf(0, exp - reach)
@@ -162,6 +182,16 @@ object Placer {
         }
         if (best == null && q.length <= 300 && (to - from) <= 60_000) best = semiGlobal(q, g, from, to)
         return best?.takeIf { it.score >= CHECK_AT }
+    }
+
+    /** For each of [want] (rising) one of the places [occ], each its own and in the same order, as near as can be together. */
+    private fun inOrder(occ: List<Int>, want: List<Int>): IntArray {
+        val n = occ.size; val m = want.size
+        val cost = Array(m + 1) { LongArray(n + 1) { Long.MAX_VALUE / 4 } }; java.util.Arrays.fill(cost[0], 0)
+        for (i in 1..m) for (k in i..n) cost[i][k] = minOf(cost[i][k - 1], cost[i - 1][k - 1] + kotlin.math.abs(occ[k - 1] - want[i - 1]))
+        val out = IntArray(m); var k = n
+        for (i in m downTo 1) { while (k > i && cost[i][k] == cost[i][k - 1]) k--; out[i - 1] = k - 1; k-- }
+        return out
     }
 
     /** Where the quote would start, from exact occurrences of pieces of it in [from, to). */

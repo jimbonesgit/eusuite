@@ -71,7 +71,7 @@ class WalkThreeCoreTest {
         val a = Anchor.of(0, was, was.indexOf("“Nobody"), was.indexOf(" and the tide"))
         val now = ch("A new foreword, of no matter to anyone.", "The harbour was quiet. \"Nobody lights the lanterns now,\" she said, and the tide went out.")
         val got = Refind.inOther(a, now) { BookText(now.map { it.text }) }
-        assertNotNull(got); assertEquals(1, got!!.chapter); assertTrue(got.exact, got.exact.contains("Nobody lights the lanterns now"))
+        assertNotNull(got); assertEquals(1, got!!.anchor.chapter); assertTrue(got.anchor.exact, got.anchor.exact.contains("Nobody lights the lanterns now"))
         assertNull("words that stand nowhere are never shown in a place that is not theirs", Refind.inOther(a, ch("Something else altogether, from the first line to the last of it.")) { BookText(listOf("Something else altogether, from the first line to the last of it.")) })
     }
 

@@ -146,8 +146,15 @@ private data class Pos(val chapter: Int, val page: Int)
  * (Store.within), and those of a text this device set itself ([moves]) or whose readings are no part of it any more
  * looked for where the letters have moved (core Refind). Nothing is written.
  */
-private fun placedIn(ob: OpenBook, store: Store, moves: Boolean): List<Annotation> = store.within(store.notes(ob.id), ob.id, ob.base.chapters)
-    .map { a -> if ((moves || a.anchor?.chapter in ob.readings) && a.anchor != null && a.placement != Placement.UNPLACED) a.copy(anchor = com.eumeter.eubooks.core.Refind.at(a.anchor!!, ob.base.chapters)) else a }
+private fun placedIn(ob: OpenBook, store: Store, moves: Boolean): List<Annotation> { val chapters = ob.base.chapters
+    val folded by lazy { com.eumeter.eubooks.core.BookText(chapters.map { it.text }) }
+    return store.within(store.notes(ob.id), ob.id, chapters).map { a ->
+        if (!(moves || a.anchor?.chapter in ob.readings) || a.anchor == null || a.placement == Placement.UNPLACED) return@map a
+        val at = com.eumeter.eubooks.core.Refind.at(a.anchor!!, chapters)
+        // (never drawn over words that are not its own)
+        if (com.eumeter.eubooks.core.Refind.stands(at, chapters)) a.copy(anchor = at)
+        else com.eumeter.eubooks.core.Refind.inOther(a.anchor!!, chapters) { folded }?.let { a.copy(anchor = it.anchor, placement = if (it.sure) a.placement else Placement.CHECK) } ?: a.copy(placement = Placement.UNPLACED) }
+}
 
 @Composable
 fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onNotes: Boolean = false, /** A highlight not placed in this copy, whose place the person is about to find. */ placing: Annotation? = null,
@@ -300,6 +307,8 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     var selAnchor by remember { mutableStateOf<IntRange?>(null) }
     // the words first chosen: Shift and a click reach from them
     var selBase by remember { mutableStateOf<IntRange?>(null) }
+    /** The word the keyboard stands at while words are chosen with it alone. */
+    var keyTip by remember { mutableStateOf<IntRange?>(null) }
     var selChapter by remember { mutableStateOf(-1) }
     var active by remember { mutableStateOf<Annotation?>(null) }
     // the bar of a highlight shows it as it stands: changed, or removed, on another device meanwhile too
@@ -331,7 +340,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         active != null && (store.turn == TurnStyle.SCROLL || ob.base !== ob.book) -> (tallNow / density.density).toInt() + 24
         selection != null && store.turn == TurnStyle.SCROLL -> 132
         else -> 14 } }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { store.board.foot = 14 } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { store.board.foot = 14; LaidText.clear() } }
     LaunchedEffect(limit) { if (limit == Dir.PREV) { kotlinx.coroutines.delay(2600); limit = null } }
     val turn = remember { TurnState() }
     // continuous reading's own way of moving, set by it while it shows: the keys move the column by it
@@ -492,7 +501,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
 
         fun highlightAt(page: Page, p: Offset): Annotation? {
             val o = page.offsetAt(p) ?: return null
-            return notes.lastOrNull { it.kind == Kind.HIGHLIGHT && it.anchor?.chapter == page.chapter && o >= it.anchor!!.start && o <= it.anchor!!.end }   // its last letter's far edge too
+            return notes.lastOrNull { it.kind == Kind.HIGHLIGHT && it.placement != Placement.UNPLACED && it.anchor?.chapter == page.chapter && o >= it.anchor!!.start && o <= it.anchor!!.end }   // its last letter's far edge too
         }
         // the pages there are to turn to: laid out and ready, and whether the book itself goes on
         fun more(d: Dir): Boolean {
@@ -554,7 +563,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
         }
         // SELECTING: a drag over words with a mouse, a long press with a finger. It chooses words and makes nothing.
         val footSince = remember { longArrayOf(0L) }
-        fun choose(page: Page, w: IntRange) { selAnchor = w; selBase = w; selection = w; selChapter = page.chapter; active = null; chrome = false; pinned = false }
+        fun choose(page: Page, w: IntRange) { keyTip = null; selAnchor = w; selBase = w; selection = w; selChapter = page.chapter; active = null; chrome = false; pinned = false }
         fun pressStart(page: Page?, p: Offset) {
             page ?: return
             if (hint) { hint = false; store.chooseHinted() }
@@ -622,6 +631,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             // Kindle does: what is chosen joins the highlights it touches into ONE, from the first word of any of them
             // to the last, in the colour just chosen, with their notes kept (one under the other).
             val text = ob.book.chapters[selChapter].text
+            keyTip = null
             val (s, e, joined) = if (ob.base === ob.book) com.eumeter.eubooks.core.Highlights.join(notes, selChapter, s0, e0) else Triple(s0, e0, emptyList<Annotation>())
             val same = joined.singleOrNull()?.takeIf { it.anchor?.start == s && it.anchor?.end == e }
             val a = same?.copy(colour = m.key) ?: Annotation(uid = UUID.randomUUID().toString(), book = ob.id, kind = Kind.HIGHLIGHT,
@@ -637,6 +647,40 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             store.chooseMark(m)
             notes = notes.filter { n -> joined.none { it.uid == n.uid } } + a
             selection = null; active = a
+        }
+        // WORDS CHOSEN WITH THE KEYBOARD ALONE (F7, as a browser's reading caret): the first word of the page, or of what was
+        // just found; the arrows go from word to word and from line to line, with Shift they reach; H and N as the bar's own
+        fun keyed(tip: IntRange, reach: Boolean) { keyTip = tip; val b = selBase
+            if (!reach || b == null) { selBase = tip; selection = tip } else selection = minOf(b.first, tip.first)..maxOf(b.last, tip.last) }
+        fun wordsByKey() {
+            if (ob.base !== ob.book || ob.pictures) { said = "Words can be chosen in the text, not on these pages."; return }
+            val page = pageAt(0) ?: return; val text = ob.book.chapters[page.chapter].text
+            val at = found?.takeIf { it.chapter == page.chapter && it.start in page.start until page.end }?.start ?: if (scroll) kept?.takeIf { it.first == page.chapter }?.second?.coerceIn(page.start, page.end) ?: page.start else page.start
+            val w = com.eumeter.eubooks.core.WordSteps.next(text, at, page.end) ?: return
+            choose(page, w); selAnchor = null; keyTip = w; found = null
+            if (!store.wordKeys) { store.wordKeys = true; said = "Arrows go from word to word, with Shift they reach. H highlights, N writes a note, Escape lets go." }
+        }
+        fun byKey(e: androidx.compose.ui.input.key.KeyEvent): Boolean {
+            val tip = keyTip ?: return false; if (selection == null) { keyTip = null; return false }
+            val page = pageAt(0) ?: return false; val text = ob.book.chapters[selChapter].text
+            fun line(d: Int): IntRange? { val b = page.boxOf(tip.first)
+                // (the next line down, over what stands between two paragraphs)
+                if (b != null) for (k in 1..5) page.offsetAt(Offset(b.center.x, b.center.y + d * b.height * k), nearest = true)?.let { page.wordAt(it) }?.takeIf { if (d > 0) it.first > tip.last else it.last < tip.first }?.let { return it }
+                // the page's last line, or its first: on over its end
+                return if (d > 0) com.eumeter.eubooks.core.WordSteps.next(text, maxOf(page.end, tip.last + 1)) else com.eumeter.eubooks.core.WordSteps.previous(text, minOf(page.start, tip.first)) }
+            val w = when (e.key) {
+                Key.DirectionRight -> if (rtl) com.eumeter.eubooks.core.WordSteps.previous(text, tip.first) else com.eumeter.eubooks.core.WordSteps.next(text, tip.last + 1)
+                Key.DirectionLeft -> if (rtl) com.eumeter.eubooks.core.WordSteps.next(text, tip.last + 1) else com.eumeter.eubooks.core.WordSteps.previous(text, tip.first)
+                Key.DirectionDown -> line(1); Key.DirectionUp -> line(-1)
+                Key.H -> { highlightChosen(store.lastMark); return true }
+                Key.N -> { highlightChosen(store.lastMark, note = true); return true }
+                else -> return false
+            } ?: return true
+            keyed(w, e.isShiftPressed)
+            // past the page's end, or its start: the page follows, within the chapter
+            if (!scroll && w.first >= page.end && sameChapterOn()) { carrySel = true; go(Dir.NEXT) }
+            else if (!scroll && w.last < page.start && (pos?.page ?: 0) > 0) { carrySel = true; go(Dir.PREV) }
+            return true
         }
         /** Removed at once, with a way back for a few seconds; kept across restarts and carried as every row is. */
         fun remove(list: List<Annotation>) {
@@ -669,6 +713,8 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             if (e.type != KeyEventType.KeyDown || large != null || sheet != null || noting != null || meaning != null || goingTo) return@onPreviewKeyEvent false
             val ctrl = e.isCtrlPressed || e.isMetaPressed
             if (hint) { hint = false; store.chooseHinted() }
+            if (e.key == Key.F7) { wordsByKey(); return@onPreviewKeyEvent true }
+            if (!ctrl && !e.isAltPressed && byKey(e)) return@onPreviewKeyEvent true
             when {
                 e.key == Key.F && ctrl -> { sheet = "find"; return@onPreviewKeyEvent true }
                 e.key == Key.L && ctrl -> { sheet = "contents"; return@onPreviewKeyEvent true }
@@ -1017,7 +1063,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                             onOpen = { if (a.placement == Placement.UNPLACED && ob.base === ob.book) { placingRow = a; words = firstWords(a.quote); sheet = "find" } else a.anchor?.let { ob.fromBase(it.chapter, it.start) }?.let { (c, o) -> jump(c, o) } }, onRemove = { remove(listOf(a)) },
                             extra = { close ->
                                 if (a.placement == Placement.UNPLACED && ob.base === ob.book || KindleSource.isKindle(a.source) && !mark && ob.base === ob.book) com.eumeter.look.EuMenuItem(text = { com.eumeter.look.EuLabel(if (a.placement == Placement.UNPLACED) "Find its place" else "Give it another place") }, onClick = { close(); placingRow = a; words = firstWords(a.quote); sheet = "find" })
-                                if (a.placement == Placement.CHECK) com.eumeter.look.EuMenuItem(text = { com.eumeter.look.EuLabel("It is in the right place") }, onClick = { close(); store.settleMark(a); notes = notes.map { if (it.uid == a.uid) a.copy(placement = Placement.PLACED) else it } })
+                                if (a.placement == Placement.CHECK) com.eumeter.look.EuMenuItem(text = { com.eumeter.look.EuLabel("It is in the right place") }, onClick = { close(); store.settleMark(a, ob.id); notes = notes.map { if (it.uid == a.uid) a.copy(placement = Placement.PLACED) else it } })
                                 com.eumeter.look.EuMenuItem(text = { com.eumeter.look.EuLabel("Copy") }, onClick = { close(); host.copy(a.words) })
                             }) {
                             if (mark) Icon(BookGlyphs.Bookmarked, "Bookmark", Modifier.padding(top = 3.dp).size(16.dp), tint = colors.onSurfaceVariant)
@@ -1260,6 +1306,7 @@ internal val KEYS = listOf(
     "F11" to "Full screen, and back",
     "Ctrl+D" to "Bookmark this page, or take the bookmark off",
     "Ctrl+C" to "Copy the chosen words",
+    "F7" to "Choose words with the keyboard: arrows from word to word and line to line, Shift and an arrow reach further, H highlights, N writes a note, Escape lets go",
     "F1 or ?" to "These keys",
     "The wheel" to "One push, one page",
     "A click at the page's side" to "Turns the page, each click at once",

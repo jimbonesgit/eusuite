@@ -8,7 +8,10 @@ package com.eumeter.eubooks.core
  * - My Clippings is an append-only log: extending or trimming a highlight writes
  *   it again and the old entry stays. Entries that are the same highlight
  *   (overlapping locations, words that contain one another or start or end the
- *   same) collapse to the newest. Two different highlights side by side stay two.
+ *   same) collapse to the newest. Two different highlights side by side stay two,
+ *   and so do the same words highlighted in two places.
+ * - The apps' exports each hold all there was at that moment: of several, the newest
+ *   says a highlight's colour and its note.
  * - The same highlight from both sources is one: the e-reader's words (never cut
  *   by the export limit) and the app's colour.
  * - A note goes onto the highlight it was written on (Kindle puts a note at its
@@ -36,7 +39,12 @@ object KindleImport {
         // the app export's title and author read better ("Jane Austen", no edition noise in brackets)
         val face = g.firstOrNull { b -> b.title.isNotBlank() && b.clips.any { it.source != MyClippings.SOURCE } }
             ?: g.firstOrNull { it.title.isNotBlank() } ?: g.first()
-        return tidy(KindleBook(face.title, face.author.ifEmpty { g.firstOrNull { it.author.isNotEmpty() }?.author ?: "" }, g.flatMap { it.clips }))
+        return tidy(KindleBook(face.title, face.author.ifEmpty { g.firstOrNull { it.author.isNotEmpty() }?.author ?: "" }, g.flatMapIndexed { turn, b -> numbered(b).map { it.copy(turn = turn) } }))
+    }
+
+    /** The clips of one file; in an export, the same words named again at the same location are a second highlight. */
+    private fun numbered(b: KindleBook): List<KindleClip> { val had = HashMap<String, Int>()
+        return b.clips.map { c -> if (!c.snapshot || c.kind != Kind.HIGHLIGHT) c else { val n = had.merge("${c.locStart}|${c.page}|${words(c.text)}", 1, Int::plus)!! - 1; if (n > 0) c.copy(nth = n) else c } }
     }
 
     private fun sameBook(a: KindleBook, b: KindleBook): Boolean {
@@ -45,73 +53,101 @@ object KindleImport {
         return ta.isEmpty() || tb.isEmpty() || ta.intersect(tb).isNotEmpty()
     }
 
+    /** One highlight, from every file that named it. */
+    private class Group(val all: MutableList<KindleClip>) { val notes = ArrayList<KindleClip>() }
+
     fun tidy(book: KindleBook): KindleBook {
-        val highlights = collapseHighlights(book.clips.filter { it.kind == Kind.HIGHLIGHT })
-        val notes = collapseNotes(book.clips.filter { it.kind == Kind.NOTE })
+        val groups = group(book.clips.filter { it.kind == Kind.HIGHLIGHT })
+        for (g in groups) for (c in g.all) if (c.note.isNotBlank()) g.notes += c.copy(kind = Kind.NOTE, text = c.note, note = "")
+        val loose = mutableListOf<KindleClip>()
+        for (n in book.clips.filter { it.kind == Kind.NOTE }) { val g = n.locStart?.let { on(groups, n, it) }; if (g == null) loose += n else g.notes += n }
+        val highlights = groups.map(::one)
+        // what an earlier reading of the same words may have given a row: the notes and colours of all of them
+        val same = highlights.groupBy { words(it.text) }
+        val told = highlights.map { h -> val l = same.getValue(words(h.text)); if (l.size < 2) h else h.copy(notes = l.flatMapTo(HashSet()) { it.notes }, colours = l.flatMapTo(HashSet()) { it.colours }) }
         val bookmarks = book.clips.filter { it.kind == Kind.BOOKMARK }
             .distinctBy { it.locStart ?: ("seq" + it.seq) }
-
-        val withNotes = highlights.toMutableList()
-        val loose = mutableListOf<KindleClip>()
-        for (n in notes) {
-            val at = n.locStart
-            val i = if (at == null) -1 else bestHighlightFor(withNotes, at)
-            if (i < 0) loose += n
-            else withNotes[i] = withNotes[i].let { h -> h.copy(note = if (h.note.isEmpty()) n.text else h.note + "\n\n" + n.text) }
-        }
-        val all = withNotes + loose + bookmarks
+        val all = told + standing(loose).map { n -> n.copy(notes = loose.filter { it.locStart == n.locStart }.mapTo(HashSet()) { it.text.trim() }) } + bookmarks
         return book.copy(clips = all.sortedWith(compareBy<KindleClip> { it.locStart ?: Int.MAX_VALUE }.thenBy { it.seq }))
     }
 
-    /** The highlight a note at location [at] belongs to: one ending there, else one containing it. */
-    private fun bestHighlightFor(hs: List<KindleClip>, at: Int): Int {
-        hs.indexOfLast { (it.locEnd ?: it.locStart) == at }.let { if (it >= 0) return it }
-        return hs.indexOfLast { val s = it.locStart; s != null && s <= at && at <= (it.locEnd ?: s) }
+    /**
+     * The highlight a note at location [at] belongs to: one ending there, else one containing it. Of several (two short
+     * ones in one location) the one named last before it in the note's own file.
+     */
+    private fun on(groups: List<Group>, n: KindleClip, at: Int): Group? {
+        val there = groups.filter { g -> g.all.any { (it.locEnd ?: it.locStart) == at } }.ifEmpty { groups.filter { g -> g.all.any { val s = it.locStart; s != null && s <= at && at <= (it.locEnd ?: s) } } }
+        if (there.size < 2) return there.firstOrNull()
+        return there.mapNotNull { g -> g.all.filter { it.turn == n.turn && it.source == n.source && it.seq < n.seq }.maxOfOrNull { it.seq }?.let { it to g } }.maxByOrNull { it.first }?.second ?: there.last()
     }
 
-    private fun collapseHighlights(hs: List<KindleClip>): List<KindleClip> {
-        val groups = mutableListOf<MutableList<KindleClip>>()
+    private fun group(hs: List<KindleClip>): List<Group> {
+        val groups = ArrayList<Group>()
         for (h in hs) {
-            val g = groups.firstOrNull { g -> g.any { sameHighlight(it, h) } }
-            if (g != null) g += h else groups += mutableListOf(h)
+            // (an export names each highlight once: two of one export are never one)
+            val open = groups.filter { g -> g.all.any { sameHighlight(it, h) } && (!h.snapshot || g.all.none { it.snapshot && it.turn == h.turn }) }
+            val g = if (open.size < 2) open.firstOrNull() else open.firstOrNull { g -> g.all.any { over(it, h) && words(it.text) == words(h.text) } } ?: open.firstOrNull { g -> g.all.any { over(it, h) } } ?: open.first()
+            if (g != null) g.all += h else groups += Group(mutableListOf(h))
         }
-        return groups.map { g ->
-            // the e-reader's newest version holds the words; the app export, the colour
-            val fromReader = g.filter { it.source == MyClippings.SOURCE }.maxByOrNull { it.seq }
-            // no e-reader copy: the longest of the app-side ones (two exports of one book, or the web page's beside the app's)
-            val best = fromReader ?: g.maxWith(compareBy<KindleClip>({ words(it.text).length }, { it.seq }))
-            val colour = g.firstOrNull { it.colour.isNotEmpty() }?.colour ?: best.colour
-            val notes = g.map { it.note }.filter { it.isNotEmpty() }.distinct().joinToString("\n\n")
-            best.copy(colour = colour, note = notes, maybeCut = fromReader == null && best.maybeCut,
-                page = best.page.ifEmpty { g.firstOrNull { it.page.isNotEmpty() }?.page ?: "" },
-                // Kindle's own date, from whichever copy of the highlight carries one (the e-reader's)
-                added = best.added.ifEmpty { g.firstOrNull { it.added.isNotEmpty() }?.added ?: "" })
-        }
+        return groups
+    }
+
+    private fun one(o: Group): KindleClip { val g = o.all
+        // the e-reader's newest version holds the words; the app export, the colour
+        val fromReader = g.filter { !it.snapshot }.maxWithOrNull(compareBy({ it.turn }, { it.seq }))
+        // no e-reader copy: the newest of the app-side ones, or the longer one it is only the beginning of (cut by the export limit)
+        val newest = g.maxWith(compareBy({ it.turn }, { it.seq })); val longest = g.maxBy { words(it.text).length }
+        val best = fromReader ?: if (words(longest.text).startsWith(words(newest.text))) longest else newest
+        val coloured = g.filter { it.colour.isNotEmpty() }
+        // (changed on the Kindle between two exports: as the newer one has it)
+        return best.copy(colour = coloured.maxByOrNull { it.turn }?.colour ?: best.colour, maybeCut = fromReader == null && best.maybeCut,
+            note = standing(o.notes, true).map { it.text.trim() }.distinctBy { words(it) }.joinToString("\n\n"), nth = g.minOf { it.nth },
+            page = best.page.ifEmpty { g.firstOrNull { it.page.isNotEmpty() }?.page ?: "" },
+            // Kindle's own date, from whichever copy of the highlight carries one (the e-reader's)
+            added = best.added.ifEmpty { g.firstOrNull { it.added.isNotEmpty() }?.added ?: "" },
+            notes = o.notes.mapTo(HashSet()) { it.text.trim() }, colours = coloured.mapTo(HashSet()) { it.colour }, texts = g.mapTo(HashSet()) { words(it.text) })
+    }
+
+    /** The notes of one place that stand: of the exports, those of the newest that has any there; of the e-reader's log all, an edited one in its newest version. */
+    private fun standing(ns: List<KindleClip>, one: Boolean = false): List<KindleClip> {
+        val last = HashMap<Int?, Int>()
+        fun at(n: KindleClip) = if (one) 0 else n.locStart
+        for (n in ns) if (n.snapshot) last.merge(at(n), n.turn, ::maxOf)
+        return collapseNotes(ns.filter { !it.snapshot || at(it) == null || it.turn == last[at(it)] })
+    }
+
+    /** Their locations have a letter in common, or one of them says none. */
+    private fun over(a: KindleClip, b: KindleClip, by: Int = 0): Boolean {
+        val sa = a.locStart; val sb = b.locStart
+        if (sa == null || sb == null) return a.page.isEmpty() || b.page.isEmpty() || a.page == b.page
+        return sa <= (b.locEnd ?: sb) + by && sb <= (a.locEnd ?: sa) + by
     }
 
     internal fun sameHighlight(a: KindleClip, b: KindleClip): Boolean {
+        // WHERE IT STANDS DECIDES BEFORE ITS WORDS DO: "So it goes." highlighted in three places is three highlights
+        // (an export says only where one begins: how far a long one reaches is taken from its length)
+        if (!over(a, b, 1 + maxOf(a.text.length, b.text.length) / 120)) return false
         val fa = words(a.text); val fb = words(b.text)
+        if (fa == fb && !over(a, b, if (a.source == b.source) 0 else 1)) return false
+        if (a.locEnd != null && b.locEnd != null && !over(a, b, 1)) return false
         if (fa.isEmpty() || fb.isEmpty()) return false
         if (fa == fb) return true
-        val sa = a.locStart; val sb = b.locStart
-        val related = fa.contains(fb) || fb.contains(fa) ||
+        if (a.locStart == null || b.locStart == null) return fa.contains(fb) || fb.contains(fa)
+        return fa.contains(fb) || fb.contains(fa) ||
             commonPrefix(fa, fb) >= minOf(24, fa.length, fb.length) ||
             commonSuffix(fa, fb) >= minOf(24, fa.length, fb.length)
-        if (!related) return false
-        if (sa == null || sb == null) return fa.contains(fb) || fb.contains(fa)
-        val ea = a.locEnd ?: sa; val eb = b.locEnd ?: sb
-        return sa <= eb + 1 && sb <= ea + 1
     }
 
     private fun collapseNotes(ns: List<KindleClip>): List<KindleClip> {
         val out = mutableListOf<KindleClip>()
-        for (n in ns.sortedBy { it.seq }) {
+        for (n in ns.sortedWith(compareBy({ it.turn }, { it.seq }))) {
             val k = words(n.text)
             // an identical note (both sources, or imported twice) is one; an edited note (same place, the newer
             // one begins as the older did) replaces it; anything else at the same place is a second note
             val i = out.indexOfFirst { o ->
                 o.locStart == n.locStart && (words(o.text) == k ||
-                    (o.source == n.source && commonPrefix(words(o.text), k) >= minOf(12, k.length, words(o.text).length)))
+                    // ("no" is not a newer "nothing here": all of the older is in the newer, or a good beginning)
+                    (!o.snapshot && !n.snapshot && (k.startsWith(words(o.text)) || commonPrefix(words(o.text), k) >= 12)))
             }
             if (i >= 0) out[i] = n else out += n
         }

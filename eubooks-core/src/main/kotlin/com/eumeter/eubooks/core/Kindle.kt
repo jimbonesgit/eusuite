@@ -22,7 +22,16 @@ data class KindleClip(
     val maybeCut: Boolean = false,
     /** For a highlight: the note the person wrote on it. */
     val note: String = "",
+    /** Which of the files that were put together it is from, in the order they came ([KindleImport.merge]). */
+    val turn: Int = 0,
+    /** The same words at the same location once more in one export: 1, 2… (an export names each highlight once, so they are two). */
+    val nth: Int = 0,
+    /** What the files that came said of the same words, now and before: notes, colours, the words themselves. By them a later file's change is told from what another device brought. */
+    val notes: Set<String> = emptySet(), val colours: Set<String> = emptySet(), val texts: Set<String> = emptySet(),
 ) {
+    /** An export is all there was at that moment; an e-reader's My Clippings is a log that only grows. */
+    val snapshot: Boolean get() = source != MyClippings.SOURCE
+
     val locationText: String get() = when {
         locStart == null -> ""
         locEnd == null || locEnd == locStart -> "$locStart"
@@ -48,14 +57,16 @@ internal object KindleWords {
         "locatie", "位置", "позиция", "pozice", "pozycja", "konum")
     val PAGE = listOf("page", "seite", "página", "pagina", "ページ", "页", "頁", "страница", "stránka", "strona", "sayfa")
 
-    fun kindOf(s: String, hasText: Boolean): Kind {
+    fun kindOf(s: String, hasText: Boolean): Kind = named(s) ?: if (hasText) Kind.HIGHLIGHT else Kind.BOOKMARK
+
+    /** The kind [s] names; null when it names none. */
+    fun named(s: String): Kind? {
         val l = s.lowercase()
         return when {
             HIGHLIGHT.any { it in l } -> Kind.HIGHLIGHT
             BOOKMARK.any { it in l } -> Kind.BOOKMARK
             NOTE.any { it in l } -> Kind.NOTE
-            hasText -> Kind.HIGHLIGHT
-            else -> Kind.BOOKMARK
+            else -> null
         }
     }
 
@@ -81,9 +92,11 @@ internal object KindleWords {
         val at = PAGE.map { l.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: return null
         // stop before the location word, so "Page 5 · Location 62" gives 5
         val stop = LOCATION.map { l.indexOf(it, at) }.filter { it >= 0 }.minOrNull() ?: l.length
-        val m = PAGE_NUM.find(l.substring(at, stop).substringAfter(' ', l.substring(at, stop))) ?: return null
-        return m.value.trim()
+        val m = PAGE_NUM.find(l.substring(at, stop).substringAfter(' ', l.substring(at, stop)))
+        // "12ページ", "第 12 页": the number stands before the word
+        return (m?.value ?: BEFORE.find(l.substring(0, at))?.groupValues?.get(1))?.trim()
     }
+    private val BEFORE = Regex("""(\d+(?:\s*[-–]\s*\d+)?|\b[ivxlcdm]+)\s*$""")
 
     /** "180-81" → 181; "1180-9" → 1189; a full end stays as it is. */
     fun endOf(start: Int, endText: String): Int {
@@ -106,6 +119,9 @@ internal object KindleWords {
  * It is a truth universally acknowledged…
  * ==========
  * ```
+ * A Kindle in Japanese puts what it names first and the kind last, in a piece of its own or in the location's
+ * (`- 12ページ|位置No. 30のメモ |作成日: 2024年3月4日月曜日 22:22:12`; the form as read by a published parser made for
+ * such files, kanjieater/Smart-Japanese-Kindle-Highlights): so the kind is looked for in every piece but the date.
  * An append-only log: an extended highlight is written again and the old entry
  * stays, deleted ones stay too. That is sorted out in [KindleImport], not here.
  */
@@ -129,7 +145,7 @@ object MyClippings {
                 else null
             val (ls, le) = loc ?: fallbackLoc ?: (null to null)
             val clip = KindleClip(
-                kind = KindleWords.kindOf(parts.first(), body.isNotEmpty()),
+                kind = (if (parts.size > 1) parts.dropLast(1) else parts).firstNotNullOfOrNull { KindleWords.named(it) } ?: if (body.isNotEmpty()) Kind.HIGHLIGHT else Kind.BOOKMARK,
                 text = body, page = page, locStart = ls, locEnd = le,
                 added = if (parts.size > 1) parts.last() else "",
                 source = SOURCE, seq = seq++,

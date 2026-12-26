@@ -9,6 +9,7 @@ import com.eumeter.eubooks.core.Annotation
 import com.eumeter.eubooks.core.BookMatch
 import com.eumeter.eubooks.core.Fact
 import com.eumeter.eubooks.core.Keeper
+import com.eumeter.eubooks.core.Kind
 import com.eumeter.eubooks.core.KindleSource
 import com.eumeter.eubooks.core.Marks
 import com.eumeter.eubooks.core.Placement
@@ -72,6 +73,7 @@ data class Shelved(val file: File, val id: String, val title: String, val author
     /** The title and authors as read from the file by eubooks' rules, before anything the person wrote. */ val readTitle: String = title, val readAuthors: List<String> = authors,
     /** A cover the person chose from their own files, kept in eubooks' data. */ val ownCover: File? = null,
     /** Each author as sorted ("Austen, Jane"), as far as the book or eubooks' rules give it. */ val sortAuthors: List<String> = emptyList(),
+    /** [trouble] is the disk's and not the book's: nothing could be written, and it is tried again. */ val waits: Boolean = false,
     /** The series the book's own details name, and its place in it ("2"); empty where it names none. */ val series: String = "", val seriesIndex: String = "",
     /** Its file is not on this device (taken away, not come yet, or changed so that eubooks does not know it): there are highlights of it, and they are listed all the same. */ val missing: Boolean = false)
 
@@ -99,7 +101,7 @@ data class Place(val book: String, val chapter: Int, val offset: Int, val percen
  * NOTHING HERE THROWS BECAUSE IT COULD NOT BE WRITTEN: all of it goes through one [Keeper], which holds what the disk
  * refuses, in its order, and says so once ([Board]).
  */
-class Store(private val host: BooksHost, deviceName: String) {
+class Store(private val host: BooksHost, private val deviceNameNow: String) {
     /** What lies over every page: the way back, trouble with the disk, long work. */
     val board = Board()
     val keeper = Keeper { why -> if (why != null) { board.troubleSeen = false; board.mended = false } else board.mended = true; board.trouble = why }
@@ -107,8 +109,31 @@ class Store(private val host: BooksHost, deviceName: String) {
     private val settingsFile = File(host.dataDir, "settings.properties")
     private val settings: Properties = SafeFile.readProperties(settingsFile)
 
-    val deviceId: String = settings.getProperty("device") ?: UUID.randomUUID().toString().take(8).also { set("device", it) }
-    val deviceName: String = deviceName
+    /**
+     * WHICH DEVICE THIS IS. One writer per journal is what keeps two devices from writing over each other, and a home folder
+     * copied onto a second computer brought the first one's name along (the fourth walk). So the name is kept with a mark of
+     * the machine it was given on: on a machine that has none, where another has, a new name is given, and what this one
+     * wrote as the first stays as the first's. The first start since the mark is asked for gives it to whichever machine
+     * that is: no device is made new by the update. A home used from two machines in turn has one name on each. Where the
+     * machine's id cannot be read the name stays; where it became another (a system put on anew) this counts as a new device,
+     * and all it wrote before is read as ever. The mark is a one-way hash with a word of eubooks' own before it, and stands
+     * in this settings file alone: not in the carry folder, an export or a message.
+     */
+    val deviceId: String = run {
+        val had = settings.getProperty("device"); val here = host.machine?.let { m -> "deviceOn." + MessageDigest.getInstance("SHA-256").digest("eubooks $m".toByteArray()).take(6).joinToString("") { "%02x".format(it) } }
+        val marks = settings.stringPropertyNames().count { it.startsWith("deviceOn.") }
+        // (a machine whose id is another at every start names nothing: after a few of those it is no longer asked)
+        val id = when { had == null -> null; here == null || marks == 0 -> had; settings.getProperty(here) == null && marks >= 8 -> had; else -> settings.getProperty(here) } ?: UUID.randomUUID().toString().take(8)
+        if (here != null && settings.getProperty(here) != id) set(here, id)
+        if (had != id) set("device", id)
+        if (had != null && had != id) placesOf(had, id)
+        id
+    }
+    /** Where one was in every book, said by the new name too: the books stand where they stood. */
+    private fun placesOf(was: String, now: String) { val dir = File(host.dataDir, "places"); val f = File(dir, "$now.jsonl"); if (f.exists()) return
+        val rows = com.eumeter.eubooks.core.Places.newestOfEach(keeper.lines(File(dir, "$was.jsonl"))).values.map { JSONObject(it.toString()).put("device", now).put("name", deviceNameNow).toString() }
+        if (rows.isNotEmpty()) keeper.append(f, rows) }
+    val deviceName: String = deviceNameNow
 
     var turn by mutableStateOf(TurnStyle.of(settings.getProperty("turn")))
         private set
@@ -135,6 +160,8 @@ class Store(private val host: BooksHost, deviceName: String) {
     /** A setting of eubooks' own by its name, for what is kept beside this class (View.kt). */
     fun pref(key: String): String? = settings.getProperty(key)
     fun choose(key: String, value: String) = set(key, value)
+    /** The keys that choose words were said once in this sitting. */
+    var wordKeys = false
     /** Bumped when highlights change, so open pages redraw. */
     var notesVersion by mutableStateOf(0)
         private set
@@ -207,10 +234,15 @@ class Store(private val host: BooksHost, deviceName: String) {
     private val factsFile = File(host.dataDir, "books.jsonl")
     private val facts = HashMap<String, JSONObject>().apply {
         runCatching { factsFile.takeIf { it.isFile }?.readLines() }.getOrNull().orEmpty().forEach { l -> runCatching { JSONObject(l) }.getOrNull()?.let { put(it.optString("id"), it) } }
+        // (kept by the eubooks before as the book's fault, and it was the disk's: read again)
+        values.removeAll { o -> o.optString("trouble").let { t -> DISK.any { t.contains(it, true) } } }
     }
+    /** Books that could not be made ready because nothing could be written: why, how often, and when it is tried again. Never kept. */
+    private val unwritten = java.util.concurrent.ConcurrentHashMap<String, Triple<String, Int, Long>>()
 
     private fun bookFiles(): List<File> {
-        host.libraryDir.mkdirs()
+        // (made where there never was one; a library that had books and is not there is on a disk that is away: not made anew in its place)
+        if (synchronized(lock) { index.isEmpty }) host.libraryDir.mkdirs()
         return host.libraryDir.listFiles { f -> f.isFile && !f.name.startsWith(".") && BookFiles.named(f.name) }.orEmpty().toList()
     }
 
@@ -224,14 +256,20 @@ class Store(private val host: BooksHost, deviceName: String) {
 
     /** Every book in the library folder, newest first. Call off the main thread. Those eubooks has not read yet are made ready behind it ([prepareNext]). */
     fun shelf(): List<Shelved> {
-        val files = bookFiles().sortedByDescending { it.lastModified() }.map { f -> f to idOf(f) }
+        val all = bookFiles().sortedByDescending { it.lastModified() }.map { f -> f to idOf(f) }
+        // a file that was replaced on another device by one that is here too is not a second book: it is named on that one's page ([older])
+        val there = all.associate { (f, id) -> id to f }; val old = if (host.carrying) runCatching { carry().all() }.getOrDefault(emptyMap()) else emptyMap()
+        fun newer(id: String): String? { var at = id; val been = hashSetOf(id); while (true) { val n = old[at]?.now?.ifEmpty { null } ?: return at.takeIf { it != id && it in there }; if (!been.add(n)) return null; at = n } }
+        val hidden = there.keys.mapNotNull { id -> newer(id)?.let { id to it } }.toMap()
+        replaced = hidden.map { (id, n) -> there.getValue(id) to n }
+        val files = if (hidden.isEmpty()) all else all.filter { it.second !in hidden }
         here = files.asReversed().associate { (f, id) -> id to f }
         statesFresh()
         var out = files.map { (f, id) -> shelved(f, id) }
         keepIndex()
         // a book whose file was changed is still that book: its highlights, its place and what was said of it are found again
         if (runCatching { knit(out) }.getOrDefault(false)) out = files.map { (f, id) -> shelved(f, id) }
-        out.filter { (it.read == null && it.trouble == null) || stale(it.id) || (it.read != null && !printed0(it.id)) }.forEach { wait(it.file, it.id) }
+        out.filter { (it.read == null && (it.trouble == null || again(it.id))) || stale(it.id) || (it.read != null && !printed0(it.id)) }.forEach { wait(it.file, it.id) }
         return out
     }
 
@@ -239,7 +277,7 @@ class Store(private val host: BooksHost, deviceName: String) {
         val o = synchronized(lock) { facts[id] }
         val said = stateOf(id)
         val unread = Shelved(f, id, said[BookState.TITLE]?.value?.ifBlank { null } ?: BookFiles.plainName(f.name), emptyList(), null, read = null)
-        if (o == null || o.optInt("made") != EpubWriter.MADE) return unread
+        if (o == null || o.optInt("made") != EpubWriter.MADE) return unwritten[id]?.let { (why, _, _) -> unread.copy(trouble = "It can't be made ready: $why. eubooks tries again by itself.", waits = true) } ?: unread
         val kind = BookKind.entries.firstOrNull { it.name == o.optString("kind") } ?: BookKind.EPUB
         o.optString("trouble").ifEmpty { null }?.let { return unread.copy(trouble = it, kind = kind) }
         val read = if (kind == BookKind.EPUB) f else File(readDir, "$id.epub").takeIf { it.isFile } ?: return unread
@@ -277,7 +315,7 @@ class Store(private val host: BooksHost, deviceName: String) {
 
     /** Reads a book for the first time: what it is, its names, and for every kind but EPUB the copy the reader opens. */
     private fun prepare(f: File, id: String): Shelved = synchronized(making.computeIfAbsent(id) { Any() }) {
-        shelved(f, id).takeIf { it.read != null || it.trouble != null }?.let { had ->
+        shelved(f, id).takeIf { it.read != null || it.trouble != null && !it.waits }?.let { had ->
             if (!stale(id) || had.read == null) return had
             // ONE READING AGAIN of a book already on the shelf (2026-12-23): its names and cover by today's rules; the book's
             // own copy is not made again, and what the person wrote of it stays theirs
@@ -287,27 +325,37 @@ class Store(private val host: BooksHost, deviceName: String) {
             return shelved(f, id)
         }
         val o = JSONObject().put("id", id).put("made", EpubWriter.MADE)
+        // NOTHING COULD BE WRITTEN: that is no fault of the book's, and is never kept as one. It is tried again, later each time
+        fun later(e: Exception): Shelved { val n = (unwritten[id]?.second ?: 0) + 1; unwritten[id] = Triple(Keeper.why(e), n, System.currentTimeMillis() + minOf(1_800_000L, 30_000L shl minOf(n - 1, 6))); return shelved(f, id) }
         try {
             val kind = BookFiles.kind(f); o.put("kind", kind.name)
             val read = if (kind == BookKind.EPUB) f else File(readDir, "$id.epub").also { to ->
-                readDir.mkdirs()
                 val tmp = File(readDir, "$id.making.epub")
+                // (asked before the long work of a large book, which would be for nothing)
+                com.eumeter.eubooks.core.cantWrite { readDir.mkdirs(); tmp.writeText("") }
                 BookFiles.convert(f, f.name, tmp, host.pdf)
                 BookFiles.innerPdf(tmp).takeIf { it.isFile }?.renameTo(BookFiles.innerPdf(to))
-                if (!tmp.renameTo(to)) { tmp.copyTo(to, overwrite = true); tmp.delete() }
+                if (!tmp.renameTo(to)) { com.eumeter.eubooks.core.cantWrite { tmp.copyTo(to, overwrite = true) }; tmp.delete() }
             }
             readNames(read, f, kind, o)
-        } catch (e: BookException) { o.put("trouble", e.message ?: "This book can't be opened."); if (e.keep) o.put("keep", true) }
+        } catch (e: com.eumeter.eubooks.core.CantWrite) { return@synchronized later(e) }
+        catch (e: BookException) { o.put("trouble", e.message ?: "This book can't be opened."); if (e.keep) o.put("keep", true) }
         catch (e: Exception) { o.put("trouble", "This book can't be opened (${e.message ?: e.javaClass.simpleName}).") }
         catch (e: OutOfMemoryError) { o.put("trouble", "This book is too large for this device's memory.") }
+        // (nor is a file that went away while it was read, with its disk)
+        if (o.has("trouble") && !f.canRead()) return@synchronized unread(f, id)
+        unwritten.remove(id)
         synchronized(lock) { facts[id] = o }; keepFacts()
         shelved(f, id)
     }
+    private fun unread(f: File, id: String) = Shelved(f, id, BookFiles.plainName(f.name), emptyList(), null, read = null)
+    /** One that nothing could be written for, whose time to be tried again has come. */
+    private fun again(id: String) = unwritten[id]?.let { it.third <= System.currentTimeMillis() } == true
     private fun keepFacts() = keeper.text(factsFile) { synchronized(lock) { facts.values.joinToString("\n", postfix = "\n") } }
     private val making = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
     /** The book as the reader can open it, made ready now when it isn't yet. Takes a moment for a long PDF: never on the main thread. */
-    fun ready(b: Shelved): Shelved = if ((b.read?.isFile == true && !stale(b.id)) || b.trouble != null) b else prepare(b.file, b.id)
+    fun ready(b: Shelved): Shelved = if ((b.read?.isFile == true && !stale(b.id)) || b.trouble != null && !b.waits) b else prepare(b.file, b.id)
 
     /** What is still to be made ready, one at a time, quietly. */
     private val waiting = LinkedHashMap<String, File>()
@@ -341,7 +389,7 @@ class Store(private val host: BooksHost, deviceName: String) {
     fun look() {
         val files = bookFiles().associateBy { keyOf(it) }; val now = files.keys
         val was = seen; seen = now
-        if (was != null && was != now) libraryVersion++
+        if (was != null && was != now || unwritten.keys.any(::again)) libraryVersion++
         val t = System.currentTimeMillis()
         synchronized(standing) { standing.keys.retainAll(now); files.forEach { (k, f) ->
             // (one last written a minute ago or more stands since then: taken for just come at every start of eubooks, the whole
@@ -370,12 +418,21 @@ class Store(private val host: BooksHost, deviceName: String) {
      * Takes a book's file out of the library (the computer's wastebasket where there is one). Its highlights and place stay:
      * the same file added again finds them. While books are kept on all devices, it goes from each of them.
      */
-    fun remove(b: Shelved): Boolean = host.discard(b.file).also { done ->
+    fun remove(b: Shelved): Boolean = synchronized(settling) { host.discard(b.file).also { done ->
         if (!done) return@also
-        readDir.listFiles { f -> f.name.startsWith(b.id) }.orEmpty().forEach { it.delete() }
-        if (host.carrying) runCatching { carry().gone(b.id) }
+        // the same file lay in the library twice: one of the two goes, and the book is here still
+        if (bookFiles().any { idOf(it) == b.id }) { libraryVersion++; return@also }
+        val ids = if (host.carrying) runCatching { carry().gone(b.id) }.getOrDefault(setOf(b.id)) else setOf(b.id)
+        // (the older files of it that lie here go with it: they are this book too)
+        if (ids.size > 1) for (f in bookFiles()) if (idOf(f) in ids) host.discard(f)
+        readDir.listFiles { f -> ids.any { f.name.startsWith(it) } }.orEmpty().forEach { it.delete() }
         libraryVersion++
-    }
+    } }
+    /** The files that lie in the library and were replaced by another of the same book: each with the id of that one. */
+    private var replaced by mutableStateOf<List<Pair<File, String>>>(emptyList())
+    fun older(book: String): List<File> = replaced.filter { it.second == book }.map { it.first }
+    /** An older file of a book, off this device alone: it was replaced already. */
+    fun removeOlder(f: File): Boolean = host.discard(f).also { if (it) libraryVersion++ }
 
     /**
      * Copies a chosen file into the library as it is (the original stays where it was), whatever kind of book it is.
@@ -416,23 +473,27 @@ class Store(private val host: BooksHost, deviceName: String) {
         val tmp = File(host.libraryDir, ".${UUID.randomUUID()}.part")
         try {
             val md = MessageDigest.getInstance("SHA-256")
-            if (packed) java.security.DigestOutputStream(tmp.outputStream().buffered(), md).use { out -> KindleParts.pack(out, listOf(given to open) + sides) }
-            else open().use { input -> tmp.outputStream().use { out -> val buf = ByteArray(1 shl 16); while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n); out.write(buf, 0, n) } } }
+            if (packed) java.security.DigestOutputStream(com.eumeter.eubooks.core.cantWrite { com.eumeter.eubooks.core.Outward(tmp.outputStream()) }.buffered(), md).use { out -> KindleParts.pack(out, listOf(given to open) + sides) }
+            else open().use { input -> com.eumeter.eubooks.core.cantWrite { com.eumeter.eubooks.core.Outward(tmp.outputStream()) }.use { out -> val buf = ByteArray(1 shl 16); while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n); out.write(buf, 0, n) } } }
             val id = hex(md)
-            bookFiles().firstOrNull { f -> f.length() == tmp.length() && idOf(f) == id }?.let { return "Already in your library (${it.name})." }
+            fun given(f: File) { if (host.carrying) runCatching { carry().added(id, f, BookFiles.plainName(f.name)) } }
+            // (one that was replaced by another file, or was being taken off just now, is on the shelf again: the person gave it)
+            bookFiles().firstOrNull { f -> f.length() == tmp.length() && idOf(f) == id }?.let { given(it); if (id !in here) { libraryVersion++; return "On your shelf again (${it.name})." }; return "Already in your library (${it.name})." }
             val kind = try { BookFiles.kind(tmp, shown) } catch (e: BookException) { return "$shown: ${e.message}" }
             // a file without its kind in the name ("book" from a mail): given one, so it is known next time too
             val target = BookCarry.free(host.libraryDir, if (BookFiles.named(shown)) shown else BookFiles.plainName(shown) + "." + kind.ext)
-            if (!tmp.renameTo(target)) tmp.copyTo(target)
+            if (!tmp.renameTo(target)) com.eumeter.eubooks.core.cantWrite { tmp.copyTo(target) }
             // a PDF is long work and goes on behind the shelf; everything else is read now, so a book that can't be opened is said at once
             val b = if (kind == BookKind.PDF) null else prepare(target, idOf(target))
             here = here + (id to target)
             keepIndex()
+            if (b?.waits == true) { given(target); libraryVersion++; return "Added ${BookFiles.plainName(target.name)}. ${b.trouble}" }
             b?.trouble?.let { why ->
                 // a file that is no fault of the person's and may open one day stays, said to be unreadable for now (a Kindle KFX book eubooks can't read yet)
                 if (synchronized(lock) { facts[id]?.optBoolean("keep") } == true) { libraryVersion++; return "$shown: $why" }
                 target.delete(); synchronized(lock) { facts.remove(id) }; return "$shown: $why"
             }
+            given(target)
             libraryVersion++
             return "Added ${b?.title ?: BookFiles.plainName(target.name)}."
         } finally { tmp.delete() }
@@ -558,8 +619,30 @@ class Store(private val host: BooksHost, deviceName: String) {
 
     // ── kept on all the person's devices, by eusync ─────────────────────────
 
-    // (an older file of a book whose newer one stands here is not brought: it would be the same book twice)
-    private fun carry() = BookCarry(host.carryDir, host.dataDir, deviceId, host.libraryDir, { idOf(it) }, { host.discard(it) }, { f, l -> keeper.append(f, l) }, { id -> nowOf(id) != id })
+    private fun carry() = BookCarry(host.carryDir, host.dataDir, deviceId, host.libraryDir, { idOf(it) }, { host.discard(it) }, { f, l -> keeper.append(f, l) },
+        // (asked in the middle of a settling: what the other devices just said of the two is read first)
+        { id, among -> if (!onceHere(id)) null else (statesFresh().let { idsOf(id) } - id).filter { it in among }.maxByOrNull { here[it]?.lastModified() ?: 0L } }, ::weighing)
+
+    /** [id]'s file stood in this library once, whether it does now or not. */
+    private fun onceHere(id: String) = synchronized(lock) { index.containsValue(id) }
+    /**
+     * A file that was here and is not may have been replaced by one that is: which that is, is found out of the books'
+     * words ([knit]), a moment after they are read, or the person is asked. Until then it is not brought back from another
+     * device, or the old file and the new one would stand here as two books.
+     */
+    private fun weighing(id: String): Boolean {
+        // (with no file here at all, none can have taken its place)
+        if (noFiles || !onceHere(id)) return false
+        if (asks.any { it.first.id == id }) return true
+        val now = here.keys
+        if (weighed.first == now && id in weighed.second) return false
+        synchronized(toWeigh) { if (toWeigh.add(id)) libraryVersion++ }
+        return true
+    }
+    private val toWeigh = HashSet<String>()
+    @Volatile private var noFiles = false
+    /** Those that [knit] has looked for among these files. */
+    @Volatile private var weighed: Pair<Set<String>, Set<String>> = emptySet<String>() to emptySet()
 
     var carrying by mutableStateOf(host.carrying)
         private set
@@ -577,14 +660,21 @@ class Store(private val host: BooksHost, deviceName: String) {
         synchronized(settling) {
             look()
             val t = System.currentTimeMillis()
-            val still = bookFiles().filter { f -> synchronized(standing) { (standing[keyOf(f)] ?: t) <= t - 8_000 } }
-            val s = carry().settle(still, t) { f -> shelved(f, idOf(f)).title }
+            val files = bookFiles(); noFiles = files.isEmpty(); val still = files.filter { f -> synchronized(standing) { (standing[keyOf(f)] ?: t) <= t - 8_000 } }
+            val s = carry().settle(still, t, files.isEmpty(), emptyMeant) { f -> shelved(f, idOf(f)).title }
+            if (files.isNotEmpty()) emptyMeant = false
             keepIndex()
+            // (a file that is now another's older one, or was: the shelf follows)
+            if (s.replaced != between?.replaced.orEmpty()) libraryVersion++
             between = s
+            if (s.left.isNotEmpty()) board.word = (if (s.left.size == 1) "“${s.left[0]}” was" else "${s.left.size} books were") + " taken off on another device, and so here too. " + (if (s.left.size == 1) "Its" else "Their") + " highlights stay."
             if (s.changed) { states = null; ties = null; tellOlder(); stateVersion++; notesVersion++; libraryVersion++ }
         }
     }
     private val settling = Any()
+    /** The library is empty because the person emptied it: what stands on their other devices is brought here again. */
+    @Volatile private var emptyMeant = false
+    fun bringAll() { emptyMeant = true; host.libraryDir.mkdirs(); settle() }
     /** A book on its way here that the person doesn't want: taken off all devices' lists. */
     fun dropComing(id: String) { runCatching { carry().gone(id) }; settle() }
 
@@ -598,6 +688,8 @@ class Store(private val host: BooksHost, deviceName: String) {
         /** The rules names and covers are read by (core BookNames, Epub.cover). Raised, every book is read again once: names only, never its words. */
         const val FACTS = 3
         const val OWN_COVER = "own"
+        /** What stands in a verdict that was the disk's and not the book's (before 2026-12-26 it was kept as the book's). */
+        private val DISK = listOf(".making.epub", "No space left", "Permission denied", "Read-only file system", "Disk quota", "ENOSPC", "EACCES", "EROFS")
         /** Since when this program runs: a half copied file older than that is nobody's. */
         private val BEGAN = System.currentTimeMillis()
         /** Two devices' clocks may differ by this much and what they say is still taken for the same time. */
@@ -673,14 +765,20 @@ class Store(private val host: BooksHost, deviceName: String) {
         if (says.isNotEmpty()) put(listOf(a.copy(says = says, by = "", over = a.heads.ifEmpty { had.heads })))
     }
 
+    /**
+     * A highlight that stands only for a note that came after its removal ([Annotation.rescued]) is KEPT by whatever the
+     * person does with it: a colour, its place, its note, also an emptied one. It went with the note until now.
+     */
+    private fun kept(now: Annotation, says: Set<Fact>): Set<Fact> = if (now.rescued) says + Fact.GONE else says
+
     /** [change] said of each of [uids] as it stands now, naming [says]. */
     private fun say(uids: Collection<String>, vararg says: Fact, change: (Annotation) -> Annotation?) {
         val now = synchronized(notesLock) { fresh().let { m -> uids.mapNotNull { m.state(it) } } }
-        put(now.mapNotNull { a -> change(a)?.copy(says = says.toSet(), by = "", over = a.heads) })
+        put(now.mapNotNull { a -> change(a)?.copy(says = kept(a, says.toSet()), by = "", over = a.heads) })
     }
 
     fun colour(list: List<Annotation>, m: Mark, tell: String? = null) {
-        val was = list.map { it.uid }.mapNotNull(::mark)
+        val was = synchronized(notesLock) { fresh().let { m -> list.mapNotNull { m.state(it.uid) } } }
         say(was.map { it.uid }, Fact.COLOUR) { it.copy(colour = m.key) }
         if (tell != null) board.offer(Undoable(tell, 15_000) { val by = was.associate { it.uid to it.colour }; many(was.size, "Putting the colours back") { say(by.keys, Fact.COLOUR) { a -> a.takeIf { it.colour == m.key }?.copy(colour = by.getValue(a.uid)) } } })
     }
@@ -688,24 +786,31 @@ class Store(private val host: BooksHost, deviceName: String) {
     /** The person's note on [a]. It takes the place of the notes that stood when its box was opened ([over]); one that came from another device since is kept with it. */
     fun note(a: Annotation, text: String, over: List<String> = a.heads) {
         val now = mark(a.uid) ?: return
-        put(listOf(now.copy(note = text.trim(), says = setOf(Fact.NOTE), by = "", over = over)))
+        put(listOf(now.copy(note = text.trim(), says = kept(now, setOf(Fact.NOTE)), by = "", over = over)))
     }
 
     /** The place the person gave it by hand in the file [file]; its own words and where it came from stay with it. */
     fun place(a: Annotation, anchor: Anchor, file: String, colour: String = "") {
         val was = mark(a.uid) ?: return
         put(listOf(was.copy(anchor = anchor, placement = Placement.PLACED, file = file.takeIf { it != was.book }.orEmpty(), colour = was.colour.ifEmpty { colour }, over = was.heads, by = "",
-            says = if (was.colour.isEmpty() && colour.isNotEmpty()) setOf(Fact.PLACE, Fact.COLOUR) else setOf(Fact.PLACE))))
+            says = kept(was, if (was.colour.isEmpty() && colour.isNotEmpty()) setOf(Fact.PLACE, Fact.COLOUR) else setOf(Fact.PLACE)))))
         board.offer(Undoable("The highlight is placed here", 15_000) { say(listOf(a.uid), Fact.PLACE) { it.copy(anchor = was.anchor, placement = was.placement, score = was.score, endGuessed = was.endGuessed, file = was.file) } })
     }
-    /** "It is in the right place." */
-    fun settleMark(a: Annotation) = say(listOf(a.uid), Fact.PLACE) { it.copy(placement = Placement.PLACED) }
+    /** "It is in the right place." [file]: the book's file whose text [a] is shown in, when its place was found there ([within]): that is the place meant. */
+    fun settleMark(a: Annotation, file: String? = null) = say(listOf(a.uid), Fact.PLACE) { now ->
+        if (file == null || a.anchor == null || a.anchor == now.anchor) now.copy(placement = Placement.PLACED)
+        else now.copy(anchor = a.anchor, placement = Placement.PLACED, file = file.takeIf { it != now.book }.orEmpty()) }
 
-    /** Removed, with the way back ([Board]) that stays when the book is left. */
+    /** The notes the person has had before them on [a], as the page holds it: those it shows, and any written here. One that came from another device since is not among them. */
+    private fun shown(a: Annotation, now: List<String> = mark(a.uid)?.heads.orEmpty()): List<String> = (a.heads + now.filter { it.split('.').getOrNull(1) == deviceId }).distinct()
+
+    /** Removed, with the way back ([Board]) that stays when the book is left. It takes the notes that were shown with it, and no other. */
     fun removeMarks(list: List<Annotation>, words: String) {
         if (list.isEmpty()) return
         val uids = list.map { it.uid }
-        say(uids, Fact.GONE) { it.copy(deleted = true) }
+        // (asked for all of them at once: thousands go in one go)
+        val now = synchronized(notesLock) { fresh().let { m -> list.mapNotNull { a -> m.state(a.uid)?.let { a to it } } } }
+        put(now.map { (a, n) -> n.copy(deleted = true, says = setOf(Fact.GONE), by = "", over = shown(a, n.heads)) })
         board.offer(Undoable(words, if (list.size > 1) 15_000 else 9_000) { many(uids.size, "Putting them back") { say(uids, Fact.GONE) { it.copy(deleted = false, into = "") } } })
     }
 
@@ -713,21 +818,22 @@ class Store(private val host: BooksHost, deviceName: String) {
      * A new highlight [a], which [joined] become one with: they go into it, their notes are in it, and one from Kindle
      * gives it its date, its location and that it is from Kindle. The way back is offered.
      */
-    fun make(a: Annotation, joined: List<Annotation> = emptyList(), merged: String = a.note) {
+    fun make(a: Annotation, joined: List<Annotation> = emptyList(), merged: String = a.note, /** The notes of [joined] that were shown (when the note's box was opened): one that came since goes on to the new highlight. */ over: List<String> = joined.flatMap(::shown)) {
         val from = joined.mapNotNull { mark(it.uid) }
+        val seen = over.toHashSet(); val notes = from.map { it.note }
         val k = from.firstOrNull { KindleSource.isKindle(it.source) }
         val ends = from.filter { KindleSource.isKindle(it.source) }.flatMap { it.kindleLocation.split('-') }.mapNotNull { it.trim().toIntOrNull() }
         val one = if (k == null) a else a.copy(source = k.source, made = k.made, madeAt = k.madeAt, kindlePage = k.kindlePage,
             kindleLocation = if (ends.isEmpty()) k.kindleLocation else if (ends.min() == ends.max()) "${ends.min()}" else "${ends.min()}-${ends.max()}")
-        put(listOf(one.copy(says = buildSet { add(Fact.PLACE); add(Fact.COLOUR); if (a.note.isNotBlank()) add(Fact.NOTE) }, over = from.flatMap { it.heads }, by = "")) +
-            from.map { it.copy(deleted = true, into = a.uid, says = setOf(Fact.GONE), over = it.heads) })
+        put(listOf(one.copy(says = buildSet { add(Fact.PLACE); add(Fact.COLOUR); if (a.note.isNotBlank()) add(Fact.NOTE) }, over = over, by = "")) +
+            from.map { it.copy(deleted = true, into = a.uid, says = setOf(Fact.GONE), by = "", over = it.heads.filter(seen::contains)) })
         if (from.isEmpty()) return
         board.offer(Undoable(if (from.size == 1) "Joined with the highlight that was there" else "${from.size} highlights are one now", 15_000) {
-            // (a note written on the one since is not lost with it: it goes on to the first of them)
-            val typed = mark(a.uid)?.note.orEmpty()
+            // (what was written on the one since is not lost with it: each line goes to the highlight whose note it stood in)
+            val typed = mark(a.uid)?.note.orEmpty(); val theirs = com.eumeter.eubooks.core.Merge3.share(notes, merged, typed)
             val rows = from.map { (mark(it.uid) ?: it).copy(deleted = false, into = "", says = setOf(Fact.GONE), over = it.heads, by = "") }
             put(listOfNotNull(mark(a.uid)?.let { it.copy(deleted = true, says = setOf(Fact.GONE), over = it.heads, by = "") }) + rows)
-            if (typed.isNotBlank() && typed.trim() != merged.trim()) mark(from[0].uid)?.let { note(it, typed) }
+            if (typed.isNotBlank() && typed.trim() != merged.trim()) for ((i, f) in from.withIndex()) if (theirs[i].trim() != notes[i].trim()) mark(f.uid)?.let { if (it.note.trim() != theirs[i].trim()) note(it, theirs[i]) }
         })
     }
 
@@ -747,17 +853,29 @@ class Store(private val host: BooksHost, deviceName: String) {
     /** [list] with each place found in the file [book], whose text is [chapters]: one made in another file of the book is looked for by its words, and said to be not placed here where they stand nowhere. Nothing is written. */
     internal fun within(list: List<Annotation>, book: String, chapters: List<com.eumeter.eubooks.core.Chapter>): List<Annotation> {
         val folded by lazy { com.eumeter.eubooks.core.BookText(chapters.map { it.text }) }
-        return list.map { a -> val an = a.anchor
-            if (an == null || a.placement == Placement.UNPLACED || a.file.ifEmpty { a.book } == book) a
+        /** Where words that were surely found stood in their own file, and stand now: chapter → (from, chapter, from). */
+        val sure = HashMap<Pair<String, Int>, ArrayList<Triple<Int, Int, Int>>>()
+        val out = list.map { a -> val an = a.anchor; val file = a.file.ifEmpty { a.book }
+            if (an == null || a.placement == Placement.UNPLACED || file == book) a
             // (a bookmark is known by the first words of its page)
-            else if (an.exact.isBlank()) Refind.inOther(Anchor(a.quote.take(60).trim()), chapters) { folded }?.let { a.copy(anchor = Anchor("", chapter = it.chapter, start = it.start, end = it.start)) } ?: a.copy(placement = Placement.UNPLACED)
-            else Refind.inOther(an, chapters) { folded }?.let { a.copy(anchor = it) } ?: a.copy(placement = Placement.UNPLACED) }
+            else if (an.exact.isBlank()) (if (a.kind == Kind.BOOKMARK) Refind.inOther(Anchor(a.quote.take(60).trim(), chapter = an.chapter, start = an.start), chapters) { folded } else null)
+                ?.let { a.copy(anchor = Anchor("", chapter = it.anchor.chapter, start = it.anchor.start, end = it.anchor.start)) } ?: a.copy(placement = Placement.UNPLACED)
+            else Refind.inOther(an, chapters) { folded }?.let { f ->
+                if (f.sure) sure.getOrPut(file to an.chapter) { ArrayList() } += Triple(an.start, f.anchor.chapter, f.anchor.start)
+                a.copy(anchor = f.anchor, placement = if (f.sure) a.placement else Placement.CHECK) } ?: a.copy(placement = Placement.UNPLACED) }
+        // A FEW WORDS THAT STAND IN MANY PLACES are where they were beside those that are sure: as far from them as before
+        return out.mapIndexed { i, a -> val was = list[i]; val an = was.anchor
+            if (a === was || a.placement != Placement.CHECK || an == null || an.exact.isBlank()) return@mapIndexed a
+            val near = sure[was.file.ifEmpty { was.book } to an.chapter].orEmpty().sortedBy { kotlin.math.abs(it.first - an.start) }
+            for ((from, c, now) in near.take(8)) { val at = now + an.start - from
+                if (at >= 0 && chapters[c].text.regionMatches(at, an.exact, 0, an.exact.length)) return@mapIndexed a.copy(anchor = an.copy(chapter = c, start = at, end = at + an.exact.length), placement = was.placement) }
+            a }
     }
 
     /** A place kept in another file of the book, found in this one by the words that stood there; else as far through as it was. */
     internal fun within(p: Place?, book: String, chapters: List<com.eumeter.eubooks.core.Chapter>): Place? {
         if (p == null || p.book == book || com.eumeter.eubooks.core.PdfPlace.isPage(p.chapter)) return p
-        if (p.words.length >= 12) Refind.inOther(Anchor(p.words, chapter = p.chapter, start = p.offset, end = p.offset + p.words.length), chapters) { com.eumeter.eubooks.core.BookText(chapters.map { it.text }) }?.let { return p.copy(chapter = it.chapter, offset = it.start) }
+        if (p.words.length >= 12) Refind.inOther(Anchor(p.words, chapter = p.chapter, start = p.offset, end = p.offset + p.words.length), chapters) { com.eumeter.eubooks.core.BookText(chapters.map { it.text }) }?.let { return p.copy(chapter = it.anchor.chapter, offset = it.anchor.start) }
         val total = chapters.sumOf { it.text.length.toLong() }.coerceAtLeast(1)
         val same = p.chapter in chapters.indices && p.offset <= chapters[p.chapter].text.length && kotlin.math.abs((chapters.take(p.chapter).sumOf { it.text.length.toLong() } + p.offset) * 100 / total - p.percent) <= 1
         if (same) return p
@@ -825,7 +943,10 @@ class Store(private val host: BooksHost, deviceName: String) {
     fun answerSame(gone: Shelved, now: Shelved, yes: Boolean) { say(now.id, BookState.IS + gone.id, if (yes) "yes" else "no"); asks = asks.filter { it.first.id != gone.id || (!yes && it.second.id != now.id) }; notesVersion++ }
     /** The earlier files [book] is tied to, by name: to see it, and to say that it is not so. */
     fun earlier(book: String): List<Shelved> = (idsOf(book) - book).filter { it !in here }.map(::gone)
-    fun notSame(gone: Shelved, now: String) { sayAll(idsOf(now).filter { it != gone.id }.map { Triple(it, BookState.IS + gone.id, "no") } + idsOf(now).filter { it != gone.id }.map { Triple(gone.id, BookState.IS + it, "no") }); notesVersion++ }
+    fun notSame(gone: Shelved, now: String) { sayAll(idsOf(now).filter { it != gone.id }.map { Triple(it, BookState.IS + gone.id, "no") } + idsOf(now).filter { it != gone.id }.map { Triple(gone.id, BookState.IS + it, "no") })
+        // (its file lay here as an older one of this book: it is a book of its own again, here and elsewhere)
+        replaced.firstOrNull { idOf(it.first) == gone.id }?.let { (f, _) -> runCatching { carry().added(gone.id, f, gone.title) }; libraryVersion++ }
+        notesVersion++ }
 
     /** The books with highlights whose files are not on this device, by the names they had. */
     fun missing(): List<Shelved> {
@@ -847,8 +968,11 @@ class Store(private val host: BooksHost, deviceName: String) {
     /** Looks for the changed file of every book that has something kept and no file here. True when one was found. */
     private fun knit(shelf: List<Shelved>): Boolean {
         val noted = synchronized(notesLock) { fresh().books().toSet() } + allPlaces().keys
-        val kept = noted + allStates().keys.filter { it.length == 32 }
-        val lost = kept.filter { nowOf(it) !in here }; if (lost.isEmpty()) { if (asks.isNotEmpty()) asks = emptyList(); return false }
+        // (and those that another device has and that are not here any more: whether one of these took their place)
+        val weigh = synchronized(toWeigh) { toWeigh.toSet() }
+        val kept = noted + allStates().keys.filter { it.length == 32 } + weigh
+        val done = { if (weigh.isNotEmpty() && shelf.all { it.trouble != null || it.read != null && printed0(it.id) }) { weighed = here.keys to weigh } }
+        val lost = kept.filter { nowOf(it) !in here }; if (lost.isEmpty()) { if (asks.isNotEmpty()) asks = emptyList(); done(); return false }
         var found = false; val ask = ArrayList<Pair<Shelved, Shelved>>()
         val open = shelf.filter { it.trouble == null && it.read != null }
         for (old in lost) {
@@ -873,6 +997,7 @@ class Store(private val host: BooksHost, deviceName: String) {
             if (b != null) { say(b.id, BookState.FOUND + old, "1"); found = true } else maybe?.let { if (old in noted) ask += was to it }
         }
         if (asks.map { it.first.id to it.second.id } != ask.map { it.first.id to it.second.id }) asks = ask
+        done()
         if (found) notesVersion++
         return found
     }

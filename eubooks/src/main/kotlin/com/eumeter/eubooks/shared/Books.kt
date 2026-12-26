@@ -2,6 +2,7 @@ package com.eumeter.eubooks
 
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -426,6 +427,7 @@ fun LibraryScreen(
         when {
             books == null || sh == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             sh.books.isEmpty() -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                if (store.between?.away == true) { LibraryAway(store, Modifier.widthIn(max = 560.dp)); Spacer(Modifier.height(24.dp)) }
                 Text("Your books will be here.", color = colors.onBackground, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(8.dp))
                 Text("Books you own, of every kind: ${com.eumeter.eubooks.core.BookFiles.WORDS}." + if (host.pointer) " Add them, or drop them on this window." else "", color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
@@ -579,6 +581,7 @@ fun LibraryScreen(
         EuConfirm(title = "Remove “${b.title}”?", confirm = "Remove", destructive = true,
             text = (if (host.pointer) "Its file goes to the wastebasket. " else "eubooks' copy of the book is deleted from this phone. ") +
                 (if (store.carrying) "It goes from your other devices too. " else "") +
+                (if (store.older(b.id).isNotEmpty()) "The older file of it in your library goes with it. " else "") +
                 "Your highlights, notes and place are kept: add the same file again and they are back.",
             onConfirm = {
                 removing = null
@@ -640,7 +643,7 @@ private fun BookTile(b: Shelved, percent: Int?, stand: Stand, list: Boolean, pic
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(b.title, color = colors.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                Text(if (b.trouble != null) "Can't be opened" else listOfNotNull(b.authors.joinToString(", ").ifEmpty { null }, seriesWords(b)).joinToString(" · "), color = if (b.trouble != null) colors.error else colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                Text(if (b.waits) "Not ready yet" else if (b.trouble != null) "Can't be opened" else listOfNotNull(b.authors.joinToString(", ").ifEmpty { null }, seriesWords(b)).joinToString(" · "), color = if (b.trouble != null) colors.error else colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
             }
             stands?.let { Spacer(Modifier.width(12.dp)); Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
         }
@@ -651,7 +654,7 @@ private fun BookTile(b: Shelved, percent: Int?, stand: Stand, list: Boolean, pic
             val c = cover
             if (c != null) Image(c, contentDescription = b.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else PlainCover(b)
-            if (b.trouble != null) Text("Can't be opened", Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(colors.errorContainer).padding(4.dp), color = colors.onErrorContainer, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+            if (b.trouble != null) Text(if (b.waits) "Not ready yet" else "Can't be opened", Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(colors.errorContainer).padding(4.dp), color = colors.onErrorContainer, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
             if (picking) androidx.compose.material3.Checkbox(picked, { onPick() }, Modifier.align(Alignment.TopStart).background(colors.surface.copy(alpha = 0.7f), MaterialTheme.shapes.small))
             itsMenu()
         }

@@ -90,6 +90,42 @@ class TableBox(val x: Float, val y: Float, val w: Float, val full: Float, val rt
     }
 }
 
+/**
+ * MEASURED WORDS TAKE FAR MORE ROOM THAN THE WORDS (some four hundred bytes a letter), and on the computer outside Java's
+ * own memory, where nothing tidies until Java has a reason to: a chapter of a million and a half letters took 0.7 GB, and
+ * each other text size as much again, until the program was ended (the fourth walk). So only [LETTERS] of them are held
+ * measured, those last looked at, over all chapters and settings; a page keeps where its lines begin and end, and its
+ * paragraphs are measured again when it is drawn. What was let go is given back every [TIDY] letters.
+ */
+class LaidText(first: TextLayoutResult, private val again: () -> TextLayoutResult) {
+    val letters = first.layoutInput.text.length + 40
+    init { put(this, first) }
+    fun get(): TextLayoutResult { synchronized(held) { held[this] }?.let { return it }; return again().also { put(this, it) } }
+
+    companion object {
+        const val LETTERS = 220_000
+        private const val TIDY = 500_000
+        private val held = LinkedHashMap<LaidText, TextLayoutResult>(256, 0.75f, true)
+        private var letters = 0; private var gone = 0
+        /** Letters held measured now. */
+        val holding: Int get() = synchronized(held) { letters }
+        private val phone = System.getProperty("java.vm.name").orEmpty().contains("Dalvik", true)
+        private fun put(l: LaidText, r: TextLayoutResult) {
+            var tidy = false
+            synchronized(held) {
+                if (held.put(l, r) == null) letters += l.letters
+                val it = held.entries.iterator()
+                // (what one page may show at once always stays)
+                while (letters > LETTERS && held.size > 24 && it.hasNext()) { val e = it.next(); if (e.key === l) break; it.remove(); letters -= e.key.letters; gone += e.key.letters }
+                if (gone > TIDY) { gone = 0; tidy = !phone }
+            }
+            if (tidy) System.gc()
+        }
+        /** The book is closed. */
+        fun clear() = synchronized(held) { if (letters > LETTERS / 4) gone += letters; held.clear(); letters = 0 }
+    }
+}
+
 /** A reading drawn small over the words from [start] until [end] of its paragraph (core Ruby), measured once. */
 class RubyMark(val layout: TextLayoutResult, val start: Int, val end: Int)
 
@@ -100,7 +136,7 @@ class TextPiece(
     override val block: Int,
     override val y: Float,
     private val x0: Float,
-    val layout: TextLayoutResult,
+    private val laid: LaidText,
     val fromLine: Int,
     /** Exclusive. */
     val toLine: Int,
@@ -117,17 +153,23 @@ class TextPiece(
     /** A head row shown again at the top of a later page: the same words as on the table's first page. */
     val repeat: Boolean = false,
 ) : Piece {
+    /** Its paragraph's words, measured: held while they are looked at, else measured again ([LaidText]). */
+    val layout: TextLayoutResult get() = laid.get()
     /** The readings over this paragraph's words; each is drawn by the piece that holds its line. */
     var rubies: List<RubyMark> = emptyList()
     val x: Float get() = x0 - (box?.shift ?: 0f)
     /** Its words are written from the right (Arabic, Hebrew): what stands before them stands at their right. */
-    val fromRight: Boolean get() = layout.layoutInput.text.isNotEmpty() && layout.getParagraphDirection(0) == androidx.compose.ui.text.style.ResolvedTextDirection.Rtl
+    val fromRight: Boolean
     val cellLeft: Float get() = cellLeft0 - (box?.shift ?: 0f)
     val cellRight: Float get() = cellRight0 - (box?.shift ?: 0f)
-    val top: Float get() = layout.getLineTop(fromLine)
-    val height: Float get() = layout.getLineBottom(toLine - 1) - top
-    val startOffset: Int get() = blockStart + layout.getLineStart(fromLine)
-    val endOffset: Int get() = blockStart + layout.getLineEnd(toLine - 1)
+    val top: Float
+    val height: Float
+    val startOffset: Int
+    val endOffset: Int
+    init { val l = laid.get()
+        fromRight = l.layoutInput.text.isNotEmpty() && l.getParagraphDirection(0) == androidx.compose.ui.text.style.ResolvedTextDirection.Rtl
+        top = l.getLineTop(fromLine); height = l.getLineBottom(toLine - 1) - top
+        startOffset = blockStart + l.getLineStart(fromLine); endOffset = blockStart + l.getLineEnd(toLine - 1) }
 }
 
 class PicturePiece(override val block: Int, override val y: Float, private val x0: Float, val w: Float, val h: Float, val image: ImageBitmap, val src: String = "", val box: TableBox? = null) : Piece {
@@ -171,16 +213,30 @@ object Paginator {
             cur = ArrayList(); y = spec.marginTop; pageStart = nextStart
         }
 
-        fun para(i: Int, block: Para) {
-            val blockStart = chapter.starts[i]
-                    val (text, style0, indent) = styled(block, spec)
+        fun para(i: Int, block: Para, from: Int = 0) {
+            val blockStart = chapter.starts[i] + from
+                    // A PARAGRAPH AS LONG AS A BOOK (a text with no line's end in it) is set in stretches, each measured by itself
+                    if (block.text.length > LONG) {
+                        var a = 0
+                        while (a < block.text.length) {
+                            val e = if (block.text.length - a <= LONG) block.text.length else block.text.lastIndexOf(' ', a + LONG * 2 / 3).let { if (it > a + LONG / 3) it + 1 else (a + LONG * 2 / 3).let { x -> if (block.text[x].isLowSurrogate()) x + 1 else x } }
+                            fun cut(s: Int, z: Int): IntRange? { val x = (s - a).coerceIn(0, e - a); val y0 = (z - a).coerceIn(0, e - a); return if (y0 > x) x..y0 else null }
+                            para(i, block.copy(text = block.text.substring(a, e), styles = block.styles.mapNotNull { s -> cut(s.start, s.end)?.let { s.copy(start = it.first, end = it.last) } },
+                                marker = if (a == 0) block.marker else "", rubies = block.rubies.filter { it.start >= a && it.end <= e }.map { it.copy(start = it.start - a, end = it.end - a) }), a)
+                            a = e
+                        }
+                        return
+                    }
+                    val (text, styleA, indent) = styled(block, spec)
+                    val style0 = if (from > 0) styleA.copy(textIndent = null) else styleA
                     // READINGS OVER WORDS (ruby) need room over the line: a paragraph that has them is set a little wider apart
                     val style = if (block.rubies.isNotEmpty() && style0.lineHeight.isEm && style0.lineHeight.value < RUBY_LINE) style0.copy(lineHeight = RUBY_LINE.em) else style0
                     val readings = block.rubies.filter { it.end <= text.length }.map { r ->
                         RubyMark(measurer.measure(AnnotatedString(r.text), style.copy(fontSize = style.fontSize * 0.5f, textIndent = null, textAlign = TextAlign.Start, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), softWrap = false, maxLines = 1, density = Density(spec.density)), r.start, r.end) }
-                    val layout = measurer.measure(text, style, constraints = Constraints(maxWidth = (spec.textWidth - indent).toInt().coerceAtLeast(40)), density = Density(spec.density))
+                    fun measure() = measurer.measure(text, style, constraints = Constraints(maxWidth = (spec.textWidth - indent).toInt().coerceAtLeast(40)), density = Density(spec.density))
+                    val layout = measure(); val laid = LaidText(layout, ::measure)
                     val marker = block.marker.takeIf { it.isNotEmpty() }?.let { measurer.measure(AnnotatedString(it), style.copy(textIndent = null, textAlign = TextAlign.Start), density = Density(spec.density)) }
-                    val before = if (cur.isEmpty()) 0f else gap * spaceFactor(block.kind) * (if (block.kind == ParaKind.BODY) spec.paraGap else 1f)
+                    val before = if (cur.isEmpty() || from > 0) 0f else gap * spaceFactor(block.kind) * (if (block.kind == ParaKind.BODY) spec.paraGap else 1f)
                     val fromRight = indent > 0f && text.isNotEmpty() && layout.getParagraphDirection(0) == androidx.compose.ui.text.style.ResolvedTextDirection.Rtl
                     var line = 0
                     var space = before
@@ -195,7 +251,7 @@ object Paginator {
                             if (cur.isEmpty()) k = line + 1 else { newPage(blockStart + layout.getLineStart(line)); space = 0f; continue }
                         }
                         // a list or a quote is set in from the side its words start at
-                        cur += TextPiece(i, y + space, spec.marginX + (if (fromRight) 0f else indent), layout, line, k, blockStart, if (line == 0) marker else null, block).also { it.rubies = readings }
+                        cur += TextPiece(i, y + space, spec.marginX + (if (fromRight) 0f else indent), laid, line, k, blockStart, if (line == 0) marker else null, block).also { it.rubies = readings }
                         y += space + (layout.getLineBottom(k - 1) - top0)
                         space = 0f
                         line = k
@@ -283,18 +339,19 @@ object Paginator {
             fun leftOf(p: Placed): Float = if (t.rtl) base + full - colX[p.col + p.cs] else base + colX[p.col]
             fun widthOf(p: Placed): Float = colX[p.col + p.cs] - colX[p.col]
             // every cell's words measured in its column
-            class Laid(val part: Part, val layout: TextLayoutResult?, val marker: TextLayoutResult?, val h: Float, val w: Float)
+            class Laid(val part: Part, val laid: LaidText?, val layout: TextLayoutResult?, val marker: TextLayoutResult?, val h: Float, val w: Float)
             val laid = placed.mapIndexed { k, p ->
                 val inner = (widthOf(p) - 2 * padX).coerceAtLeast(20f)
                 parts[k].map { part ->
                     if (part.text != null) {
-                        val lay = measurer.measure(part.text, part.style!!, constraints = Constraints.fixedWidth((inner - part.indent).toInt().coerceAtLeast(20)), density = Density(d))
-                        val mk = part.para!!.marker.takeIf { it.isNotEmpty() }?.let { measurer.measure(AnnotatedString(it), part.style.copy(textAlign = TextAlign.Start), density = Density(d)) }
-                        Laid(part, lay, mk, lay.size.height.toFloat(), inner)
+                        fun measure() = measurer.measure(part.text, part.style!!, constraints = Constraints.fixedWidth((inner - part.indent).toInt().coerceAtLeast(20)), density = Density(d))
+                        val lay = measure()
+                        val mk = part.para!!.marker.takeIf { it.isNotEmpty() }?.let { measurer.measure(AnnotatedString(it), part.style!!.copy(textAlign = TextAlign.Start), density = Density(d)) }
+                        Laid(part, LaidText(lay, ::measure), lay, mk, lay.size.height.toFloat(), inner)
                     } else {
                         val img = part.image!!
                         val k2 = minOf(1.5f * d, inner / img.width, (spec.bottom - spec.marginTop) * 0.5f / img.height)
-                        Laid(part, null, null, img.height * k2, img.width * k2)
+                        Laid(part, null, null, null, img.height * k2, img.width * k2)
                     }
                 }
             }
@@ -339,7 +396,7 @@ object Paginator {
                     var yy = tops[p.row] + padY
                     val left = leftOf(p)
                     for (l in laid[k]) {
-                        if (l.layout != null) cur += TextPiece(l.part.block, yy, left + padX + (if (l.layout.layoutInput.text.isNotEmpty() && l.layout.getParagraphDirection(0) == androidx.compose.ui.text.style.ResolvedTextDirection.Rtl) 0f else l.part.indent), l.layout, 0, l.layout.lineCount, chapter.starts[l.part.block] + l.part.start, l.marker, l.part.para!!, b, left, left + widthOf(p), again)
+                        if (l.layout != null) cur += TextPiece(l.part.block, yy, left + padX + (if (l.layout.layoutInput.text.isNotEmpty() && l.layout.getParagraphDirection(0) == androidx.compose.ui.text.style.ResolvedTextDirection.Rtl) 0f else l.part.indent), l.laid!!, 0, l.layout.lineCount, chapter.starts[l.part.block] + l.part.start, l.marker, l.part.para!!, b, left, left + widthOf(p), again)
                         else cur += PicturePiece(l.part.block, yy, left + padX, l.w, l.h, l.part.image!!, l.part.src, b)
                         yy += l.h + partGap
                     }
@@ -413,6 +470,9 @@ object Paginator {
         if (cur.isNotEmpty() || pages.isEmpty()) newPage(chapter.text.length)
         return ChapterPages(index, pages)
     }
+
+    /** Longer than this, a paragraph is measured in stretches. */
+    private const val LONG = 12_000
 
     private val HEADINGS = setOf(ParaKind.H1, ParaKind.H2, ParaKind.H3, ParaKind.H4, ParaKind.H5, ParaKind.H6)
 

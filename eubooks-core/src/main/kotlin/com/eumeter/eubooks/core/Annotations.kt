@@ -174,9 +174,10 @@ data class Annotation(
          * same highlight from both Kindle sources is one row: built from where it starts and how its
          * words begin, never from its whole text (the app export may have cut it short).
          */
-        fun importUid(book: String, kind: Kind, locationStart: Int?, quote: String): String {
+        fun importUid(book: String, c: KindleClip): String = importUid(book, c.kind, c.locStart, c.text, c.nth)
+        fun importUid(book: String, kind: Kind, locationStart: Int?, quote: String, /** The same once more in one export ([KindleClip.nth]). */ nth: Int = 0): String {
             val md = MessageDigest.getInstance("SHA-256")
-            md.update("$book|${kind.name}|${locationStart ?: ""}|${Fold.key(quote).take(48)}".toByteArray())
+            md.update("$book|${kind.name}|${locationStart ?: ""}|${Fold.key(quote).take(48)}${if (nth > 0) "|$nth" else ""}".toByteArray())
             return md.digest().take(12).joinToString("") { "%02x".format(it) }
         }
     }

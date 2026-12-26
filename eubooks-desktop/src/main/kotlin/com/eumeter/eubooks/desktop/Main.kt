@@ -48,6 +48,7 @@ class DeskHost(private val backs: DeskBack) : BooksHost {
     /** A visible folder the person and eufiles open directly (docs/EUBOOKS.md §5½). */
     override val libraryDir = System.getProperty("eubooks.library")?.let(::File) ?: File(System.getProperty("user.home"), "Documents/eubooks")
     /** (Both folders can be pointed elsewhere with -Deubooks.library / -Deubooks.data: the tests never touch the person's.) */
+    override val machine: String? get() = if (System.getProperty("eubooks.machine") != null) System.getProperty("eubooks.machine").ifEmpty { null } else listOf("/etc/machine-id", "/var/lib/dbus/machine-id").firstNotNullOfOrNull { p -> runCatching { File(p).readText().trim() }.getOrNull()?.ifEmpty { null } }
     override val dataDir = System.getProperty("eubooks.data")?.let(::File) ?: File(com.eumeter.desk.XdgPaths.data, "eubooks")
 
     override fun decodeImage(bytes: ByteArray): ImageBitmap? =

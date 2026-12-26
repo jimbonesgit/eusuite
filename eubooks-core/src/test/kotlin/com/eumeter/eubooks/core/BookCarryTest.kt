@@ -74,11 +74,11 @@ class BookCarryTest {
 
     @Test fun aFileLostInAFolderIsNoRemoval() {
         val a = Device("phone"); val b = Device("computer")
-        File(a.library, "One.epub").writeBytes(large); a.settle(1000); pass(a, b); b.settle(1100)
+        File(a.library, "One.epub").writeBytes(large); File(a.library, "Two.epub").writeText("two"); a.settle(1000); pass(a, b); b.settle(1100)
         File(b.library, "One.epub").delete()
         assertEquals("One", b.settle(1200).coming.single().first.title)
         pass(a, b); b.settle(1300)
-        assertEquals(listOf("One.epub"), b.books()); assertEquals(listOf("One.epub"), a.books())
+        assertEquals(listOf("One.epub", "Two.epub"), b.books()); assertEquals(listOf("One.epub", "Two.epub"), a.books())
     }
 
     @Test fun whatCameDamagedIsNotPutOnTheShelf() {

@@ -18,81 +18,173 @@ import java.security.MessageDigest
  *   files/<hash>.00000          the books themselves, lent in pieces out of the library's own files (CarryLent)
  *
  * One writer per file, so nothing can conflict. A book is known by its content's hash and checked against it before it
- * goes into the library. The only thing that takes a book away from another device is its "gone" row: a file missing
- * somewhere is brought back, never removed elsewhere.
+ * goes into the library.
+ *
+ * A BOOK LEAVES OR COMES BACK ONLY BY WHAT A PERSON DID WITH THAT VERY FILE, AND THAT IS WRITTEN DOWN (the fourth walk;
+ * docs/EUBOOKS.md, "A book taken off, put back, replaced"). Three things are written ([Row]): ADDED, TAKEN OFF, and
+ * REPLACED by another file of the same book. Taking off and replacing name every adding they knew of ([Row.over]); an
+ * adding none of them knew of stands. So no clock decides between a removal and a book, and no date of a file counts.
+ * What lies in the folder says little by itself:
+ *
+ *   a file that is not there      nothing: its disk may be away, or it was lost. It is brought back, never taken off elsewhere
+ *   an empty or missing folder    nothing at all: nothing is read out of it and nothing is brought into it ([Standing.away])
+ *   a file that this device had and that was taken off elsewhere    leaves, whatever its date
+ *   a file that this device did not have, or had taken off itself   was put there by the person: added
+ *   a file that was here and is not, while another file of the same book is   was replaced by that one
  */
 class BookCarry(private val root: File, private val data: File, private val device: String, private val library: File,
     /** A library file's hash, remembered. */ private val hashOf: (File) -> String,
     /** Takes a file out of the library (the wastebasket where there is one). */ private val discard: (File) -> Boolean,
     /** Adds lines to a journal ([Keeper]: what cannot be written waits). */ private val append: (File, List<String>) -> Unit = SafeFile::appendLines,
-    /** A book that need not come here: the same book stands here in a newer file (Store, "which book"). */ private val stands: (String) -> Boolean = { false }) {
+    /** Of a file that was here once: the one of [among] that is the same book (Store, "which book"); null when none is. */ private val sameAs: (String, Set<String>) -> String? = { _, _ -> null },
+    /** Whether that is still being found out of a file that is missing here: until then it is not brought back. */ private val weighing: (String) -> Boolean = { false }) {
 
-    /** The newest row of a book over all devices is how it stands. */
-    data class Row(val id: String, val name: String, val size: Long, val title: String, val at: Long, val gone: Boolean) {
-        fun toJson() = JSONObject().put("id", id).put("name", name).put("size", size).put("title", title).put("at", at).put("gone", gone).toString()
+    /** One thing done with a book's file. [now]: it was replaced by that one. [over]: what it knew of ([key]): for an end the addings, for an adding the ends; null in a row of an older eubooks, which does not say. */
+    data class Row(val id: String, val name: String, val size: Long, val title: String, val at: Long, val gone: Boolean, val now: String = "", val over: List<String>? = null, /** Whose journal it is in. */ val by: String = "") {
+        val adds get() = !gone && now.isEmpty()
+        val key get() = "$at.$by"
+        fun toJson() = JSONObject().put("id", id).put("name", name).put("size", size).put("title", title).put("at", at).put("gone", gone).also { o ->
+            if (now.isNotEmpty()) o.put("now", now); over?.let { o.put("over", org.json.JSONArray(it)) } }.toString()
         companion object {
-            fun of(line: String): Row? = runCatching {
+            fun of(line: String, by: String = ""): Row? = runCatching {
                 val o = JSONObject(line); val id = o.getString("id")
-                if (!ID.matches(id)) null else Row(id, o.optString("name"), o.optLong("size"), o.optString("title"), o.optLong("at"), o.optBoolean("gone"))
+                if (!ID.matches(id)) null else Row(id, o.optString("name"), o.optLong("size"), o.optString("title"), o.optLong("at"), o.optBoolean("gone"),
+                    o.optString("now").takeIf { ID.matches(it) }.orEmpty(), o.optJSONArray("over")?.let { a -> List(a.length()) { a.optString(it) } }, by)
             }.getOrNull()
         }
     }
 
+    /** How a book's file stands by all its [rows]: it stands, it was taken off, or it was replaced ([now]). */
+    class How(rows: List<Row>, device: String) {
+        /** The newest row: its name, its size, its title. */
+        val row = rows.maxWith(compareBy<Row> { it.at }.thenBy { it.gone })
+        private val added = rows.filter { it.adds }
+        private val ends = rows.filter { !it.adds }
+        /**
+         * Whether [e] ended the adding [a]. One of today's says so itself. AN OLDER EUBOOKS DOES NOT SAY WHAT IT KNEW, and from
+         * that nothing is concluded: its removal ended the older one's addings before it, as it always read them itself, and
+         * one of today's only where there is no other it can have meant. So its silence, or its clock, can bring a book back
+         * and never take one away.
+         */
+        private fun ended(e: Row, a: Row): Boolean = e.over?.contains(a.key) ?: (a.at <= e.at && (a.over == null || added.none { it !== a && it.at <= e.at }))
+        val stands = added.any { a -> ends.none { ended(it, a) } }
+        // (taken off by whoever knew of every adding; replaced where that is all that ended one of them: that takes nothing away)
+        val gone = !stands && (ends.any { e -> e.gone && added.all { ended(e, it) } } || ends.none { it.now.isNotEmpty() })
+        val now = if (stands || gone) "" else ends.maxByOrNull { it.at }?.now.orEmpty()
+        /** Taken off or replaced on this very device, knowing all there was. */
+        val endedHere = !stands && ends.filter { it.by == device }.let { mine -> added.all { a -> mine.any { ended(it, a) } } && mine.isNotEmpty() }
+        /** The addings there were, for whoever ends them. */
+        val known = added.map { it.key }
+        /** The ends there were, for whoever adds it. */
+        val ended = ends.map { it.key }
+    }
+
     /** [here]: books in the library. [coming]: on another device and not whole here yet, with how much of each has come. */
-    class Standing(val here: Int, val coming: List<Pair<Row, Int>>, /** Came and were not what they said. */ val broken: Int, /** Something in the library or the notes changed. */ val changed: Boolean)
+    class Standing(val here: Int, val coming: List<Pair<Row, Int>>, /** Came and were not what they said. */ val broken: Int, /** Something in the library or the notes changed. */ val changed: Boolean,
+        /** The library's folder is empty or not there, though books stood in it: nothing is concluded from that, and nothing brought into it. */ val away: Boolean = false,
+        /** Taken off on another device, and so here now: their names. */ val left: List<String> = emptyList(),
+        /** Files that lie here still and were replaced by another of the same book: each with that one. */ val replaced: Map<String, String> = emptyMap())
 
     private val lines = File(root, "books")
     private val mine = File(data, "carried.txt")
     private val files = File(root, "files")
 
-    fun rows(): Map<String, Row> = lines.listFiles { f -> f.name.endsWith(".jsonl") }.orEmpty().flatMap { f -> runCatching { f.readLines() }.getOrDefault(emptyList()).mapNotNull(Row::of) }
-        .groupBy { it.id }.mapValues { (_, r) -> r.maxWith(compareBy<Row> { it.at }.thenBy { it.gone }) }
+    fun all(): Map<String, How> = lines.listFiles { f -> f.name.endsWith(".jsonl") }.orEmpty().flatMap { f -> runCatching { f.readLines() }.getOrDefault(emptyList()).mapNotNull { Row.of(it, f.name.removeSuffix(".jsonl")) } }
+        .groupBy { it.id }.mapValues { (_, r) -> How(r, device) }
+    /** The newest row of each book. */
+    fun rows(): Map<String, Row> = all().mapValues { it.value.row }
 
-    /** Everything settled both ways. [books]: the library's book files. Call off the main thread; costs little when nothing changed. */
-    fun settle(books: List<File>, now: Long = System.currentTimeMillis(), title: (File) -> String = { BookFiles.plainName(it.name) }): Standing {
-        listOf("notes", "places", "state").forEach { File(root, it).mkdirs() }; lines.mkdirs(); files.mkdirs()
+    /** What this device had: once in it, an id stays until its file leaves by a person's doing. A folder that is away changes nothing in it. */
+    private fun known(): Set<String> = runCatching { mine.readLines().filter { it.isNotEmpty() }.toSet() }.getOrDefault(emptySet())
+    private fun keepKnown(ids: Set<String>) { data.mkdirs(); SafeFile.writeText(mine, ids.sorted().joinToString("\n")) }
+    private fun say(rows: List<Row>) { if (rows.isNotEmpty()) { lines.mkdirs(); val l = rows.map { it.toJson() }; append(own, l); append(File(lines, "$device.jsonl"), l) } }
+    /**
+     * What this device said, kept beside its other journals too: the carry folder goes when the person stops carrying, and
+     * begun again without what was taken off or replaced, those books came back.
+     */
+    private val own = File(data, "shelf.jsonl")
+    private fun ownThere() { val there = File(lines, "$device.jsonl")
+        runCatching { val a = if (own.isFile) own.readLines() else emptyList(); val b = if (there.isFile) there.readLines() else emptyList(); if (a == b) return
+            val all = (b + a).distinct(); if (all != b) SafeFile.writeText(there, all.joinToString("\n", postfix = "\n")); if (all != a) { data.mkdirs(); SafeFile.writeText(own, all.joinToString("\n", postfix = "\n")) } } }
+
+    /**
+     * Everything settled both ways. [books]: the library's book files. [empty]: there is no book in it at all (not even one
+     * just being copied in). [anyway]: the person said that an empty library is meant. Call off the main thread; costs little when nothing changed.
+     */
+    fun settle(books: List<File>, now: Long = System.currentTimeMillis(), empty: Boolean = books.isEmpty(), anyway: Boolean = false, title: (File) -> String = { BookFiles.plainName(it.name) }): Standing {
+        listOf("notes", "places", "state").forEach { File(root, it).mkdirs() }; lines.mkdirs(); files.mkdirs(); ownThere()
         var changed = journals("notes") or journals("places") or journals("state")
-        val rows = rows().toMutableMap()
-        val known = runCatching { mine.readLines().toSet() }.getOrDefault(emptySet())
-        val have = LinkedHashMap<String, File>()
-        val fresh = ArrayList<Row>()
+        val how = all().toMutableMap(); val known = known()
+        if (empty && !anyway && known.any { how[it]?.stands == true }) return Standing(0, emptyList(), 0, changed, away = true)
+        val have = LinkedHashMap<String, File>(); val old = LinkedHashMap<String, String>(); val stuck = HashSet<String>(); val off = HashSet<String>()
+        val fresh = LinkedHashMap<String, Row>(); val left = ArrayList<String>()
         for (f in books) {
-            val id = hashOf(f)
-            val r = rows[id]
-            if (r != null && r.gone && id in known && f.lastModified() <= r.at) {
-                // taken away on another device, and it was the same book that stood here then
-                if (discard(f)) { changed = true; continue }
+            val id = hashOf(f); val h = how[id]
+            if (id in have || id in old || id in stuck) { if (id in off && discard(f)) changed = true; continue }
+            fun added() { if (f.isFile) { fresh[id] = Row(id, f.name, f.length(), title(f), maxOf(now, (h?.row?.at ?: 0) + 1), false, over = h?.ended.orEmpty(), by = device); have[id] = f } }
+            when {
+                h == null -> added()
+                // (an older eubooks goes by the newest row alone: where that says "taken off" and it stands, it is said again)
+                h.stands -> if (h.row.gone) added() else have[id] = f
+                id !in known || h.endedHere -> added()
+                h.now.isNotEmpty() -> old[id] = h.now
+                // taken off on another device, and it is the same file that stood here then
+                else -> { val name = title(f); off += id; stuck += id; if (discard(f)) { changed = true; left += name } else off -= id }
             }
-            if (have.putIfAbsent(id, f) != null) continue
-            if (r == null || r.gone) fresh += Row(id, f.name, f.length(), title(f), maxOf(now, (r?.at ?: 0) + 1), false).also { rows[id] = it }
         }
-        if (fresh.isNotEmpty()) append(File(lines, "$device.jsonl"), fresh.map { it.toJson() })
+        say(fresh.values.toList())
+        // a file that was here and is not, while another file of the same book is: replaced by that one
+        val replaced = how.values.filter { it.stands && it.row.id !in have }.mapNotNull { h -> sameAs(h.row.id, have.keys)?.takeIf { it != h.row.id && it in have }?.let { h.row.copy(at = maxOf(now, h.row.at + 1), gone = false, now = it, over = h.known, by = device) } }
+        say(replaced); val done = replaced.map { it.id }.toSet()
 
         // what came whole goes into the library
         val coming = ArrayList<Pair<Row, Int>>(); var broken = 0
-        for (r in rows.values) {
-            if (r.gone || r.id in have || stands(r.id)) continue
+        val whole = ArrayList<Pair<Row, List<File>>>()
+        for (h in how.values) { val r = h.row
+            if (!h.stands || r.id in have || r.id in done || weighing(r.id)) continue
             val n = CarryLent.pieces(r.size)
             val parts = (0 until n).map { File(root, CarryLent.name("files/${r.id}", it)) }
             val got = parts.count { it.isFile && (it.length() > 0 || r.size == 0L) }
-            if (got < n) { coming += r to got * 100 / n; continue }
+            if (got < n) coming += r to got * 100 / n else whole += r to parts
+        }
+        // (known before it stands here: ended between the two, it would be taken for one the person put there)
+        val had = known + have.keys + old.keys - off
+        if (whole.isNotEmpty()) keepKnown(had + whole.map { it.first.id })
+        for ((r, parts) in whole) {
             val f = join(r, parts)
             if (f == null) { broken++; parts.forEach { it.delete() }; continue }
             have[r.id] = f; changed = true
         }
         // a book that is here needs no pieces of its own beside it; one that is gone has none to show
-        CarryLent.write(root, have.map { (id, f) -> CarryLent.Lent("files/$id", f.length(), f) } + rows.values.filter { it.gone }.map { CarryLent.Lent("files/${it.id}", it.size, File(""), hollow = true) }, CarryLent.From.Folder(library))
-        files.listFiles().orEmpty().forEach { f -> CarryLent.piece("files/${f.name}")?.first?.removePrefix("files/")?.let { id -> if (id in have || rows[id]?.gone == true) f.delete() } }
-        val now2 = have.keys.sorted()
-        if (now2.toSet() != known) { data.mkdirs(); SafeFile.writeText(mine, now2.joinToString("\n")) }
-        return Standing(have.size, coming.sortedBy { it.first.at }, broken, changed)
+        fun ended(id: String) = id !in have && how[id]?.stands == false || id in done
+        CarryLent.write(root, have.map { (id, f) -> CarryLent.Lent("files/$id", f.length(), f) } + how.values.filter { ended(it.row.id) }.map { CarryLent.Lent("files/${it.row.id}", it.row.size, File(""), hollow = true) }, CarryLent.From.Folder(library))
+        files.listFiles().orEmpty().forEach { f -> CarryLent.piece("files/${f.name}")?.first?.removePrefix("files/")?.let { id -> if (id in have || ended(id)) f.delete() } }
+        val now2 = had + have.keys - how.filter { (id, h) -> h.endedHere && id !in have }.keys
+        if (now2 != known()) keepKnown(now2)
+        return Standing(have.size, coming.sortedBy { it.first.at }, broken, changed, left = left, replaced = old)
     }
 
-    /** The person took a book away everywhere: said to the other devices. Its file here is removed by the caller. */
-    fun gone(id: String, now: Long = System.currentTimeMillis()) {
-        val r = rows()[id] ?: return
-        lines.mkdirs()
-        append(File(lines, "$device.jsonl"), listOf(r.copy(at = maxOf(now, r.at + 1), gone = true).toJson()))
+    /** [id] and every file that it replaced or that replaced it. */
+    private fun group(id: String, how: Map<String, How>): Set<String> {
+        val out = linkedSetOf(id); var n = 0
+        while (n != out.size) { n = out.size; for ((a, h) in how) if (h.now.isNotEmpty() && (a in out || h.now in out)) { out += a; out += h.now } }
+        return out
+    }
+
+    /**
+     * The person took a book away everywhere: said to the other devices, of this file and of those it replaced (or that
+     * replaced it): the book goes, not its newest file alone. Their files here are removed by the caller. All of them.
+     */
+    fun gone(id: String, now: Long = System.currentTimeMillis()): Set<String> {
+        val how = all(); val ids = group(id, how)
+        say(ids.mapNotNull { how[it] }.filter { !it.gone }.map { h -> h.row.copy(at = maxOf(now, h.row.at + 1), gone = true, now = "", over = h.known) })
+        return ids
+    }
+
+    /** The person gave this very file to eubooks: where it was taken off or replaced, it stands again. */
+    fun added(id: String, f: File, title: String, now: Long = System.currentTimeMillis()) {
+        val h = all()[id] ?: return
+        if (!h.stands) say(listOf(Row(id, f.name, f.length(), title, maxOf(now, h.row.at + 1), false, over = h.ended)))
     }
 
     private fun join(r: Row, parts: List<File>): File? {

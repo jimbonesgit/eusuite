@@ -47,6 +47,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
@@ -205,7 +206,7 @@ private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs,
     var placed by remember { mutableStateOf<Map<String, OnPage>>(emptyMap()) }
     // (what is found is handed back to this effect and written from here: the worker that looks never writes what the screen reads)
     var looked by remember { mutableStateOf(false) }
-    LaunchedEffect(notes) { val here = this; looked = false; placed = withContext(Dispatchers.Default) { place(doc, o.base, notes) { early -> here.launch { placed = early } } }; looked = true }
+    LaunchedEffect(notes) { val here = this; looked = false; placed = withContext(Dispatchers.Default) { place(doc, o.base, notes, id) { early -> here.launch { placed = early } } }; looked = true }
 
     var chrome by remember { mutableStateOf(true) }
     var pinned by remember { mutableStateOf(false) }
@@ -369,6 +370,7 @@ private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs,
         return doc.textIfRead(s.page)?.indexAt(q.x, q.y, nearest)?.let { s to it }
     }
     fun chosenWords(): String? = selection?.let { r -> doc.textIfRead(selPage)?.text?.let { t -> t.substring(r.first.coerceIn(0, t.length), (r.last + 1).coerceIn(0, t.length)) } }?.takeIf { it.isNotBlank() }
+    var keyTip by remember { mutableStateOf<IntRange?>(null) }; var keyBase by remember { mutableStateOf<IntRange?>(null) }; var keyAsk by remember { mutableStateOf(0) }
     fun highlightChosen(m: Mark, note: Boolean = false) {
         val r = selection ?: return; val t = doc.textIfRead(selPage)?.text ?: return
         val s0 = r.first.coerceIn(0, t.length); val e0 = (r.last + 1).coerceIn(s0, t.length)
@@ -400,6 +402,34 @@ private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs,
         store.removeMarks(list, if (list.size == 1) "Highlight removed" else "${list.size} removed")
         notes = notes.filter { n -> list.none { it.uid == n.uid } }
         active = null
+    }
+    // WORDS CHOSEN WITH THE KEYBOARD ALONE (F7), as in any book (Reader.kt)
+    fun wordsByKey() {
+        val p = state.current; val t = doc.textIfRead(p)?.text
+        if (t == null) { scope.launch { doc.text(p); if (doc.textIfRead(p) != null && state.current == p) keyAsk++ }; return }
+        val w = com.eumeter.eubooks.core.WordSteps.next(t, found?.takeIf { it.chapter == p }?.start ?: 0) ?: run { said = "There are no words to choose on this page."; return }
+        active = null; found = null; chrome = false; pinned = false; selPage = p; selection = w; keyBase = w; keyTip = w
+        if (!store.wordKeys) { store.wordKeys = true; said = "Arrows go from word to word, with Shift they reach. H highlights, N writes a note, Escape lets go." }
+    }
+    LaunchedEffect(keyAsk) { if (keyAsk > 0) wordsByKey() }
+    fun byKey(e: androidx.compose.ui.input.key.KeyEvent): Boolean {
+        val tip = keyTip ?: return false; if (selection == null) { keyTip = null; return false }
+        val t = doc.textIfRead(selPage) ?: return false
+        fun line(d: Int): IntRange? { val b = t.rects(tip.first, tip.first + 1).firstOrNull() ?: return null
+            // (the next line down, over what stands between two paragraphs)
+            for (k in 1..6) { val i = t.indexAt(b.x + b.w / 2, b.y + b.h / 2 + d * b.h * 1.1f * k, nearest = true) ?: continue; val w = t.wordAt(i) ?: continue; if (d > 0 && w.first > tip.last || d < 0 && w.last < tip.first) return w }
+            return null }
+        val w = when (e.key) {
+            Key.DirectionRight -> com.eumeter.eubooks.core.WordSteps.next(t.text, tip.last + 1)
+            Key.DirectionLeft -> com.eumeter.eubooks.core.WordSteps.previous(t.text, tip.first)
+            Key.DirectionDown -> line(1); Key.DirectionUp -> line(-1)
+            Key.H -> { keyTip = null; highlightChosen(store.lastMark); return true }
+            Key.N -> { keyTip = null; highlightChosen(store.lastMark, note = true); return true }
+            else -> return false
+        } ?: return true
+        keyTip = w; val b = keyBase
+        if (!e.isShiftPressed || b == null) { keyBase = w; selection = w } else selection = minOf(b.first, w.first)..maxOf(b.last, w.last)
+        return true
     }
     fun lookUp(w: String) {
         val word = w.replace('\n', ' ').trim().take(80); selection = null
@@ -480,6 +510,8 @@ private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs,
         if (e.type != KeyEventType.KeyDown || sheet != null || noting != null || meaning != null) return@onPreviewKeyEvent false
         val mid = Offset(state.view.width / 2f, state.view.height / 2f)
         val ctrl = e.isCtrlPressed || e.isMetaPressed
+        if (e.key == Key.F7) { wordsByKey(); return@onPreviewKeyEvent true }
+        if (!ctrl && !e.isAltPressed && byKey(e)) return@onPreviewKeyEvent true
         when {
             ctrl && e.key == Key.F -> { sheet = "find"; true }
             ctrl && e.key == Key.L -> { sheet = "contents"; true }
@@ -607,7 +639,7 @@ private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs,
             val where = placed; val scan = doc.scan
             val list = notes.sortedWith(compareBy<Annotation>({ where[it.uid]?.page ?: Int.MAX_VALUE }, { where[it.uid]?.range?.first ?: 0 }).then(IN_BOOK))
             ListSheet("Highlights, notes and bookmarks", onClose = { sheet = null }) {
-            if (list.isEmpty()) item { Text(if (scan == true) "This PDF holds pictures of its pages and no words, so there is nothing to highlight. A page can be bookmarked from the bar." else (if (host.pointer) "Drag over words to choose them" else "Hold a word to choose it") + ", then Highlight. A bookmark is in the bar.", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
+            if (list.isEmpty()) item { Text(if (scan == true) noWords(doc) + " A page can be bookmarked from the bar." else (if (host.pointer) "Drag over words to choose them" else "Hold a word to choose it") + ", then Highlight. A bookmark is in the bar.", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
             items(list, key = { it.uid }) { a ->
                 val on = where[a.uid]; val mark = a.kind == Kind.BOOKMARK
                 Row(Modifier.fillMaxWidth().clickable(enabled = on != null) { on?.let { jump(it.page); if (!mark) active = a } }.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -619,10 +651,16 @@ private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs,
                         Text(a.words, color = colors.onSurface, maxLines = 4, overflow = TextOverflow.Ellipsis)
                         UnderMark(a)
                         if (on == null) Text(if (looked) "Not found on this PDF's pages" else "Looking for it on the pages", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                        else if (a.placement == Placement.CHECK) Text("Placed, to check", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                        else if (on.note.placement == Placement.CHECK) Text("Placed, to check", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                     }
                     // one that stands nowhere on these pages: the person finds its words and says where it goes
                     if (on == null && !mark && scan != true) TextButton(onClick = { placingRow = a; words = firstWords(a.quote); sheet = "find" }) { EuLabel("Find its place") }
+                    if (on != null && !mark && on.note.placement == Placement.CHECK) TextButton(onClick = {
+                        // the place it is shown at is the one that is confirmed
+                        val r = on.range; val t = doc.textIfRead(on.page)?.text ?: doc.wordsNow(on.page)
+                        val now = if (r == null) a else a.copy(anchor = Anchor.of(PdfPlace.chapter(on.page), t, r.first.coerceIn(0, t.length), (r.last + 1).coerceIn(0, t.length)))
+                        store.settleMark(now, id); notes = notes.map { if (it.uid == a.uid) store.mark(a.uid) ?: now.copy(placement = Placement.PLACED) else it }
+                    }) { EuLabel("It is in the right place") }
                     if (on == null) EuIconAction(EuIcons.Delete, "Remove", onClick = { remove(listOf(a)) }, tint = colors.error)
                 }
             }
@@ -640,7 +678,7 @@ private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs,
             item { PdfViewRows(doc, id, state, store, prefs, onFlow = { sheet = null; prefs.chooseFlow(id, true) }) }
         }
         "find" -> if (doc.scan == true) ListSheet("Find in this book", onClose = { sheet = null }) {
-            item { Text("This PDF holds pictures of its pages and no words (a scan). Its pages can be read, bookmarked and looked at closely; there is nothing in it to search, choose or highlight.", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
+            item { Text(noWords(doc) + " Its pages can be read, bookmarked and looked at closely.", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
         } else FindSheet(finder, words, { words = it; hitAt = -1 }, at = hitAt, onHits = { hits = it }, place = { h -> listOfNotNull(doc.outline?.lastOrNull { it.page <= h.chapter }?.title?.ifBlank { null }, "p. ${doc.label(h.chapter)}").joinToString(" · ") }, onClose = { sheet = null; placingRow = null },
             title = if (placingRow != null) "Find its place" else "Find in this book",
             above = placingRow?.let { p -> "Press the place where these words stand, and the highlight is put there. Take words away if nothing is found.\n\u201C" + p.quote.replace('\n', ' ').trim().take(300) + "\u201D" }) { h ->
@@ -671,6 +709,10 @@ private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs,
     }
 }
 
+/** Why there is nothing to search, choose or highlight on a PDF's pages: it has no words, or they are printed sideways. */
+private fun noWords(doc: PdfDoc): String = if (doc.sideways) "The words of this PDF are printed sideways on its pages, so they can't be searched, chosen or highlighted there. View has “Read as flowing text”, where they can."
+    else "This PDF holds pictures of its pages and no words (a scan), so there is nothing in it to search, choose or highlight."
+
 /** The page another device's place, or an older row of this one's, means. */
 private fun pageOf(o: OpenPdf, p: Place): Int =
     (if (PdfPlace.isPage(p.chapter)) PdfPlace.page(p.chapter) else PdfFlow.page(o.base, p.chapter, p.offset) ?: (p.percent.toLong() * (o.doc.count - 1) / 100).toInt()).coerceIn(0, o.doc.count - 1)
@@ -680,26 +722,47 @@ private fun pageOf(o: OpenPdf, p: Place): Int =
  * on the pages beside it: another device reads the PDF with another library). One from before, or from the PDF's
  * flowing text, or placed by a Kindle import, says a place in the text eubooks set from the PDF: the printed page
  * it fell on is tried first, then, for words long enough to be told apart, every page. What is not found is kept and
- * listed as not found; nothing is rewritten. [soon] is given what is known after the quick part.
+ * listed as not found; nothing is rewritten.
+ *
+ * A FEW WORDS ARE NOT TAKEN FOR THE SAME WORDS ELSEWHERE ("the weather" on the next page, or in another file of the PDF):
+ * away from the page the row says, what stood round them must be there too; and of several places as good as each other,
+ * as after a newer edition, the nearest is shown to be checked. [soon] is given what is known after the quick part.
  */
-private suspend fun place(doc: PdfDoc, base: Book?, notes: List<Annotation>, soon: (Map<String, OnPage>) -> Unit): Map<String, OnPage> {
+private suspend fun place(doc: PdfDoc, base: Book?, notes: List<Annotation>, id: String, soon: (Map<String, OnPage>) -> Unit): Map<String, OnPage> {
     val out = HashMap<String, OnPage>(); val far = ArrayList<Annotation>()
     suspend fun near(a: Annotation, exact: String, start: Int, page: Int, reach: Int): Boolean {
         for (d in listOf(0) + (1..reach).flatMap { listOf(it, -it) }) {
             val p = page + d
             if (p !in 0 until doc.count) continue
-            doc.text(p).locate(exact, if (d == 0) start else -1)?.let { out[a.uid] = OnPage(a, p, it); return true }
+            val t = doc.text(p); val an = (a.anchor ?: Anchor(exact)).copy(exact = exact).let { if (start >= 0) it else it.copy(start = 0) }
+            if (d == 0 && start >= 0 && t.text.regionMatches(start, exact, 0, exact.length)) { out[a.uid] = OnPage(a, p, start until start + exact.length); return true }
+            val here = com.eumeter.eubooks.core.Refind.onPage(t.text, an)
+            if (here == null) { if (exact.length >= 12 || d == 0) t.locate(exact, if (d == 0) start else -1)?.let { out[a.uid] = OnPage(a, p, it); return true } }
+            else if (d == 0 || exact.length >= 24 || here.second >= 8) {
+                out[a.uid] = OnPage(if (here.third || start >= 0) a else a.copy(placement = Placement.CHECK), p, here.first until here.first + exact.length); return true }
         }
         return false
+    }
+    /** In another file of the PDF the page says little: every place there is, and what stood round the words decides. */
+    fun other(a: Annotation, an: Anchor, page: Int): Boolean {
+        class At(val page: Int, val start: Int, val fits: Int, val one: Boolean)
+        val all = (0 until doc.count).mapNotNull { p -> com.eumeter.eubooks.core.Refind.onPage(doc.wordsNow(p), an)?.let { At(p, it.first, it.second, it.third) } }
+            .sortedWith(compareByDescending<At> { it.fits }.thenBy { kotlin.math.abs(it.page - page) })
+        val b = all.firstOrNull() ?: return false; val next = all.getOrNull(1)?.fits
+        val sure = b.one && if (next == null) an.exact.length >= 24 || b.fits >= 8 else b.fits >= 16 && b.fits - next >= 8
+        out[a.uid] = OnPage(if (sure) a else a.copy(placement = Placement.CHECK), b.page, b.start until b.start + an.exact.length); return true
     }
     for (a in notes) {
         // one with no place at all (from Kindle, and not found in the text set from the PDF): its words are looked for on
         // every page like any other's (it was said not to be found, and had never been looked for)
-        val an = a.anchor ?: run { if (a.kind != Kind.BOOKMARK && a.quote.isNotBlank()) far += a; null } ?: continue
-        val exact = an.exact.ifBlank { if (a.kind == Kind.BOOKMARK) "" else a.quote }
+        val an = a.anchor ?: run { if (a.kind == Kind.HIGHLIGHT && a.quote.isNotBlank()) far += a; null } ?: continue
+        // (a note on no highlight is where its location put it: its own words are the person's, and stand on no page)
+        val exact = an.exact.ifBlank { if (a.kind == Kind.HIGHLIGHT) a.quote else "" }
         if (PdfPlace.isPage(an.chapter)) {
             val p = PdfPlace.page(an.chapter).coerceIn(0, doc.count - 1)
-            if (a.kind == Kind.BOOKMARK || exact.isBlank()) out[a.uid] = OnPage(a, p, null) else if (!near(a, exact, an.start, p, 1)) far += a
+            if (a.kind == Kind.BOOKMARK || exact.isBlank()) out[a.uid] = OnPage(a, p, null)
+            else if (a.file.ifEmpty { a.book } != id && doc.count <= 4000 && withContext(Dispatchers.IO) { other(a, an, p) }) {}
+            else if (!near(a, exact, an.start, p, 1)) far += a
         } else {
             val p = if (an.chapter >= 0) PdfFlow.page(base, an.chapter, an.start) else null
             when {
@@ -804,13 +867,14 @@ private fun PdfViewRows(doc: PdfDoc, id: String, state: PdfViewState, store: Sto
             TextButton(onClick = { prefs.chooseTurn(id, prefs.turn(id) + 1) }) { EuLabel("Right") }
         }
         EuThemeRow(device = host.device)
-        if (doc.scan != true) {
+        if (doc.scan == true) Text(noWords(doc), Modifier.padding(top = 12.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        if (doc.scan != true || doc.sideways) {
             Spacer(Modifier.height(12.dp))
             Text("Read as flowing text", color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
             Text("The PDF's words set anew in your own type and size, for a small screen. It is a rough setting made by rule: lines may break in odd places, and tables, formulas and the page's design are lost. The pages stay one tap away.",
                 color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = onFlow) { EuLabel("Read as flowing text") }
-        } else Text("This PDF holds pictures of its pages and no words (a scan): it is read as its pages, and there is nothing in it to search, choose or highlight.", Modifier.padding(top = 12.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
@@ -827,6 +891,7 @@ internal val PDF_KEYS = listOf(
     "F11" to "Full screen, and back",
     "Ctrl+D" to "Bookmark this page, or take the bookmark off",
     "Ctrl+C" to "Copy the chosen words",
+    "F7" to "Choose words with the keyboard: arrows from word to word and line to line, Shift and an arrow reach further, H highlights, N writes a note, Escape lets go",
     "F1 or ?" to "These keys",
     "Ctrl and the wheel, Ctrl + and Ctrl -" to "Zoom in and out",
     "Ctrl+0, Ctrl+2" to "Fit the page, fit its width",
