@@ -1503,6 +1503,35 @@ when this was written: how long one colour on thousands of highlights takes (the
 unknown), one press of twenty-two that took 148 ms, and the phone in hand (finger, volume keys, sharing, the note's box
 on its side). No real Kindle file in any language has been tried.
 
+### The fifth walk (2026-12-26)
+
+Eight causes, each a rule made whole:
+
+- **One adding in two journals is one.** A device that gets another name keeps what it said under the old one there, and
+  its own copy of its shelf journal goes by its name (`shelf-<device>.jsonl`). Where an adding was written out twice
+  already, what ends the one ends the other: books taken off are no longer on their way again.
+- **A note in an app's export belongs to the highlight named right before it**, where that is long enough to reach the
+  note's location: the export says only where a highlight begins, and its note stands at its end. What our own example of
+  the form shows (highlight 7, note 9) is all we have; no real export has been tried. What an entry is, is the word it
+  begins with, and its page and location are the last ones with a number, so a chapter called "Highlights of the Year"
+  is no highlight. Where Kindle gives pages and no locations, the same words on two pages are two.
+- **A word marked inside a marked sentence is a second highlight**; made longer or shorter is only what keeps its
+  beginning or its end. A note written again on the e-reader is the newest one, where one highlight stands at that place
+  (with two, whose it is cannot be told, and both are kept). Kindle's line that the publisher's limit was reached is
+  counted and said, and is no highlight.
+- **Books that come while the library cannot be written wait, whole**, and Settings names the disk; they were called
+  damaged and fetched again and again.
+- **A library with none of its books in it is away** (of two or more), also when something else lies there; a folder that
+  is gone is not made anew for one book given to eubooks: that is said, and the book is not added.
+- **One highlight made longer on two devices at once is one** (`Marks.toJoin`): the longest stays, over all the words
+  either had, with the note once. The same for one put back on one device after the other had made it a part of a longer one.
+- **Undo of a joining** gives what another device wrote on one half to that half alone.
+- **Tab** goes on from the note to its buttons.
+
+Tried: a test for each, and each mend taken out makes one fail; 1,500 made-up runs of joining on two devices; the
+upgrade proof once more on these classes. Open when this was written: two older tests that count seconds, the speed
+figures and the phone by touch (`scripts/eu-run --alone`).
+
 ### Open for Jim
 
 - The desktop library's place: `~/Documents/eubooks/` proposed (taken unless Jim says otherwise).
