@@ -350,7 +350,7 @@ fun main(args: Array<String>) {
         ) {
             // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
             androidx.compose.runtime.DisposableEffect(window) { val m = com.eumeter.desk.WindowMemory.follow(window, "eumessages"); onDispose { m.close() } }
-            LaunchedEffect(raise.value) { if (raise.value > 0) { window.toFront(); window.requestFocus() } }
+            LaunchedEffect(raise.value) { if (raise.value > 0) { com.eumeter.desk.SelfWindow.front(window) } }
             androidx.compose.runtime.CompositionLocalProvider(LocalFrame provides window) {
                 com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { closeWindow() }) { App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = quit, mail = mail, keys = keys, later = later, stay = stay, inSight = shown.value) }
             }

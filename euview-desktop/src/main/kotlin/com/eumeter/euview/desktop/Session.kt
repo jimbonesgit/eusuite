@@ -334,7 +334,7 @@ class Win(val id: Int) {
         java.awt.EventQueue.invokeLater {
             runCatching {
                 (w as? java.awt.Frame)?.let { f -> if (f.extendedState and java.awt.Frame.ICONIFIED != 0) f.extendedState = f.extendedState and java.awt.Frame.ICONIFIED.inv() }
-                w.toFront(); w.requestFocus()
+                com.eumeter.desk.SelfWindow.front(w)
             }
         }
     }

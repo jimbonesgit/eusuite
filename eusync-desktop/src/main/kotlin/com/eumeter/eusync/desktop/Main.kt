@@ -2331,13 +2331,11 @@ private fun runApp(args: Array<String>) = application {
         // the button looked dead. Keying on the composition itself and
         // re-raising whenever showRequest moves covers both paths.
         LaunchedEffect(Unit) {
-            window.toFront()
-            window.requestFocus()
+            com.eumeter.desk.SelfWindow.front(window)
         }
         LaunchedEffect(showRequest) {
             if (showRequest > 0) {
-                window.toFront()
-                window.requestFocus()
+                com.eumeter.desk.SelfWindow.front(window)
             }
         }
         com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { closeWindow() }) { page() }

@@ -4,6 +4,7 @@ update waited for it. So each packaged program is closed in every way a person c
 seconds, or its icon be in the tray (only the ones that may stay there). EUT_ONE="eutime eubooks": only these. EUT_WAYS=…: only these ways.
   start    closed the moment its window is there        settled  closed after a while
   quit     asked to quit on its socket                   again    started a second time, then closed
+  keys     started a second time while another window is in front: the keys work without a click
   asleep   closed while it could not run, then woken     lent     its tab in euhome's window, that window closed
   tab      its tab in euhome's window, the tab's own ✕   behind   its tab behind another in euhome, started again: something shows
   guest    another program's tab in its window           tray     with a tray: gone, or its icon there
@@ -104,6 +105,40 @@ def way_again(app):
     if app != "eustudio": check(f"{app}, again: the second start leaves", until(lambda: q.poll() is not None, 20))
     else: time.sleep(6)
     check(f"{app}, again: a window shows", seen(app)); close(app); time.sleep(1); close(app); over(app, "again")
+
+
+def answers(app, name):
+    """Does the page answer the keyboard? Tab moves the mark of what has it: the window is another picture after a few
+    than before, what moves by itself (a clock, a caret) left out."""
+    from PIL import Image, ImageChops, ImageFilter
+    x, y, w, h = seen(app)[0]["at"]
+    def look(k):
+        shot(f"keys-{app}-{name}-{k}"); time.sleep(0.4)
+        return Image.open(f"{OUT}/keys-{app}-{name}-{k}.png").convert("L").crop((max(x, 0), y, min(x + w, 1600), min(y + h, 1000)))
+    still = [look(k) for k in range(3)]
+    moving = ImageChops.lighter(ImageChops.difference(still[0], still[1]), ImageChops.difference(still[1], still[2])).point(lambda v: 255 if v > 6 else 0).filter(ImageFilter.MaxFilter(25))
+    shell("global.eutKeys ??= global.stage.context.get_backend().get_default_seat().create_virtual_device(1)"); time.sleep(0.3)
+    most = 0
+    for k in range(3, 9):
+        for down in (1, 0): shell(f"global.eutKeys.notify_keyval(GLib.get_monotonic_time(), 0xff09, {down})"); time.sleep(0.05)
+        time.sleep(0.7)
+        d = ImageChops.subtract(ImageChops.difference(still[2], look(k)).point(lambda v: 255 if v > 6 else 0), moving)
+        most = max(most, d.histogram()[255])
+    return most > 60, most
+
+
+def way_keys(app):
+    """Started again while its window is open (behind another window): it comes forward, and the keys work without a click (Jim's eureferences, 2026-12-26)."""
+    front = lambda: shell("global.display.focus_window ? global.display.focus_window.get_pid() : 0")
+    up(app, 8); shell("Main.overview.hide()"); time.sleep(1)
+    before = answers(app, "before")
+    o = "eucalendar" if app != "eucalendar" else "eutime"; up(o, 3)
+    q = start(app); time.sleep(6)
+    here = front() in [w["pid"] for w in seen(app)]   # (a second eustudio is another project's window)
+    after = answers(app, "after")
+    table.setdefault(app, {})["keys"] = ("live" if after[0] else "DEAD") + ("" if before[0] else " (before too)")
+    check(f"{app}, keys: started again, its window is in front and the keys work", here and after[0], [here, before, after])
+    clear(o)
 
 
 def way_asleep(app):
@@ -223,7 +258,7 @@ shell("Main.overview.hide()"); time.sleep(2)
 os.makedirs(HOME + "/record"); os.makedirs(HOME + "/.config/eumeter", exist_ok=True)      # (an empty record: without one eumeter is its welcome page, and lends nothing)
 open(HOME + "/.config/eumeter/desktop.properties", "w").write(f"folder={HOME}/record\nlaunchEusync=false\n")
 DOC = HOME + "/made-up.txt"; open(DOC, "w").write("A made-up page.\n")
-ways = (os.environ.get("EUT_WAYS") or "start settled quit again asleep lent tab behind guest tray chosen xerror frozen corpse").split()
+ways = (os.environ.get("EUT_WAYS") or "start settled quit again keys asleep lent tab behind guest tray chosen xerror frozen corpse").split()
 for app in (os.environ.get("EUT_ONE") or " ".join(APPS)).split():
     if not os.path.isdir(f"{OPT}/{app}"): check(f"{app} is here", False); continue
     for w in ways:

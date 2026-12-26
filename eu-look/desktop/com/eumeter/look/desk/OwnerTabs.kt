@@ -221,7 +221,7 @@ private fun LentPageWindow(owner: OwnerTabs, item: OwnerTabs.Item, icon: Painter
                 f.place(p)
             }
         }
-        LaunchedEffect(p?.shown) { if (p?.shown == true) { kotlinx.coroutines.delay(120); window.toFront(); window.requestFocus() } }
+        LaunchedEffect(p?.shown) { if (p?.shown == true) { kotlinx.coroutines.delay(120); com.eumeter.desk.SelfWindow.front(window, ask = false) } }
         DisposableEffect(Unit) { onDispose { follow[0]?.close() } }
         com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
             Box(Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)) { content(item) }

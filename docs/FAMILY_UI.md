@@ -1335,6 +1335,12 @@ desktop program of ours stands on the same parts. eu-desk **`EndSure`** ends it,
 behind another tab in another app's window comes home to a window of its own; one that says yes and still shows no window
 eight seconds later is asked to quit, and the start that asked goes on in its place.
 
+**Brought forward, it hears the keys** (2026-12-26, seen by the eureferences walk): a window comes to the front by
+`SelfWindow.front(window)` and no other way: the keyboard goes back to the part of the window that last had it. Asked of
+the window itself (`requestFocus()` on the frame), the frame takes every key and the page none, until something in it is
+clicked: eusync, euhome, euview, euweather, eumessages, eubooks, euinstaller, eureferences and eucalendar were deaf like that
+after a second start (`EUT_WAYS=keys`, closesall.py).
+
 **Asked to quit.** Every desktop program answers `quit` on its family socket by its own Quit (it saves what it
 holds; eusafe locks and clears what it copied; never a kill), and its `hello` says whether it has a window and a
 tray icon (eu-desk `FamilyQuit`). euinstaller uses both: a row whose update waits for the app says what is still
