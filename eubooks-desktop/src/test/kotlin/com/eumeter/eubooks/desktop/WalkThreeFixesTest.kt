@@ -346,6 +346,14 @@ class WalkThreeFixesTest {
         assertFalse(File(lib, ".6a.part").exists()); assertTrue("nothing else hidden is touched", File(lib, ".kept").exists())
     }
 
+    // (found on the phone) ---- a library that stands there is not said to be on its way at every start
+    @Test fun aLibraryThatStandsIsHereFromTheStart() {
+        val s = Stage { Made.epub(File(it, "sample.epub")); File(it, "sample.epub").setLastModified(1_760_000_000_000) }; s.until("the shelf") { s.has("A Sample") }; s.store.chooseCarrying(true); s.store.settle()
+        assertEquals(1, s.store.between!!.here); val id = s.id(); val root = s.leave()
+        // taken away on another device while eubooks was closed: gone here too at the next start, and not sent back
+        Stage(again = root).use { store.chooseCarrying(true); store.settle(); assertEquals(1, store.between!!.here); assertEquals(0, store.between!!.coming.size); assertTrue(File(data, "carried.txt").readText().contains(id)) }
+    }
+
     // 27 ---- books wait for Kindle's work, and it is said
     @Test fun booksThatWaitAreSaidToWait() = Stage { Made.epub(File(it, "sample.epub")) }.use {
         val k = KindleIn(store, host); val gate = java.util.concurrent.CountDownLatch(1); val from = File(root, "b.epub"); Made.epub(from, title = "Harbour Nights")

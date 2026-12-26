@@ -339,11 +339,14 @@ class Store(private val host: BooksHost, deviceName: String) {
 
     /** Files put into the library's folder by any program, or brought by eusync: the shelf follows. Costs one look at the folder. */
     fun look() {
-        val now = bookFiles().map { keyOf(it) }.toSet()
+        val files = bookFiles().associateBy { keyOf(it) }; val now = files.keys
         val was = seen; seen = now
         if (was != null && was != now) libraryVersion++
         val t = System.currentTimeMillis()
-        synchronized(standing) { standing.keys.retainAll(now); now.forEach { standing.putIfAbsent(it, t) } }
+        synchronized(standing) { standing.keys.retainAll(now); files.forEach { (k, f) ->
+            // (one last written a minute ago or more stands since then: taken for just come at every start of eubooks, the whole
+            // library was said to be on its way here, and a book taken away on another device meanwhile was sent back to it)
+            standing.putIfAbsent(k, f.lastModified().takeIf { it in 1..t - 60_000 } ?: t) } }
     }
     @Volatile private var seen: Set<String>? = null
     /** Since when each file has stood there as it is: one still being copied in is not a book yet. */
