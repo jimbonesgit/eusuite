@@ -122,8 +122,15 @@ object Names {
         RegexOption.IGNORE_CASE,
     )
     private val etAlEnd = Regex("(?:[,;]?\\s*(?:&|and|und)?\\s*\\bet\\.?\\s+al(?:ii)?\\b\\.?|[,;]?\\s*\\b(?:and others|u\\.\\s?a\\.)|[,;]?\\s*(?:\\.\\.\\.|…)|\\s*(?:ほか|他|ら))[,.;]?\\s*$")
-    private val editorMark = Regex("\\(?\\b(?:[Ee]ds?|Hrsg|dir|編)\\b\\.?\\)?")
-    private val conj = Regex("\\s*[,;]?\\s+(?:and|und|et|y)\\s+|\\s*[,;]?\\s*&\\s*")
+    /**
+     * WHAT A LIST WRITES BESIDE A NAME to say what the person did: editor, translator, in English, French, German, Spanish,
+     * Italian and Japanese. In brackets, or after the last name with its full stop. It is no part of a name or a title.
+     */
+    internal const val ROLES = "[Ee]ds?|[Ee]ditors?|[Hh]rsgg?|[Hh]g|[Hh]erausgeber(?:in|innen)?|[Dd]irs?|[Dd]irecteurs?|[Dd]irectrices?|[ÉEé]ds?|[ÉEé]dit(?:eur|rice)s?|[Cc]oords?|[Cc]omps?|[Tt]rans|[Tt]rad|[ÜU]bers|[Cc]urat?|編著?|編集|監修|監訳|訳|著|編者|訳者"
+    private val editorMark = Regex("\\s*[(\\[（［]\\s*(?:$ROLES)\\.?\\s*[)\\]）］]\\.?|(?<=[\\s,.])(?:[Ee]ds?|[Hh]rsgg?|[Hh]g|[Dd]irs?|[ÉEé]ds?|[Cc]oords?)\\.(?=\\s*(?:$|[,;:]))|\\b[Ee]ds?\\.?$|(?<=[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}])\\s*(?:編著?|監修|監訳|訳|著)(?=\\s*(?:$|[,、;；・]))")
+    private val conj = Regex("\\s*[,;]?\\s+(?:and|und|u\\.|et|y|e)\\s+|\\s*[,;]?\\s*&\\s*")
+    /** A name in Japanese or Chinese: the family stands first, and a blank, if there is one, stands between ("森 彩" is Mori Aya). */
+    private fun eastern(s: String) = s.any { it.code > 0x2E7F } && s.none { it.isLetter() && it.code < 0x2E80 }
     private val initialTok = Regex("(?:\\p{Lu}\\.-?)+\\p{Lu}?|\\p{Lu}")           // J.  J.A.  J.-P.  J
     private val capsTok = Regex("\\p{Lu}{1,3}")                                   // JA as Vancouver writes initials
     private val suffixTok = Regex("jr\\.?|sr\\.?|ii|iii|iv", RegexOption.IGNORE_CASE)
@@ -163,16 +170,22 @@ object Names {
      */
     fun parseList(text: String): Pair<List<Person>, Boolean> {
         var t = text.trim().trimEnd(',', ';', ':').trim()
+        if (eastern(t)) { t = t.replace('；', ';').replace('、', ';').replace('・', ';').replace('&', ';').replace('＆', ';').replace('，', ',')
+            // a comma is between names ("佐藤 花子, 鈴木 一郎"), or inside one ("森, 彩") where one side is a single sign or the names are parted otherwise
+            val by = t.split(',').map { it.trim() }; if (by.size > 1 && ';' !in t && !(by.size == 2 && by.none { ' ' in it || '\u3000' in it } && by.any { it.length == 1 })) t = by.joinToString(";") }
+        // "Kern, Bernd/Weber, Anna": German lists part whole names by a stroke
+        else if ('/' in t && ';' !in t && t.none { it.isDigit() }) t = t.replace("/", "; ")
         var cut = false
         etAlEnd.find(t)?.let { cut = true; t = t.substring(0, it.range.first).trim() }
         t = editorMark.replace(t, "").trim().trimEnd(',', ';', ':').trim()
         if (t.isEmpty()) return emptyList<Person>() to cut
+        if (eastern(t) && ';' !in t && ',' !in t && !orgWord.containsMatchIn(t)) return listOf(easternName(t)) to cut
         if (orgWord.containsMatchIn(t) && !Regex("\\b\\p{Lu}\\.").containsMatchIn(t)) return listOf(Person(t.trimEnd('.'), literal = true)) to cut
         // with semicolons each stretch is one whole name, so a comma inside it can only be "family, given"
         if (t.contains(';')) {
             return t.split(';').map { conj.replace(it, " ").trim() }.filter { it.isNotEmpty() }.map { one ->
                 val at = one.indexOf(',')
-                if (at > 0) Person(one.substring(0, at).trim(), one.substring(at + 1).trim().trimEnd(',')) else single(one)
+                if (at > 0) Person(one.substring(0, at).trim(), one.substring(at + 1).trim().trimEnd(',')) else if (eastern(one)) easternName(one) else single(one)
             }.map(::tidy) to cut
         }
         val pieces = conj.replace(t, ", ").split(',').map { it.trim() }.filter { it.isNotEmpty() && !suffixTok.matches(it) }.toMutableList()
@@ -204,6 +217,8 @@ object Names {
         }
         return out.map(::tidy) to cut
     }
+
+    private fun easternName(s: String): Person { val w = s.trim().trimEnd('.', '。').split(Regex("[\\s\u3000]+")).filter { it.isNotEmpty() }; return if (w.size == 2) Person(w[0], w[1]) else Person(s.trim().trimEnd('.', '。')) }
 
     /** The full stop that ended the list is not part of the last name; the one after an initial is. */
     private fun tidy(p: Person): Person {

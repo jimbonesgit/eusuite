@@ -124,8 +124,10 @@ object RefList {
     private val urlDress = Regex("""\s*(?:\[online\]\.?|\[internet\]|\[cited [^\]]*\]|available (?:at|from):?|retrieved (?:[\w ,]+ )?from:?|abgerufen von|disponible sur|accessed:? [\w ,.]+$|\((?:last )?accessed:? [^)]*\)|\[accessed:? [^\]]*\])""", RegexOption.IGNORE_CASE)
     private val vancouver = Regex("""(?<![\w])($YEAR)([a-z])?(?:\s+\p{L}{3,9}\.?(?:\s+\d{1,2})?)?\s*;\s*(\d+[A-Za-z]?)\s*(?:\(([^)]{1,14})\))?\s*:\s*($PAGES)""")
     private val yearAny = Regex("""(?<![\w/.\-])($YEAR)([a-z])?(?![\w/\-])""")
-    private val earlyYear = Regex("""\(\s*(?:($YEAR)([a-z])?|n\.\s?d\.|no date|in press|forthcoming)(?:[,/][^)]*)?\)|(?<![\w/\-])(?:($YEAR)([a-z])?|n\.\s?d\.)(?=[.,:]?\s|[.,:]?$)""")
-    private val authorWords = (Names.PARTICLES + setOf("and", "und", "et", "al", "y", "eds", "ed", "hrsg", "others", "of", "for", "the", "on", "in", "für")).toSet()
+    /** "No date" as lists say it: n. d., s. d. (sans date), o. J. (ohne Jahr), s. f., 発行年不明. */
+    private const val NODATE = """n\.\s?d\.|no date|s\.\s?d\.|sans date|o\.\s?J\.|ohne Jahr|s\.\s?f\.|s\.\s?a\.|発行年不明|出版年不明"""
+    private val earlyYear = Regex("""[(（]\s*(?:($YEAR)([a-z])?|$NODATE|in press|forthcoming|à paraître|sous presse|im Druck|im Erscheinen|印刷中)(?:[,/年][^)）]*)?[)）]|(?<![\w/\-])(?:($YEAR)([a-z])?|n\.\s?d\.)(?=[.,:]?\s|[.,:]?$)""")
+    private val authorWords = (Names.PARTICLES + setOf("u", "e", "dir", "dirs", "coord", "coords", "comp", "trad", "trans", "éd", "éds", "hrsgg", "hg", "übers", "and", "und", "et", "al", "y", "eds", "ed", "hrsg", "others", "of", "for", "the", "on", "in", "für")).toSet()
     private val edition = Regex("""[(,]?\s*\b(\d+)(?:st|nd|rd|th|\.)? (?:ed|edn|edition|Aufl|éd)\b\.?\)?""")
     private val quoteOpen = "“\"«‘'「『"
     private val quoteClose = mapOf('“' to "”\"", '"' to "\"”", '«' to "»", '‘' to "’'", '\'' to "'’", '「' to "」", '『' to "』")
@@ -180,7 +182,7 @@ object RefList {
         if (authors.isEmpty()) return null
         val year = (y.groupValues[1].ifEmpty { y.groupValues[3] }).toIntOrNull()
         val suffix = y.groupValues[2].ifEmpty { y.groupValues[4] }
-        var rest = s.substring(y.range.last + 1).trim().trimStart('.', ',', ':').trim()
+        var rest = s.substring(y.range.last + 1).trim().trimStart('.', ',', ':', '。', '，', '、').trim()
 
         val (title0, after0) = takeTitle(rest)
         var title = title0
@@ -193,8 +195,8 @@ object RefList {
     }
 
     private fun namesOnly(before: String): Boolean {
-        val names = before.trimEnd('.', ',').replace(Regex("""\(?\b(?:[Ee]ds?|Hrsg)\.\)?"""), "")
-        if (!Regex("""^[\p{L}\p{M}\s.,;&'’\-·()]+$""").matches(before)) return false
+        val names = before.trimEnd('.', ',').replace(Regex("""[(\[（]\s*(?:${Names.ROLES})\.?\s*[)\]）]|\b(?:[Ee]ds?|[Hh]rsgg?|[Hh]g|[Dd]irs?|[Cc]oords?)\.|\bu\.(?=\s)"""), "")
+        if (!Regex("""^[\p{L}\p{M}\s.,;&'’\-·・、，；＆()（）\[\]ー々/]+$""").matches(before)) return false
         if (Regex("""\p{Ll}{2}\.\s""").containsMatchIn(names.replace(Regex("""\bet\.? al\.|\b[JS]r\."""), ""))) return false
         return names.split(Regex("""[\s,;.&()]+""")).none { w -> w.isNotEmpty() && w[0].isLowerCase() && w.lowercase() !in authorWords }
     }
@@ -233,6 +235,9 @@ object RefList {
         val ieeeBook = Regex("""^((?:\p{Lu}\.[\s\-]?)+[\p{L}\p{M}'’\- ]+?(?:,\s*(?:and\s+)?(?:\p{Lu}\.[\s\-]?)+[\p{L}\p{M}'’\- ]+?)*(?:,?\s+and\s+(?:\p{Lu}\.[\s\-]?)+[\p{L}\p{M}'’\- ]+?)?),\s+(?!and\b)(?!\p{Lu}\.)(.+)$""").find(body)
         if (ieeeBook != null) {
             authorsText = ieeeBook.groupValues[1]; rest = ieeeBook.groupValues[2]
+        } else if (NAMED.find(body)?.let { m -> namesOnly(m.groupValues[1]) && (',' in m.groupValues[1] || roles.containsMatchIn(m.groupValues[1])) } == true) {
+            // "Weber, A. (Hrsg.): Die Küste. Hamburg: Verlag, 2013": a German list ends the names with a colon
+            NAMED.find(body)!!.let { authorsText = it.groupValues[1]; rest = it.groupValues[2] }
         } else {
             val cut = authorsEnd(body)
             if (cut > 0) { authorsText = body.substring(0, cut); rest = body.substring(cut + 1).trim() }
@@ -248,6 +253,8 @@ object RefList {
         w = readAfterTitle(w, tail)
         return w to (if (ieeeBook != null) "ieee" else "plain")
     }
+
+    private val NAMED = Regex("""^([^:]{3,200}):\s+(.+)$"""); private val roles = Regex("""[(\[（]\s*(?:${Names.ROLES})\.?\s*[)\]）]""")
 
     /** Where the names of a plain entry end: the first full stop that does not belong to an initial. */
     private fun authorsEnd(s: String): Int {
@@ -273,10 +280,10 @@ object RefList {
         if (rest.isEmpty()) return "" to ""
         if (rest[0] in quoteOpen) {
             val close = closing(rest, 0)
-            if (close > 0) return rest.substring(1, close) to rest.substring(close + 1).trim().trimStart('.', ',').trim()
+            if (close > 0) return rest.substring(1, close) to rest.substring(close + 1).trim().trimStart('.', ',', '。', '，', '、', '．').trim()
         }
         // a full stop, question or exclamation mark after a real word, followed by the start of something new
-        val m = Regex("""(?<=[^\s.]{2}[.?!]|\)[.])\s+(?=[\p{Lu}\p{N}“"‘(\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])""").find(rest)
+        val m = Regex("""(?<=[^\s.]{2}[.?!]|\)[.])\s+(?=[\p{Lu}\p{N}“"‘(\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}『「«„])|(?<=[。．])\s*(?=\S)""").find(rest)
         if (m == null) return rest.trimEnd('.') to ""
         return rest.substring(0, m.range.first) to rest.substring(m.range.last + 1).trim()
     }
@@ -295,7 +302,7 @@ object RefList {
         return -1
     }
 
-    private fun tidyTitle(t: String): String = t.trim().trimEnd(',', ' ').let { if (it.endsWith(".") && !it.endsWith("...")) it.dropLast(1) else it }.trim()
+    private fun tidyTitle(t: String): String = t.trim().trimEnd(',', ' ', '。', '．').let { if (it.endsWith(".") && !it.endsWith("...")) it.dropLast(1) else it }.trim()
 
     private fun pages(p: String): String {
         val range = p.replace(Regex("""\s*[-–—]+\s*"""), "–")
@@ -309,6 +316,8 @@ object RefList {
     private val numberShapes = listOf(
         // vol. 12, no. 3, pp. 45–67   (IEEE, MLA, some Harvard)
         Regex("""[,.]?\s*\b(?:[Vv]ol(?:ume)?\.?|Bd\.|Jg\.|t\.)\s*(\d+[A-Za-z]?)(?:\s*[,(]?\s*(?:[Nn]o\.?|[Ii]ssue|Nr\.|n°|H\.)\s*([\w\-–/]+)\)?)?(?:\s*,\s*(?:pp?|S)\.\s*($PAGES))?"""),
+        // n° 4, p. 12-30   H. 3, S. 45–67   (a journal that counts its numbers alone)
+        Regex("""[,.]?\s*()\b(?:[Nn]o\.|n°|Nr\.|H\.)\s*([\d\-–/]+)\s*,\s*(?:pp?|S)\.\s*($PAGES)"""),
         // 12(3), 45–67   12 (3): 45–67   12(3), pp. 45–67   (APA, Chicago, Harvard)
         Regex("""[,.]?\s+(\d+[A-Za-z]?)\s*\(([^)]{1,14})\)\s*[,:]\s*(?:pp?\.\s*)?($PAGES)"""),
         // 12, no. 3 (2019): 45–67 — the year is already gone, its brackets may remain
@@ -317,6 +326,8 @@ object RefList {
         Regex("""[,.]?\s+(\d+[A-Za-z]?)\s*\(([^)]{1,14})\)()(?=[.,;]?\s*$)"""),
         // 12, 45–67   12: 45–67
         Regex("""[,.]?\s+(\d+[A-Za-z]?)()\s*[,:]\s*(?:pp?\.\s*)?($PAGES)(?=[.,;]?\s*$)"""),
+        // 第5巻第2号，pp. 10-22   5巻2号, 10-22頁
+        Regex("""[,.，、．。]?\s*第?\s*(\d+)\s*巻(?:\s*[,，、]?\s*第?\s*([\d\-–/]+)\s*号)?(?:\s*[,，、.．]?\s*(?:pp?\.\s*)?($PAGES)\s*頁?)?"""),
         // pp. 45–67 alone
         Regex("""()()[,.]?\s*\(?\b(?:pp?|S)\.\s*($PAGES)\)?"""),
     )
@@ -332,7 +343,9 @@ object RefList {
         val chapter = Regex("""^[Ii]n:?\s+(?=[\p{Lu}“"])(.*)$""").find(rest)
         if (chapter != null || alreadyChapter) {
             var body = chapter?.groupValues?.get(1) ?: rest
-            val ed = Regex("""^(.{3,200}?)[,]?\s*\(?\b(?:editors?|[Ee]ds?\.?|Hrsg\.?)\)?[,.:]?\s+""").find(body)
+            // a German list says "In:" of a journal too: a volume or a year's run tells it from a book
+            if (Regex("""\b(?:Jg|Bd|H|Heft)\.\s*\d""").containsMatchIn(body) && !roles.containsMatchIn(body)) return readAfterTitle(w, body)
+            val ed = Regex("""^(.{3,200}?)[,]?\s*(?:[(\[（]\s*(?:${Names.ROLES})\.?\s*[)\]）]|\b(?:editors?|[Ee]ds?\.?|[Hh]rsgg?\.|[Hh]g\.|[Dd]irs?\.))[,.:]?\s+""").find(body)
             if (ed != null) { w = w.copy(editors = Names.parseList(ed.groupValues[1]).first); body = body.substring(ed.range.last + 1) }
             val pp = Regex("""[,.]?\s*\(?\b(?:pp?|S)\.\s*($PAGES)\)?""").find(body)
             var book = body
@@ -350,7 +363,7 @@ object RefList {
         for (shape in numberShapes) {
             val m = shape.find(rest) ?: continue
             // the full stop that ends "J. Coast. Stud." is part of the name; the one after "Memory Quarterly." is not
-            val journal = rest.substring(0, m.range.first).trim().trimEnd(',', ';', ':').trim().let { j -> if (j.endsWith(".") && !Regex("""\p{L}\.\s""").containsMatchIn(j)) j.trimEnd('.', ',', ' ') else j }
+            val journal = rest.substring(0, m.range.first).trim().trimEnd(',', ';', ':', '，', '、').trim().removeSurrounding("『", "』").removeSurrounding("「", "」").let { j -> if (j.endsWith(".") && !Regex("""\p{L}\.\s""").containsMatchIn(j)) j.trimEnd('.', ',', ' ') else j }
             // numbers with no journal before them belong to something else (a report number, a street)
             if (journal.isEmpty() && shape !== numberShapes.last()) continue
             w = w.copy(volume = m.groupValues[1], issue = m.groupValues[2], pages = pages(m.groupValues[3]))
@@ -359,10 +372,13 @@ object RefList {
         return publisher(w, rest)
     }
 
+    private val JOURNAL = Regex("(?:雑誌|学会誌|会誌|誌|紀要|論集|論叢|学報|会報|年報|月報|研究|ジャーナル)$")
     /** "City: Publisher" or just "Publisher"; a lone italic-less journal name cannot be told from a publisher and lands here too. */
     private fun publisher(w: Work, text: String): Work {
         val t = text.trim().trim('.', ',', ';', ' ', '(', ')')
         if (t.isEmpty()) return if (w.type.isEmpty()) w.copy(type = "book") else w
+        // a journal alone, in Japanese: its name says that it is one
+        val named = t.removeSurrounding("『", "』"); if (JOURNAL.containsMatchIn(named) && ':' !in named && '：' !in named) return w.copy(type = "article", container = named)
         val colon = t.indexOf(": ")
         val out = if (colon > 0) w.copy(place = t.substring(0, colon).trim(), publisher = t.substring(colon + 2).trim().trimEnd(',', ';'))
         else w.copy(publisher = t.trimEnd(',', ';'))

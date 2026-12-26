@@ -264,4 +264,33 @@ class WalkSixCoreTest {
         val answer = listOf("AAAA2222" to a, "BBBB2222" to b).joinToString(",", "[", "]") { (k, c) -> Json.line(mapOf("key" to k, "version" to 3.0, "library" to mapOf("type" to "user", "id" to 1.0), "csljson" to (c + ("id" to "http://zotero.org/users/1/items/$k")))) }
         val desk = EditorDesk(dir, zotero = { ZoteroAnswer(200, answer, 2) }); val r = desk.answer(mapOf("op" to "search", "zotero" to true, "q" to "")); assertEquals(r.toString(), 2.0, (r["total"] as Number).toDouble(), 0.0)
     }
+
+    // ── 13: lists as they are written in French, German and Japanese ────
+
+    @Test fun listsInFrenchGermanAndJapaneseAreReadForWhatTheySay() {
+        fun read(line: String) = RefList.parse(line).work
+        val wrong = ArrayList<String>()
+        fun is1(line: String, who: String, year: Int?, title: String, container: String = "", publisher: String = "", volume: String = "", pages: String = "") { val w = read(line)
+            val got = listOf(w.authors.joinToString("; ") { if (it.given.isEmpty()) it.family else "${it.family}, ${it.given}" }, w.year, w.title, w.container, w.publisher, w.volume, w.pages); if (got != listOf(who, year, title, container, publisher, volume, pages)) wrong += "$line\n     read $got" }
+        is1("Martin, P. et Bernard, L. (dir.) (2012). Estuaires imaginaires. Presses de l’Estuaire.", "Martin, P.; Bernard, L.", 2012, "Estuaires imaginaires", publisher = "Presses de l’Estuaire")
+        is1("Durand, C. (s. d.). La mer inventée. Éditions du Quai.", "Durand, C.", null, "La mer inventée", publisher = "Éditions du Quai")
+        is1("Lefèvre, A., Petit, J. et Roux, M. (dirs.). (2018). Vases et vasières. Rennes : Presses du Large.".replace(" :", ":"), "Lefèvre, A.; Petit, J.; Roux, M.", 2018, "Vases et vasières", publisher = "Presses du Large")
+        is1("Blanc, S. (2015). « Le sel et la mémoire ». Annales du littoral, n° 4, p. 12-30.", "Blanc, S.", 2015, "Le sel et la mémoire", container = "Annales du littoral", pages = "12–30")
+        is1("Girard, E. (2014). Le banc. In P. Martin (dir.), Estuaires imaginaires (pp. 12-34). Presses de l’Estuaire.", "Girard, E.", 2014, "Le banc", container = "Estuaires imaginaires", publisher = "Presses de l’Estuaire", pages = "12–34")
+        is1("Weber, A. u. Kern, B. (2011). Schlick und Gedächtnis. Hafen Verlag.", "Weber, A.; Kern, B.", 2011, "Schlick und Gedächtnis", publisher = "Hafen Verlag")
+        is1("Weber, A. (Hrsg.): Die erfundene Küste. Hamburg: Hafen Verlag, 2013.", "Weber, A.", 2013, "Die erfundene Küste", publisher = "Hafen Verlag")
+        is1("Kern, Bernd/Weber, Anna (Hg.) (2017): Wattgeschichten. Kiel: Hafen Verlag.", "Kern, Bernd; Weber, Anna", 2017, "Wattgeschichten", publisher = "Hafen Verlag")
+        is1("Vogel, M. (o. J.). Das stille Watt. Hafen Verlag.", "Vogel, M.", null, "Das stille Watt", publisher = "Hafen Verlag")
+        is1("Schulz, T. (2010): Salz im Wind. In: Zeitschrift für Küsten, Jg. 12, H. 3, S. 45-67.", "Schulz, T.", 2010, "Salz im Wind", container = "Zeitschrift für Küsten", volume = "12", pages = "45–67")
+        is1("Braun, K. (2009). Der Priel. In: A. Weber (Hrsg.): Die erfundene Küste. Hamburg: Hafen Verlag, S. 12-34.", "Braun, K.", 2009, "Der Priel", container = "Die erfundene Küste", publisher = "Hafen Verlag", pages = "12–34")
+        is1("森 彩 (2019). 干潟の記憶. 海岸研究, 12(3), 45-67.", "森, 彩", 2019, "干潟の記憶", container = "海岸研究", volume = "12", pages = "45–67")
+        is1("森, 彩 (2019). 干潟の記憶. 海岸研究.", "森, 彩", 2019, "干潟の記憶", container = "海岸研究")
+        is1("森彩・田中弘（2018）「遅い書庫」『記録学雑誌』第5巻第2号，pp. 10-22．", "森彩; 田中弘", 2018, "遅い書庫", container = "記録学雑誌", volume = "5", pages = "10–22")
+        is1("田中 弘 編 (2015). 岸辺の地図. 東京: 港出版.", "田中, 弘", 2015, "岸辺の地図", publisher = "港出版")
+        is1("佐藤 花子, 鈴木 一郎 (2020). 塩と潮. 沿岸学会誌, 8, 101-115.", "佐藤, 花子; 鈴木, 一郎", 2020, "塩と潮", container = "沿岸学会誌", volume = "8", pages = "101–115")
+        assertEquals("the editor of a chapter's book", "Martin", read("Girard, E. (2014). Le banc. In P. Martin (dir.), Estuaires imaginaires (pp. 12-34). Presses de l’Estuaire.").editors.single().family)
+        // and English ones as before
+        is1("Novak, E. (Ed.). (2016). The made-up shore. Quay Books.", "Novak, E.", 2016, "The made-up shore", publisher = "Quay Books"); is1("Eddy, M. (2016). Editing the shore. Quay Books.", "Eddy, M.", 2016, "Editing the shore", publisher = "Quay Books")
+        assertTrue(wrong.joinToString("\n", "\n"), wrong.isEmpty())
+    }
 }
