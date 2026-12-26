@@ -1289,6 +1289,7 @@ they know what they want. absolutely."
 4. **Never out of sight.** A program with no window whose icon is not in the tray (the tray went away, there
    never was one, the switch was turned off) gets its window back within seconds. Not while the screen is locked:
    GNOME takes its tray away at every lock, and that is not the tray going (eu-desk `ScreenLock`).
+   (eusync did not ask until 2026-12-26 and came up at every unlock: docs/EUSYNC_SPEC.md §20.)
 5. **A start without a window** (`--hidden`: the login autostart, one app starting another) is a start into the
    tray. With the switch off, or no tray, the window opens. A start at login waits a minute for the desktop's tray
    before deciding, since the tray may come after the app.

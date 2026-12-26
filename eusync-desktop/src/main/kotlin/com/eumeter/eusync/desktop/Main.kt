@@ -1550,10 +1550,6 @@ object Autostart {
     fun installed(): Boolean = File("/opt/eusync/bin/eusync").exists()
 }
 
-/** Bumped by later launches (drawer click while we live in the tray) — the
- *  window shows itself in response instead of the click doing nothing. */
-private val showWindowRequests = MutableStateFlow(0L)
-
 /**
  * Sync asked for from OUTSIDE this process — eumeter's sync button.
  *
@@ -1607,7 +1603,7 @@ private fun askSync(quick: Boolean) {
 }
 
 /** What a line arriving on the instance socket asks this process to do. */
-internal enum class InstanceCommand { SHOW_WINDOW, SYNC_QUICK, SYNC_FULL, PING, STATUS, SHARE, SYNC_ROOM, SYNC_RECORD, SYNC_RECORD_FULL }
+internal enum class InstanceCommand { NOTHING, SHOW_WINDOW, SYNC_QUICK, SYNC_FULL, PING, STATUS, SHARE, SYNC_ROOM, SYNC_RECORD, SYNC_RECORD_FULL }
 
 /** eumeter's home arrow: the record alone, (nth request, quick?). */
 internal val recordSyncRequests = MutableStateFlow(0L to true)
@@ -1629,16 +1625,27 @@ internal val shareRequests = MutableStateFlow<String?>(null)
 internal val carryDepth = java.util.concurrent.atomic.AtomicInteger(0)
 internal val carryingNow: Boolean get() = carryDepth.get() > 0
 
+/** One caller's word: [line] null when it closed again without one. */
+internal class InstanceLine(val line: String?)
+
+/** Waits for a caller's word (one that comes late, as after the computer slept, is waited for); null when none came or the caller broke off: that is nothing. */
+internal fun instanceLine(sock: java.net.Socket, waitMs: Int = 2_000): InstanceLine? = runCatching {
+    sock.soTimeout = waitMs
+    InstanceLine(sock.getInputStream().bufferedReader().readLine())
+}.getOrNull()
+
 /**
  * Read one socket line as a command.
  *
- * A bare connect — no line, a blank one, or anything unrecognised — means
- * SHOW_WINDOW. That is what a second launch sends and what every caller
- * written before commands existed sends, so the fallback has to be the old
- * behaviour rather than an error.
+ * The window is shown for the word "show", and for a bare connect closed
+ * without a word ([line] null): what every caller written before commands
+ * existed sends, eumeter's "Open eusync" among them. A blank or unknown word
+ * is NOTHING. Until 2026-12-26 it raised the window, and so did a caller
+ * that was slow to speak: a window is not the answer to not understanding.
  */
 internal fun parseInstanceCommand(line: String?): InstanceCommand =
     when (line?.trim()) {
+        null, "show" -> InstanceCommand.SHOW_WINDOW
         "sync-quick" -> InstanceCommand.SYNC_QUICK
         "sync-full" -> InstanceCommand.SYNC_FULL
         "sync-record" -> InstanceCommand.SYNC_RECORD
@@ -1653,7 +1660,7 @@ internal fun parseInstanceCommand(line: String?): InstanceCommand =
         "status" -> InstanceCommand.STATUS
         else -> if (line?.trim()?.startsWith("share ") == true) InstanceCommand.SHARE
         else if (line?.trim()?.startsWith("sync-room ") == true) InstanceCommand.SYNC_ROOM
-        else InstanceCommand.SHOW_WINDOW
+        else InstanceCommand.NOTHING
     }
 
 /**
@@ -1687,7 +1694,7 @@ private fun instanceAnswers(portFile: File, graceMs: Long): Boolean {
     }
 }
 
-/** A bare connect = "show me the window" to a live instance. Bounded. */
+/** "Show me the window", to a live instance. Bounded. (An older one shows it for any word it does not know.) */
 private fun tapInstance(portFile: File) {
     runCatching {
         java.net.Socket().apply {
@@ -1698,6 +1705,7 @@ private fun tapInstance(portFile: File) {
                 ),
                 500,
             )
+            getOutputStream().apply { write("show\n".toByteArray()); flush() }
         }.close()
     }
 }
@@ -1802,9 +1810,9 @@ fun main(args: Array<String>) {
                 // to be able to say "carry my record, quickly" without
                 // yanking this window into the foreground.
                 //
-                // A bare connect (no line, or an unknown one) still means
-                // "show me the window", which is what a second launch does
-                // and what every older caller sends.
+                // A bare connect, closed again without a word, still means
+                // "show me the window": every older caller sends that.
+                // Silence, and a word nobody here knows, mean nothing.
                 val sock = runCatching { server.accept() }.getOrNull()
                 if (sock == null) {
                     runCatching { Thread.sleep(200) }
@@ -1819,12 +1827,11 @@ fun main(args: Array<String>) {
                         runCatching { sock.close() }
                     }, "eusync-command-reaper").apply { isDaemon = true; start() }
                     runCatching {
-                        sock.soTimeout = 500
-                        val line = sock.getInputStream().bufferedReader().readLine()
+                        val line = (instanceLine(sock) ?: return@runCatching).line
                         when (parseInstanceCommand(line)) {
                             InstanceCommand.SHARE -> {
                                 shareRequests.value = line!!.trim().removePrefix("share ").trim()
-                                showWindowRequests.value += 1
+                                Front.come(Forward.SHARE)
                             }
                             InstanceCommand.SYNC_ROOM -> {
                                 val name = line!!.trim().removePrefix("sync-room ").trim()
@@ -1838,7 +1845,8 @@ fun main(args: Array<String>) {
                                 askSync(quick = true)
                             InstanceCommand.SYNC_FULL ->
                                 askSync(quick = false)
-                            InstanceCommand.SHOW_WINDOW -> showWindowRequests.value += 1
+                            InstanceCommand.SHOW_WINDOW -> Front.come(Forward.STARTED_AGAIN)
+                            InstanceCommand.NOTHING -> Unit
                             InstanceCommand.PING -> Unit
                             InstanceCommand.STATUS -> runCatching {
                                 sock.getOutputStream().apply {
@@ -1850,7 +1858,7 @@ fun main(args: Array<String>) {
                                 }
                             }
                         }
-                    }.onFailure { showWindowRequests.value += 1 }
+                    }
                     runCatching { sock.close() }
                     reaper.interrupt()
                 }, "eusync-command").apply { isDaemon = true; start() }
@@ -1882,11 +1890,11 @@ fun main(args: Array<String>) {
                 if (req.optString("act") in setOf("give", "take", "offer", "again")) { pageAsked = true; drawing.await(4, java.util.concurrent.TimeUnit.SECONDS) }
                 return@FamilySocket pageTabs.answer(req)
             }
-            if (op == "show" || op == "open") { javax.swing.SwingUtilities.invokeLater { pageTabs.needed() }; showWindowRequests.value += 1; com.eumeter.desk.FamilySocket.ok() } else null
+            if (op == "show" || op == "open") { javax.swing.SwingUtilities.invokeLater { pageTabs.needed() }; Front.come(Forward.FAMILY_ASKED); com.eumeter.desk.FamilySocket.ok() } else null
         }.start()
     }
     // NEARBY: the device link with the person's phone, when they turned it on (nearby/NearbyDesk.kt)
-    com.eumeter.eusync.desktop.nearby.Nearby.showWindow = { showWindowRequests.value += 1 }
+    com.eumeter.eusync.desktop.nearby.Nearby.showWindow = { Front.come(Forward.PAIRING) }
     runCatching { com.eumeter.eusync.desktop.nearby.Nearby.desk.start() }
     // this app's own "Tones follow the day and seasons" (eu-desk TonesPref; eumeter may set it for all)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eusync") { com.eumeter.look.EuTide.enabled = it }
@@ -1980,7 +1988,7 @@ private fun cabinetSignature(dir: File): Long {
 }
 
 /** Its window as one tab another family app can take, and their tabs in it (docs/SHARED_TABS.md §14). Closed there = closed here: to the tray. */
-private val pageTabs = com.eumeter.look.desk.OnePageTabs("eusync", closedThere = { closedThere() }, cameHome = { showWindowRequests.value += 1 })
+private val pageTabs = com.eumeter.look.desk.OnePageTabs("eusync", closedThere = { closedThere() }, cameHome = { Front.come(Forward.TAB_HOME) })
 @Volatile private var closedThere: () -> Unit = {}
 /** Another app wants eusync's page: no waiting for the tray then. */
 @Volatile private var pageAsked = false
@@ -2004,7 +2012,7 @@ private fun runApp(args: Array<String>) = application {
     val manager = remember { SyncManager() }
     // --hidden: autostarted at login — live in the tray, no window flash.
     var windowVisible by remember { mutableStateOf("--hidden" !in args) }
-    val showRequest by showWindowRequests.collectAsState()
+    val showRequest by Front.asked.collectAsState()
     LaunchedEffect(showRequest) {
         // (whoever asked, a second start by its own older way too: a page standing behind another tab elsewhere comes home)
         if (showRequest > 0) { windowVisible = true; pageTabs.needed() }
@@ -2290,7 +2298,7 @@ private fun runApp(args: Array<String>) = application {
             onSendFile = sendFiles,
             onNoTray = {
                 noTrayAtAll = true
-                if (closedBeforeTray && !windowVisible) pageTabs.quit { exitApplication() } else windowVisible = true
+                if (closedBeforeTray && !windowVisible) pageTabs.quit { exitApplication() } else Front.come(Forward.NO_ICON)
             },
         )
     }

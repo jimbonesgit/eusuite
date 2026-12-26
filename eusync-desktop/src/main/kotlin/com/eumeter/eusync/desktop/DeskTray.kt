@@ -39,7 +39,14 @@ import kotlin.math.roundToInt
  *
  * [onNoTray] hears, true or false, whether this desktop has no tray. It is
  * said only after [patience] without one, because at login the desktop's tray
- * can be later than eusync.
+ * can be later than eusync, and after [goneMs] once the icon has been there.
+ *
+ * A LOCKED SCREEN IS NOT A TRAY THAT WENT. GNOME takes its tray away at every
+ * lock and gives it back at the unlock (eu-desk ScreenLock), and eusync, which
+ * did not ask, brought its window up at every unlock (Jim, 2026-12-26; since
+ * 2026-12-20, when it took the family's tray icon). Only time with the screen
+ * unlocked counts (eu-desk TrayGone, the rule euweather, eumessages and eusafe
+ * already kept).
  */
 @Composable
 internal fun DeskTray(
@@ -53,6 +60,11 @@ internal fun DeskTray(
     onSendClipboard: () -> Unit,
     onSendFile: () -> Unit,
     onNoTray: (Boolean) -> Unit,
+    goneMs: Long = 20_000,
+    lookMs: Long = 1_000,
+    locked: () -> Boolean = com.eumeter.desk.ScreenLock::locked,
+    /** A bus address; null = the session bus (tests give a private one). */
+    address: String? = null,
 ) {
     val now by rememberUpdatedState(face)
     val quick by rememberUpdatedState(onQuickSync)
@@ -65,7 +77,7 @@ internal fun DeskTray(
     var state by remember { mutableStateOf(FamilyTray.State.STARTING) }
     // the desktop's call comes on a thread of its own; the window's state belongs to the window's
     val tray = remember {
-        FamilyTray("eusync", "eusync", note = Forensics::note, onState = { s -> SwingUtilities.invokeLater { state = s } })
+        FamilyTray("eusync", "eusync", note = Forensics::note, onState = { s -> SwingUtilities.invokeLater { state = s } }, address = address)
     }
 
     val lane = remember(tray) {
@@ -100,10 +112,14 @@ internal fun DeskTray(
         while (isActive) { delay(60_000L); withContext(Dispatchers.IO) { guarded { tray.look() } } }
     }
 
+    val gone = remember { com.eumeter.desk.TrayGone(patience, goneMs, lookMs) }
     LaunchedEffect(state) {
         when (state) {
-            FamilyTray.State.UP -> told(false)
-            FamilyTray.State.NO_TRAY -> { delay(patience); told(true) }
+            FamilyTray.State.UP -> { gone.step(hidden = true, up = true, locked); told(false) }
+            FamilyTray.State.NO_TRAY -> {
+                do delay(lookMs) while (!withContext(Dispatchers.IO) { gone.step(hidden = true, up = false, locked) })
+                told(true)
+            }
             FamilyTray.State.STARTING -> Unit
         }
     }

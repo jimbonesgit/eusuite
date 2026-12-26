@@ -924,3 +924,40 @@ still joins as it did; this one asks or refuses for itself whatever the other di
 is on their card. Of a room left before this no address is known, and the question says so.
 
 Tests: `RoomFolderTest`, `JoinRoomFolderTest`.
+
+## 20. Nobody should notice it (2026-12-26)
+
+Jim: "eusync also seems to bringing itself up to front on every unlock recently, please fix, eusync is meant to be nicest
+oepration when you dont even need to notice it it just works".
+
+**The cause, on the computer.** GNOME takes its tray away at every screen lock and gives it back at the unlock. eusync took
+that for a desktop with no tray, and a program whose icon cannot show gets its window back (docs/FAMILY_UI.md §22). `DeskTray`
+waited 5 seconds (90 when started at login) and never asked whether the screen was locked, though euweather, eumessages and
+eusafe do. So since `a0d62da5` (2026-12-20, the family's own tray icon) the window stood open at the unlock: after any lock
+of more than 5 seconds where eusync had been started by hand, as after an install, and of more than 90 where it came at login.
+Only time with the screen unlocked counts now (eu-desk `TrayGone`), and 20 seconds of it once the icon has been there.
+
+**Two more ways it could come by itself**, found beside it and closed:
+- eusync's own port took silence, or a word it did not know, for "show me the window". A caller slow to speak, as after
+  sleep, raised it. The word is `show` now; a bare connect closed without a word still means it (eumeter's "Open eusync").
+- A phone never paired asks for a code at every return into reach, and the window came for each, at most once a minute. It
+  comes for the first alone (`LinkHome.codeRaised`, kept over a restart) until the person does something about it: confirms,
+  chooses, forgets, switches Nearby. The notice still comes each time.
+
+**The rule, held by tests.** A change is told once by a quiet notice, never by a window.
+
+| The window comes forward for | |
+|---|---|
+| eusync started again; eumeter's "Open eusync", "Share with eusync"; a family app's tile, link or Open; its tab sent home; the tray's Show / hide window | a person's press |
+| the six digits of a first link | not a press: the one question that waits on the person now, asked for on the phone. Once |
+| no icon of eusync's can show anywhere, for 20 seconds with the screen unlocked | not a press: without the window it would run unseen |
+
+`Forward` is that list in the program; every raise goes through `Front.come`, which writes the reason to eusync.log
+("window | comes forward: …"). `ForwardTest` reads the source and fails on any other way. `TrayAtTheLockTest`: the real
+tray code on a bus of its own, the tray taken away and given back three times under a locked screen. On the phone
+`NothingComesForwardTest` holds that a screen is started only from eusync's own screens or the quick-settings tile, never from
+a service, receiver, worker or the link, and that eusync neither hears the unlock nor may draw over others.
+
+**The phone** was read for the same and nothing in eusync starts a screen by itself. eumeter can: when the record has gone
+three days written and not carried, it opens eusync (at most once a day) to wake it, and eusync closes again before it draws
+anything (`EusyncRevivalUseCase`).

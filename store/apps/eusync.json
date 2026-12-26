@@ -193,6 +193,7 @@
    "date": "2026-12-26",
    "items": [
     "An invite that says it is for a room you already have joins at once only from where that room is shared. From anywhere else eusync says where the invite leads, compares what is there with your room, and asks you or joins nothing.",
+    "On the computer, eusync no longer comes up in front of you when you unlock the screen. Its window opens when you ask for it, for the first pairing code of a phone, or where no tray icon can show at all.",
     "Nearby on the phone: out of range, the standing notice goes. One quiet notice says once that the computer went out of range, and one says when it is connected again; both clear themselves. A short break says nothing, nor does switching Nearby or Bluetooth off yourself.",
     "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it."
    ]

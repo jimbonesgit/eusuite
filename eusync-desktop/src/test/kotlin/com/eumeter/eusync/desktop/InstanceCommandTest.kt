@@ -10,26 +10,23 @@ import org.junit.Test
  * the window" — and now carries commands, so eumeter's sync button can ask
  * for a carry without stealing focus.
  *
- * The compatibility rule is the important one and is pinned here: anything
- * that is not a known command must still mean SHOW_WINDOW. A second launch
- * sends a bare connect, and so does every caller written before commands
- * existed; if that ever became an error or a silent no-op, launching eusync
- * twice would stop raising its window with nothing to explain why.
+ * The compatibility rule is pinned here: a bare connect must still mean
+ * SHOW_WINDOW. Every caller written before commands existed sends that,
+ * eumeter's "Open eusync" among them. Until 2026-12-26 so did any word not
+ * known here; a window is not the answer to not understanding (Jim: eusync
+ * works best "when you dont even need to notice it").
  */
 class InstanceCommandTest {
 
     @Test
     fun `a bare connect still raises the window`() {
         assertEquals(InstanceCommand.SHOW_WINDOW, parseInstanceCommand(null))
-        assertEquals(InstanceCommand.SHOW_WINDOW, parseInstanceCommand(""))
-        assertEquals(InstanceCommand.SHOW_WINDOW, parseInstanceCommand("   "))
+        assertEquals(InstanceCommand.SHOW_WINDOW, parseInstanceCommand("show"))
     }
 
     @Test
-    fun `an unknown command raises the window rather than failing`() {
-        assertEquals(InstanceCommand.SHOW_WINDOW, parseInstanceCommand("sync"))
-        assertEquals(InstanceCommand.SHOW_WINDOW, parseInstanceCommand("please-sync"))
-        assertEquals(InstanceCommand.SHOW_WINDOW, parseInstanceCommand("{}"))
+    fun `a blank or unknown word does nothing`() {
+        for (w in listOf("", "   ", "sync", "please-sync", "{}")) assertEquals(InstanceCommand.NOTHING, parseInstanceCommand(w))
     }
 
     @Test
@@ -50,8 +47,8 @@ class InstanceCommandTest {
      *  because the full check is expensive and the quick one writes. */
     @Test
     fun `case and near-misses are not guessed at`() {
-        assertEquals(InstanceCommand.SHOW_WINDOW, parseInstanceCommand("SYNC-QUICK"))
-        assertEquals(InstanceCommand.SHOW_WINDOW, parseInstanceCommand("sync_quick"))
-        assertEquals(InstanceCommand.SHOW_WINDOW, parseInstanceCommand("sync-quickly"))
+        assertEquals(InstanceCommand.NOTHING, parseInstanceCommand("SYNC-QUICK"))
+        assertEquals(InstanceCommand.NOTHING, parseInstanceCommand("sync_quick"))
+        assertEquals(InstanceCommand.NOTHING, parseInstanceCommand("sync-quickly"))
     }
 }

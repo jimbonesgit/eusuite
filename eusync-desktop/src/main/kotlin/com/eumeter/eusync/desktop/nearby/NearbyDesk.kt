@@ -113,7 +113,6 @@ class NearbyDesk(
     @Volatile private var wire: NearbyWire? = null
     @Volatile private var conn = -1
     @Volatile private var code: Triple<String, String, Long>? = null
-    @Volatile private var raisedAt = 0L
 
     private val host = object : LinkHost {
         override fun deliver(ch: String, frame: JSONObject) {
@@ -153,9 +152,10 @@ class NearbyDesk(
         override fun pairing(code: String) {
             ports.notify("Pair with ${peerName()}?", "Check that the phone shows $code, then confirm in eusync on both.") { ports.showWindow() }
             // it waits on the person, so eusync's window comes forward: a notice alone was missed (Jim, 2026-12-23).
-            // At most once a minute: a phone that keeps asking must not keep taking the screen.
-            val now = System.currentTimeMillis()
-            if (now - raisedAt >= 60_000) { raisedAt = now; ports.showWindow() }
+            // ONCE, kept over a restart, until the person has done something about it here: a phone never paired asks
+            // again at every return into reach, which is every time the computer wakes (Jim, 2026-12-26). The notice
+            // above comes each time, and the code stands on the Nearby page.
+            if (!home.codeRaised) { home.codeRaised = true; ports.showWindow() }
         }
 
         override fun changed(state: LinkState) { _state.value = state }
@@ -182,12 +182,13 @@ class NearbyDesk(
         helperNote.value = ""
     }
 
-    fun setOn(on: Boolean) { home.on = on; if (on) start() else stop(); bump() }
+    fun setOn(on: Boolean) { home.on = on; home.codeRaised = false; if (on) start() else stop(); bump() }
 
     fun choose(addr: String, name: String) {
         stop()
         if (addr != home.deviceAddr) home.clearOutbox()
         home.chooseDevice(addr, name)
+        home.codeRaised = false
         start(); bump()
     }
 
@@ -203,11 +204,12 @@ class NearbyDesk(
         bump()
     }
 
-    fun confirm(same: Boolean) = session.confirmPairing(same)
+    fun confirm(same: Boolean) { home.codeRaised = false; session.confirmPairing(same) }
 
     /** Forgets the phone's key: the next connection asks for a code again. */
     fun forget() {
         home.forgetPeer()
+        home.codeRaised = false
         wire?.write("#drop")
         session.detached()
         bump()

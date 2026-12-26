@@ -119,6 +119,27 @@ class NearbyDeskTest {
         waitFor("linked") { r.desk.state.value?.phase == LinkSession.Phase.LINKED && r.phone.state.phase == LinkSession.Phase.LINKED }
     }
 
+    /** A phone never paired asks again at every return into reach: each time the computer wakes (Jim, 2026-12-26: "bringing itself up to front on every unlock"). */
+    @Test fun aCodeLeftUnansweredBringsTheWindowOnceAndNotAtEveryReturn() {
+        val r = rig()
+        r.desk.setOn(true); r.desk.choose("AA:BB:CC:DD:EE:FF", "Test phone")
+        fun asked() {
+            connect(r)
+            assertNotNull(r.phoneRec.codes.poll(5, TimeUnit.SECONDS))
+            waitFor("the notice") { r.ports.notes.poll() != null }
+            r.phone.detached(); r.wire.onLine!!("#down")
+            waitFor("away") { r.desk.state.value?.phase == LinkSession.Phase.IDLE }
+        }
+        asked(); waitFor("the window, for the first") { r.ports.shown.get() == 1 }
+        repeat(3) { asked() }
+        assertEquals("said each time, the window not", 1, r.ports.shown.get())
+        // eusync started again in between: still not
+        assertTrue(LinkHome(r.desk.home.dir).codeRaised)
+        // the person did something about it here: the next code is awaited
+        r.desk.forget(); asked()
+        waitFor("the window again") { r.ports.shown.get() == 2 }
+    }
+
     private fun op(r: Rig, op: String, req: JSONObject = JSONObject()): JSONObject = r.desk.answer(op, req.put("op", op))!!
 
     @Test fun offFromTheStartAndEveryChannelOff() {

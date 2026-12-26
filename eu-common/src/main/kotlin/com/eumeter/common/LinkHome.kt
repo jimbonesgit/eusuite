@@ -60,6 +60,14 @@ class LinkHome(val dir: File) {
         get() = read().optBoolean("phoneAudio", false)
         set(v) = edit { it.put("phoneAudio", v) }
 
+    /**
+     * The computer only: its window came forward for a pairing code already, and the person has done nothing about the
+     * link since. A phone that is never paired asks at every return into reach; the window comes for the first alone.
+     */
+    var codeRaised: Boolean
+        get() = read().optBoolean("codeRaised", false)
+        set(v) { if (v != codeRaised) edit { if (v) it.put("codeRaised", true) else it.remove("codeRaised") } }
+
     /** A channel's switch at this end. Every channel starts off. */
     fun channelOn(ch: String): Boolean = read().optJSONObject("chs")?.optBoolean(ch, false) == true
     fun setChannel(ch: String, on: Boolean) = edit { o ->
