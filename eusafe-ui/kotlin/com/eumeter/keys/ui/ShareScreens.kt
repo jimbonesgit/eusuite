@@ -373,6 +373,41 @@ fun PersonPage(model: LockModel, uid: String, back: () -> Unit) {
     )
 }
 
+/**
+ * ENTRIES HIDDEN BECAUSE TWO PLACES CLAIM THEM (2026-12-25, docs/EUSAFE.md §14.51): news of its own, on home and on every
+ * sheet that fills or saves, whatever else there is to say there: one short sentence for each pair of collections, what
+ * it means one press under it, and the way out beside it. Leaving is asked about here in place, never in a dialog (a
+ * dialog is a window of its own, which the fill sheet's guard does not see). [go]: null on a sheet, which leads nowhere.
+ */
+@Composable
+fun HiddenAsk(model: LockModel, list: List<com.eumeter.keys.core.HiddenEntries> = model.vault.hiddenNews, go: ((Route) -> Unit)? = null) {
+    for (h in list) androidx.compose.runtime.key(h.why, h.from.joinToString { it.cid }, h.shownIn?.cid) {
+        var asking by remember { mutableStateOf<com.eumeter.keys.core.HiddenEntries.Place?>(null) }
+        var more by remember { mutableStateOf(false) }
+        val on = MaterialTheme.colorScheme.onSecondaryContainer
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, EuShapes.Card).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SelectionContainer { Text(h.said, style = MaterialTheme.typography.titleSmall, color = on) }
+            val a = asking
+            if (a != null) {
+                SelectionContainer { Text("Leave ${a.quoted}? Its entries go from your lists and nothing more is written to it from here. " +
+                    (if (h.why == com.eumeter.keys.core.HiddenEntries.Why.EITHER) "The other collection's entries are back at once. " else "Yours stay as they are. ") +
+                    "Nothing is deleted: you can join it again on its page, under Sharing.", style = MaterialTheme.typography.bodySmall, color = on) }
+                FilledTonalButton(onClick = { asking = null }, modifier = Modifier.fillMaxWidth()) { Label("Stay in it") }
+                TextButton(onClick = { asking = null; model.change { it.leaveShare(a.cid) } }, enabled = !model.busy && !model.readOnly) {
+                    Text("Leave ${a.quoted}", color = MaterialTheme.colorScheme.error, maxLines = 2) }
+            } else {
+                if (more) SelectionContainer { Text(h.whatToDo + (if (h.titles.isEmpty()) "" else " Among them: " + h.titles.joinToString(", ") + (if (h.count > h.titles.size) ", …" else "") + "."),
+                    style = MaterialTheme.typography.bodySmall, color = on) }
+                // (a name is somebody else's to choose and may be long: each button has a line of its own)
+                h.from.filter { !it.mine }.forEach { p -> TextButton(onClick = { asking = p }, enabled = !model.readOnly) { Text("Leave ${p.quoted}…", maxLines = 2) } }
+                if (go != null) h.from.filter { it.mine }.forEach { p -> TextButton(onClick = { go(Route.Collection(p.cid)) }) { Text("Who is in ${p.quoted}", maxLines = 2) } }
+                TextButton(onClick = { more = !more }) { Label(if (more) "Less" else "What this means") }
+            }
+        }
+    }
+}
+
 @Composable
 fun CollectionPage(model: LockModel, cid: String, back: () -> Unit, go: (Route) -> Unit) {
     val p = model.platform
@@ -433,7 +468,8 @@ fun CollectionPage(model: LockModel, cid: String, back: () -> Unit, go: (Route) 
         } else if (!v.mine) Hint("Only ${v.owner?.let { model.nameOf(it) } ?: "whoever made it"} adds and removes people.")
 
         Section("In it")
-        val entries = v.entries.filter { !it.deleted }.sortedByDescending { it.current.at }
+        val entries = v.entries.filter { h -> !h.deleted && (!joined || model.vault.entry(h.uid)?.share == cid) }.sortedByDescending { it.current.at }
+        HiddenAsk(model, model.vault.hidden.filter { x -> x.from.any { it.cid == cid } || x.shownIn?.cid == cid })
         if (entries.isEmpty()) Hint("Nothing yet. Open an entry and choose Share to put it here.")
         if (joined) entries.forEach { h -> EntryRow(h, model, copies = false) { go(Route.View(h.uid)) } }
         else entries.forEach { h -> SelectionContainer { Text(h.current.title.ifBlank { "(no name)" }, style = MaterialTheme.typography.bodyLarge) } }

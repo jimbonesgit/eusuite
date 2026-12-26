@@ -220,17 +220,31 @@ On opening and on every look at the folder (`VaultSession.refresh`):
 - the torn end of this device's own file (a last line that has no newline and
   does not open: a crash in the middle of an append) is taken off; an empty
   own file is removed;
-- a file of ANOTHER device that is past the ceiling (32 MB, or 100,000
-  lines: `Layout.MAX_FILE_BYTES`, `MAX_FILE_LINES`) is left in the folder,
-  not read, and said; where the folder can say a file's length it is not
-  read at all (2026-12-25, `SixthReaderTest`). This device's own file has
-  no ceiling;
-- a file of another device none of whose lines open (and none of which is a
-  later format's) is not this vault's, whatever key id its lines name: it
-  is not copied, not carried on and not put back, a copy of it that an
-  earlier eusafe took is removed from the private copy, and it is said in
-  one sentence. Until 2026-12-25 only a file naming ANOTHER key id was
-  left alone, and the key id is in every line for anyone to copy;
+- every file in the folder is read line by line, never whole
+  (`LineTake`; 2026-12-25). EVERY LINE THAT OPENS IS TAKEN, however many
+  there are: a device's honest file has no ceiling, for itself or for the
+  devices that read it. The ceilings (32 MB and 100,000 lines:
+  `Layout.MAX_FILE_BYTES`, `MAX_FILE_LINES`) count the rest, a line that
+  does not open or that the same file held before; past either, reading
+  that file stops. Of lines that do not open, up to 1,000 (and 1 MB) are
+  carried along as an accident leaves them, counted and said as ever; where
+  there are more, none is, and that is said;
+- of the folder's copy of this device's OWN file, a line with this vault's
+  key id that does not open is never taken: this device did not write it.
+  The folder's copy is then replaced, as below. A line of another key id or
+  a later format stays, up to those 1,000;
+- a file of another device none of whose lines open is not this vault's,
+  whatever key id its lines name: it is not copied, not carried on and not
+  put back, a copy of it that an earlier eusafe took is removed from the
+  private copy, and it is said in one sentence. Lines of a LATER FORMAT
+  ("EL2 …") alone are no reason to take it either: a newer eusafe that wrote
+  any says so in the header, and then nothing of this is reached. Such a
+  file is said in words of its own, and a copy of it this device already
+  has is kept here (and not put back). Until 2026-12-25 only a file naming
+  ANOTHER key id was left alone, and the key id is in every line for
+  anyone to copy;
+- a file of the private copy with more than 1,000 lines of this key id that
+  do not open (an earlier eusafe took them) has those lines taken out;
 - for every other file name in either copy, the private copy becomes the
   union of the two (a cut fragment that is the beginning of a whole line
   present is dropped; found among sorted neighbours, in one pass);
@@ -629,10 +643,12 @@ the format says "this is all of it": there is no count, chain or signature
 over a file or the folder. They can put a line back that was there before (it
 changes nothing: a vault is a set). They can make every device read-only by
 writing a header with a larger format number (nothing is lost; it is said).
-They can add rubbish, which is reported: a file of nothing but rubbish is
-left where it is and costs each device one reading of it, once per
-content (§7); rubbish added to a real device's file is copied with that
-file, up to the ceiling of §7, and counted in its report at every look.
+They can add rubbish, which is reported: rubbish is left where it is, in a
+file of its own or among a real device's lines, but for a few lines (§7),
+and costs each device one reading of it up to the ceilings, once per
+content and opening of eusafe. The number of files is not bounded, nor how often
+one real line may be copied into more of them: each such file is copied
+with what of it opens.
 
 **The associated data binds a line to its vault and to its purpose (entry or
 draft), and to nothing else**: not to a file, a device, a position or a
@@ -1513,13 +1529,22 @@ found"). `uid` is 32 lower-case hex characters, and `kind` is none of
    entry of a collection whose `uid` the reader's own vault also holds is
    not shown: the vault's own stands (as before), and it is now said. Of
    two JOINED collections that hold one `uid`, the one the vault's own
-   `moved` line names in `to` (§19.9) holds it; where the vault has no such
-   line, neither is shown, filled or written to, and both are named to the
-   person. No order decides: not the collections' ids (their makers choose
+   `moved` line names in `to` (§19.9) holds it; without that word, the one
+   in which THE READER signed a counting line of that `uid` (their own `by`,
+   from any of their devices), if there is exactly one: a released build's
+   move did sign it there, nobody else can, and the signature is over the
+   collection's id, so it cannot be carried into another. Where the reader's
+   hand is in none or in several, neither is shown, filled or written to. It
+   is told to the person as news of its own, one sentence for each pair of
+   collections with the count (`VaultState.hidden`), never among the lines
+   that could not be read. That one collection claims MANY uids of another
+   decides nothing: which of the two came second is written only in lines
+   their own writers wrote. No order decides: not the collections' ids (their makers choose
    them; until this date the first by id won), not the times in the lines
    (their writers'), not which was joined first. A save names the place its
    entry was opened in and is refused if the entry is not there
-   (`VaultSession.save`'s `openedIn`). `SixthReaderTest`.
+   (`VaultSession.save`'s `openedIn`); a save that names no place is refused
+   for a uid held back like that. `SixthReaderTest`, `SeventhReaderTest`.
 5. The versions become entries as in §6 (the same order, the same rule for
    two versions numbered alike).
 
@@ -1545,12 +1570,17 @@ this device's own file is the union of both copies, another device's file is
 written only when the folder lacks it, and lines this device holds that the
 folder holds in no file are appended to this device's own.
 
-As in §7 (2026-12-25): another device's file past the ceiling is not read,
-and one that holds NO LINE OF THE COLLECTION is not copied and never put
-back. A line of the collection is: a key line the reader holds as valid, or
+As in §7 (2026-12-25): a file is read line by line; one that holds NO LINE
+OF THE COLLECTION is not copied and never put back; of one that brings more
+than 1,000 new lines that are not the collection's, only those that are, are
+taken (the lines new here are read up to the ceilings at a time, and read on
+while they are the collection's). This device's own file in a folder, where
+it holds that many, is not written over, because a line may be under a key
+that is still on its way: it is said, with what to delete. A line of the collection is: a key line the reader holds as valid, or
 one whose outer signature a collection key the reader knows made (a key line
 written after the reader was removed); an entry line that a key of the
-collection opens; a line of a later format. So a person who has the files
+collection opens; a line of a later format, where the collection's own key
+line says such a format is used (the word alone is anyone's to write). So a person who has the files
 and holds no key (never added) keeps no copy of them. The judging is asked
 again whenever any file of the collection changes, since a key may have come
 in another file. A member is told which file was left; someone with no key
@@ -1582,11 +1612,12 @@ collection; and, written since 2026-12-25, **`to`**: that collection's id.
 Both are that line's alone (a later line of the same uid never carries
 them). `to` is the vault's own word for where the entry belongs, which only
 the vault's key can write (§19.5, 4a); a line without it (every build to
-2026-12-23.2) is read as before, and decides nothing where two collections
-claim the uid. The line's `v` is unchanged: an older eusafe passes over
+2026-12-23.2) is read as before, and speaks of the one collection in which
+the reader signed a line of that uid (§19.5, 4a). The line's `v` is unchanged: an older eusafe passes over
 `to` as over any key it does not know, and carries nothing of it on. A reader that does not know it sees a deleted entry with its
 whole history, which is true. eusafe reads it as: while an entry of that uid
-is among the person's (in a collection they are in), the ended entry is not
+is among the person's in THAT collection (never in another that holds an
+entry under the same uid: such a one is given none of its history, and is never written into it), the ended entry is not
 listed under Deleted; it is that shared entry's earlier history
 (`VaultState.before`). Taken back into the vault by the same person, the
 entry goes on under its first uid. `ShareTest`

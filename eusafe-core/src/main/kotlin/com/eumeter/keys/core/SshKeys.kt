@@ -55,6 +55,7 @@ object SshKeys {
          * asker wants a way of signing this key does not do (an RSA key asked for the old SHA-1 signature).
          */
         fun sign(data: ByteArray, flags: Int = 0): ByteArray? = signer(data, flags)
+        /** Every byte of the private half this key holds is overwritten; [sign] answers null from then on. */
         fun wipe() = wiper()
     }
 
@@ -66,11 +67,14 @@ object SshKeys {
 
     fun of(v: EntryVersion): Read? = fieldOf(v)?.let { read(it.value, v.title) }
 
-    fun read(text: String, name: String = ""): Read = try {
+    fun read(text: String, name: String = ""): Read { val made = ArrayList<ByteArray>(); return try { read(text, name, made) } finally { made.forEach { it.fill(0) } } }
+
+    /** [made]: the file's bytes as they are taken out of its text, cleared by the caller. */
+    private fun read(text: String, name: String, made: MutableList<ByteArray>): Read = try {
         val t = text.trim()
         require(t.length <= MAX_TEXT) { "it is too long to be a key" }
         val head = t.lineSequence().first().trim()
-        val body = { Base64.getMimeDecoder().decode(t.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("-----") && ':' !in it }.joinToString("")) }
+        val body = { made += Base64.getMimeDecoder().decode(t.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("-----") && ':' !in it }.joinToString("")); made.last() }
         when {
             head == "-----BEGIN OPENSSH PRIVATE KEY-----" -> openssh(body(), name)
             head == "-----BEGIN PRIVATE KEY-----" -> pkcs8(body(), name)
@@ -107,6 +111,18 @@ object SshKeys {
         } finally { seed.fill(0) }
     }
 
+    /**
+     * THE PRIVATE HALF OF A KEY, HELD AS BYTES THAT CAN BE OVERWRITTEN (2026-12-25, docs/EUSAFE.md §14.51). Java's own
+     * key objects and big numbers cannot be, so a [Key] keeps none: one is made for each signature and let go with it
+     * (until Java next clears its memory such a passing copy may still lie there; nothing of eusafe's points to it).
+     */
+    private class Secret(private vararg val parts: ByteArray) {
+        private var gone = false
+        /** [f] with the parts, or null once they are wiped. A wipe on another thread waits for it. */
+        fun <T> use(f: (Array<out ByteArray>) -> T?): T? = synchronized(this) { if (gone) null else f(parts) }
+        fun wipe() = synchronized(this) { gone = true; parts.forEach { it.fill(0) } }
+    }
+
     // ---- the formats --------------------------------------------------------------------------
 
     private fun openssh(b: ByteArray, name: String): Read {
@@ -117,7 +133,11 @@ object SshKeys {
         if (cipher != "none") return Read.No(PROTECTED)
         require(r.u32() == 1L) { "this file holds more than one key, which eusafe does not read" }
         r.bytes()
-        val p = SshWire.Reader(r.bytes())
+        val inner = r.bytes()
+        try { return opensshKey(SshWire.Reader(inner), name) } finally { inner.fill(0) }
+    }
+
+    private fun opensshKey(p: SshWire.Reader, name: String): Read {
         require(p.u32() == p.u32()) { "the key is damaged or incomplete" }
         val type = p.string()
         return when {
@@ -139,23 +159,28 @@ object SshKeys {
     }
 
     private fun ed25519(seed: ByteArray, comment: String): Read {
-        val priv = org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters(seed, 0)
-        val blob = SshWire.Writer().string(ED25519).bytes(priv.generatePublicKey().encoded).done()
+        val pub = ByteArray(32).also { org.bouncycastle.math.ec.rfc8032.Ed25519.generatePublicKey(seed, 0, it, 0) }
+        val blob = SshWire.Writer().string(ED25519).bytes(pub).done()
+        val secret = Secret(seed)
         return Read.Ok(Key(ED25519, blob, comment, { data, _ ->
-            val s = org.bouncycastle.crypto.signers.Ed25519Signer().apply { init(true, priv); update(data, 0, data.size) }.generateSignature()
-            SshWire.Writer().string(ED25519).bytes(s).done()
-        }, { seed.fill(0) }))
+            // (straight from the seed: the key object of Bouncy Castle's keeps a copy of it that nothing can clear)
+            secret.use { (own) -> ByteArray(64).also { org.bouncycastle.math.ec.rfc8032.Ed25519.sign(own, 0, data, 0, data.size, it, 0) } }?.let { SshWire.Writer().string(ED25519).bytes(it).done() }
+        }, secret::wipe))
     }
 
     private fun rsa(n: BigInteger, e: BigInteger, d: BigInteger, p: BigInteger, q: BigInteger, qInv: BigInteger, comment: String): Read {
         require(n.bitLength() in 1024..16384 && e.signum() > 0 && p.signum() > 0 && q.signum() > 0) { "the key is damaged, or of a size eusafe does not use (RSA of 1024 to 16384 bits)" }
-        val key = KeyFactory.getInstance("RSA").generatePrivate(RSAPrivateCrtKeySpec(n, e, d, p, q, d.mod(p - BigInteger.ONE), d.mod(q - BigInteger.ONE), qInv))
+        fun key(d: BigInteger, p: BigInteger, q: BigInteger, qInv: BigInteger) =
+            KeyFactory.getInstance("RSA").generatePrivate(RSAPrivateCrtKeySpec(n, e, d, p, q, d.mod(p - BigInteger.ONE), d.mod(q - BigInteger.ONE), qInv))
+        key(d, p, q, qInv)       // (a key Java refuses is said now, not at the first signature)
+        val secret = Secret(d.toByteArray(), p.toByteArray(), q.toByteArray(), qInv.toByteArray())
         val blob = SshWire.Writer().string(RSA).mpint(e).mpint(n).done()
         return Read.Ok(Key(RSA, blob, comment, { data, flags ->
             // (the old "ssh-rsa" signature is SHA-1: no server of the last years takes it, and eusafe does not make it)
             val (alg, jca) = when { flags and 4 != 0 -> "rsa-sha2-512" to "SHA512withRSA"; flags and 2 != 0 -> "rsa-sha2-256" to "SHA256withRSA"; else -> return@Key null }
-            SshWire.Writer().string(alg).bytes(Signature.getInstance(jca).apply { initSign(key); update(data) }.sign()).done()
-        }, { }))
+            secret.use { (d, p, q, i) -> Signature.getInstance(jca).apply { initSign(key(BigInteger(d), BigInteger(p), BigInteger(q), BigInteger(i))); update(data) }.sign() }
+                ?.let { SshWire.Writer().string(alg).bytes(it).done() }
+        }, secret::wipe))
     }
 
     private fun ecdsa(type: String, curve: String, point: ByteArray, d: BigInteger, comment: String): Read {
@@ -163,13 +188,16 @@ object SshKeys {
             else -> return Read.No("this ECDSA key is on a curve eusafe does not use (${curve.take(20)})") }
         require(type == "ecdsa-sha2-$curve" && point.size in 65..133 && d.signum() > 0) { "the key is damaged or incomplete" }
         val params = java.security.AlgorithmParameters.getInstance("EC").apply { init(ECGenParameterSpec(std)) }.getParameterSpec(ECParameterSpec::class.java)
-        val key = KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(d, params))
+        fun key(d: BigInteger) = KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(d, params))
+        key(d)
+        val secret = Secret(d.toByteArray())
         val blob = SshWire.Writer().string(type).string(curve).bytes(point).done()
         return Read.Ok(Key(type, blob, comment, { data, _ ->
-            val der = Der(Signature.getInstance("${hash}withECDSA").apply { initSign(key); update(data) }.sign()).sequence()
+            val sig = secret.use { (own) -> Signature.getInstance("${hash}withECDSA").apply { initSign(key(BigInteger(own))); update(data) }.sign() } ?: return@Key null
+            val der = Der(sig).sequence()
             val rs = SshWire.Writer().mpint(der.integer()).mpint(der.integer()).done()
             SshWire.Writer().string(type).bytes(rs).done()
-        }, { }))
+        }, secret::wipe))
     }
 
     private fun pkcs8(b: ByteArray, name: String): Read {
@@ -177,12 +205,12 @@ object SshKeys {
         top.integer()
         val oid = top.sequence().oid()
         val inner = top.octets()
-        return when (oid) {
+        return try { when (oid) {
             "1.3.101.112" -> { val seed = Der(inner).octets(); require(seed.size == 32) { "the key is damaged or incomplete" }; ed25519(seed, name) }
             "1.2.840.113549.1.1.1" -> pkcs1(Der(inner), name)
             else -> Read.No("this key file holds a kind of key eusafe does not read from it (it reads Ed25519 and RSA there). " +
                 "On a computer, `ssh-keygen -p -N \"\" -f <the key file>` writes it in OpenSSH's own format, which eusafe reads")
-        }
+        } } finally { inner.fill(0) }
     }
 
     private fun pkcs1(der: Der, name: String): Read {
@@ -208,7 +236,7 @@ object SshKeys {
             return (i to i + len).also { i += len }
         }
         fun sequence(): Der = tlv(0x30).let { (from, to) -> Der(b, from, to) }
-        fun integer(): BigInteger = tlv(0x02).let { (from, to) -> require(to > from) { "the key is damaged or incomplete" }; BigInteger(b.copyOfRange(from, to)) }
+        fun integer(): BigInteger = tlv(0x02).let { (from, to) -> require(to > from) { "the key is damaged or incomplete" }; b.copyOfRange(from, to).let { c -> BigInteger(c).also { c.fill(0) } } }
         fun octets(): ByteArray = tlv(0x04).let { (from, to) -> b.copyOfRange(from, to) }
         fun oid(): String = tlv(0x06).let { (from, to) ->
             require(to > from) { "the key is damaged or incomplete" }
@@ -228,7 +256,7 @@ object SshWire {
         fun u32(): Long { require(b.size - i >= 4) { "cut short" }; var v = 0L; repeat(4) { v = (v shl 8) or (b[i++].toLong() and 0xff) }; return v }
         fun bytes(): ByteArray { val n = u32(); require(n <= b.size - i) { "cut short" }; return b.copyOfRange(i, i + n.toInt()).also { i += n.toInt() } }
         fun string(): String = String(bytes(), Charsets.UTF_8)
-        fun mpint(): BigInteger = bytes().let { if (it.isEmpty()) BigInteger.ZERO else BigInteger(it) }
+        fun mpint(): BigInteger = bytes().let { b -> (if (b.isEmpty()) BigInteger.ZERO else BigInteger(b)).also { b.fill(0) } }
     }
 
     class Writer {

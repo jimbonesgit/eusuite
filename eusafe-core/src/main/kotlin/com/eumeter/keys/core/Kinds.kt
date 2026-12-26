@@ -199,7 +199,7 @@ object Kinds {
         val at = fields.indexOfFirst { it.name == f.name }
         return when {
             value.isEmpty() -> if (at < 0) fields else fields.filterIndexed { i, _ -> i != at }
-            at >= 0 -> fields.toMutableList().also { it[at] = EntryVersion.Field(f.name, value, f.hidden) }
+            at >= 0 -> fields.toMutableList().also { it[at] = EntryVersion.Field(f.name, value, f.hidden || fields[at].hidden) }
             else -> {
                 // before the first field that comes later in the table (or is no field of the kind at all)
                 val order = kind.fields.map { it.name }
@@ -220,23 +220,27 @@ object Kinds {
     fun finished(d: EntryDraft): EntryDraft {
         val k = of(d.kind) ?: return d
         if (!isTabled(k.id)) return d
-        val named = if (d.title.isNotBlank()) d else d.copy(title = k.nameFrom?.let { n -> d.fields.firstOrNull { it.name == n }?.value?.trim() }.orEmpty())
+        val named = if (d.title.isNotBlank()) d else d.copy(title = k.nameFrom?.let { n -> d.fields.firstOrNull { it.name == n }?.takeIf { !it.hidden }?.value?.trim() }.orEmpty())
         val order = k.fields.filter { it.slot == Slot.FIELD }
         // the first field of each name is the kind's; a second one of the same name stays with the others
         val own = order.mapNotNull { f -> named.fields.firstOrNull { it.name == f.name }?.let { it to f } }
         val taken = own.map { it.first }
         val rest = named.fields.filter { x -> taken.none { it === x } }
-        return named.copy(fields = own.map { (x, f) -> x.copy(hidden = f.hidden) } + rest)
+        return named.copy(fields = own.map { (x, f) -> x.copy(hidden = f.hidden || x.hidden) } + rest)
     }
+
+    /** Whether the kind's field [f] of [v] is a secret: by the table, or because the value came over as one ([finished] never loosens that; 2026-12-25). */
+    fun isHidden(v: EntryVersion, f: Field): Boolean = f.hidden || (f.slot == Slot.FIELD && v.fields.firstOrNull { it.name == f.name }?.hidden == true)
+    private fun openly(v: EntryVersion, k: Kind, n: String): Boolean = k.field(n).let { f -> f == null || !isHidden(v, f) }
 
     /** The line under an entry's name on a list: the first of its kind's row fields that has a value. Never a hidden value. */
     fun rowLine(v: EntryVersion): String {
         val k = of(v.kind) ?: return ""
-        if (k.id == SERVER) return listOf(v.user, v.field("Host")).filter { it.isNotBlank() }.joinToString("@")
-        val first = k.rowFields.firstNotNullOfOrNull { n -> v.field(n).takeIf { it.isNotBlank() && k.field(n)?.hidden != true } }.orEmpty()
+        if (k.id == SERVER) return listOf(v.user, if (openly(v, k, "Host")) v.field("Host") else "").filter { it.isNotBlank() }.joinToString("@")
+        val first = k.rowFields.firstNotNullOfOrNull { n -> v.field(n).takeIf { it.isNotBlank() && openly(v, k, n) } }.orEmpty()
         // A row named after that very field says nothing by repeating it: the next one, then.
         return if (first.equals(v.title, ignoreCase = true))
-            k.rowFields.firstNotNullOfOrNull { n -> v.field(n).takeIf { it.isNotBlank() && !it.equals(v.title, ignoreCase = true) && k.field(n)?.hidden != true } }.orEmpty()
+            k.rowFields.firstNotNullOfOrNull { n -> v.field(n).takeIf { it.isNotBlank() && !it.equals(v.title, ignoreCase = true) && openly(v, k, n) } }.orEmpty()
         else first
     }
 

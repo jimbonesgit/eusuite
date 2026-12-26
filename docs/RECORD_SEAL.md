@@ -40,6 +40,29 @@ segment number + a last-segment flag (the STREAM construction); AAD = the
 header. A cut, reordered, repeated, extended or bit-flipped file fails;
 it is never read as a shorter one. Streamed both ways, never whole in memory.
 
+**What the bound name means for copies and renames** (2026-12-25, docs/EUSAFE.md
+§14.51). The name is bound byte for byte, so a sealed file opens under the
+name it was sealed with and no other:
+
+- **A sync tool's conflict copy** ("data (conflicted copy).json.enc",
+  "data.sync-conflict-….json.enc") does not open under the name it now has.
+  Nothing is wrong with it and nothing is lost: it opens under the original's
+  name, "data.json", which is what whoever reads it must ask with
+  (`SealedFile.input(…, name = "data.json")`), or it is renamed back. The
+  error is the same as for a damaged file, because a wrong name cannot be told
+  from damage. So before this is deployed the reader of a record must, for a
+  file that looks sealed and does not open, try the name the copy was made
+  from, and say "a copy of data.json" rather than "damaged".
+- **A name written another way** ("é" as one letter or as e and an accent,
+  which some disks and sync tools change) is another name, and does not open
+  until it is asked for as it was sealed. The record's own names are plain
+  ASCII (`data.json`, a room's uid, a writer's id), so this meets only a file
+  named by a person. Before deployment such names are to be normalised (NFC)
+  on both sides, in the format and not in the reader; `SeventhReaderTest`
+  holds the behaviour as it is today.
+- **A renamed or moved file** is sealed again under its new name; moving the
+  `.enc` file alone is not enough.
+
 **A journal line** (`SealedJournal`):
 `ER1 <keyId> <stamp> <base64(nonce ‖ AES-256-GCM(row JSON) ‖ tag)>`, AAD
 `"ER1 <keyId> <writer> <stamp>"`. A line moved into another writer's journal
@@ -90,8 +113,8 @@ eusync never holds a content key — a rule, not a setting. It lists, hashes,
 uploads and downloads `.enc` files and `ER1` lines like any others; its
 change detection stays on local file state; gap detection reads the visible
 stamps; it merges `.jsonl` by lines, which works for sealed lines (each line
-stands alone). Conflict copies of `.enc` files are kept and opened like
-plain ones.
+stands alone). Conflict copies of `.enc` files are kept, and open under the
+name they were copied from (§2), not under their own.
 
 ## 6. Threat model
 

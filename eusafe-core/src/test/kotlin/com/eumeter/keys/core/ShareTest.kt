@@ -508,7 +508,15 @@ class ShareTest {
         t.b.sync(); t.b.s.save(t.sid, login("router", "edited")); t.a.sync()
         assertEquals(1, t.a.s.state.entry(t.sid)!!.current.json.getJSONObject("later").getInt("x"))
         // a later format's line: kept, carried, said, and the collection is then read and not written
+        // (in a member's own file, beside their lines of this format, as a newer eusafe writes on in the file it had. A file of
+        //  such lines ALONE, where the collection does not say a later format is used, is anyone's to write: it is left
+        //  where it is, and said; 2026-12-25, docs/EUSAFE.md §14.51)
         File(room, "${t.cid}/later.eushare").writeText("ESL2 ${t.cid} abc def\nESK7 ${t.cid} a b c\n")
+        t.a.sync()
+        assertFalse(t.a.view(t.cid)!!.newer); assertTrue(t.a.s.state.problems.any { "later.eushare" in it && "newer eusafe" in it })
+        assertTrue("left where it is", File(room, "${t.cid}/later.eushare").isFile)
+        File(room, "${t.cid}/later.eushare").delete()
+        File(room, "${t.cid}/${t.a.id}.7.eushare").appendText("ESL2 ${t.cid} abc def\nESK7 ${t.cid} a b c\n")
         t.a.sync(); t.b.sync()
         assertTrue(t.a.view(t.cid)!!.newer)
         assertEquals("edited", t.a.s.state.entry(t.sid)!!.current.password)

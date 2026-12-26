@@ -234,7 +234,7 @@ internal object ImportFormats {
         val folders = (root.optJSONArray("folders").objects() + root.optJSONArray("collections").objects())
             .associate { it.opt("id").text() to it.opt("name").text() }
         val nth = Import.Nth()
-        val passkeys = ArrayList<String>(); var reprompt = 0; var matches = 0; var linked = 0; var brought = 0
+        val passkeys = ArrayList<String>(); var reprompt = 0; var matches = 0; var linked = 0; var brought = 0; var nevers = 0
         val items = root.optJSONArray("items").objects().map { it ->
             val name = it.opt("name").text()
             val extra = ArrayList<EntryVersion.Field>(); val own = ArrayList<V>(); val keys = ArrayList<Passkey>()
@@ -254,8 +254,12 @@ internal object ImportFormats {
                     val l = it.optJSONObject("login") ?: JSONObject()
                     user = l.opt("username").text(); password = l.opt("password").text(); totp = l.opt("totp").text()
                     val uris = l.optJSONArray("uris").objects()
-                    urls = uris.map { u -> u.opt("uri").text() }
-                    matches += uris.count { u -> u.opt("match").let { m -> m != null && m != JSONObject.NULL } }
+                    // "NEVER" IS KEPT (2026-12-25, docs/EUSAFE.md §14.51): an address the person told Bitwarden never to offer the
+                    // login at (5) came in as an address like any other, and was offered there. It is kept as text.
+                    fun never(u: JSONObject) = u.opt("match").text() == "5"
+                    urls = uris.filterNot(::never).map { u -> u.opt("uri").text() }
+                    for (u in uris.filter(::never)) u.opt("uri").text().takeIf { x -> x.isNotBlank() }?.let { x -> extra += EntryVersion.Field(Import.NEVER_MATCHED, x, false); nevers++ }
+                    matches += uris.count { u -> !never(u) && u.opt("match").let { m -> m != null && m != JSONObject.NULL } }
                     // Passkeys (2026-12-15): each is brought when it reads as what eusafe keeps, a P-256 key for a site
                     // ([bitwardenPasskey]); one that does not is named, as all of them were before.
                     for (f in l.optJSONArray("fido2Credentials").objects().take(MAX_PASSKEYS)) {
@@ -316,6 +320,7 @@ internal object ImportFormats {
         if (items.any { it.marks?.tags?.isNotEmpty() == true }) left += "Folders and collections arrive as tags: eusafe has tags, not folders."
         if (reprompt > 0) left += "$reprompt item${if (reprompt == 1) " was" else "s were"} set to ask for the master password again; eusafe has no such mark on one entry."
         if (matches > 0) left += "$matches web address${if (matches == 1) " has" else "es have"} a matching rule of Bitwarden's own; eusafe matches by the site's name (docs/EUSAFE_FORMAT.md §11)."
+        if (nevers > 0) left += "$nevers web address${if (nevers == 1) " was" else "es were"} set in Bitwarden never to be matched: kept as a field, \u201c${Import.NEVER_MATCHED}\u201d, so the login is not offered there."
         if (linked > 0) left += "$linked custom field${if (linked == 1) "" else "s"} linked to another field: the link is said in the field, not kept."
         return Import.Batch("Bitwarden", items, warnings, left)
     }
@@ -378,7 +383,7 @@ internal object ImportFormats {
                     if (k in taken) continue
                     val v = c.opt(k)
                     val t = when (v) { is JSONArray -> if (v.length() == 0) "" else v.toString(); is JSONObject -> if (v.length() == 0) "" else v.toString(); else -> v.text() }
-                    if (t.isNotBlank()) extra += EntryVersion.Field(k, t, Import.secretName(k))
+                    if (t.isNotBlank()) extra += EntryVersion.Field(k, t, true)   // (nothing says what it is: hidden, §14.51)
                 }
                 for (f in data.optJSONArray("extraFields").objects()) {
                     val n = f.opt("fieldName").text().ifBlank { "Field" }
@@ -465,7 +470,7 @@ internal object ImportFormats {
             if (name == "Language") { left += "The \"Language\" line of LastPass's typed notes."; continue }
             val secret = Import.secretName(name) || name.equals("Number", ignoreCase = true) && shape?.kind == Kinds.CARD
             when (val to = shape?.names?.get(name.lowercase())) {
-                null -> extra += EntryVersion.Field(name, value, secret)
+                null -> extra += EntryVersion.Field(name, value, true)     // (a line eusafe does not know: hidden, §14.51)
                 "@user" -> if (u.isBlank()) u = value else extra += EntryVersion.Field(name, value, false)
                 "@password" -> if (p.isEmpty()) p = value else extra += EntryVersion.Field(name, value, true)
                 Kinds.WIFI_SECURITY -> { own += V(to, Import.wifiSecurity(value)); extra += EntryVersion.Field(name, value, false) }

@@ -71,7 +71,8 @@ object Export {
      *
      * Every kind is a row: "type" says which ([Kinds] ids; a made password is
      * a "login" row, as it always was), and the kind's own fields are columns
-     * like any extra field. WHAT A CSV DROPS: which fields were hidden, older
+     * like any extra field. WHAT A CSV DROPS: which fields were hidden (a field
+     * that is none of its kind's own comes back hidden, whatever it was: §14.51), older
      * passwords, deleted entries, a site's password settings.
      */
     fun csv(entries: List<EntryVersion>): String {

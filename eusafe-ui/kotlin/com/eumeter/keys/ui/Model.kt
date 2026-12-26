@@ -635,6 +635,15 @@ class LockModel(
     }
 
     /**
+     * As [saveRecord], where NOTHING STANDS OR FALLS WITH IT: the vault is opened by what was typed, and a record that
+     * cannot be written (the storage is full) must not keep it shut (2026-12-25, docs/EUSAFE.md §14.51). Then the record
+     * stays as the disk has it, so that the next write puts right what this one could not; false: it did not land.
+     */
+    private fun saveIfItCan(updated: DeviceRecord, clearTries: Boolean = false): Boolean = try {
+        record = saveRecord(updated, clearTries); true
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
+
+    /**
      * A wrap stretched the old way (PBKDF2), or by less than is written now, made again with the secret that
      * just opened it (2026-12-15, docs/EUSAFE.md §14.5). The old wrap is replaced only by one that has been
      * opened again with the same secret, and by the record's safe write: killed anywhere, the record holds the
@@ -1017,9 +1026,9 @@ class LockModel(
         val header = runCatching { com.eumeter.keys.core.Layout.parseHeader(f.readText(com.eumeter.keys.core.Layout.HEADER)) }.getOrNull()
         if (header != null && header.format > com.eumeter.keys.core.Layout.FORMAT) return Holds.NEWER
         header?.keyId?.let { return if (it == keyId) Holds.THIS else Holds.OTHER }
-        val lines = f.vaultFiles().flatMap { n -> f.readVault(n).orEmpty().lineSequence().filter { it.isNotBlank() }.toList() }
-        if (lines.any { com.eumeter.keys.core.Seal.newerFormatOf(it) != null }) return Holds.NEWER
-        val ids = lines.mapNotNull(com.eumeter.keys.core.Seal::keyIdOf).toSet()
+        val seen = com.eumeter.keys.core.Layout.idsIn(f)
+        if (seen.later) return Holds.NEWER
+        val ids = seen.keyIds
         return when { ids.isEmpty() -> Holds.NOTHING; keyId in ids -> Holds.THIS; else -> Holds.OTHER }
     }
 
@@ -1066,7 +1075,7 @@ class LockModel(
     private fun keyIdsOf(f: VaultFolder): Set<String> {
         val ids = sortedSetOf<String>()
         com.eumeter.keys.core.Layout.parseHeader(f.readText(com.eumeter.keys.core.Layout.HEADER))?.keyId?.let { ids += it }
-        for (n in f.vaultFiles()) f.readVault(n)?.lineSequence()?.forEach { l -> com.eumeter.keys.core.Seal.keyIdOf(l)?.let { ids += it } }
+        ids += com.eumeter.keys.core.Layout.idsIn(f).keyIds
         return ids
     }
 
@@ -1160,9 +1169,10 @@ class LockModel(
         if (found == null) { fail("Those words don't open this vault."); return@work }
         val (p, change) = found
         if (change != null) notice = "Opened, one slip fixed: $change."
-        // Typed whole and right, the words are plainly kept; the PIN's wrong tries count for nothing after them.
-        val now = record ?: r
-        record = saveRecord(now.copy(fails = 0, wordsKept = true), clearTries = true)
+        // JUDGED WITHOUT A WRITE (2026-12-25, docs/EUSAFE.md §14.51): 256 bits need no count of tries, and this is the last
+        // way in on a device too full to write one. Typed whole and right, the words are plainly kept, and the PIN's
+        // wrong tries count for nothing after them: written afterwards where that can be.
+        saveIfItCan((record ?: r).copy(fails = 0, wordsKept = true), clearTries = true)
         lastFailAt = 0
         openWith(p.entropy(), p, byWords = true)
     }
@@ -1179,8 +1189,9 @@ class LockModel(
         val found = phraseFor(text, setOf(r.keyId))
         if (found == null) { fail("Those words don't open this vault."); return@work }
         val (p, change) = found
-        record = saveRecord((record ?: r).copy(wordsByChoice = true, fails = 0, wordsKept = true), clearTries = true)
+        val kept = saveIfItCan((record ?: r).copy(wordsByChoice = true, fails = 0, wordsKept = true), clearTries = true)
         if (change != null) notice = "Opened, one slip fixed: $change."
+        if (!kept) notice = "Opened" + (change?.let { ", one slip fixed: $it" } ?: "") + ". That you want to go on with the 24 words could not be written down (is this ${platform.deviceWord}'s storage full?), so eusafe asks again next time."
         openWith(p.entropy(), null)
     }
 
@@ -1193,13 +1204,15 @@ class LockModel(
         val e = p.entropy()
         try {
             val w = try { wrapTyped(e, r.deviceId, secret) } finally { secret.fill(' ') }
-            if (w == null) { fail("That $typedWord couldn't be set on this ${platform.deviceWord}. Try again."); return@work }
-            var updated = (record ?: r).withTyped(w).copy(fails = 0, wordsKept = true)
-            saveRecord(updated); record = updated
+            // (the words are right: the vault opens whether or not the new way in can be made and written, and which it is is said)
+            if (w == null || !saveIfItCan((record ?: r).withTyped(w).copy(fails = 0, wordsKept = true), clearTries = true)) {
+                openWith(e.copyOf(), null)
+                if (isOpen) notice = "Opened. Your $typedWord could NOT be set: this ${platform.deviceWord} would not take it (is its storage full?). Free some space, then set it in Settings › This ${platform.deviceWord}."
+                return@work
+            }
             if (finger && !platform.quickNeedsSecret && platform.quickAvailable()) {
                 val q = platform.enrolQuick(e, r.deviceId, null)
-                if (q != null) { updated = updated.copy(quick = q, quickOffered = true, wordsByChoice = false); saveRecord(updated); record = updated }
-                else notice = "Fingerprint wasn't turned on; it can be turned on in Settings › This ${platform.deviceWord}."
+                if (q == null || !saveIfItCan(record!!.copy(quick = q, quickOffered = true, wordsByChoice = false))) notice = "Fingerprint wasn't turned on; it can be turned on in Settings › This ${platform.deviceWord}."
             }
             notice = listOfNotNull("Your $typedWord is set: from now on it opens eusafe here, not the 24 words.", notice,
                 change?.let { "One slip in the words was fixed: $it." }).joinToString(" ")
@@ -1243,7 +1256,7 @@ class LockModel(
         else if (typed != null && byWords && offersQuick && typedOf(r) != null && (platform.quickNeedsSecret || platform.offersPin)) {
             // (the fingerprint is offered on the same page, beside the new PIN: that counts as its one offer)
             if (!r.quickOffered && r.quick == null && !platform.quickNeedsSecret && platform.quickAvailable()) {
-                val updated = (record ?: r).copy(quickOffered = true); saveRecord(updated); record = updated
+                saveIfItCan((record ?: r).copy(quickOffered = true))
             }
             screen = Screen.Quick(typed, renew = true)
         }
@@ -1251,8 +1264,7 @@ class LockModel(
         // PIN) were typed here for the first time, while they are in hand.
         // Accepted or not, it is never offered by itself again (Settings has the switch).
         else if (typed != null && offersQuick && r.quick == null && !r.quickOffered && !platform.quickNeedsSecret && platform.quickAvailable()) {
-            val updated = r.copy(quickOffered = true)
-            saveRecord(updated); record = updated
+            saveIfItCan(r.copy(quickOffered = true))
             screen = Screen.Quick(typed)
         } else {
             typed?.wipe()
@@ -1580,8 +1592,9 @@ class LockModel(
     /** A Wi-Fi network read from a QR code, waiting to be opened in a new entry's editor; memory only. */
     var scannedWifi by mutableStateOf<com.eumeter.keys.core.WifiQr.Network?>(null)
 
-    fun delete(uid: String) = work { session?.let { it.delete(uid); adopt(it) } ?: fail(LOCKED_FIRST) }
-    fun undelete(uid: String) = work { session?.let { it.undelete(uid); adopt(it) } ?: fail(LOCKED_FIRST) }
+    /** [openedIn]: as [restore]'s. */
+    fun delete(uid: String, openedIn: String? = null) = work { session?.let { it.delete(uid, openedIn); adopt(it) } ?: fail(LOCKED_FIRST) }
+    fun undelete(uid: String, openedIn: String? = null) = work { session?.let { it.undelete(uid, openedIn); adopt(it) } ?: fail(LOCKED_FIRST) }
     /** [openedIn]: where the entry whose history was open is ([com.eumeter.keys.core.EntryHistory.place]); the version goes back there and nowhere else. */
     fun restore(v: EntryVersion, openedIn: String? = null) = work { session?.let { it.restore(v, openedIn); adopt(it) } ?: fail(LOCKED_FIRST) }
 
@@ -3077,6 +3090,9 @@ class LockModel(
                     // Said plainly: a failed save means the change was NOT saved
                     // (the editor stays open with it); stored entries are untouched.
                     fail("That didn't work: ${e.message ?: e.javaClass.simpleName}. Anything not yet saved is still on screen.")
+                } catch (e: OutOfMemoryError) {
+                    // (said, and eusafe goes on: a vault or a folder too large for this device ended the whole program; 2026-12-25, §14.51)
+                    fail("That didn't work: this ${platform.deviceWord} has too little free memory for it. Anything not yet saved is still on screen.")
                 } finally {
                     synchronized(queued) { busy = queued.decrementAndGet() > 0 }
                 }

@@ -755,6 +755,8 @@ fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, 
         // every letter after it went nowhere. The field is drawn here, once, and what follows changes under it.
         val emptyList = showing != null && all.isEmpty() && made.isEmpty()
         if (if (front) all.isNotEmpty() else !emptyList) SearchField(memory, searchFocus) { searching = it }
+        // (first, and beside whatever else there is to do: it says that something of the person's is not in sight)
+        if (q.isEmpty()) HiddenAsk(model, go = go)
         if (front) NextAsk(model, go)
         // SHARED WITH YOU and not answered yet: news, so in the accent; nothing is shown when there is none
         if (front) model.vault.offered.firstOrNull()?.let { v ->
@@ -1139,7 +1141,7 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
     }) {
         if (h.deleted) {
             Warning("Deleted. Every version is still kept. Restore brings it back.")
-            FilledTonalButton(onClick = { model.undelete(uid) }, enabled = !model.readOnly) { Label("Restore") }
+            FilledTonalButton(onClick = { model.undelete(uid, h.place) }, enabled = !model.readOnly) { Label("Restore") }
         }
         if (!h.deleted && c.archived) {
             Warning("Archived. It is out of your lists and is never offered for filling. Nothing of it is gone.")
@@ -1217,7 +1219,7 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
         onDismissRequest = { askDelete = false },
         title = { Text("Delete \"${c.title.ifBlank { "(no name)" }}\"?") },
         text = { Text("It moves to Deleted, where every version stays and it can be restored at any time.") },
-        confirmButton = { TextButton(onClick = { askDelete = false; model.delete(uid) }) { Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) } },
+        confirmButton = { TextButton(onClick = { askDelete = false; model.delete(uid, h.place) }) { Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) } },
         dismissButton = { TextButton(onClick = { askDelete = false }) { Label("Cancel") } },
     )
 }
@@ -1387,7 +1389,7 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
         com.eumeter.look.EuOutlinedTextField(title, { title = it }, label = { Label(if (isNote) "What it is" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         if (kindDef != null) {
             if (uid == null && kindDef.nameFrom != null) Hint("Left empty, the name is taken from \"${kindDef.nameFrom}\".")
-            KindFields(model, kindDef,
+            KindFields(model, kindDef, secrets = fields.filter { it.hidden }.map { it.name }.toSet(),
                 value = { f -> when (f.slot) {
                     com.eumeter.keys.core.Kinds.Slot.USER -> user; com.eumeter.keys.core.Kinds.Slot.PASSWORD -> password
                     com.eumeter.keys.core.Kinds.Slot.URLS -> urls; com.eumeter.keys.core.Kinds.Slot.NOTES -> notes

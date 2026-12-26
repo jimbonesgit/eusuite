@@ -385,14 +385,14 @@ object Made {
         return when (val x = onSubmit(s.state, webDomain, packageName, user, password, exact)) {
             Submit.Known -> Saved.KNOWN
             is Submit.Update -> {
-                s.save(x.login.uid, EntryDraft.of(x.login.current).copy(password = password))
+                s.save(x.login.uid, EntryDraft.of(x.login.current).copy(password = password), openedIn = x.login.place)
                 x.spent?.let { s.delete(it.uid) }
                 Saved.UPDATED
             }
-            is Submit.FromHeld -> { s.save(x.held.uid, loginOf(x.held.current, user, password, title)); Saved.ADDED }
-            is Submit.Complete -> { s.save(x.login.uid, EntryDraft.of(x.login.current).copy(user = user)); Saved.UPDATED }
+            is Submit.FromHeld -> { s.save(x.held.uid, loginOf(x.held.current, user, password, title), openedIn = x.held.place); Saved.ADDED }
+            is Submit.Complete -> { s.save(x.login.uid, EntryDraft.of(x.login.current).copy(user = user), openedIn = x.login.place); Saved.UPDATED }
             is Submit.Shared ->
-                if (intoShared != null && intoShared == x.login.uid) { s.save(x.login.uid, EntryDraft.of(x.login.current).copy(password = password)); Saved.UPDATED }
+                if (intoShared != null && intoShared == x.login.uid) { s.save(x.login.uid, EntryDraft.of(x.login.current).copy(password = password), openedIn = x.login.place); Saved.UPDATED }
                 else fresh()
             Submit.New -> fresh()
         }
@@ -410,10 +410,10 @@ object Made {
     fun keep(s: VaultSession, heldUid: String, webDomain: String?, packageName: String?, user: String, into: String? = null, intoShared: Boolean = false, exact: Boolean = false): Saved? {
         val h = s.state.entry(heldUid)?.takeIf { !it.deleted && it.current.kind == EntryVersion.KIND_MADE && Matching.matches(it.current, webDomain, packageName) }
             ?: return null
-        if (into == null) { s.save(h.uid, loginOf(h.current, user, h.current.password, null)); return Saved.ADDED }
+        if (into == null) { s.save(h.uid, loginOf(h.current, user, h.current.password, null), openedIn = h.place); return Saved.ADDED }
         val login = s.state.entry(into)?.takeIf { !it.deleted && !it.current.archived && it.current.kind == EntryVersion.KIND_LOGIN && Matching.matches(it.current, webDomain, packageName) }
             ?.takeIf { it.share == null || intoShared }?.takeIf { !exact || mayUpdate(it, webDomain, packageName, shared = intoShared) } ?: return null
-        if (login.current.password != h.current.password) s.save(login.uid, EntryDraft.of(login.current).copy(password = h.current.password))
+        if (login.current.password != h.current.password) s.save(login.uid, EntryDraft.of(login.current).copy(password = h.current.password), openedIn = login.place)
         s.delete(h.uid)
         return Saved.UPDATED
     }

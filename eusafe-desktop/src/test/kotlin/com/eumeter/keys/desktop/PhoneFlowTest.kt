@@ -578,6 +578,44 @@ class PhoneFlowTest {
     }
 
     /**
+     * WITH THE STORAGE FULL THE 24 WORDS STILL OPEN (2026-12-25, the seventh read's finding 5; docs/EUSAFE.md §14.51): one
+     * wrong PIN counted, then no space. The PIN is not judged, whichever it is; the words are, with nothing written,
+     * and every way the words are taken opens; the count is put right by the next write that can be made.
+     */
+    @Test fun withTheStorageFullTheWordsStillOpen() {
+        val p = phone("full-words").apply { hasFinger = false }
+        val (m, words) = setUp(p, accept = false)
+        lock(m)
+        m.unlockTyped("111111".toCharArray()); waitFor("refused") { m.notice != null && !m.busy }
+        assertEquals(1, p.loadDevice()!!.fails)
+        p.full = true; m.notice = null
+        m.unlockTyped(pin.toCharArray()); waitFor("answered") { m.notice != null && !m.busy }
+        assertEquals(LockModel.TRY_NOT_COUNTED, m.notice)
+        // (after the bare words the page to choose a new PIN comes, with the vault open behind it: passed by here, as a person may)
+        fun openBy(what: String) {
+            waitFor("open by $what") { !m.busy && (m.isOpen || m.screen is LockModel.Screen.Quick) }
+            (m.screen as? LockModel.Screen.Quick)?.let { m.skipQuick(it.phrase) }
+            waitFor("in by $what") { m.isOpen && m.vault.live.any { it.current.title == "Bank" } }
+        }
+        val ways = listOf<Pair<String, () -> Unit>>("the words" to { m.unlockPhrase(words) }, "the words by choice" to { m.unlockPhraseByChoice(words) },
+            "the words and a new PIN" to { m.unlockPhraseSetting(words, "654321".toCharArray(), finger = false) })
+        for ((what, way) in ways) {
+            m.notice = null; way()
+            openBy(what)
+            assertEquals("$what: the record is as the disk has it", 1, p.loadDevice()!!.fails)
+            if (what != "the words") assertTrue("$what: ${m.notice}", m.notice!!.contains("full"))
+            lock(m)
+        }
+        // wrong words open nothing, full or not
+        m.notice = null; m.unlockPhrase(words.split(' ').reversed().joinToString(" ")); waitFor("answered") { m.notice != null && !m.busy }
+        assertFalse(m.isOpen)
+        // space again: the words open, and the count is taken off with them
+        p.full = false; m.notice = null; m.unlockPhrase(words); openBy("the words with space again")
+        assertEquals(0, p.loadDevice()!!.fails); assertTrue(p.loadDevice()!!.wordsKept)
+        lock(m); m.unlockTyped(pin.toCharArray()); waitFor("the PIN as before") { m.screen == LockModel.Screen.Open }
+    }
+
+    /**
      * WITH THE STORAGE FULL NO TRY IS JUDGED (2026-12-25, the sixth read's finding 2; docs/EUSAFE.md §14.48). The
      * count was written after a wrong answer and a failed write was passed over: twelve wrong PINs in a row were
      * each judged, none counted, no wait ever started, and the right one then opened at once. Now the try is

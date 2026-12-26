@@ -475,7 +475,7 @@ object Forms {
             d = Kinds.with(d, k, f, value); changed = true
         }
         if (!changed) return Saved.KNOWN
-        s.save(target?.uid, Kinds.finished(d))
+        s.save(target?.uid, Kinds.finished(d), openedIn = target?.place)
         return if (target == null) Saved.ADDED else Saved.UPDATED
     }
 

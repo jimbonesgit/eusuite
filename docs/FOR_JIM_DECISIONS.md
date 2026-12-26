@@ -395,6 +395,16 @@ fixes** (docs/EUSAFE.md §14.50). Nothing left to answer:
    eusafe's Settings holds until eusafe is quit, and switching something on is refused, both said. It stays so.
    (The other way was everything off at every start until eusafe is updated.)
 
+**B26. DECIDED (Jim, 25 December: both as recommended). eusafe, two choices taken in the seventh read's fixes**
+(docs/EUSAFE.md §14.51).
+
+1. *Columns eusafe does not know, when you bring in a file.* Built: they come in hidden (dots until Show, not found by
+   searching), harmless ones like "Company" too, because eusafe cannot tell. **I recommend keeping it:** a card number
+   in the open is worse than a company name behind dots.
+2. *Several web addresses of one login in Bitwarden's CSV.* Bitwarden puts commas between them, and an address may hold
+   a comma itself. Built: the first is used for filling, the rest is kept as text in the entry. Its .json file has no such
+   trouble. **I recommend keeping it.**
+
 ## 1. Decisions
 
 Each line says what happens if you say nothing. Since 7 December ("better to build ahead, tell me what

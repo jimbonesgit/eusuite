@@ -259,6 +259,10 @@ object Import {
         }
     }
 
+    /** Fields that keep an address eusafe does not match by: said by name, so a file brought in again is known again ([VaultSession.planImport]). */
+    const val MORE_ADDRESSES = "Further addresses"
+    const val NEVER_MATCHED = "Website (never matched)"
+
     /** A name that says its value is a secret, where the file itself cannot say so (a CSV column, a note's line). */
     internal fun secretName(name: String): Boolean = name.lowercase().let { h ->
         "pass" in h || "secret" in h || "pin" in h || "cvv" in h || "cvc" in h || "security code" in h || "private key" in h
@@ -428,8 +432,9 @@ object Import {
             when (f.opt("designation").text()) {
                 "username" -> if (user.isEmpty()) user = value else fields += EntryVersion.Field(f.opt("name").text().ifBlank { "Username" }, value, false)
                 "password" -> if (password.isEmpty()) password = value else fields += EntryVersion.Field(f.opt("name").text().ifBlank { "Password" }, value, true)
+                // (shown for the kinds of box 1Password shows openly; one it names otherwise, or not at all, comes in hidden)
                 else -> if (value.isNotEmpty()) fields += EntryVersion.Field(f.opt("name").text().ifBlank { "Field" }, value,
-                    f.opt("fieldType").text().ifEmpty { f.opt("type").text() } == "P")
+                    f.opt("fieldType").text().ifEmpty { f.opt("type").text() } !in OPEN_BOXES)
             }
         }
         // (the item's own password beside a different one in its login fields: both are kept, the second as a hidden field)
@@ -525,6 +530,9 @@ object Import {
         text to (hidden || text.trimStart().startsWith("otpauth://", ignoreCase = true))
     }
 
+    /** The boxes of a saved form 1Password shows openly: text, email, address, number, telephone, a tick, a choice, a button. */
+    private val OPEN_BOXES = setOf("T", "E", "U", "N", "TEL", "C", "R", "S", "I", "B")
+
     /** The kinds of value 1Password shows openly; one this reader does not know is kept HIDDEN, since nothing says it is not a secret. */
     private val SHOWN_KINDS = setOf("string", "url", "phone", "menu", "reference", "email", "date", "monthYear", "address", "gender", "boolean")
 
@@ -587,8 +595,16 @@ object Import {
         fun at(i: Int) = if (i in cells.indices) cells[i] else ""
         fun peek(vararg n: String): String = at(header.indexOfFirst { it in n })
         fun take(vararg n: String): String { val i = header.indexOfFirst { it in n }; if (i >= 0) used += i; return at(i) }
-        fun rest(): List<EntryVersion.Field> = header.indices.filter { it !in used && at(it).isNotBlank() }
-            .map { EntryVersion.Field(names[it], at(it), secretName(header[it])) }
+        /**
+         * WHAT NOBODY TOOK COMES IN HIDDEN (2026-12-25, docs/EUSAFE.md §14.51): eusafe does not know what an unknown column
+         * holds, and it was shown and searched unless its NAME sounded like a secret ("cc_number" and "code" did not). A
+         * column named as a field of the row's own [kind] is shown as that field is. A cell past the last column the
+         * header names is kept too, under its place in the row.
+         */
+        fun rest(kind: Kinds.Kind? = null): List<EntryVersion.Field> = header.indices.filter { it !in used && at(it).isNotBlank() }
+            .map { EntryVersion.Field(names[it], at(it), kind?.field(names[it])?.hidden ?: true) } +
+            (header.size until cells.size).filter { cells[it].isNotBlank() }.map { EntryVersion.Field("Cell ${it + 1}", cells[it], true) }
+        val over: Boolean get() = (header.size until cells.size).any { cells[it].isNotBlank() }
     }
 
     /**
@@ -612,6 +628,7 @@ object Import {
         val left = LinkedHashSet<String>()
         var folders = false
         val items = ArrayList<Item>()
+        val over = ArrayList<String>(); val masked = LinkedHashSet<String>()
         rows.drop(1).forEachIndexed { n, cells0 ->
             val cells = if (iGuard >= 0 && cells0.getOrNull(iGuard)?.trim()?.lowercase() in YES) Export.unguarded(cells0) else cells0
             val r = Row(header, names, cells)
@@ -628,8 +645,17 @@ object Import {
             var notes = r.take(*NOTES)
             // what a row is told by, as it always was: its name, site and user column (so a file brought in before is found again)
             val idTitle = title; val idUser = if (header.any { it in USER }) rawUser else user
-            var urls = (if (format == Csv.BITWARDEN || format == Csv.EUSAFE) url.split(Regex("[,\\s]+")) else url.split(Regex("\\s+"))).filter { it.isNotBlank() }
+            // SPLIT ON SPACES ONLY (2026-12-25, §14.51): a comma may stand in an address, and what follows it in one that a page
+            // chose ("…?back=1,https://bank.example") became a second address, at which the password was offered.
+            var urls = url.split(Regex("\\s+")).filter { it.isNotBlank() }
             val own = ArrayList<V>(); val extra = ArrayList<EntryVersion.Field>()
+            // Bitwarden writes several addresses of one login with commas between them, which cannot be told from a comma in
+            // one: the first is the address, what follows is kept beside it, as text, and said.
+            if (format == Csv.BITWARDEN) Regex(",(?=[a-z][a-z0-9+.-]*://)", RegexOption.IGNORE_CASE).find(url)?.let { at ->
+                urls = url.substring(0, at.range.first).split(Regex("\\s+")).filter { it.isNotBlank() }
+                extra += EntryVersion.Field(MORE_ADDRESSES, url.substring(at.range.last + 1), false)
+                left += "Further web addresses of one login: Bitwarden's CSV runs them together with commas, which an address may hold itself, so eusafe takes the first and keeps the rest in a field, \u201c$MORE_ADDRESSES\u201d. Bitwarden's .json export keeps them apart."
+            }
             val tags = ArrayList<String>()
             var fav = false; var archived = false; var hasMarks = false
             var created: Long? = null; var changed: Long? = null
@@ -665,9 +691,9 @@ object Import {
                     for (line in r.take("fields").lines()) {
                         if (line.isBlank()) continue
                         val at = line.indexOf(": ")
-                        if (at > 0) extra += EntryVersion.Field(line.substring(0, at).trim(), line.substring(at + 2), secretName(line.substring(0, at)))
+                        if (at > 0) extra += EntryVersion.Field(line.substring(0, at).trim(), line.substring(at + 2), true)   // (which were hidden in Bitwarden, its CSV does not say)
                         else if (extra.isNotEmpty()) extra[extra.size - 1] = extra.last().let { it.copy(value = it.value + "\n" + line) }
-                        else extra += EntryVersion.Field("Field", line, false)
+                        else extra += EntryVersion.Field("Field", line, true)
                     }
                 }
                 Csv.LASTPASS -> {
@@ -676,6 +702,7 @@ object Import {
                         urls = emptyList()
                         val typed = ImportFormats.lastPassNote(title, notes, user, password, totp, r.rest(), left)
                         if (typed != null) {
+                            if (r.over) over += title.ifBlank { "row ${n + 2}" }
                             items += Item(nth.key("${keyPrefix}csv:", idTitle, url, idUser), typed, category = categoryOf(typed),
                                 marks = Marks(fav, tags.distinct(), false))
                             return@forEachIndexed
@@ -746,7 +773,10 @@ object Import {
 
             if (title.isBlank()) title = urls.firstOrNull()?.let(::hostOf) ?: (if (lenient != null) "$lenient ${n + 1}" else "")
             val k = kind ?: if (password.isBlank() && user.isBlank() && totp.isBlank() && (notes.isNotBlank() || !known)) EntryVersion.KIND_NOTE else EntryVersion.KIND_LOGIN
-            val draft = shaped(k, title, user, password, urls, notes, totp, own, extra + r.rest())
+            if (r.over) over += title.ifBlank { "row ${n + 2}" }
+            val rest = r.rest(Kinds.of(k))
+            for (f in rest) if (f.hidden && f.name in names) masked += f.name
+            val draft = shaped(k, title, user, password, urls, notes, totp, own, extra + rest)
             items += Item(
                 sourceKey = key ?: nth.key("${keyPrefix}csv:", idTitle.ifBlank { hostOf(url) ?: "" }, url, idUser),
                 draft = draft, category = categoryOf(draft),
@@ -755,7 +785,10 @@ object Import {
             )
         }
         if (folders && items.any { it.marks?.tags?.isNotEmpty() == true }) left += "Folders and groups arrive as tags: eusafe has tags, not folders."
-        return Batch(format.label, items, emptyList(), left.toList())
+        if (masked.isNotEmpty()) left += "Columns eusafe does not know (" + masked.take(8).joinToString(", ") + (if (masked.size > 8) ", \u2026" else "") + ") arrive as hidden fields: dots until you press Show, and not searched. Edit an entry to show one openly."
+        val warnings = if (over.isEmpty()) emptyList() else listOf("${over.size} row${if (over.size == 1) " holds" else "s hold"} more cells than the file's first line names columns: " +
+            over.take(5).joinToString(", ") + (if (over.size > 5) ", \u2026" else "") + ". A comma that was not put in quotes does that, and then a password or a note may be cut in two: what was left over is kept in hidden fields named \u201cCell \u2026\u201d. Look at ${if (over.size == 1) "it" else "them"} before you delete the file.")
+        return Batch(format.label, items, warnings, left.toList())
     }
 
     /** RFC 4180: commas, "quoted" fields with "" escapes and line breaks inside quotes. */

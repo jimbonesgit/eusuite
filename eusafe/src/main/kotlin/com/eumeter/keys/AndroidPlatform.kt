@@ -738,6 +738,8 @@ class SafFolder(private val ctx: Context, private val picked: DocumentFile, over
 
     override fun readVault(name: String): String? = vaultDir(false)?.findFile(name)?.let(::read)
 
+    override fun openVault(name: String): java.io.InputStream? = vaultDir(false)?.findFile(name)?.let(::open)
+
     /** (what the folder's provider says the file's length is: a file past eusafe's ceiling is then never read, docs/EUSAFE.md §14.48) */
     override fun vaultSize(name: String): Long = vaultDir(false)?.findFile(name)?.takeIf { it.isFile }?.length() ?: -1
 
@@ -802,9 +804,14 @@ class SafFolder(private val ctx: Context, private val picked: DocumentFile, over
 
     override fun readShare(cid: String, name: String): String? = shareDir(cid, false)?.findFile(name)?.takeIf { it.isFile }?.let(::read)
 
+    override fun openShare(cid: String, name: String): java.io.InputStream? = shareDir(cid, false)?.findFile(name)?.takeIf { it.isFile }?.let(::open)
+
     override fun shareSize(cid: String, name: String): Long = shareDir(cid, false)?.findFile(name)?.takeIf { it.isFile }?.length() ?: -1
 
     override fun writeShare(cid: String, name: String, text: String) = write(shareDir(cid, true)!!, name, text)
+
+    /** To be read line by line, never whole (docs/EUSAFE.md §14.51). */
+    private fun open(f: DocumentFile): java.io.InputStream = ctx.contentResolver.openInputStream(f.uri) ?: throw IOException("can't read ${f.name}")
 
     private fun read(f: DocumentFile): String =
         ctx.contentResolver.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: throw IOException("can't read ${f.name}")

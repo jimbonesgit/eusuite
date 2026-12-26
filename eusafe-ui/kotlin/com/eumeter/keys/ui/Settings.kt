@@ -78,7 +78,7 @@ fun SettingsScreen(
     val removeLabel = SettingsWords.removeLabel(p.deviceWord)
     val words = SettingsWords.of(
         device = p.deviceWord, typedOnly = p.quickNeedsSecret, quickLabel = p.quickSwitchLabel, fillName = p.fillName,
-        protect = model.protect != null, problems = model.vault.problems.isNotEmpty(),
+        protect = model.protect != null, problems = model.vault.problems.isNotEmpty(), hidden = model.vault.hidden.isNotEmpty(),
     )
     val groups = listOfNotNull(
         com.eumeter.look.EuSettingsGroup(
@@ -196,7 +196,7 @@ object SettingsWords {
     fun removeLabel(device: String) = "Remove eusafe from this $device…"
 
     fun of(
-        device: String, typedOnly: Boolean, quickLabel: String, fillName: String?, protect: Boolean, problems: Boolean = false,
+        device: String, typedOnly: Boolean, quickLabel: String, fillName: String?, protect: Boolean, problems: Boolean = false, hidden: Boolean = false,
     ): Map<String, List<com.eumeter.look.EuSetting>> {
         fun s(label: String, words: String) = com.eumeter.look.EuSetting(label, words)
         return linkedMapOf(
@@ -211,6 +211,7 @@ object SettingsWords {
                 s("Test your recovery", "drill check practice type"),
                 s("Trusted people", "emergency access family heir inherit pieces split share words someone else death hospital"),
                 s("The backup folder", "move another folder copy sync"),
+                if (hidden) s("Entries that are not shown", "hidden missing gone two collections claim shared stand in") else null,
                 if (problems) s("Lines that couldn't be read", "problems damaged") else null,
                 s("If eusafe itself is gone", "Recover.java README without the app"),
             ),
@@ -462,9 +463,13 @@ fun RecoveryBody(model: LockModel, go: (Route) -> Unit = {}) {
     }
 
     }
+    if (model.vault.hidden.isNotEmpty()) Landing("Entries that are not shown") {
+        Section("Entries that are not shown")
+        HiddenAsk(model, model.vault.hidden, go)
+    }
     if (model.vault.problems.isNotEmpty()) Landing("Lines that couldn't be read") {
         Section("Lines that couldn't be read")
-        Hint("Nothing is deleted. Everything else in the vault is shown.")
+        Hint("Nothing is deleted." + if (model.vault.hidden.isEmpty()) " Everything else in the vault is shown." else "")
         SelectionContainer { Column { model.vault.problems.forEach { Text(it, style = MaterialTheme.typography.bodySmall) } } }
     }
 

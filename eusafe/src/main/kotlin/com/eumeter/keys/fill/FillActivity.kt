@@ -607,6 +607,8 @@ private fun PickScreen(model: LockModel, asked: Asked, where: String, site: Stri
     ask?.let { a -> AskPane(a, onNo = { ask = null }); return }
     Page(if (unproven) "Fill with eusafe" else FillPlan.title(where, form.webDomain, unproven), onBack = onCancel) {
         if (idLine != null) IdLine(idLine)
+        // (what this sheet does not offer because two collections claim it: said here, where it would be missed)
+        com.eumeter.keys.ui.HiddenAsk(model)
         if (numbers) Warning("This page is at a number address or this device's own name. eusafe is not told which port it is on, so it asks before every fill here.")
         else if (plain) Warning("This page is not secure (http): what is filled here can be read on its way. eusafe asks before it fills a login that was not saved for this http address.")
         if (inside != null && !unproven) Warning("These boxes are in a part of the page that belongs to $where. The page around it is $inside.")
@@ -780,6 +782,7 @@ private fun FormPickScreen(model: LockModel, domain: String?, pkg: String, label
         return
     }
     Page(FillPlan.title(where, domain, domain == null), onBack = onCancel) {
+        com.eumeter.keys.ui.HiddenAsk(model)
         if (inside != null) Warning("These boxes are in a part of the page that ${if (domain != null) "belongs to" else "says it belongs to"} ${claimed ?: where}. The page around it is $inside.")
         if (idLine != null) IdLine(idLine)
         // WHOSE PAGE IT IS, SAID AS FOR LOGINS (2026-12-24, §14.45): an identity's boxes in a page with no address were
@@ -831,6 +834,7 @@ private fun FormSaveScreen(model: LockModel, p: SaveStash.Pending, t: SaveStash.
         card -> "Save this card?"
         else -> "Save this address?"
     }, onBack = onDone) {
+        com.eumeter.keys.ui.HiddenAsk(model)
         when (check) {
             is Forms.Check.Known -> Hint("eusafe already holds this: \"${check.entry.current.title.ifBlank { "(untitled)" }}\".")
             Forms.Check.Nothing -> Hint("There is too little here to keep.")
@@ -930,6 +934,8 @@ private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.c
     var show by remember { mutableStateOf(false) }
     edits.value = listOf(title, user, password, address)
     Page(if (existing != null) "Update the password?" else "Save this login?", onBack = onDone) {
+        // (a login that is hidden now looks like one eusafe never had, and would be saved a second time)
+        com.eumeter.keys.ui.HiddenAsk(model)
         Hint(if (existing != null) "\"${existing.current.title}\" gets the new password; the old one stays in its history."
             else "For $where.")
         if (!p.unproven && p.webDomain == null) IdLine("App id: ${p.packageName}")

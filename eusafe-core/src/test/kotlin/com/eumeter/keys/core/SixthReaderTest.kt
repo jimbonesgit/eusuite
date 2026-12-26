@@ -101,7 +101,7 @@ class SixthReaderTest {
             assertEquals("one entry of that id, B first=$first", 1, st.entries.count { it.uid == t.sid })
             assertEquals("it is A's", t.cidA, st.entry(t.sid)!!.share)
             assertEquals("old-pw", st.entry(t.sid)!!.current.password)
-            assertTrue("and it is said: " + st.problems, st.problems.any { "Ben's" in it && "Household" in it && "stand in" in it })
+            assertTrue("and it is said", st.hidden.single().let { h -> h.why == HiddenEntries.Why.CLAIMED && "Ben's" in h.said && "Household" in h.said && "stand in" in h.whatToDo })
             // the very thing one does after removing someone
             t.a.s.save(t.sid, login("router", "NEW-after-removal"), openedIn = t.cidA)
             t.a.sync(); t.b.sync()
@@ -131,7 +131,7 @@ class SixthReaderTest {
         val st = t.a.s.state
         assertNull("neither is shown", st.entry(bens))
         assertTrue(st.logins.none { it.current.title == "printer" })
-        assertTrue("both are named: " + st.problems, st.problems.any { "Ben's" in it && "Household" in it && "Neither is shown" in it })
+        assertTrue("both are named", st.hidden.single().let { h -> "Ben's" in h.said && "Household" in h.said && "Neither is shown" in h.whatToDo })
         // a save for the place it was opened in is refused; nothing lands anywhere
         val before = t.a.local.walkTopDown().filter { it.isFile }.associate { it.path to it.readText() }
         try { t.a.s.save(bens, login("printer", "typed-by-ada"), openedIn = t.cidA); fail("saved") } catch (e: VaultSession.MovedSinceOpened) {
@@ -165,13 +165,13 @@ class SixthReaderTest {
         assertEquals("its earlier life is found", uid, st.before(shared)!!.uid)
         assertTrue("not under Deleted", st.binShown.none { it.uid == uid })
         assertTrue(st.problems.toString(), st.problems.isEmpty())
-        // a second collection claims it: the old line cannot say which, so neither is shown, and it is said
+        // a second collection claims it: the old line cannot say which, but Ada's own signature in the first can (§14.51)
         val cidB = t.bens(first = true)
         t.b.sync()
         t.b.s.shares.save(cidB, moved, login("nas", "shadow"), false, null, null)
         t.b.sync(); t.a.sync()
-        assertNull(t.a.s.state.entry(moved))
-        assertTrue(t.a.s.state.problems.any { "Neither is shown" in it })
+        assertEquals(t.cidA, t.a.s.state.entry(moved)!!.share); assertEquals("n1", t.a.s.state.entry(moved)!!.current.password)
+        assertEquals(HiddenEntries.Why.CLAIMED, t.a.s.state.hidden.single().why)
         t.a.s.leaveShare(cidB)
         // and it comes back to the vault under the id it always had
         assertEquals(uid, t.a.s.moveToVault(moved))
@@ -199,7 +199,7 @@ class SixthReaderTest {
         val st = t.a.s.state
         assertNull(st.entry(mine)!!.share); assertEquals("mine", st.entry(mine)!!.current.password)
         assertEquals(1, st.entries.count { it.uid == mine })
-        assertTrue(st.problems.toString(), st.problems.any { "Household" in it && "your own vault" in it && "bank" in it })
+        assertTrue(st.hidden.single().let { h -> h.why == HiddenEntries.Why.VAULT && "Household" in h.said && "your own vault" in h.said && h.titles == listOf("bank") })
         t.a.s.save(mine, login("bank", "mine-2"), openedIn = VaultSession.VAULT)
         assertTrue(t.a.s.shares.views[t.cidA]!!.entries.single { it.uid == mine }.versions.none { it.password == "mine-2" })
     }
@@ -351,29 +351,26 @@ class SixthReaderTest {
         assertTrue("the look took $ms ms", ms < 4_000)
         val mine = FileFolder(a.local).readVault(Layout.ownFile(b.id))!!
         assertFalse("the cut-off beginning of a line that is there whole is not kept", mine.lineSequence().any { it == real.trim().dropLast(20) })
-        assertEquals(28_001, mine.lineSequence().count { it.isNotBlank() })
+        assertEquals("of 28,000 lines that open nowhere none is carried along (§14.51)", 1, mine.lineSequence().count { it.isNotBlank() })
     }
 
-    /** A ceiling on another device's file, said plainly when met; this device's own file is never refused. */
-    @Test fun aFilePastTheCeilingIsLeftUnreadAndSaid() {
+    /** A ceiling on what does not open in another device's file, said plainly when met; what opens before it is taken (§14.51: it was "left unread"). */
+    @Test fun aFilePastTheCeilingIsReadNoFurtherAndSaid() {
         val a = Dev(ADA, tmp.newFolder()); val b = Dev(ADA, a.folder)
         b.s.save(null, login("from-b"))
         val name = "cccccccccccccccc.eulock"
         val real = FileFolder(a.folder).readVault(Layout.ownFile(b.id))!!
         File(File(a.folder, Layout.VAULT), name).writeText(real + "x\n".repeat(Layout.MAX_FILE_LINES + 1))
         a.sync()
-        assertFalse(name in FileFolder(a.local).vaultFiles())
-        assertTrue(a.s.state.problems.toString(), a.s.state.problems.any { name in it && "larger than eusafe reads" in it && "${Layout.MAX_FILE_LINES} lines" in it })
+        assertEquals(real, FileFolder(a.local).readVault(name))
+        assertTrue(a.s.state.problems.toString(), a.s.state.problems.any { name in it && "do not open" in it })
         assertEquals("what is not past it is read as ever", 1, a.s.state.kept.size)
-        // by size, without reading it: a folder that says the length is believed before a byte is read
+        // by size: nothing past the ceiling is held
         val big = "dddddddddddddddd.eulock"
-        java.io.RandomAccessFile(File(File(a.folder, Layout.VAULT), big), "rw").use { it.setLength(Layout.MAX_FILE_BYTES + 1) }
-        val reads = ArrayList<String>()
-        val watched = object : VaultFolder by FileFolder(a.folder) {
-            override fun readVault(name: String): String? { reads += name; return FileFolder(a.folder).readVault(name) }
-        }
-        VaultSession(a.keys, a.id, FileFolder(a.local), watched, { now += 7; now }, Hard.Seeded(5)).refresh()
-        assertFalse("never read", big in reads)
+        java.io.RandomAccessFile(File(File(a.folder, Layout.VAULT), big), "rw").use { it.setLength(3 * Layout.MAX_FILE_BYTES) }
+        a.sync()
+        assertFalse(big in FileFolder(a.local).vaultFiles())
+        assertTrue(a.s.state.problems.toString(), a.s.state.problems.any { big in it && "no line this vault's words open" in it })
     }
 
     /** The sibling in shared/<cid>/: a file with no line of the collection is not copied, and a copy of one is not put back. */
@@ -411,7 +408,7 @@ class SixthReaderTest {
         val big = "9999999999999999.eushare"
         java.io.RandomAccessFile(File(dir, big), "rw").use { it.setLength(Layout.MAX_FILE_BYTES + 1) }
         t.a.sync()
-        assertTrue(t.a.s.state.problems.toString(), t.a.s.state.problems.any { big in it && "larger than eusafe reads" in it })
+        assertTrue(t.a.s.state.problems.toString(), t.a.s.state.problems.any { big in it && "no line of their collection" in it })
         assertEquals("by-ben", t.a.s.state.entry(t.sid)!!.current.password)
     }
 

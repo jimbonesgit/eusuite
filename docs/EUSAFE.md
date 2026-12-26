@@ -7183,7 +7183,7 @@ neither of the two entries and says so with both collections' names, instead of 
 were the person's own; both stay in their files, both are printed by `Recover.java`, and leaving the collection
 that is not trusted brings the other back. An entry whose id the vault ALSO holds was already hidden before;
 now it is said. Nothing is written at upgrade.
-*What stays weak:* someone who can write into one collection the person has joined can make an entry of
+*What stays weak* (less of it since §14.51, 1)*:* someone who can write into one collection the person has joined can make an entry of
 ANOTHER joined collection disappear from view (not read it, not replace it, and it is said at once with both
 names), unless the person themselves moved that entry there with this build or a later one. Hiding is loud and
 undone by leaving; standing in was silent.
@@ -7194,7 +7194,7 @@ full (anyone who can fill it: a camera, a download) every try was free. *The cla
 what it counts is judged, and a try whose count did not land is not judged.* `VaultModel.tryTypedAlone` now
 writes the next count, reads the record back, and where the count is not there refuses in plain words:
 "eusafe could not keep count of this try, so it was not judged: free some space on this device and try
-again." A right PIN takes the count off again afterwards, as before. *What it costs, and it is meant:* on a device too full to write one small file, the right PIN or passphrase does not open eusafe either, until some space is freed (`DoorTest.aWrapThatCannotBeMadeAgainNowStillOpensAndIsMadeAgainLater` held the opposite until this day, and now holds this). *Siblings:* the computer's passphrase
+again." A right PIN takes the count off again afterwards, as before. *What it costs, and it is meant:* on a device too full to write one small file, the right PIN or passphrase does not open eusafe either, until some space is freed; THE LAST WAY IN THERE IS THE 24 WORDS, which are judged without a write since §14.51 (a fingerprint opens too) (`DoorTest.aWrapThatCannotBeMadeAgainNowStillOpensAndIsMadeAgainLater` held the opposite until this day, and now holds this). *Siblings:* the computer's passphrase
 tries are this same function (one model), so they are closed by it; the phone-unlock ask counter: no app calls
 `PhoneUnlock` yet and it keeps nothing on a disk, so there is nothing to change, and its header now says what
 the app that wires it must do; the hand-over's asks are counted in memory inside one hand-over, which ends with
@@ -7208,7 +7208,7 @@ for a cut-off line compared every line with every other. *The class: a file none
 this vault's.* `VaultSession.refresh` now leaves such a file of another device where it is: not copied, not
 carried, not put back, a copy an earlier eusafe took is removed from this device, and it is said ("In the folder, … holds no line this vault's words open: left there, not copied to this device. eusafe writes no such file: unless it is what is left of a device's file that was cut off, it can be deleted.").
 Whether a file opens nowhere is judged once per content (by its hash), so a second look costs nothing. A file
-with lines of a LATER format is never judged rubbish. *Ceilings, said when met:* another device's file past 32
+with lines of a LATER format is never judged rubbish (changed the same day: only a header can say so, §14.51). *Ceilings, said when met* (since §14.51 they count only lines that do not open)*:* another device's file past 32
 MiB or 100,000 lines is not read (not at all where the folder can say its length: `VaultFolder.vaultSize`);
 this device's own file has none. *The cut-off-line check is linear* (sorted neighbours instead of every pair).
 A file of ANOTHER vault (lines of another key id only) is judged first and stays what it was, "another
@@ -7223,7 +7223,7 @@ member's file (the judging is asked again whenever any file of the collection ch
 piece past 4 MiB is not read into memory, each said as that version's fault, never as a wrong key).
 `SixthReaderTest` holds the speed: 28,000 junk lines in a file of their own, and 28,000 inside a real device's
 file, held to limits (junk of its own: the first look under 2.5 s and a later one under 1 s; inside a real file: under 4 s). Here the two whole tests took about 0.35 s and 0.6 s.
-*What stays:* rubbish written INTO a real device's file travels with that file up to the ceiling and is
+*What stays* (closed since, §14.51)*:* rubbish written INTO a real device's file travels with that file up to the ceiling and is
 counted in its report at every look (EUSAFE_FORMAT §13); a device cannot tell which of its neighbour's lines
 are the neighbour's.
 
@@ -7643,3 +7643,117 @@ under the borrowed name was handed the pairing token. Eighteen fixes taken out a
 `closes` play on the packages, were still waiting for their turn when this was committed, and are added here when run.
 Never tried: a real window on Jim's session, the real session bus or tray, an installed eubrowser against an installed
 eusafe, a Flatpak or Snap browser, his devices.
+### 14.51 The heart and the phone, read a seventh time by somebody hostile: entries hidden and how they are said, rubbish by two more ways, the last way in on a full device, a file from another manager, 2026-12-25
+
+A seventh fresh reader went over the round of §14.48 and §14.49 from the side. It lost no honest data to the
+(place, id) rule. Of its ten findings the ones in the core and on the phone's screens are closed here, each as its
+class (its 2, 3, 5, 8, 9 and what of its 10 is the core's); eusync's carry and the computer's doors have their own.
+Every probe is a kept test (`SeventhReaderTest` in eusafe-core, `PhoneFlowTest` in eusafe-desktop).
+NOTHING A VAULT HOLDS IS REWRITTEN BY AN UPGRADE, but for one thing said in 2: more than a thousand lines of this
+vault's key that open with nothing are taken out of this device's own copy.
+
+**1. Hidden entries are news of their own** (the reader's 2, medium). Someone removed from a collection who owns
+another the person joined could hide a whole collection by writing its ids into theirs; it was said as four hundred
+long sentences under "Some lines couldn't be read. Everything else is here", which another task on home could hide.
+- `VaultState.hidden`: ONE SENTENCE FOR EACH PAIR OF COLLECTIONS WITH THE COUNT ("400 entries are hidden because
+  “Household” and “Flat” both claim them."), what it means one press under it, and beside it "Leave “Flat”…", which
+  says what leaving does before it does it and is asked in place. It is never among `problems`.
+- It stands on home above the one next task and whatever that is, on the lists, in Settings › Recovery ("Entries
+  that are not shown"), on the page of either collection, and on the phone's sheets that fill and that save (where a
+  hidden login looks like one eusafe never had). Recovery says "Everything else in the vault is shown" only when it is.
+- A collection the person made is never offered for leaving: "Who is in “…”" is.
+- Entries hidden because the person's OWN VAULT holds the ids (an export brought in, then the collection joined) are
+  said in Recovery and on the collection's page, not on home: nothing of theirs is out of sight.
+- *The password change after a removal* is refused while the entry is hidden, and the refusal now names the two
+  collections and says that the front page tells which to leave. A save, delete or mark of a hidden id that names no
+  place is refused as well (it made an entry of the vault that stood in front of both).
+
+*Should the claimant lose, at scale?* It was asked whether a collection that claims many ids of another should be the
+one hidden. It cannot be built safely: THE TWO ARE ALIKE. Each holds the ids; which came second is said only in
+lines their own writers wrote, with times they chose, and a rule that hides "the claimant" hides the honest one as
+soon as the claimant writes as if it had been first, and then the stand-in is what is shown (§14.48's finding 1 come
+back). What can be told apart, and was not, is WHERE THIS PERSON WROTE: a version of the entry signed by the reader's
+own key. Nobody can make one, and the signature is over the collection's id, so it cannot be carried into another.
+So of two claimants the vault's own word "to" decides first, and where there is none, the one collection in which
+this person signed a version. That gives back every entry the person moved there with a RELEASED build (its move
+signed it) and every one they ever changed. The honest cases tried: released builds' lines, exports brought back in,
+conflict copies, two devices apart: none is changed by it.
+*What stays:* an entry only OTHER members made and this person never changed is still hidden with its claimant, neither
+shown, until one is left. And a member of both collections who has the person edit an entry of theirs first, and only
+then writes that id into the other, has the other's hidden (its own making) with the claim said.
+
+*Beside it, found while closing it:* ending a collection of one's own ("Stop sharing") took its entries back BY ID, and
+would have moved another collection's entry out of ITS collection where a member had written a shadow of it. By place now.
+
+**2. Rubbish, two more ways round** (the reader's 3, availability). A file of "EL2 …" lines was never judged, so it
+was copied to every device, read at each look and put back when taken away; and the folder's copy of this device's
+OWN file was taken in whole, rubbish and all, for good. *The class: what a file in the folder gives is the lines that
+OPEN.* `LineTake` reads every file of the folder line by line and never holds one whole; every line that opens is
+taken, and the ceilings (32 MB, 100,000 lines) count only what does not.
+- a later format counts only with a header that says so (`vault/`), or the collection's own signed key line
+  (`shared/`); such a file alone is left, not put back, and said in words of its own ("update this one"), since it may
+  be a newer eusafe's whose header has not arrived. What this device already holds of such lines it keeps;
+- of the folder's copy of this device's own file only lines that open are taken, and the folder's copy is then put
+  right; in a collection, where a key may still be on its way, more than a thousand lines that cannot be judged are
+  neither taken nor written over, and it is said which file to delete;
+- of another device's file with more than a thousand lines that do not open, none of those is taken (they were
+  copied with it up to the ceiling: "what stays" of §14.48, now closed). A few are carried and said as ever;
+- this device's copy of a file that an earlier eusafe filled so is let go of those lines;
+- THE HONEST CASE (the reader's 10): a device's own file past 100,000 lines or 32 MB, after large imports, was
+  silently no longer read by the others. Nothing has to be compacted: lines that open have no ceiling, and the others
+  read it to its end. In a collection a long file is read in as many goes as it takes;
+- memory running out while a folder is looked at is "the folder can't be reached: there is more in it than this device
+  has memory for", and what is on this device opens; anywhere else in the model it is said and eusafe goes on.
+*What stays:* the number of files is not bounded, nor how often one real line is copied into more of them; each costs
+a look. Whoever holds the folder can still make every eusafe read-only with a header of a larger format, or with no
+header and one line of a later format (EUSAFE_FORMAT §13).
+
+**3. The last way in on a device with no space left** (the reader's 5). The 24 words are judged without a write: 256
+random bits need no count of tries. The count is taken off and the words marked as kept afterwards, where that can be
+written. The same for "go on with my 24 words" (opens, and says the choice could not be kept) and for the words with a
+new PIN or passphrase (opens, and says the new one was NOT set). The computer's passphrase page is the same code. So on
+a full device: a PIN or passphrase is not judged (§14.48, 2), a fingerprint opens, AND THE WORDS OPEN.
+
+**4. A shadow and the person's own history** (the reader's 8). The vault's "moved" line speaks of one collection: the
+one it names, or, in a released build's line, the one in which this person signed the entry. An entry under the same
+id in any other collection is given none of the history, does not keep the old entry out of Deleted, and taking it
+into the vault makes a new entry instead of writing into the person's own.
+
+**5. A file from another manager** (the reader's 9).
+- what an unknown column, line or item part brings comes in HIDDEN (dots until Show, never searched): card numbers and
+  codes of a column eusafe does not know were in the open unless the column's name sounded like a secret. Which columns
+  is said. A column named as a field of the row's own kind is shown as the kind shows it;
+- a value its source kept hidden is never loosened: not by the kind's table when it is saved, not in a list's line, nor
+  in the name an entry is given; the entry's page and its editor show dots;
+- an address is split on spaces only. Bitwarden's CSV runs a login's addresses together with commas: the first is the
+  address, the rest is kept in a field, "Further addresses", and said (its .json keeps them apart and is read so);
+- an address Bitwarden was told never to match is kept as a field, not as an address the login is offered at;
+- a row with more cells than the file has columns keeps them in hidden fields ("Cell 5") and is named in a warning: an
+  unquoted comma in a password does that;
+- the same file brought in again is still the same file, though it now comes in hidden and split otherwise: nothing is
+  written over what the person changed since. So what an earlier eusafe brought in openly stays as it is until edited;
+- `inEveryManagersFixtureNothingSecretLandsInTheOpen` holds a written list of every field of every fixture that is
+  shown, and searches for every secret in them.
+
+**6. Of its notes.** `SshKeys.Key.wipe` now clears the private half of RSA, ECDSA and Ed25519 keys: a key holds bytes, and
+Java's own key object, which cannot be cleared, is made for each signature and let go with it. What passes through
+Java's memory during a signature is not eusafe's to clear and may lie there until Java reuses it. `docs/RECORD_SEAL.md`
+§2 says what a conflict copy or a name written another way does to a sealed record file, and how it is opened.
+
+**Shared files, exactly.** eusafe-core: `LineTake.kt` (new), `Vault.kt` (`refresh`, `mergedOwn`, `clearRubbish`, `placeShared`,
+`HiddenEntries`, `VaultState.hidden`/`hiddenNews`/`movedInto`, `save`'s refusal for a hidden id, `delete`/`undelete`'s `openedIn`,
+`stopSharing`, `travel`'s look at the folder, `planImport`'s comparison, `Layout.idsIn`), `ShareBook.kt` (`readFrom`,
+`stepOne`, `put`, `said`), `Sharing.kt` (`ShareReader.holds`, `ShareView.byMe`), `CarryFolder.kt` (`LineDir.open`), `Import.kt`,
+`ImportFormats.kt`, `Kinds.kt` (`finished`, `withField`, `isHidden`, `rowLine`), `Made.kt` and `Forms.kt` (every save says its
+place), `SshKeys.kt`. `VaultFolder` gained `openVault` and `openShare` with defaults. eusafe-ui: `Model.kt`,
+`ShareScreens.kt` (`HiddenAsk`), `VaultScreens.kt`, `KindScreens.kt`, `Settings.kt`.
+*Behaviour that changes on the computer by these:* all of the above; an SSH key no longer signs after `wipe`.
+
+**Seen on the emulator** (offline, proved first; a debug build; a made-up vault of Ada's with Ben's collection hiding 40 of
+her entries and standing in for one she had moved). eusafe's window cannot be pictured, so this was read from the screen's
+own tree. Home shows both sentences above the next task, the one where neither is shown first (it stood second until the
+walk), with "Leave “Flat evening”…", "Who is in “Household”" and "What this means"; leaving is asked in place, with
+"Stay in it" as the button. The fill sheet over a made-up page in Chrome shows the same two; left from there, the 40
+were back at once and found by their names. THE STORAGE FILLED TO THE LAST BYTE (a filler kept at it, since Android makes
+room by itself; eusafe's own user could write 0 of 8 192 bytes): after one wrong PIN the right one is "not judged",
+the 24 words open the vault, and the record on disk still says one wrong try.

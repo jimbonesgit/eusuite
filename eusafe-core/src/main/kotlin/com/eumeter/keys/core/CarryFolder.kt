@@ -41,6 +41,20 @@ internal class LineDir(private val dir: File, private val ext: String, private v
         return sb.toString().takeIf { it.isNotEmpty() }
     }
 
+    /** [read] as a stream, piece after piece, a line break put after one that lacks its last. */
+    fun open(name: String): InputStream? {
+        val ps = pieces(name).filter { it.length() > 0 }
+        if (ps.isEmpty()) return null
+        // (one piece open at a time: a file may be in hundreds)
+        val each = ps.asSequence().flatMap { p -> sequenceOf({ p.inputStream() as InputStream }, { (if (endsWhole(p)) "" else "\n").byteInputStream() as InputStream }) }.iterator()
+        return java.io.SequenceInputStream(object : java.util.Enumeration<InputStream> {
+            override fun hasMoreElements() = each.hasNext()
+            override fun nextElement(): InputStream = each.next()()
+        })
+    }
+
+    private fun endsWhole(f: File): Boolean = java.io.RandomAccessFile(f, "r").use { r -> r.length() == 0L || run { r.seek(r.length() - 1); r.read() == '\n'.code } }
+
     private fun cut(text: String): List<String> {
         val out = ArrayList<String>(); val cur = StringBuilder(); var size = 0
         for (l in text.lineSequence()) {
@@ -104,6 +118,7 @@ class CarryFolder(val root: File, override val label: String = "eusync") : Vault
 
     override fun vaultFiles(): List<String> = lines.names()
     override fun readVault(name: String): String? = lines.read(name)
+    override fun openVault(name: String): InputStream? = lines.open(name)
     override fun vaultSize(name: String): Long = lines.size(name)
     override fun writeVault(name: String, text: String) = lines.write(name, text)
     override fun deleteVault(name: String) = lines.delete(name)
@@ -169,6 +184,7 @@ class CarryFolder(val root: File, override val label: String = "eusync") : Vault
     override fun shareIds(): List<String> = shares.shareIds()
     override fun shareFiles(cid: String): List<String> = shares.shareFiles(cid)
     override fun readShare(cid: String, name: String): String? = shares.readShare(cid, name)
+    override fun openShare(cid: String, name: String): InputStream? = shares.openShare(cid, name)
     override fun shareSize(cid: String, name: String): Long = shares.shareSize(cid, name)
     override fun writeShare(cid: String, name: String, text: String) = shares.writeShare(cid, name, text)
     override fun appendShare(cid: String, name: String, lines: List<String>) = shares.appendShare(cid, name, lines)
@@ -209,7 +225,7 @@ class CarryFolder(val root: File, override val label: String = "eusync") : Vault
         }
 
         /** The longest line in a vault, in bytes: over [DOOR] it cannot pass the phone's door, and the page says so. */
-        fun longestLine(folder: VaultFolder): Int = folder.vaultFiles().maxOfOrNull { n -> folder.readVault(n).orEmpty().lineSequence().maxOfOrNull { it.length } ?: 0 } ?: 0
+        fun longestLine(folder: VaultFolder): Int { var most = 0; for (n in folder.vaultFiles()) LineTake.scan(folder.openVault(n)) { most = maxOf(most, it.length); true }; return most }
     }
 }
 
@@ -235,6 +251,7 @@ class ShareDirs(
         ?: dir.listFiles()?.filter { it.isDirectory && Sharing.isCid(it.name) }?.map { it.name }?.sorted().orEmpty()
     override fun shareFiles(cid: String): List<String> = lines(cid).names()
     override fun readShare(cid: String, name: String): String? = lines(cid).read(name)
+    override fun openShare(cid: String, name: String): InputStream? = lines(cid).open(name)
     override fun shareSize(cid: String, name: String): Long = lines(cid).size(name)
     override fun writeShare(cid: String, name: String, text: String) = lines(cid).write(name, text)
     override fun appendShare(cid: String, name: String, lines: List<String>) = lines(cid).append(name, lines)

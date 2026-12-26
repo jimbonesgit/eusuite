@@ -116,11 +116,14 @@ fun AddPage(model: LockModel, back: () -> Unit, add: (String) -> Unit) {
 internal fun KindFields(
     model: LockModel, kind: Kinds.Kind, value: (Kinds.Field) -> String, onChange: (Kinds.Field, String) -> Unit,
     startShown: Boolean, onGenerate: () -> Unit,
+    /** Fields the table shows whose value came over as a secret: dots here too. */
+    secrets: Set<String> = emptySet(),
 ) {
     // which hidden boxes are shown while editing (by name; memory only)
     var shown by remember { mutableStateOf(if (startShown) kind.fields.filter { it.hidden }.map { it.name }.toSet() else emptySet()) }
     for (f in kind.fields) {
         val v = value(f)
+        val secret = f.hidden || (f.slot == Kinds.Slot.FIELD && f.name in secrets)
         when {
             f.input == Kinds.Input.CHOICE -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(f.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -134,21 +137,21 @@ internal fun KindFields(
             f.input == Kinds.Input.YESNO -> SwitchRow(f.name, v == "yes") { onChange(f, if (it) "yes" else "") }
             else -> {
                 val lines = f.input == Kinds.Input.LINES
-                val hide = f.hidden && f.name !in shown
+                val hide = secret && f.name !in shown
                 com.eumeter.look.EuOutlinedTextField(
                     v, { onChange(f, it) }, label = { Label(f.name) }, singleLine = !lines, minLines = if (lines) 3 else 1, modifier = Modifier.fillMaxWidth(),
                     placeholder = if (f.example.isEmpty()) null else ({ Label(f.example) }),
                     visualTransformation = if (hide) PasswordVisualTransformation() else VisualTransformation.None,
-                    textStyle = if (f.hidden) MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyLarge,
+                    textStyle = if (secret) MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyLarge,
                     keyboardOptions = KeyboardOptions(keyboardType = when {
-                        f.hidden && f.input == Kinds.Input.NUMBER -> KeyboardType.NumberPassword
-                        f.hidden -> KeyboardType.Password
+                        secret && f.input == Kinds.Input.NUMBER -> KeyboardType.NumberPassword
+                        secret -> KeyboardType.Password
                         f.input == Kinds.Input.NUMBER -> KeyboardType.Number
                         f.input == Kinds.Input.PHONE -> KeyboardType.Phone
                         f.input == Kinds.Input.EMAIL -> KeyboardType.Email
                         else -> KeyboardType.Text
                     }),
-                    trailingIcon = if (!f.hidden) null else ({
+                    trailingIcon = if (!secret) null else ({
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RevealToggle(f.name in shown) { shown = if (f.name in shown) shown - f.name else shown + f.name }
                             // copied as a secret, cleared again like any other
@@ -186,7 +189,7 @@ internal fun KindRows(model: LockModel, kind: Kinds.Kind, shown: EntryVersion) {
             f.slot == Kinds.Slot.URLS -> shown.urls.forEach { ValueRow(model, f.name, it, secret = false) }
             f.slot == Kinds.Slot.TOTP -> Totp.parse(v)?.let { TotpRow(model, it) }
             f.input == Kinds.Input.YESNO -> ValueRow(model, f.name, if (v == "yes") "Yes" else v, secret = false)
-            else -> ValueRow(model, f.name, v, secret = f.hidden, shownAs = Kinds.shown(f, v), copied = Kinds.copied(f, v))
+            else -> ValueRow(model, f.name, v, secret = Kinds.isHidden(shown, f), shownAs = Kinds.shown(f, v), copied = Kinds.copied(f, v))
         }
     }
     if (!kind.has(Kinds.Slot.USER) && shown.user.isNotBlank()) ValueRow(model, "Username", shown.user, secret = false)
