@@ -1032,6 +1032,25 @@ date is named with its fields and what they were.
 - *Works replaced by another of the same key, or mixed on two devices*: they cannot be told apart again. The file they
   came from, brought in once more, adds the one that is missing.
 
+**In a document, an address is the work** (`LiveStyle.met`, `ZoteroAddress.names`; the sixth walk, 1, 2026-12-26). Two cited
+items are one work when they have an item's address in common (Zotero's, Mendeley's, ours), or when the person's library
+holds both addresses as one work, because they were merged there (`ReferenceLibrary.at`). Never by DOI, title or likeness:
+two chapters under their book's DOI, a paper and the reply to it, two people's "Introduction" were each written as the
+other, in every version up to that day. A work of our own library is cited under a name it has for good
+(`…invalid/works/<its sixteen letters>`), so a title corrected later is still that work, and it is written as the library
+has it now. A DOI's page and the made-up `…invalid/items/` address of before name no item: under one of those two items
+are one only where what they carry agrees (`ZoteroAddress.agree`). Two people's own Zotero copies of one work are therefore
+two in one document, as they are for Zotero: shown twice, never one under the other's name.
+
+- *What the fault had changed*: the text of the citation and the list, never the work the field carries (its address and its
+  data, `citationItems`). Writing the citations again puts the names back. Where the text named another author of the
+  document, that is said (`LiveStyle.misread`): in the check, and after a restyle.
+- *Likeness is left for typed text alone* (`Works.same`, `Works.known`): a typed entry has no address, and what it is taken for is
+  a proposal the person sees. It is asked for a typed entry against the library, for `@key` against the typed list, and for an
+  entry listed twice. One DOI is no longer enough for it. Before a typed list is made live, which writes over it, every
+  entry must certainly be a cited work (`Works.surely`, by `Same.judge`). A live citation is pointed at a published
+  version by address alone (`PublishedCites`).
+
 ### The sixth look: what a fifth reader found (2026-12-25)
 
 What was lost, mixed or doubled is the section above. The rest, each as its class:

@@ -246,7 +246,7 @@ internal class Meant(text: String, private val library: ReferenceLibrary, /** A 
     // each entry of the list as a work of the library, when exactly one is the same work
     private val entryWork = HashMap<Int, Work?>()
     private fun entryItself(e: RefEntry): Work? = entryWork.getOrPut(e.index) {
-        (if (e.work.doi.isNotEmpty()) library.byDoi(e.work.doi) else null) ?: library.works().filter { Works.same(e.work, it) }.singleOrNull()
+        Works.known(e.work, library)
     }
     private fun becomes(w: Work?): Published? = if (published && w != null) library.published(w) else null
     fun libraryWork(e: RefEntry): Work? = entryItself(e).let { becomes(it)?.work ?: it }

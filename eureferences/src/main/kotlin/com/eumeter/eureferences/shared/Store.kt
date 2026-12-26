@@ -1322,7 +1322,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         }
     }
     fun makeLive() = writeDoc("live", "Finding each citation's work…") { s, w -> w.linked(if (s.size == 0) w.library() else s.library(), style) }
-    fun restyle(to: CslHand) = writeDoc(to.label.filter { it !in "/\\:()" }.take(40).trim(), "Writing it in ${to.label}…") { _, w -> w.restyled(to) }
+    fun restyle(to: CslHand) = writeDoc(to.label.filter { it !in "/\\:()" }.take(40).trim(), "Writing it in ${to.label}…") { s, w -> w.restyled(to, library = s.library()) }
     /** Live citations of preprints whose published version the library knows, pointed at it; a new file, like every change. */
     fun citePublished() = writeDoc("published", "Finding the published versions…") { s, w -> w.published(s.library(), style) }
     fun mend() = writeDoc("mended", "Mending…") { _, w -> w.mended().let { (f, n) -> WordChange(f, if (n == 0) emptyList() else listOf("$n citation${if (n == 1) "" else "s"} mended"), emptyList()) } }

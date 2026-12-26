@@ -206,6 +206,22 @@ try {
     check('Word: and the pane says how many', (await paneText()).includes('1 citation of 1 preprint now cites the published version.'), await paneText());
   }
 
+  // two chapters by two people under their book's DOI, cited one after the other: each stays its own (the sixth walk, 1)
+  for (const [ids, how] of [[['http://zotero.org/users/1/items/AAAA2222', 'http://zotero.org/users/1/items/BBBB2222'], 'from Zotero'], [['berg', 'moreau'], 'from a file']]) {
+    const chapter = (id, title, family, given) => ({ id, type: 'chapter', title, author: [{ family, given }], issued: { 'date-parts': [[2019]] }, 'container-title': 'The made-up shore', publisher: 'Quay', DOI: '10.5555/shore' });
+    await ev(`window.euPane.useLibrary('two.json', ${q(JSON.stringify([chapter(ids[0], 'Mud and its keepers', 'Berg', 'Ada'), chapter(ids[1], 'Rivers in maps', 'Moreau', 'Ines')]))}, false); fakeWord.load(${q(['Mud stays. Maps lie.'])}); window.euPane.choose('apa')`);
+    for (const [word, find, n] of [['stays', 'Mud and its keepers', 1], ['lie', 'Rivers in maps', 2]]) {
+      await ev(`(async () => { await Word.run(async ctx => { ctx.document.body.search(${q(word)}).items[0].select('End'); }); })()`);
+      await press('Cite'); await type('.eu-q', find);
+      await until(`document.querySelectorAll('.eu-list .eu-item').length === 1 && document.querySelector('.eu-list').textContent.includes(${q(find)})`, 'the chapter found');
+      await press('Cite at the cursor'); await until(`Object.keys(fakeWord.fields).length === ${n}`, 'the chapter cited');
+    }
+    await press('Style'); await press('Write the live citations in this style');
+    await until(`document.getElementById('eu-pane').innerText.includes('Live citations written in')`, 'written again');
+    const shown = await ev(`Object.keys(fakeWord.fields).map(id => fakeWord.fieldText(+id)).sort()`);
+    check('Word: two chapters under one DOI keep their own names, ' + how, JSON.stringify(shown) === '["(Berg, 2019)","(Moreau, 2019)"]', JSON.stringify(shown));
+  }
+
   // forgetting the library
   await ev(`window.scrollTo(0, 0)`);
   await press('Forget');

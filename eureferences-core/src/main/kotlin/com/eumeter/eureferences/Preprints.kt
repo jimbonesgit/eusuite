@@ -315,19 +315,20 @@ class Published(val work: Work, /** Why, for the person: "cited as a bioRxiv pre
 class PublishedCites(private val library: ReferenceLibrary) {
     class Swap(val from: Work, val to: Work, val why: String, /** The published work has an address in a Zotero library: Zotero will know it. */ val inZotero: Boolean)
 
-    private class Known(val work: Work, val address: String, val to: Published)
-    private val preprints: List<Known> = library.works().mapNotNull { w -> library.published(w)?.let { Known(w, ZoteroAddress.of(w, library.source(w)), it) } }
+    private class Known(val work: Work, val addresses: List<String>, val to: Published, val item: LiveItem)
+    private val preprints: List<Known> = library.works().mapNotNull { w -> library.published(w)?.let { Known(w, library.addresses(w), it, LiveItem.of(w, library)) } }
     val any: Boolean get() = preprints.isNotEmpty()
 
     private fun known(i: LiveItem): Known? {
-        preprints.firstOrNull { k -> k.address in i.uris }?.let { return it }
-        val w = i.work ?: return null
-        return preprints.firstOrNull { k -> if (w.doi.isNotEmpty() && k.work.doi.isNotEmpty()) normalDoi(w.doi) == normalDoi(k.work.doi) else w.year == k.work.year && Works.same(w, k.work, 0.95) }
+        if (i.work == null) return null
+        // by its address, as everywhere in a document ([LiveStyle]): a citation is never pointed at another work for being like one
+        val at = i.uris.map(ZoteroAddress::plain)
+        return preprints.firstOrNull { k -> k.addresses.any { ZoteroAddress.names(it) && it in at } } ?: preprints.firstOrNull { k -> k.addresses.any { !ZoteroAddress.names(it) && it in at } && ZoteroAddress.agree(k.item, i) }
     }
 
     /** The preprints [c] cites whose published version is known, without changing anything. */
     fun cited(c: LiveCitation): List<Swap> = c.items.mapNotNull { known(it) }.map { swap(it) }
-    private fun swap(k: Known) = Swap(k.work, k.to.work, k.to.why, ZoteroAddress.of(k.to.work, library.source(k.to.work)).startsWith("http://zotero.org/"))
+    private fun swap(k: Known) = Swap(k.work, k.to.work, k.to.why, library.addresses(k.to.work).first().startsWith("http://zotero.org/"))
 
     /** [c] citing the published versions, and what was changed; null when it cites no such preprint. */
     fun of(c: LiveCitation): Pair<LiveCitation, List<Swap>>? {
@@ -336,7 +337,7 @@ class PublishedCites(private val library: ReferenceLibrary) {
             val k = known(i); if (k == null) { items += i; continue }
             val now = LiveItem.of(k.to.work, library).json
             // the published version cited beside its own preprint in one bracket: once is enough, unless this one carries a place or words of its own
-            val twice = c.items.any { o -> o !== i && (now["uris"] as? List<*>)?.any { it in o.uris } == true }
+            val twice = c.items.any { o -> o !== i && (now["uris"] as? List<*>)?.any { ZoteroAddress.names(it.toString()) && it in o.uris } == true }
             swaps += swap(k)
             if (twice && i.json.keys.none { it in setOf("locator", "prefix", "suffix") }) continue
             items += LiveItem((i.json - setOf("id", "uris", "uri", "itemData")) + now)

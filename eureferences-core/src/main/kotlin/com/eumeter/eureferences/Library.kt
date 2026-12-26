@@ -23,6 +23,10 @@ interface ReferenceLibrary {
      * preprint on purpose.
      */
     fun published(work: Work): Published? = null
+    /** The work an address in a document names, by the item's address alone ([ZoteroAddress.names]); one that was made one with another here is that other. */
+    fun at(address: String): Work? = null
+    /** The addresses a citation of [work] carries: its own first, then those of the works made one with it. */
+    fun addresses(work: Work): List<String> = ZoteroAddress.all(work, source(work))
 }
 
 /** A library held as a list: the "homebrew" library, and what every importer gives back. */
@@ -32,6 +36,8 @@ class ListLibrary(
     published: Map<Work, Published> = emptyMap(),
     /** [published] is all there is to know (a library of our own). Otherwise, a plain file: what its works themselves state is found by rule, once. */
     private val known: Boolean = false,
+    /** Ids of works that were made one with another here, and the id of that other ([Arrangement.same]). */
+    private val merged: Map<String, String> = emptyMap(),
 ) : ReferenceLibrary {
     private val given = published
     private val stated: Map<Work, Published> by lazy(LazyThreadSafetyMode.NONE) {
@@ -45,6 +51,11 @@ class ListLibrary(
 
     override fun works(): List<Work> = all
     override fun source(work: Work): Map<String, Any?>? = sources[work]
+    private val stands: Map<String, List<String>> by lazy(LazyThreadSafetyMode.NONE) { val m = HashMap<String, ArrayList<String>>(); for (k in merged.keys) { var into = merged[k]; var n = 0; while (into != null && into in merged && n++ < 60) into = merged[into]; if (into != null) ZoteroAddress.all(Work(), mapOf("id" to k)).firstOrNull(ZoteroAddress::names)?.let { m.getOrPut(into) { ArrayList(1) } += it } }; m }
+    private val addressed: Map<String, Work> by lazy(LazyThreadSafetyMode.NONE) { val m = HashMap<String, Work>(); for (w in all) for (a in addresses(w)) if (ZoteroAddress.names(a)) m[a] = w; m }
+    override fun at(address: String): Work? = addressed[address]
+    override fun addresses(work: Work): List<String> { val s = sources[work]; val own = ZoteroAddress.all(work, s); val more = stands[Json.text(s?.get("id"))]; val zotero = Json.text(s?.get("id")).let { i -> ZoteroAddress.lasting(i)?.let { ZoteroAddress.all(Work(), mapOf("id" to i))[0] } }
+        return (own.take(1) + listOfNotNull(zotero) + more.orEmpty() + own.drop(1)).distinct() }
     override fun byKey(key: String): Work? = keys[key.trim().lowercase()]
     override fun byDoi(doi: String): Work? = dois[normalDoi(doi)]
     override fun search(query: String): List<Work> {
@@ -71,7 +82,7 @@ class ListLibrary(
             val linked = a.versions.mapNotNull { (k, v) -> val pre = byId[k] ?: return@mapNotNull null; val pub = byId[v.of] ?: return@mapNotNull null; Triple(pre, pub, v) }
             val published = linked.filter { !it.third.citePreprint }.associate { (pre, pub, _) -> pre to Published(pub, Preprints.reason(pre, pub, pairs.firstOrNull { it.first === pre }?.second)) }
             // what the file settled is not guessed at again: a pair it keeps as two, or cites as the preprint, stays so
-            return ListLibrary(pairs.map { it.first }, pairs.toMap(), published, known = a.versions.isNotEmpty() || a.apart.isNotEmpty())
+            return ListLibrary(pairs.map { it.first }, pairs.toMap(), published, known = a.versions.isNotEmpty() || a.apart.isNotEmpty(), merged = a.same)
         }
 
         /** The text of a library file named [name]: BibTeX for .bib and .bibtex, CSL-JSON for everything else. */

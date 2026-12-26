@@ -12,46 +12,70 @@ object LiveStyle {
     /** [out] in the order the citations came; [lines] the reference list, in the style's order. */
     class Plan(val out: List<Out>, val lines: List<Styled>, val works: List<Work>, val rich: List<Rich> = emptyList())
 
-    /** A work's one identity across the citations: its first address, else all of its data. */
-    fun same(i: LiveItem): String = i.uris.firstOrNull() ?: Json.line(i.csl)
-
     /**
      * [live]: every live citation of the document in its order (all count for numbers and letters); [leave] says why
      * a citation is to be left as it stands (changed by hand), or null. A citation whose work the document does not
-     * carry is left too.
+     * carry is left too. [library]: the person's own, which knows the works they made one ([ReferenceLibrary.at]).
      */
-    fun plan(live: List<LiveCitation>, style: Hand, numbers: NumberForm? = null, notes: List<Int>? = null, leave: (Int) -> String? = { null }): Plan =
-        if (style is CslHand) csl(live, style.numbered(numbers), notes, leave) else ours(live, style as Style, numbers ?: NumberForm.SQUARE, leave)
+    fun plan(live: List<LiveCitation>, style: Hand, numbers: NumberForm? = null, notes: List<Int>? = null, library: ReferenceLibrary? = null, leave: (Int) -> String? = { null }): Plan =
+        met(live, library).let { m -> if (style is CslHand) csl(live, m, style.numbered(numbers), notes, leave) else ours(live, m, style as Style, numbers ?: NumberForm.SQUARE, leave) }
 
-    private class Met(val usable: List<Boolean>, val first: Map<String, Work>)
-    private fun met(live: List<LiveCitation>): Met {
+    /** One work of the document: [work] under a key of its own, so that two works that say the same stay two; [csl] what is written of it, and [own] the work itself. */
+    private class Cited(val work: Work, val csl: Map<String, Any?>?, val own: Work)
+    private class Met(val usable: List<Boolean>, private val by: Map<LiveItem, Cited>) { fun of(i: LiveItem): Cited = by.getValue(i); val own: Map<Work, Cited> = by.values.associateBy { it.work } }
+
+    /**
+     * WHICH CITED ITEMS ARE ONE WORK (docs/EUREFERENCES.md "In a document"; the sixth walk, 1). Two addresses are two
+     * works: a citation says which work it means by its address, and nothing here knows better. Two chapters under their
+     * book's DOI, a paper and the reply to it, two people's "Introduction" were each written as the other by a rule of
+     * likeness that stood here. Items are one when they have an address in common, or when the person's library holds
+     * both addresses as one work ([ReferenceLibrary.at]): merged there, by the person.
+     *
+     * [ZoteroAddress.names] an ITEM (Zotero's, Mendeley's, one of ours). The other addresses, a DOI's page and the made-up
+     * one this program wrote for a work it had no name for, only say again what the work says of itself; two items that
+     * share one of those are one only where their data agree ([ZoteroAddress.agree]).
+     */
+    private fun met(live: List<LiveCitation>, library: ReferenceLibrary?): Met {
         val usable = live.map { c -> c.items.all { it.work != null } }
-        val works = LinkedHashMap<String, Work>()
-        for ((k, c) in live.withIndex()) if (usable[k]) for (i in c.items) works.getOrPut(same(i)) { i.work!! }
-        // two people's copies of one work are one work
-        val first = LinkedHashMap<String, Work>()
-        for ((k, w) in works) first[k] = first.values.firstOrNull { it === w || (w.doi.isNotEmpty() && normalDoi(w.doi) == normalDoi(it.doi)) || (w.year == it.year && Works.same(w, it, 0.95)) } ?: w
-        return Met(usable, first)
+        val items = live.indices.filter { usable[it] }.flatMap { live[it].items }
+        val home = IntArray(items.size) { it }
+        fun top(i: Int): Int { var x = i; while (home[x] != x) x = home[x]; return x }
+        fun join(a: Int, b: Int) { val x = top(a); val y = top(b); if (x != y) home[maxOf(x, y)] = minOf(x, y) }
+        val named = HashMap<String, Int>(); val said = HashMap<String, ArrayList<Int>>(); val held = HashMap<Work, Int>(); val whole = HashMap<String, Int>()
+        for ((n, i) in items.withIndex()) {
+            for (u in i.uris) if (ZoteroAddress.names(u)) { val a = ZoteroAddress.plain(u); named.getOrPut(a) { n }.let { join(it, n) }; library?.at(a)?.let { w -> held.getOrPut(w) { n }.let { join(it, n) } } }
+            // (no address at all: only what is the same to the letter)
+            if (i.uris.isEmpty()) whole.getOrPut(Json.line(i.csl)) { n }.let { join(it, n) }
+        }
+        for ((n, i) in items.withIndex()) for (u in i.uris) if (!ZoteroAddress.names(u)) { val l = said.getOrPut(u) { ArrayList(1) }; for (o in l) if (top(o) != top(n) && ZoteroAddress.agree(items[o], i)) join(o, n); if (l.none { items[it].csl == i.csl }) l += n }
+        val by = HashMap<LiveItem, Cited>(); val groups = LinkedHashMap<Int, ArrayList<LiveItem>>()
+        for ((n, i) in items.withIndex()) groups.getOrPut(top(n)) { ArrayList(1) } += i
+        for ((n, g) in groups) {
+            // cited before and after it was corrected in the library: as it stands there now, where one of them says that
+            val now = if (library == null || g.all { it.csl == g[0].csl }) null else g.flatMap { it.uris }.firstNotNullOfOrNull { u -> library.at(ZoteroAddress.plain(u)) }?.let { library.source(it) }?.let(Same::entry)
+            val as1 = g.firstOrNull { now != null && Same.entry(it.csl!!) == now } ?: g[0]
+            val c = Cited(as1.work!!.copy(key = "cited $n"), as1.csl, as1.work); for (i in g) by[i] = c
+        }
+        return Met(usable, by)
     }
 
     /** [notes]: the footnote each citation stands in, 0 in the text; left out, what each citation says of itself. */
-    private fun csl(live: List<LiveCitation>, hand: CslHand, notes: List<Int>?, leave: (Int) -> String?): Plan {
-        val m = met(live); val data = HashMap<Work, Map<String, Any?>?>(); for ((k, c) in live.withIndex()) if (m.usable[k]) for (i in c.items) m.first.getValue(same(i)).let { w -> if (w !in data) data[w] = i.csl }
+    private fun csl(live: List<LiveCitation>, m: Met, hand: CslHand, notes: List<Int>?, leave: (Int) -> String?): Plan {
         val at = live.indices.filter { m.usable[it] }
-        val c = hand.compose(at.map { k -> live[k].items.map { i -> CslHand.Said(m.first.getValue(same(i)), Json.text(i.json["locator"]), Json.text(i.json["label"]).ifEmpty { "page" }, i.prefix, i.suffix, i.suppressAuthor, i.authorOnly) } },
-            notes = at.map { notes?.get(it) ?: live[it].note }) { data[it] }
+        val c = hand.compose(at.map { k -> live[k].items.map { i -> CslHand.Said(m.of(i).work, Json.text(i.json["locator"]), Json.text(i.json["label"]).ifEmpty { "page" }, i.prefix, i.suffix, i.suppressAuthor, i.authorOnly) } },
+            notes = at.map { notes?.get(it) ?: live[it].note }) { m.own[it]?.csl }
         val out = live.mapIndexed { k, l ->
             if (!m.usable[k]) return@mapIndexed Out(null, why = "its work is not in the document")
             leave(k)?.let { return@mapIndexed Out(null, why = it) }
             val r = c.citations[at.indexOf(k)]; if (r.isEmpty) return@mapIndexed Out(null, why = "nothing to show in ${hand.label}, left as written")
             val up = CslHand.raised(r); Out(r.text, up, l.reading(r.styled(), up), rich = r)
         }
-        return Plan(out, c.entries.map { it.second.styled() }, c.entries.map { it.first }, c.entries.map { it.second })
+        return Plan(out, c.entries.map { it.second.styled() }, c.entries.map { (w, _) -> m.own[w]?.own ?: w }, c.entries.map { it.second })
     }
 
-    private fun ours(live: List<LiveCitation>, style: Style, numbers: NumberForm, leave: (Int) -> String?): Plan {
-        val met = met(live); val usable = met.usable; val first = met.first
-        val ordered = first.values.distinct()
+    private fun ours(live: List<LiveCitation>, met: Met, style: Style, numbers: NumberForm, leave: (Int) -> String?): Plan {
+        val usable = met.usable
+        val ordered = live.indices.filter { usable[it] }.flatMap { live[it].items }.map { met.of(it).work }.distinct()
         val number = ordered.withIndex().associate { it.value to it.index + 1 }
         val letter = HashMap<Work, String>()
         if (!style.numeric && style != Style.MLA) ordered.groupBy { Formatter.authorsInText(it, style) + "|" + it.year }.values.filter { it.size > 1 }
@@ -61,7 +85,7 @@ object LiveStyle {
         val out = live.mapIndexed { k, c ->
             if (!usable[k]) return@mapIndexed Out(null, why = "its work is not in the document")
             leave(k)?.let { return@mapIndexed Out(null, why = it) }
-            val ws = c.items.map { first.getValue(same(it)) }
+            val ws = c.items.map { met.of(it).work }
             val plainNumbers = style.numeric && c.items.all { it.place().isEmpty() && it.prefix.isBlank() && it.suffix.isBlank() }
             // Word raises plain numbers with the run's own look; the raised signs of plain text (¹) would be raised twice
             val up = plainNumbers && numbers == NumberForm.SUPERSCRIPT
@@ -79,7 +103,21 @@ object LiveStyle {
             Out(text, up, c.reading(Styled(text), up))
         }
         val sorted = if (style.numeric) ordered else ordered.sortedBy(Formatter::sortKey)
-        return Plan(out, sorted.map { Formatter.entryStyled(it, style, number[it], letter[it]) }, sorted)
+        return Plan(out, sorted.map { Formatter.entryStyled(it, style, number[it], letter[it]) }, sorted.map { met.own.getValue(it).own })
+    }
+
+    /**
+     * Citations whose text names another work of the document than the one they carry, each with the work it carries: what
+     * versions before 2026-12-26 wrote where two works had one DOI or were alike. The citation itself was never changed
+     * ([LiveCitation.reading] writes the text only), so writing the citations again puts them right. Seen only where the names
+     * differ: of two works by one person the text alone does not tell.
+     */
+    fun misread(live: List<LiveCitation>): List<Pair<Int, Work>> {
+        fun name(w: Work) = w.authors.firstOrNull()?.let { " " + Names.fold(it.family) + " " }.orEmpty()
+        val names = live.flatMap { it.items }.mapNotNull { it.work }.map(::name).filter { it.isNotBlank() }.toSet()
+        return live.withIndex().mapNotNull { (n, c) -> if (c.keep) return@mapNotNull null; val said = " " + Names.fold(c.plain) + " "; val own = c.items.mapNotNull { it.work }.map(::name)
+            val lost = c.items.firstOrNull { i -> !i.suppressAuthor && i.work?.let { name(it).let { f -> f.isNotBlank() && f !in said } } == true } ?: return@mapNotNull null
+            if (names.any { it !in own && it in said }) n to lost.work!! else null }
     }
 
     private fun lead(prefix: String) = if (prefix.isBlank()) "" else prefix.trimEnd() + " "

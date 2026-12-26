@@ -64,7 +64,7 @@ fun runCheck(args: Array<String>, zotero: ZoteroFetch = ZoteroLocal): CheckResul
             if (c.left.isNotEmpty()) sb.append("Left alone:\n").append(c.left.joinToString("") { "  $it\n" })
         }
         if (liveTo != null) write(liveTo, word.linked(library ?: word.library(), style))
-        if (restyleTo != null) write(restyleTo, word.restyled(style, numbers))
+        if (restyleTo != null) write(restyleTo, word.restyled(style, numbers, library))
         if (liveTo != null || restyleTo != null) return CheckResult(0, sb.toString())
         sb.append('\n')
     }

@@ -221,7 +221,7 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
         val known = citations.mapNotNull { it.live }.flatMap { it.items }.mapNotNull { it.work }
         if (section != null && meant.report.entries.isNotEmpty() && !hasLiveList && (count > 0 || citations.isNotEmpty())) {
             // Zotero writes the list anew from what is cited: an entry nobody cites would vanish, so then the list stays plain
-            val orphans = meant.report.entries.filter { e -> meant.libraryWork(e).let { w -> (w == null || w !in cited) && known.none { Works.same(e.work, it) } } }
+            val orphans = meant.report.entries.filter { e -> meant.libraryWork(e).let { w -> (w == null || w !in cited) && known.none { Works.surely(e.work, it) } } }
             val first = meant.report.entries.first(); val last = meant.report.entries.last()
             if (orphans.isNotEmpty()) left += "The reference list stays plain text: a live list holds only what is cited, and ${orphans.size} of its ${meant.report.entries.size.let { if (it == 1) "1 entry" else "$it entries" }} ${if (orphans.size == 1) "is" else "are"} not tied to a live citation (${orphans.take(3).joinToString("; ") { it.work.label() }}${if (orphans.size > 3) "; …" else ""})"
             else {
@@ -238,13 +238,16 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
         return change(out, done, left)
     }
 
+    /** Which citations read as another work before they were written again ([LiveStyle.misread]), each with what it says now. */
+    private fun misread(live: List<LiveCitation>, now: (Int) -> String?): List<String> = LiveStyle.misread(live).mapNotNull { (n, w) -> now(n)?.let { "\"${live[n].plain}\" named another work than the one it cites, ${w.label()}; it says \"$it\" now" } }
+
     /**
      * Every live citation and the live list written anew in [style]. A citation a person changed by hand is left
      * as they wrote it, as Zotero leaves it. A CSL style may cite in footnotes: then what stood in the text goes into
      * footnotes of its own, and back again when a style for the text is chosen ([Notes]).
      */
-    fun restyled(style: Hand, numbers: NumberForm? = null): WordChange {
-        if (style is CslHand) return Restyle(style.numbered(numbers)).go()
+    fun restyled(style: Hand, numbers: NumberForm? = null, /** The person's own, which knows what they made one ([LiveStyle]). */ library: ReferenceLibrary? = null): WordChange {
+        if (style is CslHand) return Restyle(style.numbered(numbers), library).go()
         style as Style
         val done = ArrayList<String>(); val left = ArrayList<String>()
         if (preferences?.bookmarks == true) return WordChange(this, done, listOf("This document keeps its citations as bookmarks. In Zotero's Document Preferences choose Fields first; nothing was changed."))
@@ -253,7 +256,7 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
         (all - live.toSet()).forEach { left += "\"${it.shown}\": " + if (it.kind == LiveField.Kind.OTHER) "another program's field, not read here" else "its work is not in the document" }
         if (citations.size > all.size) left += "${citations.size - all.size} citation(s) in notes left as they are"
         if (live.isEmpty()) return WordChange(this, done, left)
-        val plan = LiveStyle.plan(live.map { it.live!! }, style, numbers) { i -> if (live[i].changedByHand || live[i].live!!.keep) "changed by hand, left as written" else null }
+        val plan = LiveStyle.plan(live.map { it.live!! }, style, numbers, library = library) { i -> if (live[i].changedByHand || live[i].live!!.keep) "changed by hand, left as written" else null }
         val cuts = ArrayList<Xml.Cut>()
         var count = 0
         for ((i, c) in live.withIndex()) {
@@ -269,6 +272,7 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
             count++
         }
         if (count > 0) done += "$count citation${if (count == 1) "" else "s"} written in ${style.label} style"
+        done += misread(live.map { it.live!! }) { plan.out[it].text }
         for (f in lists.take(1)) {
             val json = Regex("""\{.*\}""", RegexOption.DOT_MATCHES_ALL).find(f.code.toString())?.value?.let { try { Json.obj(Json.parse(it)) } catch (e: Json.Bad) { null } }
             val touched = listOf("uncited", "omitted", "custom").any { k -> (json?.get(k) as? Collection<*>)?.isNotEmpty() == true || (json?.get(k) as? Map<*, *>)?.isNotEmpty() == true }
@@ -308,7 +312,7 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
         }
         if (count == 0) return WordChange(this, emptyList(), left.ifEmpty { listOf("No live citation here is of a preprint whose published version is in your library.") })
         var out = this; for ((p, l) in cuts) out = out.with(p.name, Xml.cut(p.xml, l))
-        val written = out.restyled(style, numbers)
+        val written = out.restyled(style, numbers, library)
         val works = swaps.distinctBy { it.from }
         val done = arrayListOf("$count citation${if (count == 1) "" else "s"} of ${works.size} preprint${if (works.size == 1) "" else "s"} now cite${if (count == 1) "s" else ""} the published version: " + works.joinToString("; ") { "${it.to.label()} (${it.why})" })
         works.filter { !it.inZotero }.takeIf { it.isNotEmpty() }?.let { l -> left += "Not in Zotero: " + l.joinToString("; ") { it.to.label() } + ". The document carries ${if (l.size == 1) "this work" else "these works"} itself, so Zotero and Word still write the citation; to have Zotero link it to its library, add ${if (l.size == 1) "it" else "them"} in Zotero." }
@@ -348,7 +352,7 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
     }
 
     /** [restyled] with a CSL style: the text and the notes together, in the order a reader meets them. */
-    private inner class Restyle(val hand: CslHand) {
+    private inner class Restyle(val hand: CslHand, val library: ReferenceLibrary?) {
         private val w = body.w
         private val done = ArrayList<String>(); private val left = ArrayList<String>()
         /** Where a note is called in the text. */
@@ -377,7 +381,7 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
             // a note style: the numbers the notes will have once the citations of the text have theirs
             val places = (calls.map { it.at } + (if (hand.note) live.filter { it.call == null }.map { it.cited.field.codeFrom } else emptyList())).sorted()
             fun number(s: Spot): Int = if (s.call == null && !hand.note) 0 else places.indexOf(s.call?.at ?: s.cited.field.codeFrom) + 1
-            val plan = LiveStyle.plan(live.map { it.cited.live!! }, hand, notes = live.map { number(it) }) { i -> if (live[i].cited.changedByHand || live[i].cited.live!!.keep) "changed by hand, left as written" else null }
+            val plan = LiveStyle.plan(live.map { it.cited.live!! }, hand, notes = live.map { number(it) }, library = library) { i -> if (live[i].cited.changedByHand || live[i].cited.live!!.keep) "changed by hand, left as written" else null }
 
             val cuts = HashMap<Part, ArrayList<Xml.Cut>>(); fun cut(p: Part, c: Xml.Cut) { cuts.getOrPut(p) { ArrayList() } += c }
             var count = 0; var toNotes = 0; var toText = 0; val fresh = StringBuilder()
@@ -408,6 +412,7 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
                 cut(c.part, Xml.Cut(f.resultFrom, f.resultTo, run(base, o.rich) + kept)); count++
             }
             if (count > 0) done += "$count citation${if (count == 1) "" else "s"} written in ${hand.label}"
+            done += misread(live.map { it.cited.live!! }) { plan.out[it].text }
             if (toNotes > 0) done += "$toNotes of them put into footnotes"; if (toText > 0) done += "$toText of them taken out of their notes into the text"
             for (f in lists.take(1)) {
                 val json = Regex("""\{.*\}""", RegexOption.DOT_MATCHES_ALL).find(f.code.toString())?.value?.let { try { Json.obj(Json.parse(it)) } catch (e: Json.Bad) { null } }

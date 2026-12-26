@@ -126,12 +126,12 @@ class LiveItem(val json: Map<String, Any?>) {
         /** [ref] of the document as [work] of [library]. [suppressAuthor]: the name stands in the sentence, outside the field. */
         fun of(work: Work, library: ReferenceLibrary, prefix: String = "", place: String = "", suppressAuthor: Boolean = false): LiveItem {
             val source = library.source(work)
-            val id = "eureferences/" + (ZoteroAddress.key(Json.text(source?.get("id"))) ?: ZoteroAddress.made(work))
+            val id = "eureferences/" + (ZoteroAddress.key(Json.text(source?.get("id"))) ?: ZoteroAddress.lasting(Json.text(source?.get("id"))) ?: ZoteroAddress.made(work))
             val out = LinkedHashMap<String, Any?>()
             // A bare number here would be looked up as a record of whatever Zotero opens the document, and could be
             // another work altogether: the id is always a word of ours, and the addresses below say which work it is.
             out["id"] = id
-            out["uris"] = listOf(ZoteroAddress.of(work, source))
+            out["uris"] = library.addresses(work).ifEmpty { ZoteroAddress.all(work, source) }
             out["itemData"] = LinkedHashMap(source ?: CslJson.item(work)).also { it["id"] = id }
             if (place.isNotBlank()) readPlace(place).let { (label, at) -> out["locator"] = at; out["label"] = label }
             if (prefix.isNotBlank()) out["prefix"] = prefix.trimEnd() + " "
@@ -200,6 +200,31 @@ object ZoteroAddress {
         // one of Zotero's that stands here under a name of its own (it came from a file first)
         whole.find(Json.text(Json.obj(Json.obj(source?.get("custom"))?.get(Carried.OURS))?.get("zotero")))?.let { return "http://zotero.org/${it.groupValues[1]}/items/${it.groupValues[2]}" }
         return if (work.doi.isNotEmpty()) "https://doi.org/${work.doi}" else "http://eureferences.invalid/items/${made(work)}"
+    }
+
+    private const val OURS = "http://eureferences.invalid/works/"
+    private val lasting = Regex("""^eureferences/([a-zA-Z0-9]{16})$""")
+    /** The sixteen letters a work of our own library has for good, made by chance when it came ([Shelf]). */
+    internal fun lasting(id: String): String? = lasting.find(id)?.groupValues?.get(1)
+
+    /**
+     * Every address written for [work], the one that names it first: Zotero's, or its own name in our library, which stays
+     * whatever is corrected in it. Behind that, what citations written before it had one carry ([of]), so they are found.
+     */
+    fun all(work: Work, source: Map<String, Any?>?): List<String> { val a = of(work, source); val mine = lasting(Json.text(source?.get("id")))
+        return if (names(a) || mine == null) listOf(a) else listOf(OURS + mine, a) }
+
+    /** Whether [uri] names one item, for good. A DOI's page is shared by all that carry the DOI, and `…invalid/items/` was made of what the work said. */
+    fun names(uri: String): Boolean = uri.isNotBlank() && !page.containsMatchIn(uri) && !uri.startsWith("http://eureferences.invalid/items/")
+    private val page = Regex("""^(?:https?://(?:dx\.)?doi\.org/|doi:|urn:doi:)""", RegexOption.IGNORE_CASE)
+    /** One writing of an address of Zotero's, however a program spelled it. */
+    fun plain(uri: String): String = whole.find(uri)?.let { "http://zotero.org/${it.groupValues[1]}/items/${it.groupValues[2]}" } ?: uri
+
+    /** Whether two items under one DOI, or under one made-up address of before, say the same work: certainly by what they say, or alike in all but a letter or a word of the title, which was corrected (more words behind it are another work's: "…: a reply"). */
+    internal fun agree(a: LiveItem, b: LiveItem): Boolean {
+        if (a.csl == b.csl) return true
+        val x = Same.Side(a.csl ?: return false); val y = Same.Side(b.csl ?: return false)
+        return when (Same.judge(x, y)) { Same.Is.SAME -> true; Same.Is.TWO -> false; Same.Is.MAYBE -> Same.entry(x.csl - "title") == Same.entry(y.csl - "title") && !x.title.startsWith(y.title) && !y.title.startsWith(x.title) }
     }
 
     /** Eight letters for a work that has none, always the same for the same work. */

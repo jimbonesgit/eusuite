@@ -173,7 +173,7 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
 
     /** The whole of it as a library to match against, made once and held until something changes. A live citation of a work that was merged into another finds that other. */
     fun library(): ListLibrary = held ?: ListLibrary(items.values.map { it.work }, items.values.associate { it.work to it.csl },
-        published = if (!preferPublished) emptyMap() else versions().filter { !it.version.citePreprint }.associate { it.preprint.work to Published(it.published.work, Preprints.reason(it.preprint.work, it.published.work, it.preprint.csl)) }, known = true).also { held = it }
+        published = if (!preferPublished) emptyMap() else versions().filter { !it.version.citePreprint }.associate { it.preprint.work to Published(it.published.work, Preprints.reason(it.preprint.work, it.published.work, it.preprint.csl)) }, known = true, merged = arranged.same).also { held = it }
 
     /**
      * Whether a document that cites a preprint is told of its published version (the general choice; a work's own is

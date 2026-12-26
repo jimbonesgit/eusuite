@@ -137,6 +137,10 @@ class EditorRules(
             out
         }
         val edits = (proposals[style] ?: emptyList()).mapNotNull { e -> edit(text, walls, e) }
+        // live citations that read as another work than the one they carry (what a version before wrote): written again they are right
+        val carried = codes(req).mapNotNull { it.second }
+        val misread = LiveStyle.misread(carried).map { (n, w) -> val t = carried[n].plain
+            linkedMapOf<String, Any?>("kind" to "READS_AS_ANOTHER", "message" to words("\"$t\" carries ${w.label()}, and its text names another work. Write the live citations again and it says its own.")).also { o -> text.indexOf(t).takeIf { it >= 0 && t.isNotBlank() }?.let { at -> anchor(text, doc.phantom, at, at + t.length)?.let { a -> o["at"] = a.map() } } } }
         // live citations of a preprint whose published version the library knows: said here, changed only by "publish"
         val index = PublishedCites(lib)
         val live2 = if (!index.any) emptyList() else codes(req).mapNotNull { it.second }.flatMap { c -> index.cited(c).map { c to it } }
@@ -147,7 +151,7 @@ class EditorRules(
             "preprints" to preprints.size, "preprintCitations" to live2.size,
             "style" to named(style, req), "styleLabel" to style.label, "guessed" to (asked == null && proposals.isNotEmpty()),
             "citations" to report.citations.size, "entries" to report.entries.size, "listFound" to (report.section != null),
-            "findings" to (findings + preprints), "corrections" to edits, "works" to lib.works().size, "notes" to notes,
+            "findings" to (findings + misread + preprints), "corrections" to edits, "works" to lib.works().size, "notes" to notes,
         )
     }
 
@@ -221,7 +225,7 @@ class EditorRules(
         }
         // numbers: the works already cited keep theirs, a new one takes the next; a restyle afterwards puts them in order of mention
         val before = codes(req).mapNotNull { it.second }
-        val plan = LiveStyle.plan(before + LiveCitation.of(items, Styled(""), note), style, numbersOf(req))
+        val plan = LiveStyle.plan(before + LiveCitation.of(items, Styled(""), note), style, numbersOf(req), library = lib)
         val out = plan.out.last(); val shown = out.text ?: (style as? Style)?.let { s -> Formatter.bracket(works.map { Formatter.inText(it, s, 1) }, s) } ?: return mapOf("ok" to false, "error" to "In ${style.label} this citation has nothing to show: give it a page, or leave its names in.")
         val c = LiveCitation.of(items, out.rich?.styled() ?: Styled(shown), note)
         return ok("code" to asKept(c, Json.text(req["form"]), null), "shown" to (out.rich?.let { CslHand.plain(it) } ?: shown), "html" to (out.rich?.html() ?: esc(shown)), "runs" to runs(out.rich, shown), "note" to style.note, "notes" to notes)
@@ -255,7 +259,7 @@ class EditorRules(
         val readable = all.withIndex().filter { it.value.second != null }
         // the footnote each citation stands in, as the document counts them now; without them, what each says of itself
         val at = Json.list(req["at"]).map { (it as? Double)?.toInt() ?: 0 }.takeIf { it.size == all.size }
-        val plan = LiveStyle.plan(readable.map { it.value.second!! }, style, numbersOf(req), at?.let { a -> readable.map { a[it.index] } }) { i -> if (readable[i].value.second!!.keep) "kept as it was written by hand" else null }
+        val plan = LiveStyle.plan(readable.map { it.value.second!! }, style, numbersOf(req), at?.let { a -> readable.map { a[it.index] } }, library = library(req).first) { i -> if (readable[i].value.second!!.keep) "kept as it was written by hand" else null }
         val left = ArrayList<String>()
         var changed = 0
         val fields = all.mapIndexed { k, (code, c) ->

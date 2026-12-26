@@ -77,8 +77,14 @@ class DocumentReport(
 
 /** Two descriptions of works compared: is this the same work? Used for entries against the library and for duplicates. */
 object Works {
+    /**
+     * WHAT A TYPED ENTRY OR CITATION IS TAKEN TO MEAN, never whether two items are one work: typed text has no address, so
+     * likeness is all there is, and what comes of it is shown to the person (a proposal, a report). Never asked of live
+     * citations ([LiveStyle]), of two items of a library ([Same.judge]), or of anything that is then done unseen.
+     */
     fun same(a: Work, b: Work, titleAtLeast: Double = 0.6): Boolean {
-        if (a.doi.isNotEmpty() && b.doi.isNotEmpty()) return normalDoi(a.doi) == normalDoi(b.doi)
+        // (one DOI and two titles: the chapters of a book under the book's)
+        if (a.doi.isNotEmpty() && b.doi.isNotEmpty()) return normalDoi(a.doi) == normalDoi(b.doi) && (a.title.isEmpty() || b.title.isEmpty() || Names.titleSimilarity(a.title, b.title) >= 0.5 || begins(a.title, b.title))
         val fa = a.authors.firstOrNull()?.family ?: return false
         val fb = b.authors.firstOrNull()?.family ?: return false
         if (!Names.sameFamily(fa, fb)) return false
@@ -91,8 +97,16 @@ object Works {
         // a title given without its subtitle ("The slow archive" for "The slow archive: Notes on keeping")
         val wa = Names.titleWords(a.title); val wb = Names.titleWords(b.title)
         val (small, big) = if (wa.size <= wb.size) wa to wb else wb to wa
-        return small.size >= 2 && big.containsAll(small) && Names.fold(big.let { if (wa.size <= wb.size) b.title else a.title }).startsWith(Names.fold(if (wa.size <= wb.size) a.title else b.title))
+        return small.size >= 2 && big.containsAll(small) && begins(a.title, b.title)
     }
+    private fun begins(a: String, b: String): Boolean { val x = Names.fold(a); val y = Names.fold(b); return x.startsWith(y) || y.startsWith(x) }
+
+    /** The one work of [library] an entry as typed is, or null: by its DOI where the title agrees, else by what it says. */
+    fun known(e: Work, library: ReferenceLibrary): Work? = (if (e.doi.isNotEmpty()) library.byDoi(e.doi)?.takeIf { same(e, it) } else null) ?: library.works().filter { same(e, it) }.singleOrNull()
+
+    /** Whether a typed entry is certainly the work a live citation carries: what is then written over it may not be another ([WordFile.made]). A kind the entry does not say is no difference. */
+    fun surely(e: Work, cited: Work): Boolean = Same.judge(side(if (e.type.isEmpty()) e.copy(type = cited.type) else e), side(cited)) == Same.Is.SAME
+    private fun side(w: Work) = Same.Side(CslJson.item(w), w)
 }
 
 /** Matches citations to entries and entries to citations, and says what does not fit. Rules only. */
@@ -290,7 +304,7 @@ object Matcher {
 
         for (i in entries.indices) for (j in i + 1 until entries.size) {
             val a = entries[i].work; val b = entries[j].work
-            val sameDoi = a.doi.isNotEmpty() && normalDoi(a.doi) == normalDoi(b.doi)
+            val sameDoi = a.doi.isNotEmpty() && normalDoi(a.doi) == normalDoi(b.doi) && Works.same(a, b)
             if (sameDoi || (a.doi.isEmpty() || b.doi.isEmpty()) && a.title.isNotEmpty() && a.year == b.year && Works.same(a, b, titleAtLeast = 0.85)) {
                 issues += Issue(IssueKind.DUPLICATE_ENTRY, "${name(entries[i])} is listed twice (entries ${i + 1} and ${j + 1})" + if (sameDoi) ": same DOI" else "", entries = listOf(entries[i], entries[j]))
             }
@@ -299,8 +313,7 @@ object Matcher {
         val twice = LinkedHashMap<Pair<Int, Int>, String>()
         for (p in Preprints.pairs(entries.map { e -> Placed(Preprints.csl(e.work) + ("id" to e.index.toString()), e.work, About()) })) twice[p.preprint.id.toInt() to p.published.id.toInt()] = if (p.sure) p.words() else "it looks so: " + p.words()
         if (library != null) {
-            fun known(e: RefEntry): Work? = (if (e.work.doi.isNotEmpty()) library.byDoi(e.work.doi) else null) ?: library.works().filter { Works.same(e.work, it) }.singleOrNull()
-            val at = entries.map { known(it) }
+            val at = entries.map { Works.known(it.work, library) }
             for ((i, w) in at.withIndex()) { val p = w?.let { library.published(it) } ?: continue; val j = at.indexOfFirst { it == p.work }; if (j >= 0 && j != i) twice[i to j] = "they are one work in your library" }
         }
         for ((ij, why) in twice) issues += Issue(IssueKind.PREPRINT_AND_PUBLISHED, "${name(entries[ij.first])} is the preprint of ${name(entries[ij.second])}, and both are listed ($why): the same work twice", entries = listOf(entries[ij.first], entries[ij.second]))
