@@ -106,4 +106,10 @@ class WalkFiveFixesTest {
         open(); wordsAt(keep = true); press("Note"); until("the box") { has("Keep") }; type("typed"); key(Key.Tab); key(Key.Enter); pump(10); if (has("Keep")) { key(Key.Tab); key(Key.Enter); pump(10) }
         assertFalse("a button took the key", has("Keep")); assertTrue("no tab was written", highlights().none { '\t' in it.note })
     }
+    /** Books being made ready say so at the shelf's foot and move nothing: a press on what stands above the books, in that moment, was lost once in four (seen in the quiet run, 2026-12-26). */
+    @Test fun whatGoesOnBehindTheShelfMovesNothing() = Stage(w = 1100, h = 900) { Big.books(it, 80) }.use {
+        until("the shelf", 900) { hasPart("Check details") }; fun at() = words().first { it.first.startsWith("Check details") }.second.top
+        val seen = HashSet<Float>(); var said = false; until("all are ready", 3000) { seen += at(); said = said || hasPart("ready"); store.preparing == 0 }; pump(30); seen += at()
+        assertTrue("it was said while it went on", said); assertEquals("and the shelf stood still: $seen", 1, seen.size)
+    }
 }

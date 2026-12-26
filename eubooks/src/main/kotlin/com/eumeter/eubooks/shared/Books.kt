@@ -349,11 +349,6 @@ fun LibraryScreen(
             }
         }
         // (No card about eusync here, ever: carrying books between devices is one quiet switch in Settings › Your devices.)
-        val coming = store.between?.coming.orEmpty().size
-        if (store.preparing > 0 || coming > 0) Text(listOfNotNull(
-            store.preparing.takeIf { it > 0 }?.let { if (it == 1) "Making 1 book ready" else "Making $it books ready" },
-            coming.takeIf { it > 0 }?.let { if (it == 1) "1 book on its way here" else "$it books on their way here" }).joinToString(" · "),
-            Modifier.padding(horizontal = 18.dp, vertical = 4.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         // what came through the Kindle door (a drop, a look in its folders): a tap shows the rest
         // the newest sentence, how many more there are IN WORDS (it ended "(+10)", which said nothing), and a way to close it
         val kindleSaid = kindle?.said.orEmpty()
@@ -519,6 +514,13 @@ fun LibraryScreen(
             }
         }
     }
+    // WHAT GOES ON BEHIND THE SHELF, at its foot: over the shelf's head its line came and went with every book made ready, all
+    // that stood below it moved by that much, and a press in that moment was lost (or met what had moved under the finger)
+    val coming = store.between?.coming.orEmpty().size
+    if (store.preparing > 0 || coming > 0) Surface(Modifier.align(Alignment.BottomStart).padding(10.dp), shape = MaterialTheme.shapes.small, color = colors.surfaceVariant, tonalElevation = 2.dp) { Text(listOfNotNull(
+        store.preparing.takeIf { it > 0 }?.let { if (it == 1) "Making 1 book ready" else "Making $it books ready" },
+        coming.takeIf { it > 0 }?.let { if (it == 1) "1 book on its way here" else "$it books on their way here" }).joinToString(" · "),
+        Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
     // marking many books at once can be taken back
     marked?.let { (words, was) -> com.eumeter.look.EuChip(words, onDismiss = { marked = null }, action = "Undo", onAction = { store.putRead(was); marked = null }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) }
     }
