@@ -21,6 +21,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,11 +83,15 @@ internal fun NoteBox(n: Noting, book: String, store: Store, onLeave: () -> Unit,
     AlertDialog(onDismissRequest = { dismiss() },
         title = if (low) null else ({ Text(if (a.note.isBlank()) "Note" else "Edit note") }),
         text = { Column(Modifier.verticalScroll(rememberScrollState(), reverseScrolling = low)) {
+            val focus = LocalFocusManager.current
             // the words the note is about
             Text("“" + a.words.replace('\n', ' ').trim() + "”", Modifier.padding(bottom = 10.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
             if (a.apart) Text(APART, Modifier.padding(bottom = 10.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             // the field has the keys the moment it is there, and what was typed before they landed (Keys.kt)
-            OutlinedTextField(field, { typed(it) }, Modifier.fillMaxWidth().typedAtOnce { typed(field.typed(it)) }, minLines = if (low) 1 else 3, placeholder = { Text("Your note") })
+            OutlinedTextField(field, { typed(it) }, Modifier.fillMaxWidth().onPreviewKeyEvent { e ->
+                // Tab goes on to Cancel and Keep, as in any box; it wrote a tab, and the buttons could not be reached by keys
+                if (e.key == Key.Tab) { if (e.type == KeyEventType.KeyDown) focus.moveFocus(if (e.isShiftPressed) FocusDirection.Previous else FocusDirection.Next); true } else false
+            }.typedAtOnce { typed(field.typed(it)) }, minLines = if (low) 1 else 3, placeholder = { Text("Your note") })
         } },
         confirmButton = { FilledTonalButton(onClick = { keep(false) }) { Text("Keep") } },
         dismissButton = { TextButton(onClick = { leave() }) { Text("Cancel") } })
