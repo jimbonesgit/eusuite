@@ -1035,6 +1035,8 @@ that may be it put right, and fields a file says otherwise. They stand on Bring 
 restart; what was only alike, with no key, stands among the works that may be the same, whatever else shares its title.
 "Put right" and "Keep as they are" are each one act with Undo. The same file brought in again asks nothing twice.
 A question stays on the device where the file was brought in.
+**Decided by Jim, 2026-12-26**: nothing in that list is ticked to begin with, and "Tick all" is there when there are more than two; and
+works that are only likely the same stay two until the person says.
 
 **What is open holds what it began from** (`Meanwhile`; 2, 3, 4, 11, 12). A form, a note, a comment on a mark, a saved search, an act that is
 taken back: each began from something, and another device, Zotero or a file may have changed the same work since. So
