@@ -2617,6 +2617,10 @@ moving the path (or the boxes) by the same offset: one line in `EuSwipe`, half a
 hand that taps low also swipes low is not known, and a wrong shift hurts every swipe. Left-out and swapped letters mean
 nothing in a path. To be tried only with real swipes, on a phone, by someone who wants it.
 
+**Decided (Jim, 2026-12-26)**: it learns from the start, on by default, and the switch to turn it off stays in plain sight
+(`EuHabits.isOn`; it was built that way, and the early test version 37869a54 has it on). Learning from swipes waits until
+after the test round.
+
 ### 25.3 What it is worth, measured
 
 `android/tests/habits_bench.sh`, repeatable, no network: fifteen made-up hands, each in English on qwerty and French on
