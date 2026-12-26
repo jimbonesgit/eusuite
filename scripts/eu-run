@@ -12,6 +12,7 @@
 #   - it has run for --hours (default 4).
 # --mem is a ceiling for all of it together, with no swap: a runaway is ended alone, and nothing else is touched.
 # --heavy: waits until Jim's own install scripts have finished, then takes the one-build-at-a-time lock.
+#   Waiting jobs go in the order they came; EU_FIRST=1 in the environment goes ahead of them (say so to the others).
 #
 # For anything that stays or grows: builds, servers, emulators, headless browsers, soffice, Xvfb, test apps.
 # What is left over now, if anything:  scripts/eu-left
@@ -35,8 +36,25 @@ if [ "$HEAVY" = 1 ]; then
   while pgrep -f '^bash (\./|/[^ ]*/)?install-(desktop|phone)\.sh' >/dev/null; do
     [ $said = 0 ] && echo "eu-run: Jim's install script is running; waiting for it to finish." >&2; said=1; sleep 10
   done
-  exec 9>>"${EU_BUILD_LOCK:-/tmp/eu-build.lock}"
-  flock -n 9 || { echo "eu-run: another build is running; waiting for it to finish." >&2; flock 9; }
+  # FIRST COME, FIRST SERVED (2026-12-26: the lock alone let jobs queued hours later in before older ones). Each job
+  # draws a number, a file named by the time and its pid; whose number is the lowest still waiting takes the lock next.
+  # EU_FIRST=1 goes ahead of every number, for what cannot wait. A number whose job is gone counts for nothing.
+  LOCK="${EU_BUILD_LOCK:-/tmp/eu-build.lock}"; QUEUE="$LOCK.queue"; mkdir -p "$QUEUE"
+  T="$QUEUE/$([ "${EU_FIRST:-0}" = 1 ] && echo 0 || echo 1)-$(date +%s%N)-$$"; : > "$T"
+  trap 'rm -f "$T"' EXIT; trap 'rm -f "$T"; exit 143' TERM HUP; trap 'rm -f "$T"; exit 130' INT
+  my_turn() {
+    local n
+    for n in "$QUEUE"/*; do
+      [ "$n" = "$T" ] && return 0
+      kill -0 "${n##*-}" 2>/dev/null && return 1
+      rm -f "$n"
+    done
+  }
+  exec 9>>"$LOCK"; said=0
+  until my_turn && flock -n 9; do
+    [ $said = 0 ] && echo "eu-run: another build is running; waiting for it to finish ($(ls "$QUEUE" | wc -l) in the queue)." >&2; said=1; sleep 3
+  done
+  rm -f "$T"; trap - EXIT TERM HUP INT
 fi
 
 # the session this belongs to: the nearest Claude above us, if there is one
