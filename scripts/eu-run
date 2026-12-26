@@ -66,6 +66,9 @@ if [ "$HEAVY" = 1 ]; then
   done
   rm -f "$T"; trap - EXIT TERM HUP INT
   if [ "$ALONE" = 1 ]; then   # a measurement: both light places are held too, once what runs there has ended
+    # the light lane gets a turn between two --alone jobs (2026-12-27: seven walks in a row had held it all night)
+    R="${EU_LIGHT_LOCK:-/tmp/eu-light.lock}.rest"
+    while [ -n "$(ls "${EU_LIGHT_LOCK:-/tmp/eu-light.lock}.queue" 2>/dev/null)" ] && [ $(( $(date +%s) - $(cat "$R" 2>/dev/null || echo 0) )) -lt 900 ]; do sleep 10; done
     echo "eu-run: --alone: waiting for the light lane to empty." >&2
     exec 6>>"${EU_LIGHT_LOCK:-/tmp/eu-light.lock}" 7>>"${EU_LIGHT_LOCK:-/tmp/eu-light.lock}.2"; flock 6; flock 7
   fi
@@ -122,6 +125,7 @@ if [ "$LIGHT" = 1 ] && [ "$HEAVY" = 0 ]; then   # it gives way when memory runs 
   WATCH=$!
 fi
 wait $JOB; code=$?
+[ "$ALONE" = 1 ] && date +%s > "${EU_LIGHT_LOCK:-/tmp/eu-light.lock}.rest"
 [ -n "${WATCH:-}" ] && kill "$WATCH" 2>/dev/null
 [ -e "/tmp/$UNIT.gaveway" ] && { rm -f "/tmp/$UNIT.gaveway"; code=75; }
 # said aloud, so that it can be mended at its source
