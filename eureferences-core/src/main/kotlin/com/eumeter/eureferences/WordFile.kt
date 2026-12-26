@@ -273,6 +273,7 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
         }
         if (count > 0) done += "$count citation${if (count == 1) "" else "s"} written in ${style.label} style"
         done += misread(live.map { it.live!! }) { plan.out[it].text }
+        if (count > 0) done += plan.said
         for (f in lists.take(1)) {
             val json = Regex("""\{.*\}""", RegexOption.DOT_MATCHES_ALL).find(f.code.toString())?.value?.let { try { Json.obj(Json.parse(it)) } catch (e: Json.Bad) { null } }
             val touched = listOf("uncited", "omitted", "custom").any { k -> (json?.get(k) as? Collection<*>)?.isNotEmpty() == true || (json?.get(k) as? Map<*, *>)?.isNotEmpty() == true }
@@ -413,6 +414,7 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
             }
             if (count > 0) done += "$count citation${if (count == 1) "" else "s"} written in ${hand.label}"
             done += misread(live.map { it.cited.live!! }) { plan.out[it].text }
+            if (count > 0) done += plan.said
             if (toNotes > 0) done += "$toNotes of them put into footnotes"; if (toText > 0) done += "$toText of them taken out of their notes into the text"
             for (f in lists.take(1)) {
                 val json = Regex("""\{.*\}""", RegexOption.DOT_MATCHES_ALL).find(f.code.toString())?.value?.let { try { Json.obj(Json.parse(it)) } catch (e: Json.Bad) { null } }

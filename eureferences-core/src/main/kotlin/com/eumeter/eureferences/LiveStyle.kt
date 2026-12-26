@@ -10,7 +10,8 @@ object LiveStyle {
     class Out(val text: String?, val up: Boolean = false, val citation: LiveCitation? = null, val why: String = "", /** The same with every look the style gives it, from a CSL style. */ val rich: Rich? = null)
 
     /** [out] in the order the citations came; [lines] the reference list, in the style's order. */
-    class Plan(val out: List<Out>, val lines: List<Styled>, val works: List<Work>, val rich: List<Rich> = emptyList())
+    class Plan(val out: List<Out>, val lines: List<Styled>, val works: List<Work>, val rich: List<Rich> = emptyList(),
+        /** What the library changed in it, in words: citations that follow a work made one with another, and those that say what was corrected there. Never passed over in silence. */ val said: List<String> = emptyList())
 
     /**
      * [live]: every live citation of the document in its order (all count for numbers and letters); [leave] says why
@@ -22,7 +23,7 @@ object LiveStyle {
 
     /** One work of the document: [work] under a key of its own, so that two works that say the same stay two; [csl] what is written of it, and [own] the work itself. */
     private class Cited(val work: Work, val csl: Map<String, Any?>?, val own: Work)
-    private class Met(val usable: List<Boolean>, private val by: Map<LiveItem, Cited>) { fun of(i: LiveItem): Cited = by.getValue(i); val own: Map<Work, Cited> = by.values.associateBy { it.work } }
+    private class Met(val usable: List<Boolean>, private val by: Map<LiveItem, Cited>, /** Items that carry what the library says now. */ val fresh: Map<LiveItem, LiveItem>, /** Each item that reads as another work or otherwise than it carries, and why. */ val moved: Map<LiveItem, Pair<Boolean, Work>>) { fun of(i: LiveItem): Cited = by.getValue(i); val own: Map<Work, Cited> = by.values.associateBy { it.work } }
 
     /**
      * WHICH CITED ITEMS ARE ONE WORK (docs/EUREFERENCES.md "In a document"; the sixth walk, 1). Two addresses are two
@@ -48,16 +49,37 @@ object LiveStyle {
             if (i.uris.isEmpty()) whole.getOrPut(Json.line(i.csl)) { n }.let { join(it, n) }
         }
         for ((n, i) in items.withIndex()) for (u in i.uris) if (!ZoteroAddress.names(u)) { val l = said.getOrPut(u) { ArrayList(1) }; for (o in l) if (top(o) != top(n) && ZoteroAddress.agree(items[o], i)) join(o, n); if (l.none { items[it].csl == i.csl }) l += n }
-        val by = HashMap<LiveItem, Cited>(); val groups = LinkedHashMap<Int, ArrayList<LiveItem>>()
+        val by = HashMap<LiveItem, Cited>(); val groups = LinkedHashMap<Int, ArrayList<LiveItem>>(); val fresh = HashMap<LiveItem, LiveItem>(); val moved = HashMap<LiveItem, Pair<Boolean, Work>>()
         for ((n, i) in items.withIndex()) groups.getOrPut(top(n)) { ArrayList(1) } += i
         for ((n, g) in groups) {
-            // cited before and after it was corrected in the library: as it stands there now, where one of them says that
-            val now = if (library == null || g.all { it.csl == g[0].csl }) null else g.flatMap { it.uris }.firstNotNullOfOrNull { u -> library.at(ZoteroAddress.plain(u)) }?.let { library.source(it) }?.let(Same::entry)
-            val as1 = g.firstOrNull { now != null && Same.entry(it.csl!!) == now } ?: g[0]
-            val c = Cited(as1.work!!.copy(key = "cited $n"), as1.csl, as1.work); for (i in g) by[i] = c
+            // THE LIBRARY SAYS WHAT A WORK IS NOW (the seventh walk, 3): a title corrected there reaches the citations of it when they are written
+            // again, with the work they carry; and one that was made one with another there reads as that one, while the citation itself
+            // keeps the address and the work it was made with, so that it reads as before once the two are parted again
+            val held1 = library?.let { l -> g.firstNotNullOfOrNull { i -> i.uris.map(ZoteroAddress::plain).firstNotNullOfOrNull { u -> if (ZoteroAddress.names(u)) l.at(u) else null } ?: described(i, l) } }
+            val csl = held1?.let { library.source(it) ?: CslJson.item(it) }
+            val c = if (held1 != null && csl != null) Cited(held1.copy(key = "cited $n"), csl, held1) else g[0].let { Cited(it.work!!.copy(key = "cited $n"), it.csl, it.work) }
+            for (i in g) { by[i] = c; if (held1 == null || csl == null || visible(i.work!!) == visible(held1)) continue
+                val named = i.uris.map(ZoteroAddress::plain).filter(ZoteroAddress::names); val other = named.isNotEmpty() && named.all { library.stoodFor(it) }
+                moved[i] = other to held1; if (!other) fresh[i] = LiveItem(i.json + ("itemData" to csl - "custom" + ("id" to Json.text(i.json["id"]).ifEmpty { Json.text(i.csl?.get("id")) }))) }
         }
-        return Met(usable, by)
+        return Met(usable, by, fresh, moved)
     }
+
+    /** The library's work an item means that carries no item's address, by its DOI or its key there, where all it carries agrees. */
+    private fun described(i: LiveItem, library: ReferenceLibrary): Work? = i.uris.firstNotNullOfOrNull { u -> ZoteroAddress.said(u, library)?.takeIf { ZoteroAddress.agree(LiveItem.of(it, library), i) } }
+    /** What a reader sees of a work: the rest (an abstract, a date it was added) is no change worth a word. */
+    private fun visible(w: Work) = listOf(w.title, w.authors, w.editors, w.year, w.container, w.volume, w.issue, w.pages, w.publisher, w.edition, w.doi)
+    /** What was changed by the library, in words, for the citations that are written ([written]). */
+    private fun said(live: List<LiveCitation>, m: Met, written: (Int) -> Boolean): List<String> {
+        val out = ArrayList<String>(); val by = LinkedHashMap<Triple<Boolean, String, Work>, Int>(); fun t(w: Work) = "“${w.title.ifEmpty { "(no title)" }.take(90)}”"
+        for ((k, c) in live.withIndex()) if (m.usable[k] && written(k)) for (i in c.items) m.moved[i]?.let { (other, w) -> val key = Triple(other, t(i.work!!) + "\n" + (visible(i.work) zip visible(w)).withIndex().filter { (_, p) -> p.first != p.second }.joinToString(", ") { NAMES_OF[it.index] }, w); by[key] = (by[key] ?: 0) + 1 }
+        for ((k, n) in by) { val (was, fields) = k.second.split('\n'); val c = if (n == 1) "1 citation" else "$n citations"
+            out += if (k.first) "$c of $was ${if (n == 1) "reads" else "read"} as ${t(k.third)} now, because the two were made one in your library. Take that back there and write the citations again, and ${if (n == 1) "it reads" else "they read"} as before."
+                else "$c of $was ${if (n == 1) "says" else "say"} what your library says now" + (if (was != t(k.third)) ": ${t(k.third)}" else "") + " ($fields changed there)." }
+        return out
+    }
+    private val NAMES_OF = listOf("title", "authors", "editors", "year", "journal or book", "volume", "issue", "pages", "publisher", "edition", "DOI")
+    private fun LiveCitation.now(m: Met): LiveCitation = if (items.none { it in m.fresh }) this else items.map { m.fresh[it] ?: it }.let { l -> LiveCitation(LinkedHashMap(json).also { it["citationItems"] = l.map { i -> i.json } }, l) }
 
     /** [notes]: the footnote each citation stands in, 0 in the text; left out, what each citation says of itself. */
     private fun csl(live: List<LiveCitation>, m: Met, hand: CslHand, notes: List<Int>?, leave: (Int) -> String?): Plan {
@@ -68,9 +90,9 @@ object LiveStyle {
             if (!m.usable[k]) return@mapIndexed Out(null, why = "its work is not in the document")
             leave(k)?.let { return@mapIndexed Out(null, why = it) }
             val r = c.citations[at.indexOf(k)]; if (r.isEmpty) return@mapIndexed Out(null, why = "nothing to show in ${hand.label}, left as written")
-            val up = CslHand.raised(r); Out(r.text, up, l.reading(r.styled(), up), rich = r)
+            val up = CslHand.raised(r); Out(r.text, up, l.now(m).reading(r.styled(), up), rich = r)
         }
-        return Plan(out, c.entries.map { it.second.styled() }, c.entries.map { (w, _) -> m.own[w]?.own ?: w }, c.entries.map { it.second })
+        return Plan(out, c.entries.map { it.second.styled() }, c.entries.map { (w, _) -> m.own[w]?.own ?: w }, c.entries.map { it.second }, said(live, m) { out[it].text != null })
     }
 
     private fun ours(live: List<LiveCitation>, met: Met, style: Style, numbers: NumberForm, leave: (Int) -> String?): Plan {
@@ -100,10 +122,10 @@ object LiveStyle {
                 if (bits.all { it.isBlank() }) return@mapIndexed Out(null, why = "nothing to show in ${style.label}, left as written")
                 Formatter.bracket(bits, style, numbers)
             }
-            Out(text, up, c.reading(Styled(text), up))
+            Out(text, up, c.now(met).reading(Styled(text), up))
         }
         val sorted = if (style.numeric) ordered else ordered.sortedBy(Formatter::sortKey)
-        return Plan(out, sorted.map { Formatter.entryStyled(it, style, number[it], letter[it]) }, sorted.map { met.own.getValue(it).own })
+        return Plan(out, sorted.map { Formatter.entryStyled(it, style, number[it], letter[it]) }, sorted.map { met.own.getValue(it).own }, said = said(live, met) { out[it].text != null })
     }
 
     /**

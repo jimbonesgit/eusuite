@@ -28,11 +28,6 @@ class WalkSevenCoreTest {
     private fun same(a: Dev, b: Dev) = assertEquals(a.s.export(Out.EVERYTHING).let(::order), b.s.export(Out.EVERYTHING).let(::order))
     private fun order(t: String) = Json.list(Json.parse(t)).map { Same.line(Json.obj(it)!! - "abstract") }.map { it.length }.sorted()
 
-    private fun csl(title: String, who: String = "Berg, Ada", year: Int = 2019, id: String = "", type: String = "article-journal", more: Map<String, Any?> = emptyMap()) = linkedMapOf<String, Any?>("type" to type, "title" to title, "author" to listOf(mapOf("family" to who.substringBefore(","), "given" to who.substringAfter(", "))), "issued" to mapOf("date-parts" to listOf(listOf(year.toDouble())))).also { if (id.isNotEmpty()) it["id"] = id } + more
-    private fun item(csl: Map<String, Any?>, uri: String) = LiveItem(mapOf("id" to 7.0, "uris" to listOf(uri), "itemData" to csl))
-    private fun z(n: Int) = "http://zotero.org/users/1/items/ABCD${2222 + n}"
-    private fun cited(shown: String, vararg i: LiveItem) = LiveCitation.of(i.toList(), Styled(shown))
-
     // ── 1: what two devices read from one Zotero is there once ───────────
 
     /** What a library holds of folders and notes, by what a person sees. */
@@ -68,6 +63,51 @@ class WalkSevenCoreTest {
         val r = a.s.arrangement; val w = r.about.entries.first { (_, x) -> x.folders.isNotEmpty() && x.tags.isNotEmpty() }.key; val noted = r.about.entries.first { it.value.notes.isNotEmpty() }.key; val folder = r.folders.last { r.inside(it.id).isEmpty() && it.id !in r.of(w).folders }
         a.s.arrange { x -> x.with(w, x.of(w).copy(folders = emptyList(), tags = emptyList())).let { y -> y.with(noted, y.of(noted).copy(notes = emptyList())) }.without(folder.id).copy(loose = emptyList()) }; settle(a, b); val was = seen(a); assertEquals(was, seen(b))
         b.s.bringIn(z.read(), now); settle(a, b); assertEquals(was, seen(b)); assertEquals(was, seen(a)); a.s.bringIn(z.read(), now); settle(a, b); assertEquals(was, seen(a))
+    }
+
+    // ── 2: words typed inside a citation, wherever its own words stand again ──
+
+    private fun csl(title: String, who: String = "Berg, Ada", year: Int = 2019, id: String = "", type: String = "article-journal", more: Map<String, Any?> = emptyMap()) = linkedMapOf<String, Any?>("type" to type, "title" to title, "author" to listOf(mapOf("family" to who.substringBefore(","), "given" to who.substringAfter(", "))), "issued" to mapOf("date-parts" to listOf(listOf(year.toDouble())))).also { if (id.isNotEmpty()) it["id"] = id } + more
+    private fun item(csl: Map<String, Any?>, uri: String) = LiveItem(mapOf("id" to 7.0, "uris" to listOf(uri), "itemData" to csl))
+    private fun z(n: Int) = "http://zotero.org/users/1/items/ABCD${2222 + n}"
+    private fun cited(shown: String, vararg i: LiveItem) = LiveCitation.of(i.toList(), Styled(shown))
+
+    @Test fun wordsTypedInACitationAreSeenThoughItsOwnWordsStandElsewhere() {
+        fun left(style: String, codes: List<LiveCitation>, md: String): List<String> { val r = EditorRules { ListLibrary(emptyList()) to emptyList() }.answer(mapOf("op" to "restyle", "style" to style, "codes" to codes.map { LiveField.code(it).trim() }, "md" to md)); assertEquals(r.toString(), true, r["ok"]); return (r["left"] as List<*>).map { it.toString() } }
+        val a = item(csl("Mud and memory"), z(1)); val b = item(csl("Another shore", "Lee, Bo"), z(2)); val list = "\n\n## References\n\n\\[1\\] A\\. Berg, Mud and memory\\.\n\n\\[2\\] B\\. Lee, Another shore\\.\n"
+        val n = listOf(cited("[1]", a), cited("[2]", b))
+        assertEquals("only in the list does [1] stand", 1, left("APA7", n, "Mud stays \\[1, my own words\\]\\. Maps lie \\[2\\]\\.$list").size); assertTrue(left("APA7", n, "Mud stays \\[1\\]\\. Maps lie \\[2\\]\\.$list").isEmpty())
+        assertTrue("more of them than were cited, and nothing written in one", left("APA7", n, "Mud stays \\[1\\], as \\[1\\] and \\[1, 2\\] say\\. Maps lie \\[2\\]\\.$list").isEmpty())
+        val y = listOf(cited("(Berg, 2019)", a), cited("(Lee, 2019)", b))
+        assertEquals("the same words stand in the text as typed", 1, left("IEEE", y, "As (Berg, 2019) said, mud stays (see Berg, 2019, on salt)\\. Maps lie (Lee, 2019)\\. And (Berg, 2019) again\\.").size); assertTrue(left("IEEE", y, "As (Berg, 2019) said, mud stays (Berg, 2019)\\. Maps lie (Lee, 2019)\\.").isEmpty())
+        assertTrue("12 is not 1", left("APA7", listOf(cited("[1]", a)), "Mud \\[1\\]\\. In \\[1\\], and in \\[12, see there\\]\\.").isEmpty())
+    }
+
+    // ── 3: what the library changes in a document is said, and can be taken back ──
+
+    @Test fun aWorkMadeOneWithAnotherIsFollowedInADocumentAndSaidAndComesBack() {
+        val s = shelf(); s.bringIn(listOf(csl("Mud and memory", id = z(1)), csl("Another shore", "Lee, Bo", id = z(2)), csl("The third tide", "Moreau, Ines", id = z(3))), now)
+        fun lib() = s.library()
+        fun cite(n: Int) = lib().let { l -> LiveItem.of(l.at(z(n))!!, l) }
+        val doc = listOf(cited("(Berg, 2019)", cite(1)), cited("(Lee, 2019)", cite(2)), cited("(Lee, 2019)", cite(2))); assertTrue(LiveStyle.plan(doc, Style.APA7, library = lib()).said.isEmpty())
+        val c = s.merge(z(1), listOf(z(2)), now); val p = LiveStyle.plan(doc, Style.APA7, library = lib()); assertEquals(listOf("(Berg, 2019)", "(Berg, 2019)", "(Berg, 2019)"), p.out.map { it.text }); assertEquals(1, p.lines.size)
+        assertEquals(p.said.toString(), 1, p.said.size); assertTrue(p.said[0], p.said[0].startsWith("2 citations of “Another shore” read as “Mud and memory” now, because the two were made one in your library."))
+        // the citation keeps the work it was made with, so it reads as before when the merge is taken back
+        val written = p.out.map { it.citation!! }; assertEquals(doc.map { d -> d.items.map { it.json } }, written.map { d -> d.items.map { it.json } }); s.undo(c)
+        val back = LiveStyle.plan(written, Style.APA7, library = lib()); assertEquals(listOf("(Berg, 2019)", "(Lee, 2019)", "(Lee, 2019)"), back.out.map { it.text }); assertTrue(back.said.isEmpty())
+    }
+
+    @Test fun whatWasCorrectedInTheLibraryReachesTheCitationsAndIsSaid() {
+        for (how in listOf("zotero", "ours", "doi", "key")) { val s = shelf(); val more = if (how == "doi") ", doi={10.5555/m}" else ""
+            if (how == "zotero") s.bringIn(listOf(csl("Mud and memry", id = z(1))), now) else s.g("a.bib", bib("berg", "Mud and memry", more = more)); val id = s.all().single().id
+            fun lib(): ReferenceLibrary = if (how == "zotero" || how == "ours") s.library() else ListLibrary.of("x.bib", bib("berg", s.item(id)!!.work.title, year = s.item(id)!!.work.year!!, more = more))
+            val doc = lib().let { l -> listOf(cited("(Berg, 2019)", LiveItem.of(l.works().single(), l))) }; s.keep(id, s.item(id)!!.work.copy(title = "Mud and memory"), now)
+            val p = LiveStyle.plan(doc, Style.APA7, library = lib()); assertTrue(how + p.lines[0].text + doc[0].items[0].uris + lib().let { l -> l.byDoi("10.5555/m")?.let { w -> ZoteroAddress.agree(LiveItem.of(w, l), doc[0].items[0]) } }, "Mud and memory" in p.lines[0].text); assertEquals("$how ${p.said}", listOf("1 citation of “Mud and memry” says what your library says now: “Mud and memory” (title changed there)."), p.said)
+            // it is carried by the citation from now on, and is no news the next time, with or without the library
+            val again = p.out.map { it.citation!! }; assertEquals(how, "Mud and memory", again[0].items[0].work!!.title); assertTrue(LiveStyle.plan(again, Style.APA7, library = lib()).said.isEmpty()); assertTrue("Mud and memory" in LiveStyle.plan(again, Style.APA7).lines[0].text)
+            val r = EditorRules { lib() to emptyList() }.answer(mapOf("op" to "restyle", "style" to "APA7", "codes" to doc.map { LiveField.code(it).trim() })); assertEquals(1, (r["said"] as List<*>).size); assertEquals("the field is written though its text is the same", false, ((r["fields"] as List<*>)[0] as Map<*, *>)["same"])
+            // one that a person changed by hand is left whole, and nothing is said of it
+            val hand = EditorRules { lib() to emptyList() }.answer(mapOf("op" to "restyle", "style" to "APA7", "codes" to doc.map { LiveField.code(it).trim() }, "now" to listOf("(Berg, my words)"))); assertTrue((hand["said"] as List<*>).isEmpty()); assertEquals(1, (hand["left"] as List<*>).size) }
     }
 
     // ── 4: what a person deleted or made one stays so ───────────────────

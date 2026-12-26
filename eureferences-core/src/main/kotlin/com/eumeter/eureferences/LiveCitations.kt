@@ -219,6 +219,9 @@ object ZoteroAddress {
     /** Whether [uri] names one item, for good. A DOI's page is shared by all that carry the DOI, and `…invalid/items/` was made of what the work said. */
     fun names(uri: String): Boolean = uri.isNotBlank() && !page.containsMatchIn(uri) && !uri.startsWith("http://eureferences.invalid/items/") && !uri.startsWith(KEYS)
     private val page = Regex("""^(?:https?://(?:dx\.)?doi\.org/|doi:|urn:doi:)""", RegexOption.IGNORE_CASE)
+    /** The work of [library] that a DOI's page or a key's address may mean ([agree] says whether it does). */
+    internal fun said(uri: String, library: ReferenceLibrary): Work? = page.find(uri)?.let { library.byDoi(uri.substring(it.value.length)) }
+        ?: if (uri.startsWith(KEYS)) library.byKey(Regex("%([0-9a-f]+)").replace(uri.substring(KEYS.length)) { it.groupValues[1].toInt(16).toChar().toString() }) else null
     /** One writing of an address of Zotero's, however a program spelled it. */
     fun plain(uri: String): String = whole.find(uri)?.let { "http://zotero.org/${it.groupValues[1]}/items/${it.groupValues[2]}" } ?: uri
 

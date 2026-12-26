@@ -25,6 +25,8 @@ interface ReferenceLibrary {
     fun published(work: Work): Published? = null
     /** The work an address in a document names, by the item's address alone ([ZoteroAddress.names]); one that was made one with another here is that other. */
     fun at(address: String): Work? = null
+    /** Whether [address] is of a work that was made one with another here, which stands for it now ([at]). */
+    fun stoodFor(address: String): Boolean = false
     /** The addresses a citation of [work] carries: its own first, then those of the works made one with it. */
     fun addresses(work: Work): List<String> = ZoteroAddress.all(work, source(work))
 }
@@ -56,6 +58,8 @@ class ListLibrary(
     private val stands: Map<String, List<String>> by lazy(LazyThreadSafetyMode.NONE) { val m = HashMap<String, ArrayList<String>>(); for (k in merged.keys) { var into = merged[k]; var n = 0; while (into != null && into in merged && n++ < 60) into = merged[into]; if (into != null) ZoteroAddress.all(Work(), mapOf("id" to k)).firstOrNull(ZoteroAddress::names)?.let { m.getOrPut(into) { ArrayList(1) } += it } }; m }
     private val addressed: Map<String, Work> by lazy(LazyThreadSafetyMode.NONE) { val m = HashMap<String, Work>(); for (w in all) for (a in addresses(w)) if (ZoteroAddress.names(a)) m[a] = w; m }
     override fun at(address: String): Work? = addressed[address]
+    private val goneOnes: Set<String> by lazy(LazyThreadSafetyMode.NONE) { stands.values.flatMapTo(HashSet()) { it } }
+    override fun stoodFor(address: String): Boolean = address in goneOnes
     override fun addresses(work: Work): List<String> { val s = sources[work]; val own = ZoteroAddress.all(work, s); val more = stands[Json.text(s?.get("id"))]; val zotero = Json.text(s?.get("id")).let { i -> ZoteroAddress.lasting(i)?.let { ZoteroAddress.all(Work(), mapOf("id" to i))[0] } }
         return (own.take(1) + listOfNotNull(zotero) + more.orEmpty() + own.drop(1)).distinct() }
     override fun byKey(key: String): Work? = keys[key.trim().lowercase()]

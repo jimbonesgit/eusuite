@@ -262,11 +262,24 @@ class EditorRules(
         fun squash(s: String) = Platform.nfkd(s).filter { !it.isWhitespace() && it != '\u2060' && it != '\u200b' }.lowercase()
         val out = LinkedHashMap<Int, String>(); val now = Json.list(req["now"]).map { Json.text(it) }
         if (now.size == all.size) { for ((k, a) in all.withIndex()) { val was = a.second?.plain.orEmpty(); if (was.isNotBlank() && now[k].isNotBlank() && squash(now[k]) != squash(was)) out[k] = now[k] }; return out }
-        val text = squash(req["md"]?.let { Markdown.plain(Json.text(it)).text } ?: Json.text(req["text"])); if (text.isEmpty() || req["cut"] == true) return out
+        val whole = req["md"]?.let { Markdown.plain(Json.text(it)).text } ?: Json.text(req["text"]); if (whole.isBlank() || req["cut"] == true) return out
+        // the list has every number at the head of its entry, and is no place where a citation stands
+        val list = RefList.find(whole); val prose = if (list == null) whole else whole.substring(0, list.headingStart) + "\n" + whole.substring(list.end); val text = squash(prose)
+        val live = all.mapNotNull { it.second?.plain?.let(::squash)?.ifEmpty { null } }.toSet()
+        // every bracket of the text that no program wrote as it stands: a citation somebody wrote in is among them
+        fun soft(s: String) = Platform.nfkd(s).lowercase().replace(Regex("[\u2060\u200b]"), "").replace(Regex("\\s+"), " ")
+        val others = BRACKETS.findAll(prose).map { it.value }.filter { squash(it) !in live }.map(::soft).toList()
+        fun core(s: String) = soft(s).trim().trim('(', ')', '[', ']', '（', '）', '［', '］').trim()
+        /** A bracket that holds all that [c] says as words of its own, and more: "[1, my words]" does [1], "[12]" does not. */
+        fun holds(c: String) = Regex((if (c[0].isDigit()) "(?<!\\p{N})" else "(?<!\\p{L})") + c.split(' ').joinToString("\\s*") { Regex.escape(it) } + (if (c.last().isDigit()) "(?!\\p{N})" else "(?!\\p{L})"))
         for ((was, l) in all.withIndex().filter { (_, a) -> a.second?.let { it.plain.isNotBlank() && it.note == 0 } == true }.groupBy { squash(it.value.second!!.plain) }) {
             var n = 0; var at = text.indexOf(was); while (at >= 0) { n++; at = text.indexOf(was, at + was.length) }
-            // (some of several that read alike were changed, and which cannot be told: none of them is written over)
-            if (n < l.size) for (x in l) out[x.index] = x.value.second!!.plain }
+            val c = core(l[0].value.second!!.plain); val numbers = c.none { it.isLetter() }
+            // (a bracket of numbers alone is another citation, "[1, 2]"; words in it are somebody's)
+            val written = c.isNotEmpty() && holds(c).let { h -> others.any { b -> h.containsMatchIn(b) && (!numbers || b.any { it.isLetter() }) } }
+            // one too few of them: one was changed, and of several that read alike, which cannot be told. As many as there should be, or more: the
+            // same words may stand in the text as typed, so where a bracket with more in it is there too, it cannot be told either
+            if (n < l.size || n > l.size && written) for (x in l) out[x.index] = x.value.second!!.plain }
         return out
     }
 
@@ -288,18 +301,20 @@ class EditorRules(
                 left += "\"${byHand[k]?.ifBlank { null } ?: c?.plain?.ifBlank { null } ?: "a citation"}\": ${o?.why ?: "another program's field, not read here"}"
                 mapOf("code" to code, "shown" to (c?.plain ?: ""), "html" to esc(c?.plain ?: ""), "same" to true)
             } else {
-                val same = o.text == c!!.plain
+                val same = o.text == c!!.plain && o.citation!!.items.map { it.json } == c.items.map { it.json }
                 if (!same) changed++
                 mapOf("code" to asKept(o.citation!!, form, code), "shown" to o.text, "html" to (o.rich?.html() ?: if (o.up) "<sup>${esc(o.text)}</sup>" else esc(o.text)), "runs" to runs(o.rich, o.text, o.up), "same" to same)
             }
         }
         val lines = plan.lines
         return ok(
-            "fields" to fields, "changed" to changed, "left" to left, "style" to named(style, req), "styleLabel" to style.label, "note" to style.note,
+            "fields" to fields, "changed" to changed, "left" to left, "said" to plan.said.map(::words), "style" to named(style, req), "styleLabel" to style.label, "note" to style.note,
             "list" to mapOf("html" to (if (plan.rich.isNotEmpty()) plan.rich.joinToString("") { "<p>" + line(it) + "</p>" } else lines.joinToString("") { "<p>" + html(it) + "</p>" }), "plain" to lines.joinToString("\n") { it.text }, "count" to lines.size,
                 "code" to LiveField.bibliographyCode().trim()),
         )
     }
+
+    private val BRACKETS = Regex("[(\\[（［][^()\\[\\]（）［］\n]{1,400}[)\\]）］]")
 
     companion object {
         /** The core's report lines as the panel shows them: no long dashes in what a person reads there. */

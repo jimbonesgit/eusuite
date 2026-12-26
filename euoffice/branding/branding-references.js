@@ -404,7 +404,7 @@
 			uno(form() === 'field' ? '.uno:TextFormField' : '.uno:InsertField', fieldArgs(a.code, a.html));
 			b.textContent = T.done;
 			return settle(chosenStyle(), false);
-		}).catch(function (e) { b.disabled = false; b.textContent = e.message; });
+		}).then(function (s) { ((s && s.said) || []).forEach(function (l) { say(b.parentNode, l); }); }).catch(function (e) { b.disabled = false; b.textContent = e.message; });
 	}
 
 	/* After a citation goes in, or when asked: every live citation and the live list written in [style]. Only when
@@ -462,6 +462,7 @@
 				b.disabled = false;
 				if (a.none) { say(out, T.noLive); return; }
 				say(out, fill(T.restyled, { s: a.styleLabel, n: a.fields.length - a.left.length }));
+				(a.said || []).forEach(function (l) { say(out, l); });
 				if (a.left.length) { say(out, T.left); a.left.forEach(function (l) { say(out, l); }); }
 				state.results = null;
 			}).catch(function (err) { b.disabled = false; say(out, err.message, 'bad'); });

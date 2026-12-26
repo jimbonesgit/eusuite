@@ -470,7 +470,7 @@
 				b.textContent = T.done;
 				if (H.live && a.note && !r.note) say(it, T.noteText);
 				if (!r.live) say(it, H.live ? T.notLive : T.docsText);
-				else if (H.live) return settle(chosenStyle(), false);
+				else if (H.live) return settle(chosenStyle(), false).then(function (s) { ((s && s.said) || []).forEach(function (l) { say(it, l); }); });
 			}).then(function () { return true; });
 		}).catch(function (e) { b.disabled = false; b.textContent = failed(e); return false; });
 	}
@@ -499,6 +499,7 @@
 					b.disabled = false;
 					if (a.none) { say(out, T.noLive); return; }
 					say(out, fill(T.restyled, { s: a.styleLabel, n: a.fields.length - a.left.length }));
+					(a.said || []).forEach(function (l) { say(out, l); });
 					if (a.left.length) { say(out, T.left); a.left.forEach(function (l) { say(out, l); }); }
 					state.results = null;
 				}).catch(function (err) { b.disabled = false; say(out, failed(err), 'bad'); });
