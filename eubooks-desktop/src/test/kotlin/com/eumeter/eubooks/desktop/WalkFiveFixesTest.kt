@@ -112,4 +112,7 @@ class WalkFiveFixesTest {
         val seen = HashSet<Float>(); var said = false; until("all are ready", 3000) { seen += at(); said = said || hasPart("ready"); store.preparing == 0 }; pump(30); seen += at()
         assertTrue("it was said while it went on", said); assertEquals("and the shelf stood still: $seen", 1, seen.size)
     }
+    /** "Check details" opened while books are still being read: those that come after join its list. */
+    @Test fun checkDetailsOpenedEarlyHasThemAll() { for (n in 0 until 3) Stage(w = 1100, h = 900) { Big.books(it, 80) }.use {
+        until("the shelf", 900) { hasPart("Check details") }; press(words().first { it.first.startsWith("Check details") }.first); until("all of them", 3000) { store.preparing == 0 && has("All are right") }; assertTrue("${words().map { it.first }.filter { it.contains("to look at") }}", hasPart("4 of 4 to look at")) } }
 }

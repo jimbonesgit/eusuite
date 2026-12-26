@@ -701,7 +701,9 @@ private fun CheckDetails(books: List<Shelved>, store: Store, onOpen: (Shelved) -
     val colors = MaterialTheme.colorScheme
     host.Back(true, onClose)
     // the list as it was when opened: a book put right stays in its place, said to be done
-    val list = remember { books.filter { doubtfulName(it) != null } }
+    // (and one that is read while this page is open joins at its end: opened a moment early it showed one book of four, for good)
+    val list = remember { ArrayList<Shelved>() }
+    remember(books) { for (b in books) if (doubtfulName(b) != null && list.none { it.id == b.id }) list += b }
     var editing by remember { mutableStateOf<Shelved?>(null) }
     // the books that "All are right" just settled, until it is taken back or the page is left
     var settled by remember { mutableStateOf<List<String>>(emptyList()) }
