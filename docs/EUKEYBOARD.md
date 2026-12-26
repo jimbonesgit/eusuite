@@ -2699,6 +2699,9 @@ and Forget all, each with Undo: the file is what it was, to the digit; Forget al
 field: nothing counted. The pair `wom → won` forgotten and taken back, its count kept. The settings opened from cold in 0.66 s
 before and after (six times each, the middle one).
 
+**The APK** (shrunk, as released; debug key): 43,307,013 to 43,335,685 bytes with §24 and this. `apk_test.py`: "apk good: no
+network permission …". The release build itself has not been on the emulator, only the debug build of the same source.
+
 **Not tried**: a real phone, a real hand; French on the emulator (the bench has it); lying down, one-handed, split and
 floating (each its own file, by the code); two keyboards switched on, so the look-up of the other language's words; the
 keyboard's speed on a slow phone; HeliBoard's own Restore with these files there.
