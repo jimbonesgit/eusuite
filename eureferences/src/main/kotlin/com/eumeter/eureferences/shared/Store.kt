@@ -781,19 +781,75 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         // (held only while it may be asked again: a whole library is not kept a second time for nothing)
         lastBrought = if (b.removedBefore > 0) from else Gathered(emptyList())
         val c = b.change
-        show { brought = b; val w = b.words().removeSuffix(".")
+        show { brought = b; corrections = b.asks.map(::CorrectionLine); val w = b.words().removeSuffix(".")
             if (here) { if (c != null) chips.offer(w, "Take it back") { unbring(c) } else chips.say(w) }
             // (on the page "Bring in" the words stand on the page with "Take all of it back"; the keyboard's Undo takes it back all the same)
             else if (c != null) chips.keep("Brought in: $w") { unbring(c) } }
     }
+    // ── what is being written, until it is kept ──────────────────────────
+    // Held here and not on the page: a phone turned draws another page for the same work, and half a note was gone with the first
+    // (the walk after the fifth, P1). And written down as it is typed (`half.json`), on the computer too: Android takes the
+    // app's memory back, a window is closed, a computer stops, and the words are there at the next start ([half], [halfBack]).
+    /** A note being written on [work] ("" for one that stands on its own); the one ask for it is the window's. */
+    class Noting(val work: String, val note: com.eumeter.eureferences.Note, text: String = note.text) { var text by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))) }
+    var noting by mutableStateOf<Noting?>(null)
+    /** A work's form with something typed in it that is not kept: its kind, and the fields that were touched. */
+    data class Editing(val id: String?, val type: String, val texts: Map<String, String>)
+    var editing by mutableStateOf<Editing?>(null)
+    /** What was pasted under "From text" and not brought in. */
+    var pasted by mutableStateOf("")
+    /** What is being written about a mark in a file. */
+    data class Commenting(val work: String, val path: String, val mark: String, val text: String)
+    var commenting by mutableStateOf<Commenting?>(null)
+    /** A style being changed: its name and its text as they stand. */
+    data class Styling(val id: String, val own: Boolean, val title: String, val text: String)
+    var styling by mutableStateOf<Styling?>(null)
+    /** What was half written when the program ended is here again, and is to be shown once. */
+    var halfAsked by mutableStateOf(false)
+    private val halfFile = File(dir, "half.json"); private var halfNext = ""; private var halfDue = false
+    /** All of it as text, "{}" when nothing is half written. */
+    fun half(): String { val o = LinkedHashMap<String, Any?>()
+        noting?.takeIf { it.text.text != it.note.text }?.let { n -> o["note"] = mapOf("work" to n.work, "id" to n.note.id, "was" to n.note.text, "from" to n.note.from, "text" to n.text.text) }
+        editing?.let { e -> o["edit"] = mapOf("id" to (e.id ?: ""), "type" to e.type, "texts" to e.texts) }
+        if (pasted.isNotBlank()) o["paste"] = pasted
+        commenting?.let { c -> o["comment"] = mapOf("work" to c.work, "path" to c.path, "mark" to c.mark, "text" to c.text) }
+        styling?.let { c -> o["style"] = mapOf("id" to c.id, "own" to c.own, "title" to c.title, "text" to c.text) }
+        guess?.takeIf { g -> g.lines.any { it.touched } }?.let { g -> o["guess"] = g.lines.map { l -> mapOf("said" to l.said, "csl" to l.csl, "take" to l.take) } }
+        return Json.line(o) }
+    /** Written down after what was done before it (one thread), so a note that was kept is in the library before its half goes. */
+    fun halfKeep(t: String) { synchronized(halfFile) { halfNext = t; if (halfDue) return; halfDue = true }
+        work.execute { val now = synchronized(halfFile) { halfDue = false; halfNext }
+            // (nothing big: a list of a megabyte is still where it was copied from)
+            runCatching { if (now == "{}" || now.length > 1_000_000) halfFile.delete() else SafeFile.writeText(halfFile, now) } } }
+    private fun halfBack(t: String) { val o = Json.obj(runCatching { Json.parse(t) }.getOrNull()) ?: return
+        fun m(k: String) = Json.obj(o[k])
+        fun x(m: Map<*, *>, k: String) = Json.text(m[k])
+        m("note")?.let { n -> noting = Noting(x(n, "work"), com.eumeter.eureferences.Note(x(n, "id"), x(n, "was"), from = x(n, "from")), x(n, "text")) }
+        m("edit")?.let { e -> editing = Editing(x(e, "id").ifEmpty { null }, x(e, "type"), Json.obj(e["texts"])?.entries?.associate { it.key.toString() to Json.text(it.value) }.orEmpty()) }
+        pasted = Json.text(o["paste"])
+        m("comment")?.let { c -> commenting = Commenting(x(c, "work"), x(c, "path"), x(c, "mark"), x(c, "text")) }
+        m("style")?.let { c -> styling = Styling(x(c, "id"), c["own"] == true, x(c, "title"), x(c, "text")) }
+        Json.list(o["guess"]).mapNotNull { Json.obj(it) }.takeIf { it.isNotEmpty() }?.let { l -> guess = Guess(Gathered(l.map { g -> Gathered.One(Json.obj(g["csl"])?.entries?.associate { it.key.toString() to it.value }.orEmpty()) }, guessed = true, lines = l.map { g -> x(g, "said") })).also { g -> for ((a, b) in g.lines.zip(l)) { a.take = b["take"] != false; a.touched = true } } }
+        halfAsked = true }
+    /** An entry of the last file that may be a work here, put right in the file since: both are kept until the person says. */
+    class CorrectionLine internal constructor(val it: Shelf.Correction) { var take by mutableStateOf(false) }
+    var corrections by mutableStateOf<List<CorrectionLine>>(emptyList()); private set
+    /** The ticked ones are the works that were here, put right; the others stay as they are, beside them. */
+    fun putRight() { val l = corrections.filter { it.take }.map { it.it.old to it.it.new }; if (l.isEmpty()) return
+        act("Putting them right…", "${n(l.map { it.first })} put right as the file says", then = { corrections = emptyList(); brought = null }) { it.putRight(l, now()) } }
+    /** All of them are works of their own: kept, and not asked about in Duplicates either. */
+    fun keepBoth() { val l = corrections.map { it.it.old to it.it.new }
+        act("Keeping both…", "Both kept", then = { corrections = emptyList(); brought = null }) { s -> s.arrange { a -> a.copy(apart = a.apart + l.map { (x, y) -> com.eumeter.eureferences.Version.apart(x, y) }) } } }
     /** One line that was read by guess: the words it was read from ([said]), and the work made of them, which the person can put right or leave out. */
     class GuessLine internal constructor(val said: String, internal val one: Gathered.One) {
         var csl by mutableStateOf(one.csl); private set
         /** It is brought in with the others. */
         var take by mutableStateOf(true)
+        /** Left out or put right by the person: then the list is worth keeping if the program ends. */
+        var touched by mutableStateOf(false)
         val work: Work get() = com.eumeter.eureferences.CslJson.sourced(listOf(csl)).first().first
         /** What the person makes of it, by the field's name. */
-        fun right(texts: Map<String, String>) { csl = com.eumeter.eureferences.Fields.keep(csl, Json.text(csl["type"]), texts) }
+        fun right(texts: Map<String, String>) { touched = true; csl = com.eumeter.eureferences.Fields.keep(csl, Json.text(csl["type"]), texts) }
     }
     /** What was read by guess and waits for the person's word ([take]); null when nothing does. */
     class Guess internal constructor(internal val from: Gathered) { val lines: List<GuessLine> = from.works.mapIndexed { i, o -> GuessLine(from.lines.getOrElse(i) { "" }, o) }; val taken: Int get() = lines.count { it.take } }
@@ -1504,6 +1560,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     // last: everything above has its first value by then
     init {
         work.execute {
+            val half = runCatching { halfFile.takeIf { it.isFile }?.readText() }.getOrNull(); if (half != null) ui.execute { halfBack(half) }
             try { shelf = Shelf(dir, { f, write -> SafeFile.writeStream(f) { o -> val w = o.bufferedWriter(); write(w); w.flush() } }) { f, t -> SafeFile.writeText(f, t) }.also { it.preferPublished = preferPublished }; show { lookFiles() }; first; zoteroStart() }
             catch (e: Shelf.Damaged) { ui.execute { damaged = e.message; ready = true } }
         }

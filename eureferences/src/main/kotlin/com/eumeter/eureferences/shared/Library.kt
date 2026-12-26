@@ -159,7 +159,6 @@ internal sealed interface Ask {
     data class DeleteTag(val tag: String) : Ask
     data class MergeTag(val tag: String) : Ask
     /** A new note on the work [id]. */
-    data class NoteOn(val id: String) : Ask
     /** Works that are no longer in Zotero go to the bin here too. */
     data class RemoveGone(val ids: Set<String>) : Ask
     /** Works that do not look like one work are about to be made one: [into] is kept, [why] says what differs. */
@@ -808,7 +807,7 @@ private fun Rows(store: Store, shown: List<Row>, selection: EuSelection<String>,
                             m("Folders…") { ask(Ask.Folders(ids)) }
                             if (here != null) { m("Move to…") { ask(Ask.MoveTo(ids, here)) }; m("Take out of this folder") { store.unfile(ids, here) } }
                             m("Tags…") { ask(Ask.Tags(ids)) }
-                            if (ids.size == 1) { m("Add a note…") { ask(Ask.NoteOn(r.id)) }; m("Edit") { open(Page.Edit(r.id)) }; m("Select this, to pick more") { selection.toggle(r.id) } }
+                            if (ids.size == 1) { m("Add a note…") { store.noting = Store.Noting(r.id, Note("", "")) }; m("Edit") { open(Page.Edit(r.id)) }; m("Select this, to pick more") { selection.toggle(r.id) } }
                             if (store.side.records.isNotEmpty() && ids.size <= 40) m("Check online…") { open(Page.Online(shown.filter { it.id in ids }.map { it.id })) }
                             m("Export…") { ask(Ask.Export(ids, null)) }
                             HorizontalDivider(); EuMenuItem(text = { EuLabel("Delete…", color = c.error) }, onClick = { menu = false; ask(Ask.Delete(ids)) })
@@ -889,11 +888,11 @@ private fun Empty(store: Store, open: (Page) -> Unit) {
 @Composable
 private fun NotesList(store: Store, query: String, onQuery: (String) -> Unit) {
     val a = store.arrangement; val c = MaterialTheme.colorScheme; val state = store.listState("notes")
-    var note by remember { mutableStateOf<Note?>(null) }; var giving by remember { mutableStateOf<String?>(null) }
+    var giving by remember { mutableStateOf<String?>(null) }
     val shown = remember(a.loose, query) { store.notes(query) }
     LayoutRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Quiet(if (a.loose.isEmpty()) "A note here belongs to no work: a thought, a plan, a list of what to read." else if (shown.size == a.loose.size) (if (shown.size == 1) "1 note" else "${shown.size} notes") else "${shown.size} of ${a.loose.size}", Modifier.weight(1f))
-        TextButton({ note = Note("", "") }, enabled = store.busy == null) { EuLabel("Add a note") }
+        TextButton({ store.noting = Store.Noting("", Note("", "")) }, enabled = store.busy == null) { EuLabel("Add a note") }
     }
     if (a.loose.isNotEmpty()) SearchField(query, onQuery, "Any word of a note", Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
     if (a.loose.isNotEmpty() && shown.isEmpty()) Quiet("No note here has all of that.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -907,14 +906,13 @@ private fun NotesList(store: Store, query: String, onQuery: (String) -> Unit) {
                     LayoutRow(verticalAlignment = Alignment.CenterVertically) {
                         Spacer(Modifier.weight(1f))
                         if (store.rows.isNotEmpty()) TextButton({ giving = n.id }) { EuLabel("Put with a work…") }
-                        TextButton({ store.copy(n.text, "Note") }) { EuLabel("Copy") }; TextButton({ note = n }) { EuLabel("Change") }
+                        TextButton({ store.copy(n.text, "Note") }) { EuLabel("Copy") }; TextButton({ store.noting = Store.Noting("", n) }) { EuLabel("Change") }
                     }
                 }
             }
         }
         SideBar(state)
     }
-    note?.let { n -> NoteAsk(n, close = { note = null }) { store.looseNote(n.id.ifEmpty { null }, it); note = null } }
     giving?.let { g -> WorkPick(store, "A note of which work?", emptySet(), { giving = null }) { store.attachNote(g, it); giving = null } }
 }
 

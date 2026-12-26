@@ -401,7 +401,7 @@ internal fun RowMenu(store: Store, shown: List<Row>, ids: Set<String>, r: Row?, 
         m("Folders…") { ask(Ask.Folders(ids)) }
         if (here != null) { m("Move to…") { ask(Ask.MoveTo(ids, here)) }; m("Take out of this folder") { store.unfile(ids, here) } }
         m("Tags…") { ask(Ask.Tags(ids)) }
-        if (ids.size == 1 && r != null) { m("Add a note…") { ask(Ask.NoteOn(r.id)) }; m("Edit") { open(Page.Edit(r.id)) }; m("Select this, to pick more") { selection.toggle(r.id) } }
+        if (ids.size == 1 && r != null) { m("Add a note…") { store.noting = Store.Noting(r.id, com.eumeter.eureferences.Note("", "")) }; m("Edit") { open(Page.Edit(r.id)) }; m("Select this, to pick more") { selection.toggle(r.id) } }
         if (store.side.records.isNotEmpty() && ids.size <= 40) m("Check online…") { open(Page.Online(shown.filter { it.id in ids }.map { it.id })) }
         m("Export…") { ask(Ask.Export(ids, null)) }
         HorizontalDivider(); EuMenuItem(text = { EuLabel("Delete…", color = c.error) }, onClick = { close(); ask(Ask.Delete(ids)) })

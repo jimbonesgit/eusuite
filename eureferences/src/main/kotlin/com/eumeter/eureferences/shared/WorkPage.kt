@@ -74,7 +74,7 @@ private fun Part(words: String, more: @Composable RowScope.() -> Unit = {}) = La
 @Composable
 internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> Unit)?, open: (Page) -> Unit, close: () -> Unit, ask: (Ask) -> Unit) {
     val w = r.work; val a = store.arrangement; val one = setOf(r.id); val c = MaterialTheme.colorScheme
-    var note by remember(r.id) { mutableStateOf<Note?>(null) }; var relating by remember(r.id) { mutableStateOf(false) }
+    var relating by remember(r.id) { mutableStateOf(false) }
     // 1: this work is the preprint and its published version is picked; 2: the other way round
     var versioning by remember(r.id) { mutableStateOf(0) }
     // (beside the list in a window on half a screen the pane is narrow: Edit and Delete then stand in the menu, so the short title is read and not the icons)
@@ -163,15 +163,15 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
                 // (one group: a tag given in Zotero is the person's own tag as much as one given here)
                 if (r.about.tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (t in r.about.tags) TagChip(store, t.name, false, onRemove = { store.untag(one, t.name) }) }
 
-                Part("Notes") { TextButton({ note = Note("", "") }) { EuLabel("Add") } }
+                Part("Notes") { TextButton({ store.noting = Store.Noting(r.id, Note("", "")) }) { EuLabel("Add") } }
                 for (n in r.about.notes) Column(Modifier.fillMaxWidth().background(c.surfaceVariant, EuShapes.Card).padding(start = 12.dp, top = 8.dp, bottom = 4.dp, end = 4.dp)) {
                     SelectionContainer { Text(n.text, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium) }
                     LayoutRow(verticalAlignment = Alignment.CenterVertically) {
-                        Quiet(listOf(if (n.from.isNotEmpty()) "From Zotero" else "", n.changed.take(10).replace('-', '/')).filter { it.isNotEmpty() }.dotted(), Modifier.weight(1f))
+                        Quiet(listOf(if (n.from.startsWith("zotero/") || n.from.startsWith("rdf/")) "From Zotero" else "", n.changed.take(10).replace('-', '/')).filter { it.isNotEmpty() }.dotted(), Modifier.weight(1f))
                         Box { var more by remember { mutableStateOf(false) }
                             EuIconAction(EuIcons.More, "More about this note", { more = true }, Modifier.size(32.dp), tooltip = tip(store))
                             EuMenu(more, { more = false }) { EuMenuItem(text = { EuLabel("Let it stand on its own") }, onClick = { more = false; store.freeNote(r.id, n.id) }) } }
-                        TextButton({ store.copy(n.text, "Note") }) { EuLabel("Copy") }; TextButton({ note = n }) { EuLabel("Change") }
+                        TextButton({ store.copy(n.text, "Note") }) { EuLabel("Copy") }; TextButton({ store.noting = Store.Noting(r.id, n) }) { EuLabel("Change") }
                     }
                 }
 
@@ -237,18 +237,17 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
         }
     }
     }
-    note?.let { n -> NoteAsk(n, close = { note = null }) { store.note(r.id, n.id.ifEmpty { null }, it); note = null } }
     if (versioning != 0) WorkPick(store, if (versioning == 1) "Its published version" else "Its preprint", setOf(r.id) + store.folded.keys, { versioning = 0 }) { o -> if (versioning == 1) store.linkVersions(r.id, o, "hand") else store.linkVersions(o, r.id, "hand"); versioning = 0 }
     if (relating) WorkPick(store, "Related to", setOf(r.id) + r.about.related, { relating = false }) { store.relate(r.id, setOf(it)); relating = false }
 }
 
 @Composable
-internal fun NoteAsk(n: Note, close: () -> Unit, keep: (String) -> Unit) {
-    var t by remember(n) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(n.text, androidx.compose.ui.text.TextRange(n.text.length))) }; var leave by remember { mutableStateOf(false) }
+internal fun NoteAsk(w: Store.Noting, close: () -> Unit, keep: (String) -> Unit) {
+    val n = w.note; val t = w.text; var leave by remember { mutableStateOf(false) }
     // the caret is in it the moment it opens (a phone's keyboard comes up), and the field is seen before anything is typed
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     Small(if (n.id.isEmpty()) "A note" else "Change the note", "Keep", { keep(t.text) }, { if (t.text != n.text) leave = true else close() }, enabled = t.text != n.text) {
-        EuOutlinedTextField(t, { t = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp).focusRequester(focus).testTag("note"), label = { Text("Note") }, placeholder = { Text("What you want to keep about this work") }, minLines = 7, maxLines = 18)
+        EuOutlinedTextField(t, { w.text = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp).focusRequester(focus).testTag("note"), label = { Text("Note") }, placeholder = { Text("What you want to keep about this work") }, minLines = 7, maxLines = 18)
         // (asked here, inside the dialog, once the field is there to take it)
         androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
         if (n.id.isNotEmpty() && t.text.isBlank()) Quiet("Kept empty, the note is deleted.")
@@ -278,10 +277,11 @@ private fun first(type: String): List<String> { val all = Fields.kind(type).fiel
 internal fun EditScreen(store: Store, id: String?, onDirty: (Boolean) -> Unit, back: () -> Unit, saved: (String) -> Unit) {
     val old = remember(id) { id?.let { store.row(it) }?.item?.csl ?: mapOf("type" to "article-journal") }
     val was = remember(id) { Json.text(old["type"]) }
-    var type by remember(id) { mutableStateOf(was) }; var texts by remember(id) { mutableStateOf(Fields.of(old).associateWith { Fields.show(it, old[it]) }) }
-    val start = remember(id) { texts }; var all by remember(id) { mutableStateOf(false) }
+    val start = remember(id) { Fields.of(old).associateWith { Fields.show(it, old[it]) } }; val half = remember(id) { store.editing?.takeIf { it.id == id } }
+    var type by remember(id) { mutableStateOf(half?.type ?: was) }; var texts by remember(id) { mutableStateOf(start + half?.texts.orEmpty()) }; var all by remember(id) { mutableStateOf(false) }
     val changed = type != was || texts.any { (k, v) -> v.trim() != start[k].orEmpty().trim() }; val wrong = Fields.wrong(texts)
     onDirty(changed)
+    androidx.compose.runtime.LaunchedEffect(type, texts) { store.editing = if (changed) Store.Editing(id, type, texts.filter { (k, v) -> v != start[k].orEmpty() }) else null }
     Column(Modifier.fillMaxSize()) {
         EuTopBar(if (id == null) "Add a work" else "Edit", back) {
             // only what was touched is read again: the rest stays to the letter

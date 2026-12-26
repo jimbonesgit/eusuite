@@ -136,7 +136,7 @@ private fun ReferencesWindow(store: Store, backs: Backs) {
     fun back() {
         val top = stack.lastOrNull() ?: return
         if (top == Page.Settings && settings.back()) return
-        val go = { dirty[0] = false; stack.removeAt(stack.lastIndex); if (top == Page.Document) store.closeDoc(); if (top is Page.Read) { store.closeReading(); store.problem = null }; if (top is Page.Online) store.stopOnline(); if (top == Page.Published) store.stopLook(); if (top == Page.BringIn) { store.brought = null; store.problem = null; store.guessed(false) } }
+        val go = { dirty[0] = false; if (top is Page.Edit) store.editing = null; if (top is Page.OwnStyle) store.styling = null; stack.removeAt(stack.lastIndex); if (top == Page.Document) store.closeDoc(); if (top is Page.Read) { store.closeReading(); store.problem = null }; if (top is Page.Online) store.stopOnline(); if (top == Page.Published) store.stopLook(); if (top == Page.BringIn) { store.brought = null; store.problem = null; store.guessed(false) } }
         if ((top is Page.Edit || top is Page.OwnStyle) && dirty[0]) leave = go else go()
     }
     backs.Register(stack.isNotEmpty() || selection.active || query.isNotEmpty() || store.tags.isNotEmpty() || narrow && listOpen || store.inSearch && !store.side.phone) {
@@ -152,6 +152,16 @@ private fun ReferencesWindow(store: Store, backs: Backs) {
     LaunchedEffect(store.docAsked) { if (store.docAsked > 0 && stack.lastOrNull() != Page.Document) { if (stack.lastOrNull().let { it is Page.Edit || it is Page.OwnStyle }) stack.add(stack.lastIndex, Page.Document) else stack.add(Page.Document) } }
     LaunchedEffect(store.importAsked) { if (store.importAsked > 0 && stack.lastOrNull() != Page.BringIn) { if (stack.lastOrNull().let { it is Page.Edit || it is Page.OwnStyle }) stack.add(stack.lastIndex, Page.BringIn) else stack.add(Page.BringIn) } }
 
+    // what is being written is written down, and what was half written when the program ended is there again, where it was
+    LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { if (store.ready && !store.halfAsked) store.half() else null }.collect { if (it != null) store.halfKeep(it) } }
+    LaunchedEffect(store.ready, store.halfAsked) { if (store.ready && store.halfAsked) {
+        if (store.guess != null) stack.add(Page.BringIn)
+        store.commenting?.let { c -> val f = store.row(c.work)?.about?.files?.firstOrNull { it.path == c.path }
+            if (f != null && store.readsHere(f)) { store.read(c.work, f); stack.add(Page.Read(c.work, c.path)) } else { store.commenting = null; if (store.noting == null) store.noting = Store.Noting(if (store.row(c.work) != null) c.work else "", com.eumeter.eureferences.Note("", ""), c.text) } }
+        store.styling?.let { stack.add(Page.OwnStyle(it.id, it.own)) }
+        store.editing?.let { e -> if (e.id != null && store.row(e.id) == null) store.editing = e.copy(id = null); stack.add(Page.Edit(store.editing?.id)) }
+        store.noting?.let { n -> if (n.work.isNotEmpty() && store.row(n.work) == null) store.noting = Store.Noting("", com.eumeter.eureferences.Note("", ""), n.text.text) }
+        store.halfAsked = false } }
     LaunchedEffect(store.stylesAsked) { if (store.stylesAsked > 0 && stack.lastOrNull() != Page.Styles) { if (stack.lastOrNull().let { it is Page.Edit || it is Page.OwnStyle }) stack.add(stack.lastIndex, Page.Styles) else stack.add(Page.Styles) } }
 
     // a phone: what is kept here is looked at once, and again every little while as long as a PDF is coming
@@ -182,13 +192,13 @@ private fun ReferencesWindow(store: Store, backs: Backs) {
                 if (page is Page.Work && stack.lastOrNull() is Page.Work) stack.removeAt(stack.lastIndex)
                 stack.add(page)
             }, close = { back() }, listOpen = listOpen, onList = { listOpen = it }, onNarrow = { narrow = it })
-            is Page.Edit -> EditScreen(store, p.id, { dirty[0] = it }, back = ::back, saved = { id -> dirty[0] = false; stack.removeAt(stack.lastIndex); if (stack.lastOrNull() is Page.Work) stack.removeAt(stack.lastIndex); stack.add(Page.Work(id)) })
+            is Page.Edit -> EditScreen(store, p.id, { dirty[0] = it }, back = ::back, saved = { id -> dirty[0] = false; store.editing = null; stack.removeAt(stack.lastIndex); if (stack.lastOrNull() is Page.Work) stack.removeAt(stack.lastIndex); stack.add(Page.Work(id)) })
             Page.BringIn -> BringInScreen(store, back = ::back)
             Page.Tags -> TagsScreen(store, back = ::back, show = { listOpen = true; query = ""; stack.clear() })
             Page.Document -> DocumentScreen(store, back = ::back)
             Page.Settings -> SettingsScreen(store, settings, back = ::back)
             Page.Styles -> StylesScreen(store, back = ::back)
-            is Page.OwnStyle -> OwnStyleScreen(store, p.id, p.own, { dirty[0] = it }, back = ::back, saved = { dirty[0] = false; stack.removeAt(stack.lastIndex) })
+            is Page.OwnStyle -> OwnStyleScreen(store, p.id, p.own, { dirty[0] = it }, back = ::back, saved = { dirty[0] = false; store.styling = null; stack.removeAt(stack.lastIndex) })
             is Page.Cite -> CiteScreen(store, p.ids, back = ::back)
             is Page.Read -> ReaderScreen(store, p, back = ::back)
             is Page.Online -> OnlineScreen(store, p.ids, back = ::back)
@@ -196,6 +206,8 @@ private fun ReferencesWindow(store: Store, backs: Backs) {
         }
         EuChipHost(store.chips, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), toAction = chipFocus)
     } }
+    // (the one ask for a note, whatever page it was begun on: turning a phone or making the window narrow draws other pages)
+    store.noting?.let { n -> val close = { store.noting = null }; NoteAsk(n, close) { t -> val id = n.note.id.ifEmpty { null }; if (n.work.isEmpty()) store.looseNote(id, t) else store.note(n.work, id, t); close() } }
     leave?.let { go -> EuConfirm(if (stack.lastOrNull() is Page.OwnStyle) "Leave without saving this style?" else "Leave without keeping what you typed?", "Leave", onConfirm = { leave = null; go() }, onDismiss = { leave = null }, destructive = true, dismiss = "Stay") }
 }
 
@@ -269,7 +281,7 @@ internal fun Copied(store: Store, label: String, copy: () -> Unit, text: @Compos
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BringInScreen(store: Store, back: () -> Unit) {
-    var text by remember { mutableStateOf("") }
+    val text = store.pasted
     Column(Modifier.fillMaxSize()) {
         EuTopBar("Bring in", back)
         Sheet(12) {
@@ -283,21 +295,23 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ store.guessed(true) }, enabled = store.busy == null && n > 0) { EuLabel(if (n == 1) "Add this 1 work" else "Add these $n works") }
                     TextButton({ store.guessed(false) }) { EuLabel("Add nothing") }
-                    if (g.lines.size > 2) TextButton({ val on = n == 0; for (l in g.lines) l.take = on }) { EuLabel(if (n == 0) "Tick all" else "Untick all") }
+                    if (g.lines.size > 2) TextButton({ val on = n == 0; for (l in g.lines) { l.take = on; l.touched = true } }) { EuLabel(if (n == 0) "Tick all" else "Untick all") }
                 }
                 HorizontalDivider()
             }
             store.brought?.let { b ->
                 SelectionContainer { Text(b.words(), style = MaterialTheme.typography.bodyLarge) }
-                // what changed, thing by thing: which folder, which work
-                Changed(b.details)
-                if (b.yours.isNotEmpty() && b.yours !== store.zoteroYours) { Quiet("What stands as you have it here:"); Changed(b.yours) }
-                for (l in b.left) SelectionContainer { Quiet(l) }
+                // (above what may be two hundred lines, or they are not seen)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(back) { EuLabel("See the library") }
                     if (b.removedBefore > 0) TextButton({ store.bringBackDeleted() }) { EuLabel("Bring the deleted ones back too") }
                     if (b.change != null) TextButton({ store.unbring() }, enabled = store.busy == null) { EuLabel("Take all of it back") }
                 }
+                if (store.corrections.isNotEmpty()) Corrections(store)
+                // what changed, thing by thing: which folder, which work
+                Changed(b.details)
+                if (b.yours.isNotEmpty() && b.yours !== store.zoteroYours) { Quiet("What stands as you have it here:"); Changed(b.yours) }
+                for (l in b.left) SelectionContainer { Quiet(l) }
                 HorizontalDivider()
             }
             val free = store.busy == null && store.damaged == null
@@ -321,7 +335,7 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
             FilledTonalButton({ store.side.pickFiles("Choose library files", true) { store.fromFiles(it) } }, enabled = free) { EuLabel("Choose a file") }
             HorizontalDivider()
             EuSection("From text", "Paste BibTeX, RIS, or a reference list as it stands in a paper, one work a line.")
-            EuOutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 96.dp), minLines = 4, maxLines = 12, placeholder = { Text("Okafor, J. A. (2019). Tidal memory in…") })
+            EuOutlinedTextField(text, { store.pasted = it }, Modifier.fillMaxWidth().heightIn(min = 96.dp), minLines = 4, maxLines = 12, placeholder = { Text("Okafor, J. A. (2019). Tidal memory in…") })
             FilledTonalButton({ store.fromText(text) }, enabled = free && text.isNotBlank()) { EuLabel("Bring this in") }
             // a computer only: a phone has no record to ask
             if (store.side.records.isNotEmpty()) {
@@ -350,12 +364,30 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
 
 /** What a reading changed, each thing by its name; the first forty, and how many more. */
 /** One line read by guess: ticked, what was made of it, the words it came from, and its fields to put right. */
+/** Entries that may be works here, put right in the file since: ticked, the work takes what the file says; else both stay. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Corrections(store: Store) {
+    val l = store.corrections; val n = l.count { it.take }; var most by remember(l) { mutableStateOf(40) }
+    SelectionContainer { Text("${if (l.size == 1) "This entry has" else "These ${l.size} entries have"} the key of a work you have, and may be that work put right in the file. Both are kept for now. Tick what is the same work: it takes what the file says and keeps your notes, tags and folders.", style = MaterialTheme.typography.bodyLarge) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { for (c in l.take(most)) LayoutRow(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, com.eumeter.look.EuShapes.Card).padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Checkbox(c.take, { c.take = it }, Modifier.testTag("correct-${c.it.old}")); Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) { SelectionContainer { Text(c.it.title, style = MaterialTheme.typography.bodyMedium) }; for (x in c.it.lines) Quiet(x) }
+    } }
+    if (l.size > most) TextButton({ most += 100 }) { EuLabel("Show more (${l.size - most} not shown yet)") }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton({ store.putRight() }, enabled = store.busy == null && n > 0) { EuLabel(if (n == 0) "Put the ticked ones right" else if (n == 1) "Put this 1 work right" else "Put these $n works right") }
+        TextButton({ store.keepBoth() }, enabled = store.busy == null) { EuLabel("Keep all as they are") }
+        if (l.size > 2) TextButton({ val on = n == 0; for (c in l) c.take = on }) { EuLabel(if (n == 0) "Tick all" else "Untick all") }
+    }
+}
+
 @Composable
 private fun GuessedLine(l: Store.GuessLine) {
     var open by remember(l) { mutableStateOf(false) }; val w = l.work; val F = com.eumeter.eureferences.Fields
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, com.eumeter.look.EuShapes.Card).padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
         LayoutRow(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.Checkbox(l.take, { l.take = it }); Spacer(Modifier.width(8.dp))
+            androidx.compose.material3.Checkbox(l.take, { l.take = it; l.touched = true }); Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 SelectionContainer { Text(w.title.ifEmpty { "no title" }, style = MaterialTheme.typography.bodyMedium, color = if (l.take) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant) }
                 Quiet(listOf(if (w.authors.isEmpty()) "no author" else w.authors.joinToString("; ") { a -> if (a.given.isEmpty()) a.family else "${a.family}, ${a.given}" }, w.year?.toString() ?: "no year", w.container).filter { it.isNotEmpty() }.dotted())

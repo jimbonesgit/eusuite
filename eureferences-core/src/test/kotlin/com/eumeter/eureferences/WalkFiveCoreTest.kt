@@ -257,21 +257,39 @@ class WalkFiveCoreTest {
         assertEquals(1, Doubles.groups(s.placed(), s.arrangement.apart).size); s.notVersions(x, y); assertTrue(Doubles.groups(s.placed(), s.arrangement.apart).isEmpty())
     }
 
-    @Test fun aNewerExportOfMyOwnFilePutsRightWhatItGave() {
-        val rest = (1..5).joinToString("") { bib("other$it", "Work of its own on shore number $it", "Lee, Bo", 2000 + it) }; fun mine(e: String) = rest + e
-        fun over(what: String, vararg l: String) { val s = shelf(); s.g("mine.bib", mine(l[0])); val id = s.all().first { it.work.key == "berg2019" }.id; s.arrange { a -> a.with(id, About(notes = listOf(Note("n", "mine")))) }
-            for (e in l.drop(1)) { val b = s.g("mine.bib", mine(e)); assertEquals("$what: ${b.words()}", 1, b.putRight); assertEquals(what, 6, s.size) }
-            assertEquals(what, Same.entry(Shelf.gathered("x.bib", l.last()).works.single().csl), Same.entry(s.item(id)!!.csl)); assertEquals(1, s.about(id).notes.size); assertNull(s.g("mine.bib", mine(l.last())).change) }
-        over("a title, again and again", bib("berg2019", "Tidal memory in estuarin sediments"), bib("berg2019", "Tidal memory in estuarine sediments"), bib("berg2019", "Tidal memory in estuarine sediments: a study"), bib("berg2019", "Tidal memory in estuarine sediments: a long study"))
-        over("a year", bib("berg2019", "Tidal memory in estuarine sediments", year = 2018), bib("berg2019", "Tidal memory in estuarine sediments"), bib("berg2019", "Tidal memory in estuarine sediments", year = 2020))
-        over("a DOI", bib("berg2019", "Tidal memory in estuarine sediments", more = ", doi={10.5555/a}"), bib("berg2019", "Tidal memory in estuarine sediments", more = ", doi={10.5555/b}")); over("a kind", bib("berg2019", "Tidal memory in estuarine sediments"), bib("berg2019", "Tidal memory in estuarine sediments", kind = "incollection"))
-        // the same key with the old work still in the file under another: two works; and an unlike work under the key: two
-        val r = shelf(); r.g("mine.bib", mine(bib("berg2019", "Effects of drought on rats"))); val rats = r.all().single { it.work.key == "berg2019" }.id
-        r.g("mine.bib", mine(bib("berg2019", "Effects of drought on cats") + bib("berg2019a", "Effects of drought on rats", more = ", volume={3}"))); assertEquals(7, r.size); assertEquals("Effects of drought on rats", r.item(rats)!!.work.title)
-        val s = shelf(); s.g("mine.bib", mine(bib("berg2019", "Effects of drought on rats"))); s.g("mine.bib", mine(bib("berg2019", "Effects of drought on cats") + bib("berg2019a", "Effects of drought on rats"))); assertEquals(7, s.size)
-        s.g("mine.bib", mine(bib("berg2019", "Counting gulls by ear"))); assertEquals(8, s.size)
-        // another person's file with that key, and none of the rest: the person is asked, and a DOI or a kind put right is asked about too
-        for (e in listOf(bib("k", "Tidal memory in estuarine sediments", more = ", doi={10.5555/b}"), bib("k", "Tidal memory in estuarine sediments", more = ", doi={10.5555/a}", kind = "incollection"))) assertEquals(2 to "asked", pair(bib("k", "Tidal memory in estuarine sediments", more = ", doi={10.5555/a}"), e))
+    @Test fun anEntryPutRightInTheFileIsAskedAboutAndNeverDecided() {
+        val rest = (1..5).joinToString("") { bib("other$it", "Work of its own on shore number $it", "Lee, Bo", 2000 + it) }
+        val t = "Tidal memory in estuarine sediments"
+        fun over(what: String, more: String, vararg l: String) { val s = shelf(); s.g("mine.bib", more + l[0]); val id = s.all().first { it.work.key == "berg2019" }.id; s.arrange { a -> a.with(id, About(notes = listOf(Note("n", "mine")))) }; val n = s.size
+            for (e in l.drop(1)) { val was = s.item(id)!!.csl; val b = s.g("mine.bib", more + e); assertEquals("$what: ${b.words()}", listOf(id), b.asks.map { it.old }); assertEquals(what, n + 1, s.size); assertEquals("nothing is decided", was, s.item(id)!!.csl); assertTrue(b.asks[0].lines.toString(), b.asks[0].lines.isNotEmpty())
+                val two = s.export(Out.EVERYTHING); val c = s.putRight(b.asks.map { it.old to it.new }, now); assertEquals(what, n, s.size); assertTrue(s.bin().isEmpty()); val one = s.export(Out.EVERYTHING)
+                val r = s.undo(c); assertEquals(two, s.export(Out.EVERYTHING)); s.undo(r); assertEquals(one, s.export(Out.EVERYTHING)) }
+            assertEquals(what, Same.entry(Shelf.gathered("x.bib", l.last()).works.single().csl), Same.entry(s.item(id)!!.csl)); assertEquals(1, s.about(id).notes.size); val b = s.g("mine.bib", more + l.last()); assertNull(b.words(), b.change); s.g("mine.bib", more + l[l.size - 2]); assertEquals("an older export of it is that work too", n, s.size) }
+        for (more in listOf(rest, "")) {
+            over("a title, again and again", more, bib("berg2019", "Tidal memory in estuarin sediments"), bib("berg2019", t), bib("berg2019", "$t: a study"), bib("berg2019", "$t: a long study"))
+            over("a year", more, bib("berg2019", t, year = 2018), bib("berg2019", t), bib("berg2019", t, year = 2020))
+            over("a DOI", more, bib("berg2019", t, more = ", doi={10.5555/a}"), bib("berg2019", t, more = ", doi={10.5555/b}")); over("a kind", more, bib("berg2019", t), bib("berg2019", t, kind = "incollection"))
+        }
+        // a colleague's file with the same keys and works, and another paper under mine: two, whatever else is the same
+        for ((a, b) in listOf(bib("berg2019", t) to bib("berg2019", "$t: methods"), bib("berg2019", "Effects of nitrogen on salt marsh growth") to bib("berg2019", "Effects of nitrate on salt marsh growth"), bib("berg2019", t, more = ", doi={10.5555/m1}") to bib("berg2019", t, more = ", doi={10.5555/m2}"))) {
+            val s = shelf(); s.g("mine.bib", rest + a); val id = s.all().first { it.work.key == "berg2019" }.id; val was = s.item(id)!!.csl; s.g("theirs.bib", rest + b); assertEquals(b, 7, s.size); assertEquals(was, s.item(id)!!.csl) }
+        // the old work is still in the file under another key: nothing to ask
+        val r = shelf(); r.g("mine.bib", bib("berg2019", "Effects of drought on rats")); assertTrue(r.g("mine.bib", bib("berg2019", "Effects of drought on cats") + bib("berg2019a", "Effects of drought on rats", more = ", volume={3}")).asks.isEmpty()); assertEquals(2, r.size)
+        r.g("mine.bib", bib("berg2019", "Counting gulls by ear")).let { assertTrue(it.asks.isEmpty()) }; assertEquals(3, r.size)
+        // what the person changed here stays, also when they say it is the same work
+        val m = shelf(); m.g("a.bib", bib("k", t, year = 2018)); val k = m.all().single().id; m.keep(k, m.item(k)!!.work.copy(title = "My own words"), now); val q = m.g("a.bib", bib("k", t, year = 2019)); assertEquals(1, q.asks.size); m.putRight(q.asks.map { it.old to it.new }, now); assertEquals("My own words", m.all().single().work.title); assertEquals(2019, m.all().single().work.year)
+    }
+
+    @Test fun aWorkWhoseTitleWasEditedInTheReleasedVersionIsAskedAbout() {
+        val dir = tmp.newFolder(); File(dir, "library.json").writeText("""[{"id":"smith2020","type":"article-journal","title":"My own words for it","author":[{"family":"Smith","given":"Ann"}],"issued":{"date-parts":[[2020]]},"custom":{"eureferences":{"added":"2026-12-20T10:00:00Z","edited":true}}}]""")
+        val s = shelf(dir); val b = s.g("a.bib", bib("smith2020", "Salt marsh accretion rates", "Smith, Ann", 2020, ", volume={3}")); assertEquals(b.words(), 1, b.asks.size); s.putRight(b.asks.map { it.old to it.new }, now)
+        assertEquals(1, s.size); assertEquals("My own words for it", s.all().single().work.title); assertEquals("3", s.all().single().work.volume); assertNull(s.g("a.bib", bib("smith2020", "Salt marsh accretion rates", "Smith, Ann", 2020, ", volume={3}")).change); assertEquals(1, s.size)
+    }
+
+    @Test fun doingAgainADeleteOfAWorkThatWasChangedSinceTakesNothingOffIt() {
+        val s = shelf(); s.g("a.bib", bib("one", "Salt marsh accretion rates")); val id = s.all().single().id; s.arrange { it.with(id, About(notes = listOf(Note("n", "mine")))) }
+        val gone = s.remove(listOf(id), now); val again = s.undo(gone); s.keep(id, s.item(id)!!.work.copy(volume = "9"), now); s.undo(again)
+        assertEquals(1, s.size); assertEquals(1, s.about(id).notes.size); assertTrue(s.bin().isEmpty())
     }
 
     @Test fun anotherPublisherDegreeVersionTranslatorOrAddressIsAsked() {

@@ -999,18 +999,20 @@ An entry that is certainly each of two works that are not one another is neither
 own, counted and named when it is brought in, and shown in Duplicates under "May be the same", which "Merge all" does not touch and
 "These are two works" settles for good.
 
-**An entry put right in a newer export of one's own file** (`Taking.heirs`) is by likeness only maybe the work it was: a
-title, a year or a DOI changed. The file says it, not the likeness. It is that work when the file is one this library was
-made from (three or more of its entries are certainly the works that came under those very keys, and at least twice as
-many as were put right), only that work came under this key, and what it was called before is nowhere in the file any
-more. It is then brought up to date like any other, and counted ("put right in the file since you brought it in") with
-what each field was. A file of an entry or two proves nothing: there it is kept apart and stands in Duplicates.
+**An entry put right in a newer export of one's own file is asked about, never decided** (`Taking.heirs`, `Shelf.putRight`):
+a title, a year or a DOI changed under one key. For a day it was decided by the file (three of its entries known under their
+keys); a colleague's file from Google Scholar passes that as well, its keys being author, year and first word for everybody,
+and their other paper took the place of the person's. Now both are kept, and where the old entry is nowhere in the file any
+more, Bring in lists what the file says against what is here, each to be ticked. What is ticked stays the work it was, with
+its notes, tags, folders and what was changed here, and takes the rest from the file; the second goes, as one act with Undo.
+"Keep all as they are" settles them as two. Left unanswered both stay, in Duplicates where they are alike enough.
 
-**A work edited in an earlier version** kept only a mark of what its file called it. Under the same key and with that title
-the entry is that work, if nothing but the title differs.
+**A work whose title was edited in the released version**, which kept nothing of what its file had called it, is asked about
+in the same way when that file comes again: the key and all but the title agree.
 
 **Acts before a library was first shared** name works by the ids they had. Undo and Redo read them under the ids they
-have now (`Shelf.turned`).
+have now (`Shelf.turned`). A work that was changed since (here, or by another device having it too) stays when its deletion
+is done again, and keeps what is arranged about it.
 
 **A file brings a work up to date** field by field (`FileWay`): what it does not say it does not take away; what it says
 more poorly ("Okafor, J." for "Okafor, Jane A.", 2019 for 2019/03/04, a cut abstract) changes nothing; what it knows
@@ -1055,6 +1057,11 @@ What was lost, mixed or doubled is the section above. The rest, each as its clas
   word; the first is where Ctrl+Z ends, so one press too many never empties the library. Ctrl+Y and
   Ctrl+Shift+Z do again what Ctrl+Z took back, act by act, until something else is done; marks in a PDF and styles have no
   redo. In the search field with nothing typed, both are the library's, and Escape gives the keyboard back to the list.
+- **What is half written is the store's, not the page's**, and is written down as it is typed (`Store.half`, `half.json`): a
+  note, a work's form, a comment on a mark, a style, a pasted list and its lines put right. A phone turned or a window made
+  narrow draws another page for the same work, and the note went with the first; and when Android ends the app, or the
+  window is closed, the words were gone. Now they stand at the next start where they were. Left on purpose or kept, they are gone
+  from the file. Not among them: one-line names (a folder, a tag, a saved search), places in a citation.
 - **The phone** takes what a file manager calls "some bytes" by Share, and several files at once (SEND_MULTIPLE). Not
   tried on a phone.
 

@@ -374,6 +374,8 @@ internal fun ReaderScreen(store: Store, p: Page.Read, back: () -> Unit) {
         }
         Below(store, r)
     }
+    // half a comment from before the program ended: its mark is open again
+    if (r != null) LaunchedEffect(r, r.marks) { val h = store.commenting; if (h != null && r.editing == null && h.work == r.id && h.path == r.linked.path) r.marks.firstOrNull { it.id == h.mark }?.let { r.editing = it } }
     r?.editing?.let { m -> MarkAsk(store, r, m) }
     if (goTo && r != null) {
         // (the button and Enter ask the same: a number that is no page of the file goes nowhere, and the ask stays)
@@ -509,14 +511,14 @@ private fun Below(store: Store, r: Reading) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MarkAsk(store: Store, r: Reading, m: Mark) {
-    var text by remember(m.id) { mutableStateOf(m.comment) }; var c by remember(m.id) { mutableStateOf(m.colour) }
-    val close = { r.editing = null }
+    var text by remember(m.id) { mutableStateOf(store.commenting?.takeIf { it.mark == m.id }?.text ?: m.comment) }; var leave by remember { mutableStateOf(false) }; var c by remember(m.id) { mutableStateOf(m.colour) }
+    val close = { r.editing = null; store.commenting = null }
     val what = when (m.kind) { "area" -> "Area"; "note" -> "Note"; "underline" -> "Underlined"; else -> "Highlight" } + ", page ${r.label(m).ifEmpty { "${m.page + 1}" }}"
-    Small(what, if (m.theirs) null else "Keep", { r.change(m, text, c); close() }, close, dismiss = if (m.theirs) "Close" else "Cancel") {
+    Small(what, if (m.theirs) null else "Keep", { r.change(m, text, c); close() }, { if (text != m.comment && !m.theirs) leave = true else close() }, dismiss = if (m.theirs) "Close" else "Cancel") {
         if (m.text.isNotBlank()) SelectionContainer { Text("“${m.text}”", style = MaterialTheme.typography.bodyMedium) }
         if (m.theirs) { if (m.comment.isNotBlank()) SelectionContainer { Text(m.comment, style = MaterialTheme.typography.bodyMedium) }; Quiet("Marked in Zotero. It is shown here and changed there.") }
         else {
-            EuOutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 96.dp).testTag("comment"), minLines = 3, maxLines = 12, label = { Text("What you think of it") })
+            EuOutlinedTextField(text, { text = it; store.commenting = if (it == m.comment) null else Store.Commenting(r.id, r.linked.path, m.id, it) }, Modifier.fillMaxWidth().heightIn(min = 96.dp).testTag("comment"), minLines = 3, maxLines = 12, label = { Text("What you think of it") })
             LayoutRow(verticalAlignment = Alignment.CenterVertically) { for (x in Mark.COLOURS) Box(Modifier.size(if (store.side.phone) 44.dp else 34.dp).clickable(onClickLabel = "Colour") { c = x }, contentAlignment = Alignment.Center) { Box(Modifier.size(if (x == c) 22.dp else 16.dp).background(colour(x)!!, CircleShape)) } }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -524,6 +526,7 @@ private fun MarkAsk(store: Store, r: Reading, m: Mark) {
             if (!m.theirs) TextButton({ close(); r.delete(m) }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) }
         }
     }
+    if (leave) com.eumeter.look.EuConfirm("Leave without keeping what you typed?", "Leave", { leave = false; close() }, { leave = false }, destructive = true, dismiss = "Stay")
 }
 
 /** Beside the pages: the file's own contents, what was marked, what was found. */

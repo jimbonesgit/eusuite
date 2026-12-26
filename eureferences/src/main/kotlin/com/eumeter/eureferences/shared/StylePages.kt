@@ -243,11 +243,14 @@ private fun Preview(l: List<Row>, hand: CslHand) = SelectionContainer {
 internal fun OwnStyleScreen(store: Store, id: String, own: Boolean, changed: (Boolean) -> Unit, back: () -> Unit, saved: () -> Unit) {
     val start = remember(id) { runCatching { store.styles.hand(id) }.getOrNull() }
     if (start == null) { Column { EuTopBar("A style of your own", back); Quiet("This style cannot be read.", Modifier.padding(16.dp)) }; return }
-    val edit = remember(id) { StyleEdit(start.style.root) }
-    var title by remember(id) { mutableStateOf(if (own) start.label else "My ${start.label}") }
-    var turn by remember { mutableStateOf(0) }; var typed by remember { mutableStateOf<String?>(null) }; var wrong by remember { mutableStateOf<String?>(null) }; var open by remember { mutableStateOf(false) }
+    // (half changed when the program ended: as it stood, also where its text does not read yet)
+    val half = remember(id) { store.styling?.takeIf { it.id == id && it.own == own } }; val halfRoot = remember(id) { half?.let { runCatching { CslStyle.parse(it.text).root } } }
+    val edit = remember(id) { StyleEdit(halfRoot?.getOrNull() ?: start.style.root) }
+    var title by remember(id) { mutableStateOf(half?.title ?: if (own) start.label else "My ${start.label}") }
+    var turn by remember { mutableStateOf(0) }; var typed by remember { mutableStateOf(half?.text?.takeIf { halfRoot?.isFailure == true }) }; var wrong by remember { mutableStateOf(halfRoot?.exceptionOrNull()?.message) }; var open by remember { mutableStateOf(typed != null) }; var touched by remember { mutableStateOf(half != null) }
     var editNow by remember { mutableStateOf(edit) }
-    fun set(act: StyleEdit.() -> Unit) { editNow.act(); typed = null; wrong = null; turn++; changed(true) }
+    fun set(act: StyleEdit.() -> Unit) { editNow.act(); typed = null; wrong = null; turn++; touched = true; changed(true) }
+    LaunchedEffect(turn, typed, title, touched) { if (touched) { changed(true); store.styling = Store.Styling(id, own, title, typed ?: editNow.xml()) } }
     val made = remember(turn, store.language) { runCatching { store.styles.of(id, CslStyle.of(editNow.root), store.language) } }
     val works = remember(store.rows) { store.rows.distinctBy { it.type }.take(3) + store.rows.filter { it.work.authors.size > 2 }.take(1) }.distinct().take(4)
     val phone = store.side.phone
@@ -259,7 +262,7 @@ internal fun OwnStyleScreen(store: Store, id: String, own: Boolean, changed: (Bo
         }
         Sheet(8) {
             Now(store); turn
-            Line(title, { title = it; changed(true) }, "Its name", {}, first = false)
+            Line(title, { title = it; touched = true; changed(true) }, "Its name", {}, first = false)
             val e = editNow
             @Composable fun <T> c(label: String, value: T, options: List<Pair<T, String>>, unset: T? = null, about: String? = null, on: StyleEdit.(T) -> Unit) =
                 Pick(label, (if (options.none { it.first == value }) listOf(value to (if (value == unset || unset == null) "as it came" else "$value")) else emptyList()) + options, value, about = about) { v -> if (v != value) set { on(v) } }
@@ -292,7 +295,7 @@ internal fun OwnStyleScreen(store: Store, id: String, own: Boolean, changed: (Bo
                 Quiet("Everything a style can do is in its text. The choices above follow what you write here. The language is described at citationstyles.org.")
                 wrong?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) } }
                 EuOutlinedTextField(text, { t ->
-                    typed = t; changed(true)
+                    typed = t; touched = true; changed(true)
                     try { val s = CslStyle.parse(t); wrong = null; editNow = StyleEdit(s.root); turn++ } catch (x: XmlTree.Bad) { wrong = x.message?.replaceFirstChar { it.uppercase() } }
                 }, Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 560.dp), textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), isError = wrong != null)
             }

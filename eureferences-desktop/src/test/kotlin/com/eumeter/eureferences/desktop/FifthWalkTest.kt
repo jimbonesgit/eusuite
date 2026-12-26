@@ -59,11 +59,48 @@ class FifthWalkTest {
         val id = st.rows.single { it.work.key == "k" }.id; st.keepCsl(id, st.row(id)!!.item.csl + ("publisher" to "My own press")) {}
         st.fromFiles(listOf(file("a2.bib", bib("k", "Tidal memory in the made-up estuary", more = ", publisher={Quay Books}, volume={9}") + bib("m", "Counting gulls by ear", "Lee, Bo", more = ", doi={10.5555/gulls}") + bib("n", "Counting gulls by eye", "Lee, Bo"))))
         Screen(st, 1200, 800).use {
-            quiet(st); pump(); press("Bring in from Zotero or a file"); snap("brought"); val all = words().joinToString("\n") { it.first }
+            quiet(st); pump(); press("Bring in from Zotero or a file"); snap("brought"); assertTrue("above what was changed", at("See the library").y < words().first { it.first.startsWith("Brought up to date") }.second.top); val all = words().joinToString("\n") { it.first }
             assertTrue(all, "Brought up to date: Berg, 2019, Tidal memory in the made-up estuary: Volume" in all); assertTrue(all, "Counting gulls by ear: DOI" in all)
             assertTrue(all, "What stands as you have it here:" in all && "My own press" in all && "Quay Books" in all); assertTrue(all, "May be a work you have, kept apart (see Duplicates): Lee, 2019, Counting gulls by eye" in all)
         }
         assertEquals("My own press", st.row(id)!!.work.publisher); assertEquals("9", st.row(id)!!.work.volume)
+    }
+
+    @Test fun `an entry that may be a work put right in the file is kept beside it until I say so on the page`() {
+        val st = store(); fun f(n: String, a: String, b: String) = file(n, bib("k", a) + bib("m", b, "Lee, Bo"))
+        st.fromFiles(listOf(f("a.bib", "Tidal memory in the made-up estuery", "Counting gulls by eer")))
+        val k = st.rows.single { it.work.key == "k" }.id; val m = st.rows.single { it.work.key == "m" }.id; st.note(k, null, "MINE")
+        st.fromFiles(listOf(f("a.bib", "Tidal memory in the made-up estuary", "Counting gulls by ear"))); assertEquals(4, st.rows.size); assertEquals(2, st.corrections.size); assertEquals("Tidal memory in the made-up estuery", st.row(k)!!.work.title)
+        Screen(st, 1200, 900).use {
+            quiet(st); pump(); press("Bring in from Zotero or a file"); assertTrue(has("Put the ticked ones right")); press("Put the ticked ones right"); assertEquals("nothing ticked, nothing done", 4, st.rows.size)
+            st.corrections.single { c -> c.it.old == k }.take = true; pump(); snap("corrections"); assertTrue(words().any { "the file says “Tidal memory in the made-up estuary”" in it.first }); press("Put this 1 work right"); pump()
+        }
+        assertEquals(3, st.rows.size); assertEquals("Tidal memory in the made-up estuary", st.row(k)!!.work.title); assertEquals("MINE", st.row(k)!!.about.notes.single().text); assertEquals("Counting gulls by eer", st.row(m)!!.work.title); assertTrue(st.corrections.isEmpty())
+        assertTrue(st.undoLast()); assertEquals(4, st.rows.size); assertEquals("Tidal memory in the made-up estuery", st.row(k)!!.work.title)
+    }
+
+    @Test fun `what is half written stays when the phone is turned, and is there again after the program was ended`() {
+        val st = store(); st.fromFiles(listOf(file("a.bib", bib("k", "Tidal memory in the made-up estuary")))); st.brought = null; quiet(st); val id = st.rows.single().id; val half = File(tmp.root, "data/half.json")
+        /** The program ends as it stands and is started again: a store and a screen of its own. */
+        fun again(w: Int = 400, then: Screen.(Store) -> Unit) { val b = store(); Screen(b, w, 900).use { pump(); then(b) } }
+        Screen(st, 1000, 1600).use {
+            turn(400, 900); press("All works"); press("Tidal memory in the made-up estuary"); val y = at("Notes").y; val n = words().filter { it.first == "Add" }.indexOfFirst { kotlin.math.abs(it.second.center.y - y) < 12 }; press("Add", n); type("half a note"); pump(); assertEquals("half a note", st.noting!!.text.text)
+            turn(1000, 700); assertTrue(words().joinToString { it.first }, has("Keep")); assertEquals("half a note", st.noting!!.text.text); turn(400, 900); assertTrue(has("Keep")); pump()
+        }
+        again { b -> assertTrue(words().joinToString { it.first }, has("A note")); press("Keep"); pump(); assertEquals("half a note", b.row(id)!!.about.notes.single().text); assertFalse(half.exists()) }
+        // a work's form, begun and left standing; left on purpose, it is gone
+        again(1000) { press("Add a work"); val f = at("Title"); click(f.x, f.y); type("half a work"); pump(); assertTrue(half.exists()) }
+        again { b -> assertTrue(words().joinToString { it.first }, has("Add a work")); assertEquals("half a work", b.editing!!.texts["title"]); backs.back(); pump(); press("Leave"); pump(); assertFalse(half.exists()) }
+        // what was pasted, a line put right, and a style's text that does not read yet
+        again { b -> b.pasted = "Okafor, J. A. (2019). Tidal memory. Journal of Coastal Studies, 12(3), 345-367."; pump(); b.fromText(b.pasted); pump(); b.guess!!.lines[0].right(mapOf("title" to "Put right by me")); pump() }
+        again { b -> assertEquals("Put right by me", b.guess!!.lines.single().work.title); assertTrue(has("Add this 1 work")); press("Add this 1 work"); pump(); assertEquals(2, b.rows.size); b.pasted = ""; b.styling = Store.Styling("apa", false, "Mine", "<style half"); pump() }
+        again { b -> assertTrue(words().joinToString { it.first }, has("A style of your own")); assertEquals("<style half", b.styling!!.text); backs.back(); pump(); press("Leave"); pump(); assertFalse(half.exists()) }
+    }
+
+    @Test fun `a note of mine that came by my own export is not said to be Zotero's`() {
+        val a = store("one"); a.fromFiles(listOf(file("a.bib", bib("k", "Tidal memory in the made-up estuary")))); a.note(a.rows.single().id, null, "MY NOTE"); found = File(tmp.root, "library.json"); a.export(null); found = null
+        val b = store("two"); b.fromFiles(listOf(File(tmp.root, "library.json"))); b.brought = null; assertTrue("it says where it came from", b.rows.single().about.notes.single().from.isNotEmpty())
+        Screen(b, 400, 1600).use { quiet(b); pump(); press("All works"); press("Tidal memory in the made-up estuary"); pump(); assertTrue(words().joinToString { it.first }, has("MY NOTE")); assertFalse(words().any { it.first.startsWith("From Zotero") }) }
     }
 
     @Test fun `my own export on a second computer with the same Zotero, the program closed and opened, keeps my notes and my folder`() {

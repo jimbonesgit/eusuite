@@ -112,7 +112,11 @@ class ReaderTest {
             // a held word is taken whole
             r.selectFrom(0, 80f, 78f, word = true); assertEquals("Tidal", r.selection?.text); r.selectTo(0, 130f, 78f); assertTrue(r.selection!!.text, r.selection!!.text.startsWith("Tidal mem")); pump(); shot("56-phone-reader-selected")
             press("Highlight and write"); assertNotNull(r.editing); press("Cancel"); assertEquals(1, r.marks.size)
+            // half a comment when the program ends: the file, its mark and the words are there again
+            r.editing = r.marks.single(); pump(); val c = at("What you think of it"); click(c.x, c.y); type("half a thought"); pump(); assertEquals("half a thought", s.commenting!!.text)
         }
+        val again = Store(File(tmp.root, "d3"), phone, now, now, never)
+        Screen(again, 400, 820, 2f).use { pump(60); val r = s.reading!!; assertEquals(r.marks.single().id, r.editing?.id); press("Keep"); pump(); assertEquals("half a thought", r.marks.single().comment); assertFalse(File(tmp.root, "d3/half.json").exists()) }
     }
 
     @Test fun `a search also looks inside the PDFs when told to, and reads each PDF's words only once`() {

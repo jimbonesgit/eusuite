@@ -40,6 +40,8 @@ internal class Screen(val s: Store, val w: Int, val h: Int, val k: Float = 1f, d
     val scene = CanvasLayersComposeScene(Density(k), size = androidx.compose.ui.unit.IntSize((w * k).toInt(), (h * k).toInt()), coroutineContext = kotlinx.coroutines.Dispatchers.Unconfined,
         composeSceneContext = object : ComposeSceneContext { override val platformContext: PlatformContext get() = ctx }).apply { setContent { EuFamily(dark) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ReferencesApp(s, backs) } } } }
     private fun draw() { surface.canvas.clear(0); scene.render(surface.canvas.asComposeCanvas(), t * 1_000_000) }
+    /** The phone is turned: the same screen, wide where it was high (never larger than it was made). */
+    fun turn(w: Int, h: Int) { scene.size = androidx.compose.ui.unit.IntSize((w * k).toInt(), (h * k).toInt()); pump() }
     fun pump(n: Int = 40) = repeat(n) { draw(); Thread.sleep(3); t += 16 }
     /** One frame and nothing else, for timing: how long the window takes to draw what was just asked of it, in milliseconds. */
     fun frame(): Double { val a = System.nanoTime(); draw(); t += 16; return (System.nanoTime() - a) / 1e6 }
