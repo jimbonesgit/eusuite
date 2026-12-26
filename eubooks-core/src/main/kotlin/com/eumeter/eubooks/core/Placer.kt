@@ -130,6 +130,13 @@ object Placer {
         }
     }
 
+    /** Where [words] stand in the book, as they are or nearly; null when nowhere surely enough. */
+    fun find(text: BookText, words: String): Anchor? {
+        val q = Fold.key(words); if (q.length < 8) return null
+        val h = findNear(text.all, q, null)?.takeIf { it.score >= CHECK_AT } ?: return null
+        return anchorFor(text, h.start, h.end)?.first
+    }
+
     /** The words to search for: folded, a cut's ellipsis off. */
     private fun query(c: KindleClip): String = Fold.key(c.text).removeSuffix("...").trim()
 
@@ -161,7 +168,8 @@ object Placer {
     private fun seedStarts(g: String, q: String, from: Int, to: Int): List<Int> {
         val piece = 16
         if (q.length < piece * 2) return emptyList()
-        val offsets = listOf(0, q.length / 3, 2 * q.length / 3, q.length - piece).distinct()
+        // (none may run past the end: with 32 to 47 letters the third piece did, and the whole import stopped there)
+        val offsets = listOf(0, q.length / 3, 2 * q.length / 3, q.length - piece).map { it.coerceAtMost(q.length - piece) }.distinct()
         val starts = sortedSetOf<Int>()
         for (o in offsets) for (at in occurrences(g, q.substring(o, o + piece), from, to, 20)) starts += at - o
         // nearby candidates are one

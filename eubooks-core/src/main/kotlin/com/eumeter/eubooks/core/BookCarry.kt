@@ -23,7 +23,9 @@ import java.security.MessageDigest
  */
 class BookCarry(private val root: File, private val data: File, private val device: String, private val library: File,
     /** A library file's hash, remembered. */ private val hashOf: (File) -> String,
-    /** Takes a file out of the library (the wastebasket where there is one). */ private val discard: (File) -> Boolean) {
+    /** Takes a file out of the library (the wastebasket where there is one). */ private val discard: (File) -> Boolean,
+    /** Adds lines to a journal ([Keeper]: what cannot be written waits). */ private val append: (File, List<String>) -> Unit = SafeFile::appendLines,
+    /** A book that need not come here: the same book stands here in a newer file (Store, "which book"). */ private val stands: (String) -> Boolean = { false }) {
 
     /** The newest row of a book over all devices is how it stands. */
     data class Row(val id: String, val name: String, val size: Long, val title: String, val at: Long, val gone: Boolean) {
@@ -64,12 +66,12 @@ class BookCarry(private val root: File, private val data: File, private val devi
             if (have.putIfAbsent(id, f) != null) continue
             if (r == null || r.gone) fresh += Row(id, f.name, f.length(), title(f), maxOf(now, (r?.at ?: 0) + 1), false).also { rows[id] = it }
         }
-        if (fresh.isNotEmpty()) SafeFile.appendLines(File(lines, "$device.jsonl"), fresh.map { it.toJson() })
+        if (fresh.isNotEmpty()) append(File(lines, "$device.jsonl"), fresh.map { it.toJson() })
 
         // what came whole goes into the library
         val coming = ArrayList<Pair<Row, Int>>(); var broken = 0
         for (r in rows.values) {
-            if (r.gone || r.id in have) continue
+            if (r.gone || r.id in have || stands(r.id)) continue
             val n = CarryLent.pieces(r.size)
             val parts = (0 until n).map { File(root, CarryLent.name("files/${r.id}", it)) }
             val got = parts.count { it.isFile && (it.length() > 0 || r.size == 0L) }
@@ -90,7 +92,7 @@ class BookCarry(private val root: File, private val data: File, private val devi
     fun gone(id: String, now: Long = System.currentTimeMillis()) {
         val r = rows()[id] ?: return
         lines.mkdirs()
-        SafeFile.appendLines(File(lines, "$device.jsonl"), listOf(r.copy(at = maxOf(now, r.at + 1), gone = true).toJson()))
+        append(File(lines, "$device.jsonl"), listOf(r.copy(at = maxOf(now, r.at + 1), gone = true).toJson()))
     }
 
     private fun join(r: Row, parts: List<File>): File? {

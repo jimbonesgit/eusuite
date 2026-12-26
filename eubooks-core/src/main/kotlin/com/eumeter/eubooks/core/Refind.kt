@@ -17,6 +17,18 @@ object Refind {
         return a
     }
 
+    /**
+     * THE SAME PLACE IN ANOTHER FILE OF THE BOOK (its details written in anew, a newer edition): the words as they were,
+     * then as a Kindle highlight is looked for ([Placer.find]: other quotes and dashes, a few words changed). Null when
+     * they stand nowhere in it: then it is said to be so, and never shown in a place that is not its own.
+     */
+    fun inOther(a: Anchor, chapters: List<Chapter>, folded: () -> BookText): Anchor? {
+        if (a.exact.isBlank()) return null
+        at(a, chapters).let { got -> if (chapters.getOrNull(got.chapter)?.text?.regionMatches(got.start, a.exact, 0, a.exact.length) == true) return got }
+        if (a.exact.length < 12) return null
+        return Placer.find(folded(), a.exact)
+    }
+
     /** The best of the places with these words: what stands before and after decides, then how near it is. */
     private fun nearest(text: String, a: Anchor): Int? {
         var best = -1; var score = Int.MIN_VALUE; var i = text.indexOf(a.exact)

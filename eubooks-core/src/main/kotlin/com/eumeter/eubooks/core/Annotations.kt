@@ -57,9 +57,16 @@ enum class Kind { HIGHLIGHT, NOTE, BOOKMARK }
 enum class Placement { PLACED, CHECK, UNPLACED }
 
 /**
+ * WHAT A ROW SAYS of its highlight (docs/EUBOOKS.md, "Who said what"). A row carries the highlight whole, for whoever
+ * reads only the newest one (every eubooks before 2026-12-26); [Annotation.says] names the facts the person changed
+ * with it, and only those are taken from it ([Marks]). [PLACE]: where it sits. [GONE]: removed, or put back.
+ */
+enum class Fact { COLOUR, NOTE, PLACE, GONE }
+
+/**
  * ONE ROW PER HIGHLIGHT, NOTE OR BOOKMARK (the family's raw-rows rule). Rows are
- * appended to the device's journal; a later row with the same [uid] replaces an
- * earlier one, and [deleted] is a tombstone, so devices merge without asking.
+ * appended to the device's journal and none is ever changed; how a highlight stands is worked out from
+ * all its rows, fact by fact ([Marks]), and [deleted] is a tombstone.
  *
  * [quote] keeps the text as it came in (from Kindle: possibly cut short by the
  * export limit), apart from [anchor], which holds what was found in the book.
@@ -94,6 +101,25 @@ data class Annotation(
     val updatedAt: Long = 0,
     val writer: String = "",
     val deleted: Boolean = false,
+    /** The facts this row says; null: a row of an older eubooks, which said none by name (worked out in [Marks]). Empty: it says nothing, it is there for older ones to read. */
+    val says: Set<Fact>? = null,
+    /** "kindle" when an import says it and not the person: what the person said of the same fact stands. */
+    val by: String = "",
+    /** The notes (by their ids, [Marks.idOf]) that stood when this was said: a note takes their place, a removal takes them along. */
+    val over: List<String> = emptyList(),
+    /** Removed because it became one with this highlight. */
+    val into: String = "",
+    /** The book file whose text [anchor]'s numbers are of, when that is not [book] itself (its file was changed; Store "which book"). */
+    val file: String = "",
+    // ── worked out by [Marks], never written ──
+    /** The notes that stand now (more than one when two devices wrote apart), to be named by whoever says something next. */
+    val heads: List<String> = emptyList(),
+    /** The facts the person said here themselves. */
+    val own: Set<Fact> = emptySet(),
+    /** Two devices wrote different notes, neither knowing of the other: [note] holds both. */
+    val apart: Boolean = false,
+    /** Removed on one device while a note was being written on another: it stays, for the note. */
+    val rescued: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("uid", uid).put("book", book).put("kind", kind.name)
@@ -101,7 +127,16 @@ data class Annotation(
         .put("placement", placement.name).put("quote", quote).put("note", note).put("colour", colour)
         .put("source", source).put("score", score).put("endGuessed", endGuessed)
         .put("kindlePage", kindlePage).put("kindleLocation", kindleLocation).put("made", made).put("madeAt", madeAt)
-        .put("updatedAt", updatedAt).put("writer", writer).put("deleted", deleted)
+        .put("updatedAt", updatedAt).put("writer", writer).put("deleted", deleted).also { o ->
+            says?.let { o.put("says", org.json.JSONArray(it.map { f -> f.name.lowercase() })) }
+            if (by.isNotEmpty()) o.put("by", by)
+            if (over.isNotEmpty()) o.put("over", org.json.JSONArray(over))
+            if (into.isNotEmpty()) o.put("into", into)
+            if (file.isNotEmpty()) o.put("file", file)
+        }
+
+    /** The words it is about: as they stand in the book, else as they came. */
+    val words: String get() = anchor?.exact?.ifBlank { null } ?: quote
 
     companion object {
         fun fromJson(o: JSONObject) = Annotation(
@@ -117,21 +152,21 @@ data class Annotation(
             madeAt = o.optLong("madeAt").let { at -> if (at != 0L) at else o.optString("made").let { if (it.isEmpty()) 0L else KindleDates.parse(it) } },
             updatedAt = o.optLong("updatedAt"),
             writer = o.optString("writer"), deleted = o.optBoolean("deleted"),
+            says = o.optJSONArray("says")?.let { a -> (0 until a.length()).mapNotNull { i -> Fact.entries.firstOrNull { f -> f.name.equals(a.optString(i), true) } }.toSet() },
+            by = o.optString("by"), over = o.optJSONArray("over")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty(),
+            into = o.optString("into"), file = o.optString("file"),
         )
 
-        /** Journal lines → the current rows: the last row of each uid wins; tombstones drop out. */
+        /** A journal's line as a row; null when it is none (a torn or an empty line). */
+        fun parse(line: String): Annotation? = if (line.isBlank()) null else runCatching { fromJson(JSONObject(line)) }.getOrNull()
+
+        /** Journal lines → the highlights as they stand ([Marks]); removed ones drop out. */
         fun current(lines: Sequence<String>): List<Annotation> = latest(lines).values.filter { !it.deleted }
 
-        /** Journal lines → the last row of each uid, tombstones included (an import must not bring back what the person removed). */
+        /** Journal lines → every highlight as it stands, the removed ones included (an import must not bring back what the person removed). */
         fun latest(lines: Sequence<String>): Map<String, Annotation> {
-            val byUid = LinkedHashMap<String, Annotation>()
-            for (line in lines) {
-                if (line.isBlank()) continue
-                val a = runCatching { fromJson(JSONObject(line)) }.getOrNull() ?: continue
-                val had = byUid[a.uid]
-                if (had == null || a.updatedAt >= had.updatedAt) byUid[a.uid] = a
-            }
-            return byUid
+            val m = Marks(); lines.forEach { l -> parse(l)?.let { m.add(it) } }
+            return m.all()
         }
 
         /**

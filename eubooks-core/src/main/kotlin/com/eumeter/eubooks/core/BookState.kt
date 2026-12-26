@@ -24,6 +24,10 @@ object BookState {
     const val COLLECTIONS = "@collections"
     /** With a collection's id after it: "1" when the book is in that collection, empty when taken out. */
     const val IN = "in:"
+    /** With another id after it: "1", that this book's text is that other file's ("found" by eubooks: the file was changed, or a newer edition). */
+    const val FOUND = "found:"
+    /** The same by the person's own word, "yes" or "no": it stands over what eubooks found. */
+    const val IS = "is:"
 
     data class Row(val book: String, val key: String, val value: String, val at: Long, val device: String) {
         fun toJson(): String = JSONObject().put("book", book).put("key", key).put("value", value).put("at", at).put("device", device).toString()
