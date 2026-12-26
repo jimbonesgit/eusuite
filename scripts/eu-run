@@ -15,7 +15,8 @@
 #   Waiting jobs go in the order they came; EU_FIRST=1 in the environment goes ahead of them (say so to the others).
 # --light: the second lane (2026-12-26: seven jobs stood behind one build for hours while half the memory lay free). For
 #   SMALL work only: one module's compile or a few test classes, in a git worktree of its own, 5G at most. One light job
-#   at a time, beside the heavy one. It starts only while the computer has its ceiling and 5 GB more to spare, and it is
+#   at a time beside the heavy one, and a second when 2 GB more than that lie free. It starts only while the computer
+#   has its ceiling and 5 GB more to spare, and it is
 #   ended (exit 75, run it again later) if what is free falls under 2.5 GB: it gives way, the heavy job and Jim's own
 #   programs never do. Never an emulator, a package, a release build or a whole family build.
 #
@@ -68,8 +69,12 @@ if [ "$LIGHT" = 1 ] && [ "$HEAVY" = 0 ]; then
   CAP=${MEM%G}; case "$CAP" in ''|*[!0-9]*) echo "eu-run: --light takes --mem in whole G" >&2; exit 2 ;; esac
   [ "$CAP" -le 5 ] || { echo "eu-run: a light job holds 5G at most; this is a heavy one (--heavy)." >&2; exit 2; }
   [ -f "$(git rev-parse --show-toplevel 2>/dev/null)/.git" ] || { echo "eu-run: a light job runs in a git worktree of its own, never in the main folder (two builds in one folder spoil each other)." >&2; exit 2; }
-  exec 8>>"${EU_LIGHT_LOCK:-/tmp/eu-light.lock}"; said=0
-  until ! pgrep -f '^bash (\./|/[^ ]*/)?install-(desktop|phone)\.sh' >/dev/null && [ "$(free_mb)" -ge $(( (CAP + 5) * 1024 )) ] && flock -n 8; do
+  # two places: the first asks for the job's cap and 5G free, the second (2026-12-26 evening: ten short jobs stood
+  # behind one) for 2G more, so it opens only when the heavy lane is idle or small. The watcher below still ends a
+  # light job when memory runs short.
+  L=${EU_LIGHT_LOCK:-/tmp/eu-light.lock}; said=0
+  take() { exec 8>>"$1"; [ "$(free_mb)" -ge $(( (CAP + $2) * 1024 )) ] && flock -n 8; }
+  until ! pgrep -f '^bash (\./|/[^ ]*/)?install-(desktop|phone)\.sh' >/dev/null && { take "$L" 5 || take "$L.2" 7; }; do
     [ $said = 0 ] && echo "eu-run: the light lane is taken, or memory is short; waiting." >&2; said=1; sleep 5
   done
 fi
