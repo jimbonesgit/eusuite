@@ -17,6 +17,7 @@ the phone modules' unit tests included, runs with:
 | `user.home`, `HOME` | `<module>/build/eu-test/<task>/home`, made new for each run |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | that home's `.config`, `.local/share`, `.local/state`, `.cache` |
 | `XDG_RUNTIME_DIR` (the family socket `eu/<app>.sock`, the session bus) | a folder made new for each run and removed after: `$XDG_RUNTIME_DIR/eu-test/<module>-<task>` |
+| `java.io.tmpdir`, `TMPDIR` (every temporary file and folder a test makes) | `/tmp/eut/<module>[-<task>]-<pid of that Gradle>`, made for the run and removed after it; what a killed run left is removed by the next run of any module. `/tmp` is memory: tests killed half-way once left 3.7 GB there |
 | `DISPLAY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS` | not set: no window of the person's is listed, raised or drawn over, no notification of theirs is reached |
 
 The two folders are told to the tests as the system properties `eu.test.home` and `eu.test.run`.

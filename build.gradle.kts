@@ -79,12 +79,26 @@ subprojects {
         outputs.cacheIf("tests are run, never taken from a cache") { false }
         val base = layout.buildDirectory.dir("eu-test/$name").get().asFile
         val home = File(base, "home")
+        // a test's temporary files are its own too, and gone when the run ends (2026-12-26: tests killed half-way had
+        // left twenty thousand files and two of 1.9 GB in /tmp, which is memory, until writes there failed). One folder
+        // per run, named by this Gradle's process, so two worktrees testing one module never share it; what a killed
+        // run left is taken away by the next run of anything. A short path: tests bind sockets under it, and a
+        // socket's path may be 107 letters long.
+        val tmpTop = File("/tmp/eut")
+        var tmp: File? = null
         val run = File(File(runtimeBase, "eu-test"), "$projectName-$name")
         doFirst {
             check(home.path != realHome && !File(realHome).startsWith(home)) { "the test home is the real home: $home" }
             base.deleteRecursively(); run.deleteRecursively()
             listOf(".config", ".local/share", ".local/state", ".cache").forEach { File(home, it).mkdirs() }
             run.mkdirs()
+            tmpTop.listFiles()?.forEach { d ->
+                val pid = d.name.substringAfterLast('-').toLongOrNull()
+                if (pid == null || !ProcessHandle.of(pid).isPresent) d.deleteRecursively()
+            }
+            tmp = File(tmpTop, "${if (name == "test") projectName else "$projectName-$name"}-${ProcessHandle.current().pid()}").also { it.mkdirs() }
+            systemProperty("java.io.tmpdir", tmp!!.path)
+            environment("TMPDIR", tmp!!.path)
             run.setReadable(false, false); run.setWritable(false, false); run.setExecutable(false, false)
             run.setReadable(true, true); run.setWritable(true, true); run.setExecutable(true, true)
         }
@@ -92,12 +106,12 @@ subprojects {
         addTestListener(object : org.gradle.api.tasks.testing.TestListener {
             override fun beforeSuite(suite: org.gradle.api.tasks.testing.TestDescriptor) {}
             override fun afterSuite(suite: org.gradle.api.tasks.testing.TestDescriptor, result: org.gradle.api.tasks.testing.TestResult) {
-                if (suite.parent == null) { run.deleteRecursively(); run.parentFile.delete() }   // (the parent only when empty)
+                if (suite.parent == null) { run.deleteRecursively(); run.parentFile.delete(); tmp?.deleteRecursively() }   // (the parent only when empty)
             }
             override fun beforeTest(testDescriptor: org.gradle.api.tasks.testing.TestDescriptor) {}
             override fun afterTest(testDescriptor: org.gradle.api.tasks.testing.TestDescriptor, result: org.gradle.api.tasks.testing.TestResult) {}
         })
-        doLast { run.deleteRecursively(); run.parentFile.delete() }
+        doLast { run.deleteRecursively(); run.parentFile.delete(); tmp?.deleteRecursively() }
         systemProperty("user.home", home.path)
         systemProperty("eu.test.home", home.path)
         systemProperty("eu.test.run", run.path)
