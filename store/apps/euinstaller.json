@@ -74,6 +74,10 @@
    "text": "One switch for updates that come on their own."
   },
   {
+   "title": "Try early builds",
+   "text": "Off unless you switch it on, on each device by itself. You then get builds that are newer, less tested and may have faults, marked as early. A newer public one always wins. Switched off again, an app already on an early build stays on it until a newer public one comes."
+  },
+  {
    "title": "When to be told",
    "text": "Only when an update needs something from you, or never."
   },
@@ -138,7 +142,7 @@
   "On Android 15 and newer every euhome update is asked about: euhome is made for an older Android on purpose, to keep its Bluetooth switch.",
   "Android 8 to 11 ask at every update.",
   "The store pages and the computer's window are brand new.",
-  "You cannot go back to an older version from here: an older build is refused, by euinstaller and by Android."
+  "You cannot go back to an older version from here: an older build is refused, by euinstaller and by Android. That goes for an early build too: nothing goes back by itself when you switch early builds off."
  ],
  "source": "euinstaller",
  "builton": "",
@@ -173,6 +177,9 @@
   {
    "date": "2026-12-26",
    "items": [
+    "Settings has a new switch, Try early builds, off unless you switch it on. It offers you builds that are newer, less tested and may have faults, for people who help try them out. Each is marked as early.",
+    "An early build and a public one can never be mistaken for each other: each list says which it is, under the family's signature, and is believed only in its own place.",
+    "Switched off again, nothing goes back by itself: an app already on an early build stays on it until a newer public one comes, and then takes that. On the computer the switch asks for your password.",
     "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it."
    ]
   },

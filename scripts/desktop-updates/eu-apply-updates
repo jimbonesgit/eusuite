@@ -22,6 +22,12 @@
 #       signature from the key this helper carries, and stages each installed
 #       app the list has newer. Run daily by eu-updates-fetch.timer. "off"
 #       stops it until "on" (or a sudo eu-apply-updates fetch run by hand).
+#   eu-apply-updates early [on|off]                                (root)
+#       "Try early builds" (docs/EUINSTALLER.md, "Early builds"), off unless
+#       switched on: "fetch" and "get" then read the list of early builds too,
+#       and take an app's early build while no public one has passed it.
+#       "off": early builds that have not gone on yet are put aside; an app
+#       already on one stays until a newer public release. Never a way back.
 #   eu-apply-updates get [<app>… | all]                            (root)
 #       the same list, for apps this computer does NOT have yet: fetches,
 #       checks and installs the ones named and waits until they are on.
@@ -111,7 +117,7 @@ cmd_stage() {
   else rm -f "$STATE/pending/$pkg.remove"; fi
   cp "$deb" "$STATE/pending/.$pkg.deb.tmp" && chmod 0644 "$STATE/pending/.$pkg.deb.tmp" \
     && mv -f "$STATE/pending/.$pkg.deb.tmp" "$STATE/pending/$pkg.deb" || return 1
-  rm -f "$STATE/failed/$pkg.deb" "$STATE/public/$pkg"
+  rm -f "$STATE/failed/$pkg.deb" "$STATE/public/$pkg" "$STATE/early-before/$pkg"
   mkdir -p "$STATE/from"
   if [ -n "$from" ]; then echo "$from" > "$STATE/from/.$pkg.tmp" && mv -f "$STATE/from/.$pkg.tmp" "$STATE/from/$pkg"
   else rm -f "$STATE/from/$pkg"; fi
@@ -374,11 +380,20 @@ cmd_run() {
 #     what is installed came from this list itself (public/<package>): then whatever the newest list has instead is newer,
 #     also a build made before that install and published after it.
 # And, for "get": an app named there that the computer has not.
+#
+# EARLY BUILDS ("early on"): a second list at an address of its own, signed by the same key, which says inside that it is
+# early (format 2, channel "early"). Each list is believed only at its own address: an early one served as the public
+# one is refused, and the other way round. "Not older than the last one believed" is kept for each by itself, so
+# switching never locks this computer out of either. Of the two, the release with the higher family number (the highest
+# versionCode among its phone apps) is the newer and gives every app it has; the same number: the public one. What an
+# early list put on is written down (early/<package>: its SHA-256 and number), and a build of a lower number is never put
+# over it, on or off, whether or not the early list can be read, also when asked for by name.
 INDEX_URL=https://github.com/jimbonesgit/eusuite/releases/latest/download/eu-index.json
+EARLY_URL=https://github.com/jimbonesgit/eusuite/releases/download/early/eu-early.json
 INDEX_KEY=/usr/local/share/eu-updates/index-public.pem
 PROTO="=https"
 if [ "$(id -u)" != 0 ]; then
-  INDEX_URL="${EU_UPDATES_INDEX:-$INDEX_URL}"; INDEX_KEY="${EU_UPDATES_KEY:-$INDEX_KEY}"; PROTO="${EU_UPDATES_PROTO:-$PROTO}"
+  INDEX_URL="${EU_UPDATES_INDEX:-$INDEX_URL}"; EARLY_URL="${EU_UPDATES_EARLY:-$EARLY_URL}"; INDEX_KEY="${EU_UPDATES_KEY:-$INDEX_KEY}"; PROTO="${EU_UPDATES_PROTO:-$PROTO}"
 fi
 # when this computer last installed <pkg> (dpkg's own file list of it is rewritten then); fails if it is not installed
 installed_since() {
@@ -390,6 +405,94 @@ installed_since() {
 }
 get() { curl -fsSL --proto "$PROTO" --retry 2 --connect-timeout 30 --max-time 3600 -o "$2" "$1"; }
 
+early_on() { [ -e "$STATE/early.on" ]; }
+early_number() { # early_number <pkg> <sha256>: the family's number of the early build this file is; fails if it is none
+  [ -n "$2" ] && [ -f "$STATE/early/$1" ] && awk -v s="$2" '$1 == s { print $2; f = 1; exit } END { exit !f }' "$STATE/early/$1"
+}
+sum_of() { [ -f "$1" ] && sha256sum "$1" | cut -d' ' -f1; }
+
+# read_list <public|early>: fetches that list, believes it or not, and writes $STATE/fetch/<channel>.rows:
+#   first line "<published> <commit or -> <number>", then "<package> <file> <size> <sha256> <built epoch> <address>" for this computer.
+# 0: believed. 2: there is none at the address. 1: not believed or not read. WHY says it.
+WHY=""
+read_list() {
+  local ch="$1" url="$INDEX_URL" last="published" f rc out code
+  local dir="$STATE/fetch"
+  [ "$ch" = early ] && { url="$EARLY_URL"; last="published.early"; }
+  f="$dir/$(basename "$url")"
+  rm -f "$f" "$f.sig" "$dir/$ch.rows"
+  code=$(curl -fsSL --proto "$PROTO" --retry 2 --connect-timeout 30 --max-time 3600 -o "$f" -w '%{http_code}' "$url"); rc=$?
+  if [ "$rc" != 0 ] || ! get "$url.sig" "$f.sig"; then
+    WHY="no list at $url (no release published yet, or no connection)"; rm -f "$f" "$f.sig"
+    [ "$rc" = 22 ] && [ "$code" = 404 ] && return 2
+    return 1
+  fi
+  if ! openssl dgst -sha256 -verify "$INDEX_KEY" -signature "$f.sig" "$f" >/dev/null 2>&1; then
+    WHY="the list's signature is not good; nothing is believed"; rm -f "$f" "$f.sig"; return 1
+  fi
+  out=$(python3 -I - "$f" "$(dpkg --print-architecture)" "$(cat "$dir/$last" 2>/dev/null)" "${PROTO#=}" "$ch" 2>&1 <<'PYIN'
+import json, re, sys, datetime
+d = json.load(open(sys.argv[1])); arch = sys.argv[2]; last = sys.argv[3]; scheme = sys.argv[4]; want = sys.argv[5]
+says = d.get("channel", "public")
+if (d.get("format"), says) == ((1, "public") if want == "early" else (2, "early")):
+    sys.exit("the list at this address is the %s one, not the %s one" % (says, want))
+if d.get("format") != (2 if want == "early" else 1): sys.exit("a list of a format this helper does not know (%r)" % d.get("format"))
+if says != want: sys.exit("a list that says it is %r, not %s" % (says, want))
+pub = d.get("published", "")
+if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", pub): sys.exit("a list without its time")
+if last and pub < last: sys.exit("a list older than the last one believed (%s, before %s)" % (pub, last))
+base = d.get("base", "")
+if not base.startswith(scheme + "://"): sys.exit("a list whose files are not at an %s address" % scheme)
+commit = d.get("commit", "")
+number = max([int(e.get("versionCode") or 0) for e in d.get("phone", []) if re.fullmatch(r"com\.eumeter\.[a-z0-9]+", e.get("package", ""))] or [0])
+print(pub, commit if re.fullmatch(r"[0-9a-f]{7,64}", commit or "") else "-", number)
+for e in d.get("computer", []):
+    pkg, f = e.get("package", ""), e.get("file", "")
+    if not re.fullmatch(r"eu[a-z0-9]+", pkg) or not re.fullmatch(r"[A-Za-z0-9._+~-]+\.deb", f): continue
+    if e.get("arch") not in (arch, "all"): continue
+    if not re.fullmatch(r"[0-9a-f]{64}", e.get("sha256", "")): continue
+    t = datetime.datetime.strptime(e["built"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc).timestamp()
+    print(pkg, f, int(e["size"]), e["sha256"], int(t), base + f)
+PYIN
+  ); rc=$?
+  rm -f "$f" "$f.sig"
+  [ "$rc" = 0 ] || { WHY="$out"; return 1; }
+  printf '%s\n' "$out" > "$dir/$ch.rows"
+}
+# both lists as one, the newer release's rows first and an app once: "<channel> <commit> <number> <row…>"
+one_list() {
+  local dir="$STATE/fetch" ch first=public second=early p e
+  read -r _ _ p < "$dir/public.rows"
+  if [ -f "$dir/early.rows" ]; then read -r _ _ e < "$dir/early.rows"; [ "$e" -gt "$p" ] && { first=early; second=public; }; fi
+  for ch in $first $second; do
+    [ -f "$dir/$ch.rows" ] && awk -v ch="$ch" 'NR == 1 { c = $2; n = $3; next } { print ch, c, n, $0 }' "$dir/$ch.rows"
+  done | awk '!had[$4]++'
+}
+cmd_early() {
+  local f p sum k v
+  case "${1:-}" in
+    "") if early_on; then say "early builds are on"; else say "early builds are off"; fi; return 0 ;;
+    on) mkdir -p "$STATE"; : > "$STATE/early.on" || return 1; chmod 0644 "$STATE/early.on"
+        say "early builds are on: newer, less tested, and they may have faults (sudo eu-apply-updates early off)"; return 0 ;;
+    off) ;;
+    *) echo "early: on, off, or nothing" >&2; return 2 ;;
+  esac
+  rm -f "$STATE/early.on" || return 1
+  # an early build fetched and not gone on yet is put aside, and what stood before it stands again
+  for f in "$STATE"/pending/*.deb; do
+    p=$(basename "$f" .deb); valid_pkg "$p" && sum=$(sum_of "$f") && early_number "$p" "$sum" >/dev/null || continue
+    rm "$f" 2>/dev/null || continue   # (just taken to be put on: it goes on)
+    if [ -f "$STATE/early-before/$p" ]; then
+      rm -f "$STATE/from/$p" "$STATE/public/$p"
+      while read -r k v; do case "$k" in from|public) [ -z "$v" ] || echo "$v" > "$STATE/$k/$p" ;; esac; done < "$STATE/early-before/$p"
+      rm -f "$STATE/early-before/$p"
+    fi
+    if [ -f "$STATE/current/$p.deb" ]; then set_status "$p" installed "$(dpkg-deb -f "$STATE/current/$p.deb" Version 2>/dev/null)"; else rm -f "$STATE/status/$p"; fi
+    say "$p: the early build that waited is put aside"
+  done
+  say "early builds are off. An app already on one stays on it until a newer public release comes"
+}
+
 WANT=""    # (get: the apps asked for, "all", or "?" to only name them)
 wanted() { case " $WANT " in *" all "*) [ "$1" != euinstaller ] ;; *" $1 "*) ;; *) return 1 ;; esac; }
 cmd_fetch() {
@@ -399,7 +502,7 @@ cmd_fetch() {
     "")  [ -e "$STATE/fetch.off" ] && [ -n "${EU_FROM_TIMER:-}" ] && { say "fetching is off"; return 0; } ;;
     *)   echo "fetch: on, off, or nothing" >&2; return 2 ;;
   esac
-  local dir="$STATE/fetch" arch line pkg file size sum built url have when ok=0 n=0
+  local dir="$STATE/fetch" pkg file size sum built url have when ok=0 n=0 ch commit number rc badearly=""
   mkdir -p "$dir"
   exec 7>"$dir/.lock"
   if ! flock -n 7; then
@@ -409,41 +512,20 @@ cmd_fetch() {
     echo "The daily check is downloading right now. Waiting for it to finish; this can take some minutes…"
     flock -w "${EU_FETCH_WAIT:-7200}" 7 || { say "NOT FETCHED: the other download is still under way; run this again later"; return 1; }
   fi
-  rm -f "$dir"/*.part "$dir/eu-index.json" "$dir/eu-index.json.sig"
+  rm -f "${dir:?}"/*.part "$dir/public.rows" "$dir/early.rows"
   [ -f "$INDEX_KEY" ] || { say "NOT FETCHED: no list key at $INDEX_KEY"; return 1; }
-  get "$INDEX_URL" "$dir/eu-index.json" && get "$INDEX_URL.sig" "$dir/eu-index.json.sig" \
-    || { say "NOT FETCHED: no list at $INDEX_URL (no release published yet, or no connection); the apps here stay as they are"; return 1; }
-  openssl dgst -sha256 -verify "$INDEX_KEY" -signature "$dir/eu-index.json.sig" "$dir/eu-index.json" >/dev/null 2>&1 \
-    || { say "NOT FETCHED: the list's signature is not good; nothing is believed"; rm -f "$dir/eu-index.json"*; return 1; }
-  arch=$(dpkg --print-architecture)
-  # one line per package for this computer: <package> <file> <size> <sha256> <built epoch> <base+file> ; first line: published and commit
-  local rows
-  rows=$(python3 -I - "$dir/eu-index.json" "$arch" "$(cat "$dir/published" 2>/dev/null)" "${PROTO#=}" 2>&1 <<'PY'
-import json, re, sys, datetime
-d = json.load(open(sys.argv[1])); arch = sys.argv[2]; last = sys.argv[3]; scheme = sys.argv[4]
-if d.get("format") != 1: sys.exit("a list of a format this helper does not know (%r)" % d.get("format"))
-pub = d.get("published", "")
-if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", pub): sys.exit("a list without its time")
-if last and pub < last: sys.exit("a list older than the last one believed (%s, before %s)" % (pub, last))
-base = d.get("base", "")
-if not base.startswith(scheme + "://"): sys.exit("a list whose files are not at an %s address" % scheme)
-commit = d.get("commit", "")
-print(pub, commit if re.fullmatch(r"[0-9a-f]{7,64}", commit or "") else "-")
-for e in d.get("computer", []):
-    pkg, f = e.get("package", ""), e.get("file", "")
-    if not re.fullmatch(r"eu[a-z0-9]+", pkg) or not re.fullmatch(r"[A-Za-z0-9._+~-]+\.deb", f): continue
-    if e.get("arch") not in (arch, "all"): continue
-    if not re.fullmatch(r"[0-9a-f]{64}", e.get("sha256", "")): continue
-    t = datetime.datetime.strptime(e["built"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc).timestamp()
-    print(pkg, f, int(e["size"]), e["sha256"], int(t), base + f)
-PY
-  ) || { say "NOT FETCHED: $rows"; return 1; }
-  local pub commit; read -r pub commit <<<"$(head -1 <<<"$rows")"
-  local was new haves
-  while read -r pkg file size sum built url; do
+  read_list public || { say "NOT FETCHED: $WHY; the apps here stay as they are"; return 1; }
+  # (the early list never stands in the public one's way: without it the public one goes on alone)
+  if early_on; then
+    read_list early; rc=$?
+    case "$rc" in 0) ;; 2) say "no early builds are out; the public ones go on" ;; *) say "the early builds were not read: $WHY"; [ -n "$WANT" ] || badearly=1 ;; esac
+  fi
+  local pub was new haves here hsum before
+  read -r pub _ < "$dir/public.rows"
+  while read -r ch commit number pkg file size sum built url; do
     [ -n "$pkg" ] || continue
     if [ "$WANT" = "?" ]; then
-      [ "$pkg" = euinstaller ] || if installed_since "$pkg" >/dev/null; then echo "  $pkg (installed)"; else echo "  $pkg ($(( (size + 999999) / 1000000 )) MB)"; fi
+      [ "$pkg" = euinstaller ] || if installed_since "$pkg" >/dev/null; then echo "  $pkg (installed)"; else echo "  $pkg ($(( (size + 999999) / 1000000 )) MB$([ "$ch" = early ] && echo ', early build'))"; fi
       continue
     fi
     [ -z "$WANT" ] || wanted "$pkg" || continue   # (asked for by name: nothing else)
@@ -451,7 +533,13 @@ PY
     else [ -n "$WANT" ] || continue; new=1; haves=("$STATE/pending/$pkg.deb"); fi   # never one it has not, but when asked
     ASKED+=("$pkg")
     for have in "${haves[@]}"; do
-      [ -f "$have" ] && [ "$(sha256sum "$have" | cut -d' ' -f1)" = "$sum" ] && continue 2
+      hsum=$(sum_of "$have") || continue
+      [ "$hsum" = "$sum" ] && continue 2
+      # never a build of an older release over an early one (what a newer version wrote, an older one may not read)
+      if here=$(early_number "$pkg" "$hsum") && [ "$number" -lt "$here" ]; then
+        [ -z "$WANT" ] || say "$pkg here is an early build, newer than this one: it stays until a newer release comes"
+        continue 2
+      fi
     done
     was=$(cat "$STATE/public/$pkg" 2>/dev/null)
     if [ -z "$new" ] && { [ -z "$WANT" ] || [[ " $WANT " == *" all "* ]]; }; then
@@ -466,17 +554,27 @@ PY
       say "$pkg: the download is not the file the list names; not staged"; rm -f "$dir/$pkg.part"; continue
     fi
     mv -f "$dir/$pkg.part" "$dir/$pkg.deb"
+    if [ "$ch" = early ]; then
+      early_on || { rm -f "$dir/$pkg.deb"; continue; }   # (switched off while it was coming down)
+      mkdir -p "$STATE/early" "$STATE/early-before"
+      # what it takes the place of, for "early off" before it has gone on (another early one that waits: what stood before that)
+      if hsum=$(sum_of "$STATE/pending/$pkg.deb") && early_number "$pkg" "$hsum" >/dev/null && [ -f "$STATE/early-before/$pkg" ]; then before=$(cat "$STATE/early-before/$pkg")
+      else before="from $(cat "$STATE/from/$pkg" 2>/dev/null)"$'\n'"public $was"; fi
+      { tail -n 19 "$STATE/early/$pkg" 2>/dev/null; echo "$sum $number"; } > "$STATE/early/.$pkg.tmp" && mv -f "$STATE/early/.$pkg.tmp" "$STATE/early/$pkg"
+    fi
     if [ "$commit" != - ]; then cmd_stage "$dir/$pkg.deb" --from "$commit" >/dev/null; else cmd_stage "$dir/$pkg.deb" >/dev/null; fi \
       && { ok=$((ok + 1)); mkdir -p "$STATE/public"; echo "$sum" > "$STATE/public/$pkg"
-           [ -n "$new" ] || say "$pkg: newer build staged; it goes on when $pkg is next closed"; }
+           [ "$ch" != early ] || printf '%s\n' "$before" > "$STATE/early-before/$pkg"
+           [ -n "$new" ] || say "$pkg: newer $([ "$ch" = early ] && echo 'early ')build staged; it goes on when $pkg is next closed"; }
     rm -f "$dir/$pkg.deb"
-  done < <(tail -n +2 <<<"$rows")
+  done < <(one_list)
   echo "$pub" > "$dir/.published.tmp" && mv -f "$dir/.published.tmp" "$dir/published"
-  rm -f "$dir/eu-index.json" "$dir/eu-index.json.sig"
+  if [ -f "$dir/early.rows" ]; then head -1 "$dir/early.rows" | cut -d' ' -f1 > "$dir/.published.early.tmp" && mv -f "$dir/.published.early.tmp" "$dir/published.early"; fi
+  rm -f "$dir/public.rows" "$dir/early.rows"
   if [ "$WANT" = "?" ]; then return 0
   elif [ -n "$WANT" ]; then :
   elif [ "$n" = 0 ]; then say "up to date (the list of $pub)"; else say "$ok of $n newer builds staged (the list of $pub)"; fi
-  [ "$ok" = "$n" ]
+  [ "$ok" = "$n" ] && [ -z "$badearly" ]
 }
 
 # ---------------------------------------------------------------- get
@@ -496,7 +594,7 @@ cmd_get() {
   done
   [ "${#ASKED[@]}" -gt 0 ] || { [ -z "$bad" ]; return; }
   say "installing…"
-  if [ "$(id -u)" = 0 ]; then systemctl start --no-block eu-updates.service; else cmd_run >/dev/null 8>&- & fi
+  if [ "$(id -u)" = 0 ]; then systemctl start --no-block eu-updates.service; else cmd_run >/dev/null 7>&- 8>&- & fi
   end=$(( $(date +%s) + 2400 ))
   while :; do
     left=""
@@ -539,7 +637,7 @@ cmd_remove() {
     if busy "$p"; then say "$p is open: close it first. NOT taken off"; bad=1; continue; fi
     rm -f "$STATE/pending/$p.deb" "$STATE/pending/$p.remove"
     LOGF="$STATE/log/$p.log"; echo "=== $(date '+%F %T') $p taken off" >>"$LOGF"
-    if logrun "${DPKG[@]}" -r "$p"; then rm -f "$STATE/current/$p.deb" "$STATE/status/$p" "$STATE/public/$p" "$STATE/from/$p"; say "$p taken off; what you kept in it stays"
+    if logrun "${DPKG[@]}" -r "$p"; then rm -f "$STATE/current/$p.deb" "$STATE/status/$p" "$STATE/public/$p" "$STATE/from/$p" "$STATE/early/$p" "$STATE/early-before/$p"; say "$p taken off; what you kept in it stays"
     else say "$p: NOT taken off. Why: $LOGF"; bad=1; fi
   done
   sweep_runtimes
@@ -551,7 +649,8 @@ case "${1:-}" in
   get)    shift; if [ "$(id -u)" != 0 ] && [ -z "${EU_UPDATES_STATE:-}" ]; then echo "get: run it with sudo" >&2; exit 1; fi; cmd_get "$@" ;;
   stage)  shift; cmd_stage "$@" ;;
   fetch)  shift; cmd_fetch "$@" ;;
+  early)  shift; cmd_early "$@" ;;
   status) shift; cmd_status "$@" ;;
   run)    cmd_run ;;
-  *) sed -n '2,43p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,50p' "$0" >&2; exit 2 ;;
 esac

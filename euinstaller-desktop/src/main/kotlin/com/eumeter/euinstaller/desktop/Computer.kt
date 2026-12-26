@@ -4,6 +4,7 @@ import com.eumeter.common.SafeFile
 import com.eumeter.desk.FamilyOpen
 import com.eumeter.desk.FamilyQuit
 import com.eumeter.desk.XdgPaths
+import com.eumeter.euinstaller.core.Channel
 import com.eumeter.euinstaller.core.DeskBuild
 import com.eumeter.euinstaller.core.Family
 import com.eumeter.euinstaller.core.FamilyIndex
@@ -12,6 +13,8 @@ import com.eumeter.euinstaller.core.Installed
 import com.eumeter.euinstaller.core.Kind
 import com.eumeter.euinstaller.core.StoreShelf
 import com.eumeter.euinstaller.core.decide
+import com.eumeter.euinstaller.core.offered
+import com.eumeter.euinstaller.shared.EARLY_NONE
 import com.eumeter.euinstaller.shared.Item
 import com.eumeter.euinstaller.shared.StoreUi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +32,7 @@ class Places(
     val config: File = File(XdgPaths.config, "euinstaller"),
     val cache: File = File(System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() } ?: (System.getProperty("user.home") + "/.cache"), "euinstaller"),
     val indexUrl: String = Family.INDEX_URL,
+    val earlyUrl: String = Family.EARLY_URL,
     val key: String = Family.INDEX_KEY,
     /** What runs the helper as root, after the system's own password question. */
     val asRoot: List<String> = listOf("pkexec", "/usr/lib/euinstaller/do"),
@@ -93,30 +97,39 @@ class Computer(private val at: Places = Places()) {
     fun picture(p: com.eumeter.euinstaller.core.Picture): ByteArray? = index?.let { shelf.picture(it.base, p) }
 
     private val keptList = com.eumeter.euinstaller.core.KeptList(at.config)
+    private val keptEarly = com.eumeter.euinstaller.core.KeptList(at.config, Channel.EARLY)
+    /** The early list last believed, while "Try early builds" is on. */
+    private fun earlyNow(): FamilyIndex? = if (early()) keptEarly.read(at.key) else null
+    /** The time of the last list of this kind believed, by the window or by the helper. */
+    private fun last(word: String, helper: String) =
+        listOfNotNull(memory().optString(word), runCatching { File(at.state, helper).readText().trim() }.getOrNull()).maxOrNull()
 
     /** What the last check found, from this computer alone: the window opens on it, and [check] follows. Blocking. */
     fun known() {
         if (index != null) return
-        val ix = keptList.read(at.key) ?: return
+        ui.update { it.copy(early = early()) }
+        val ix = offered(keptList.read(at.key) ?: return, earlyNow())
         index = ix
         val book = StoreShelf(File(at.cache, "store")) { _, _ -> throw IOException("not asked") }.book(ix)
-        ui.update { it.copy(release = ix.release, lastCheck = memory().optLong("checked"), book = book) }
+        ui.update { it.copy(release = ix.release, lastCheck = memory().optLong("checked"), book = book, earlyRelease = ix.early?.release.orEmpty()) }
         look()
     }
 
     /** Reads the newest list and its pages. Blocking. */
     fun check() {
         if (ui.value.checking) return
-        ui.update { it.copy(checking = true, trouble = null, quiet = false) }
+        ui.update { it.copy(checking = true, trouble = null, quiet = false, early = early()) }
+        var said: String? = null
         runCatching {
             val json = at.get(at.indexUrl, 4L shl 20); val sig = at.get(at.indexUrl + ".sig", 4096)
-            val last = listOfNotNull(memory().optString("published"), runCatching { File(at.state, "fetch/published").readText().trim() }.getOrNull()).maxOrNull()
-            IndexReader.read(json, sig, last, at.key).getOrThrow().also { keptList.keep(json, sig) }
+            val public = IndexReader.read(json, sig, last("published", "fetch/published"), at.key).getOrThrow().also { keptList.keep(json, sig) }
+            if (early()) said = lookEarly()
+            offered(public, earlyNow())   // (the switch as it is now)
         }.onSuccess { ix ->
             index = ix
             val now = System.currentTimeMillis()
             remember { put("published", ix.published); put("checked", now) }
-            ui.update { it.copy(release = ix.release, lastCheck = now) }
+            ui.update { it.copy(release = ix.release, lastCheck = now, early = early(), earlyRelease = ix.early?.release.orEmpty(), earlySaid = said) }
             look()
             val book = shelf.book(ix)
             ui.update { it.copy(book = book ?: it.book, checking = false) }
@@ -127,6 +140,15 @@ class Computer(private val at: Places = Places()) {
                 trouble = if (nothing) "No release has been published yet. Your apps stay as they are; this page fills in once one is." else "The list of apps could not be read: ${say(e)}.") }
         }
     }
+
+    /** The early list, kept when it is believed; it never stands in the public one's way. What there is to say of it, or null. */
+    private fun lookEarly(): String? = try {
+        val json = at.get(at.earlyUrl, 4L shl 20); val sig = at.get(at.earlyUrl + ".sig", 4096)
+        val ix = IndexReader.read(json, sig, last("published.early", "fetch/published.early"), at.key, channel = Channel.EARLY).getOrThrow()
+        keptEarly.keep(json, sig); remember { put("published.early", ix.published) }
+        null
+    } catch (e: NotThere) { keptEarly.drop(); EARLY_NONE }
+    catch (e: Exception) { "The early builds could not be read: ${say(e)}. The public ones are not affected." }
 
     /** What this computer has now, against the list already read. Blocking. */
     private val clearing = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -151,15 +173,18 @@ class Computer(private val at: Places = Places()) {
         val pending = File(at.state, "pending/${b.pkg}.deb").exists()
         // an update that waits for the app to be closed: what is still running of it, as the app itself says
         val still = if (pending && version != null && b.pkg != SELF) runCatching { at.running(b.pkg) }.getOrNull() else null
-        val kind = if (own) Kind.NEWER_HERE else decide(b.sha256, b.built, i, ix.commit)
+        // the family's number of the early build that is here, if it is one: a build of a lower number is never put over it (nor does the helper)
+        val hereEarly = i?.sha256?.let { earlyNumber(b.pkg, it) }?.takeIf { b.early != null || i?.sha256 != b.sha256 }
+        val kind = if (own || (hereEarly != null && i?.sha256 != b.sha256 && ix.numberOf(b) < hereEarly)) Kind.NEWER_HERE else decide(b.sha256, b.built, i, ix.commitOf(b))
         return Item(app = b.app, pkg = b.pkg, name = b.app, line = line ?: if (b.pkg == "eushell") EUSHELL_LINE else "", kind = kind,
             built = b.built, size = b.size, version = b.version, installed = version != null || own, installedVersion = version, installedAt = i?.lastUpdate ?: 0,
             canOpen = (version != null || own) && b.pkg != "eushell" && b.pkg != "euinstaller",
             whenClosed = pending && version != null,
             running = if (!pending || version == null) "" else if (b.pkg == SELF) OWN_UPDATE else runningWords(b.app, still),
             canClose = pending && version != null && (b.pkg == SELF || still?.canQuit == true), closeWord = if (b.pkg == SELF) OWN_WORD else "Quit and update",
+            early = b.early != null, onEarly = hereEarly != null,
             note = if (own) "This copy was put on from the source, in your own folder. The public releases renew it once you take the public build; your profile stays." else "",
-            canExchange = kind == Kind.NEWER_HERE && !pending, canRemove = version != null && b.pkg !in LAYERS && b.pkg != "euinstaller")
+            canExchange = kind == Kind.NEWER_HERE && !pending && hereEarly == null, canRemove = version != null && b.pkg !in LAYERS && b.pkg != "euinstaller")
     }
 
     private fun ownCopy(pkg: String) = (pkg in LAYERS && File(at.home, ".local/bin/$pkg").exists()) ||
@@ -170,11 +195,16 @@ class Computer(private val at: Places = Places()) {
         val public = said("public")
         // what the helper last put on, when it is of the size the list names (another size is another file: nothing to hash)
         val deb = File(at.state, "current/${b.pkg}.deb")
-        val sum = if (!deb.isFile || deb.length() != b.size) null else synchronized(sums) {
+        // (an early build that is here is known by its sum, whatever is listed now)
+        val sum = if (!deb.isFile || (deb.length() != b.size && !File(at.state, "early/${b.pkg}").exists())) null else synchronized(sums) {
             sums[b.pkg]?.takeIf { it.first == deb.lastModified() }?.second ?: runCatching { sha(deb) }.getOrNull()?.also { sums[b.pkg] = deb.lastModified() to it }
         }
         return Installed(null, since, sum, builtFrom = if (public == null) said("from") else null, builtFromAt = since, fromList = public != null)
     }
+
+    /** The number of the early build with this sum, as the helper wrote it down when it took it ("<sum> <number>" lines). */
+    private fun earlyNumber(pkg: String, sum: String): Long? =
+        runCatching { File(at.state, "early/$pkg").readLines() }.getOrNull()?.firstOrNull { it.startsWith("$sum ") }?.substringAfter(' ')?.trim()?.toLongOrNull()
 
     private fun sha(f: File): String {
         val md = java.security.MessageDigest.getInstance("SHA-256")
@@ -252,6 +282,19 @@ class Computer(private val at: Places = Places()) {
         ui.update { it.copy(trouble = null, quiet = false) }
         ask(listOf("fetch", if (on) "on" else "off")) {}
         return auto()
+    }
+
+    /** "Try early builds" on this computer: the helper's own mark, which only it can write, as root, after the password. */
+    fun early(): Boolean = File(at.state, "early.on").exists()
+    /** Asks the helper to switch it, then looks at the lists again. Blocking. */
+    fun tryEarly(on: Boolean) {
+        ui.update { it.copy(trouble = null, quiet = false) }
+        val done = ask(listOf("early", if (on) "on" else "off")) {}
+        ui.update { it.copy(early = early(), earlySaid = null) }
+        if (!done) return
+        while (ui.value.checking) Thread.sleep(50)   // (a look under way began before the switch)
+        keptList.read(at.key)?.let { index = offered(it, earlyNow()); look() }
+        check()
     }
 
     /** One ask of the helper: its lines to [each] as they come; what went wrong to the page, in its own words. */

@@ -15,6 +15,20 @@ class Store(ctx: Context) {
     var tell: Boolean get() = p.getBoolean("tell", false); set(v) = p.edit().putBoolean("tell", v).apply()
     /** The time of the last list believed: an older one is refused. */
     var lastPublished: String? get() = p.getString("published", null); set(v) = p.edit().putString("published", v).apply()
+    /** The same for the early list, by itself: switching "Try early builds" never makes a newer list of one kind refuse the other's. */
+    var earlyPublished: String? get() = p.getString("published.early", null); set(v) = p.edit().putString("published.early", v).apply()
+
+    /**
+     * "Try early builds": off unless the person switches it on, in euinstaller's settings, on this device. Kept as a file
+     * in Android's no-backup folder and not among the settings, because eusafe's sealed backup carries those: put back on
+     * another phone, they must not switch it on there. Nothing sets it but the switch (no link, no other app, no file).
+     */
+    var early: Boolean get() = earlyMark.exists(); set(v) { if (v) runCatching { earlyMark.createNewFile() } else earlyMark.delete() }
+    private val earlyMark = java.io.File(ctx.applicationContext.noBackupFilesDir, "early-builds")
+    /** The files put on as early builds of this app (SHA-256, the last few): an install that is one of them is an early build. */
+    fun earlyFiles(pkg: String): List<String> = p.getString("early.$pkg", null)?.split('|').orEmpty()
+    fun addEarlyFile(pkg: String, sum: String) = p.edit().putString("early.$pkg", (earlyFiles(pkg) - sum + sum).takeLast(20).joinToString("|")).apply()
+
     /** When the list was last read, and what came of it (shown on the page). */
     var lastCheck: Long get() = p.getLong("checked", 0); set(v) = p.edit().putLong("checked", v).apply()
     var lastResult: String? get() = p.getString("result", null); set(v) = p.edit().putString("result", v).apply()

@@ -6,6 +6,10 @@
 #   scripts/publish-release.sh          gathers what is built into ~/eusuite-release/<date>/ and says what is in it
 #   scripts/publish-release.sh --go     gathers, then publishes that folder as the release "<date>"
 #                                       (a second one the same day is "<date>.2", and so on)
+#   scripts/publish-release.sh --early        the same gathering into ~/eusuite-release/early-<date>/, for people who
+#                                             switched "Try early builds" on (docs/EUINSTALLER.md, "Early builds")
+#   scripts/publish-release.sh --early --go   gathers, then publishes it as the PRE-release "early-<date>": never
+#                                             "latest", so nobody else meets it (scripts/release/publish-early.sh)
 #
 # Only a phone app signed with the release key goes in (the family's apps talk to each other only when all carry the
 # same key, so the set must be one key's). The layer apps' phone builds are made by their own scripts with --release.
@@ -49,6 +53,7 @@ if [ "${1:-}" = build ]; then
   for m in "${DESK[@]}"; do d=$(ls -t "$m"/build/compose/binaries/main/deb/*.deb | head -1); touch -c "$d"; done
   echo "ALL BUILT."; exit 0
 fi
+EARLY=0; [ "${1:-}" = "--early" ] && { EARLY=1; shift; }
 GO=0; [ "${1:-}" = "--go" ] && GO=1
 
 # the release key's certificate, to tell which APKs carry it
@@ -79,8 +84,8 @@ if [ "$GO" = 1 ]; then
 fi
 # The release is named by the day. The files carry the day; a second release of the same day has its own name (the
 # tag), which the list euinstaller reads points at.
-DAY=$(date +%F); TAG=$DAY; n=2
-while [ "$GO" = 1 ] && gh release view "$TAG" --repo "$OWNER/$REPO" >/dev/null 2>&1; do TAG="$DAY.$n"; n=$((n + 1)); done
+DAY=$(date +%F); TAG=$DAY; [ "$EARLY" = 1 ] && TAG=early-$DAY; first=$TAG; n=2
+while [ "$GO" = 1 ] && gh release view "$TAG" --repo "$OWNER/$REPO" >/dev/null 2>&1; do TAG="$first.$n"; n=$((n + 1)); done
 OUT="$HOME/eusuite-release/$TAG"; rm -rf "$OUT"; mkdir -p "$OUT"
 IN=(); LEFT=()
 take() { cp -p "$1" "$OUT/$2" && IN+=("$2 ($(date -r "$1" '+built %F %H:%M'))"); }
@@ -146,16 +151,31 @@ if lk=$(scripts/check-family-look.py --release 2>&1); then IN+=("$lk")
 elif [ "$LOOK_MUST_PASS" = 1 ]; then echo "NOT GATHERED WHOLE: $lk"; exit 1
 else echo "WARNING (not yet a refusal): $lk"; fi
 # THE LIST euinstaller reads on the phone and on the computer, signed (scripts/release/make-index.py)
+# (an early release's is eu-early.json and says inside that it is early: neither can pass for the other)
 if [ "${#IN[@]}" -gt 0 ]; then
-  if ix=$(scripts/release/make-index.py "$OUT" "$TAG" 2>&1); then IN+=("eu-index.json and its signature: $ix")
+  LIST=(eu-index.json); [ "$EARLY" = 1 ] && LIST=(eu-early.json --early)
+  if ix=$(scripts/release/make-index.py "$OUT" "$TAG" "${LIST[@]:1}" 2>&1); then IN+=("${LIST[0]} and its signature: $ix")
   else echo "NOT GATHERED WHOLE: the list euinstaller reads could not be made: $ix"; exit 1; fi
 fi
 # the two files a newcomer starts with, under names that never change, so a guide (or a TV's remote) can name one address:
 # …/releases/latest/download/euinstaller.apk and …/euinstaller.deb. After the list: they are copies, not more apps.
+# (not in an early release: a newcomer never starts with one)
+if [ "$EARLY" = 0 ]; then
 cp -p "$OUT/euinstaller-$DAY.apk" "$OUT/euinstaller.apk" 2>/dev/null || LEFT+=("euinstaller.apk: the phone's way in is missing, do not publish this")
 d=$(ls "$OUT"/euinstaller_*_amd64.deb 2>/dev/null | head -1); [ -n "$d" ] && cp -p "$d" "$OUT/euinstaller.deb"
+fi
 [ "${#IN[@]}" -gt 0 ] && ( cd "$OUT" && sha256sum -- * > SHA256SUMS )
-cat > "$OUT/NOTES.md" <<EOF
+if [ "$EARLY" = 1 ]; then cat > "$OUT/NOTES.md" <<EOF
+EARLY builds of eusuite, for people who help try them out: newer than the public release, less tested, and they may
+have faults. Made $DAY from $(git log -1 --format='%h' main) ($(git log -1 --format='%s' main | cut -c1-90)).
+
+To take them: euinstaller, Settings, "Try early builds". Switched off again, an app already on an early build stays on
+it until a newer public release comes. Not here to help try things out? Take the latest release instead:
+https://github.com/$OWNER/$REPO/releases/latest
+
+SHA256SUMS lists every file's checksum: \`sha256sum -c SHA256SUMS\`.
+EOF
+else cat > "$OUT/NOTES.md" <<EOF
 eusuite, built $DAY from $(git log -1 --format='%h' main) ($(git log -1 --format='%s' main | cut -c1-90)).
 
 **Phone (Android 8 or newer):** the easy way is euinstaller (euinstaller.apk): install it, and it gets the other
@@ -172,13 +192,14 @@ New here? docs/TRANSITION.md in the source takes you over from your old apps one
 
 SHA256SUMS lists every file's checksum: \`sha256sum -c SHA256SUMS\`.
 EOF
+fi
 
 echo "Gathered in $OUT:"; for x in "${IN[@]}"; do echo "  $x"; done
 # A phone app built before the family had one number (2026-12-21) still carries its own: said, not left out. Android
 # guards it against an older build only once it has been built again (its android/build.sh reads the number).
 old=$(python3 -I -c 'import json,sys
 d = json.load(open(sys.argv[1])); a, c = "app", "versionCode"
-print(", ".join("%s (%s)" % (e[a], e[c]) for e in d.get("phone", []) if e.get(c, 0) < 2026122100))' "$OUT/eu-index.json" 2>/dev/null)
+print(", ".join("%s (%s)" % (e[a], e[c]) for e in d.get("phone", []) if e.get(c, 0) < 2026122100))' "$OUT/${LIST[0]:-eu-index.json}" 2>/dev/null)
 [ -n "$old" ] && echo "Still carrying a version number of their own, until each is built again: $old."
 [ "${#LEFT[@]}" -gt 0 ] && { echo "Left out:"; for x in "${LEFT[@]}"; do echo "  $x"; done; }
 echo "In all $(du -sh "$OUT" | cut -f1)."
@@ -195,6 +216,10 @@ else echo "$nm" | tail -40; echo "NOT PUBLISHED: a name is in the files above. T
 if ! pd=$(python3 -I scripts/release/permissions-doc.py --check 2>&1); then echo "$pd"; echo "NOT PUBLISHED (above): the written lists of permissions and docs/PERMISSIONS.md are not in order. Mend the list, run scripts/release/permissions-doc.py, commit."; exit 1; fi
 if pm=$(python3 -I scripts/release/check-apk-permissions.py --release "$OUT" 2>&1); then echo "$pm" | grep -v '^(' || true
 else echo "$pm"; echo "NOT PUBLISHED (above): an APK lists a permission its list does not allow (take it out at the app's manifest or ask Jim), eusafe is not in this release, an .apk here is no app's with a list, or one is a debug build. Build again."; exit 1; fi
+if [ "$EARLY" = 1 ]; then
+  [ "$GO" = 0 ] && { echo "Nothing was published (this gathered only). To publish these as early builds: scripts/publish-release.sh --early --go"; exit 0; }
+  GH_OWNER_REPO="$OWNER/$REPO" exec scripts/release/publish-early.sh "$OUT" "$TAG"
+fi
 if [ "$GO" = 0 ]; then echo "Nothing was published (this gathered only). To publish: scripts/publish-release.sh --go"; exit 0; fi
 
 if gh release create "$TAG" "$OUT"/* --repo "$OWNER/$REPO" --target main --latest --title "eusuite $TAG" --notes-file "$OUT/NOTES.md"; then

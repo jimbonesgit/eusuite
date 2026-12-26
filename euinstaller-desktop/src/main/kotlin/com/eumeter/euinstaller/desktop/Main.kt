@@ -55,6 +55,7 @@ class DeskHost(private val computer: Computer, private val backs: DeskBack) : St
     override val about: ((String) -> Unit)? = null
     override val remove: (String) -> Unit = { app -> line.execute { computer.remove(app) } }
     override val close: (String) -> Unit = { app -> off { computer.close(app) } }
+    override fun tryEarly(on: Boolean) { line.execute { computer.tryEarly(on) } }
     override fun allow(app: String) {}
     override fun allowInstalling() {}
     /** The person's default browser, whichever it is. */

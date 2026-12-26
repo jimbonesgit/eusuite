@@ -71,6 +71,7 @@ import com.eumeter.look.EuNavRow
 import com.eumeter.look.EuOutlinedTextField
 import com.eumeter.look.EuSection
 import com.eumeter.look.EuShapes
+import com.eumeter.look.EuSwitchRow
 import com.eumeter.look.EuThemeRow
 import com.eumeter.look.EuTonesRow
 import com.eumeter.look.EuTopBar
@@ -262,6 +263,8 @@ private fun Settings(ui: StoreUi, host: StoreHost, scroll: ScrollState, first: F
         // (a TV's remote starts here)
         Box(Modifier.focusRequester(first)) { Column { host.Settings() } }
         HorizontalDivider()
+        EarlyBuilds(ui, host)
+        HorizontalDivider()
         EuSection("Look")
         EuThemeRow(Modifier.seen(tv), device = if (tv) "TV" else host.device.word)
         EuTonesRow(Modifier.seen(tv))
@@ -271,6 +274,7 @@ private fun Settings(ui: StoreUi, host: StoreHost, scroll: ScrollState, first: F
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Quiet(host.self)
                 if (ui.release.isNotEmpty()) Quiet("The newest release is ${ui.release}.")
+                if (ui.early && ui.earlyRelease.isNotEmpty()) Quiet("The newest early builds are ${ui.earlyRelease}.")
                 Quiet("Everything comes from github.com/jimbonesgit/eusuite. Each file, page and picture is checked against the family's signed list before it is used. " +
                     "No account, and nothing about you is sent.")
             }
@@ -279,6 +283,29 @@ private fun Settings(ui: StoreUi, host: StoreHost, scroll: ScrollState, first: F
             EuNavRow("Every release", { host.link("$SOURCE/releases") }, about = "Older versions too, with their checksums.")
             EuNavRow("The source", { host.link(SOURCE) }, about = "All of it is open. Take it, change it, or have your own AI agent change it to your own way of working.")
             EuNavRow("Say what is wrong, or what is missing", { host.link("$SOURCE/issues") }, about = "Opens the family's page for that.")
+        }
+    }
+}
+
+/** Said on every device in the same words, before the switch is pressed either way. */
+const val EARLY_ABOUT = "They are newer, less tested and may have faults: for people who help try them out."
+const val EARLY_STAYS = "Switched off again, nothing goes back by itself: an app already on an early build stays on it until a newer public one comes, and then takes that. " +
+    "It is best left so. Android refuses an older version over a newer one, and on any device an older version may not be able to read what a newer one has written."
+
+const val EARLY_NONE = "No early builds are out at the moment. You get the public ones as before."
+
+/** "Try early builds" (Jim, 2026-12-25): off unless a person switches it on here, on this device alone. */
+@Composable
+private fun EarlyBuilds(ui: StoreUi, host: StoreHost) {
+    val tv = host.device == Device.TV
+    EuSwitchRow("Try early builds", ui.early, { host.tryEarly(it) }, modifier = Modifier.seen(tv),
+        about = EARLY_ABOUT + if (host.device == Device.COMPUTER) " Changing this asks for your password." else "")
+    val here = ui.items.filter { it.onEarly }
+    if (ui.early || here.isNotEmpty()) Copyable(tv) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (here.isNotEmpty()) Quiet("On an early build here: ${here.joinToString(", ") { it.name }}.")
+            ui.earlySaid?.let { Quiet(it) }
+            Quiet(EARLY_STAYS)
         }
     }
 }
@@ -326,8 +353,9 @@ internal fun state(i: Item): String? = when {
     // (never left hunting: what is still running is named, with or without a window, where the app says so)
     i.whenClosed -> i.running.ifEmpty { "Goes on when you close ${i.name}" }
     i.waiting -> "Waits for you to allow it"
-    i.kind == Kind.UPDATE -> "Update of ${day(i.built)}"
-    i.kind == Kind.UP_TO_DATE || i.kind == Kind.NEWER_HERE -> "Up to date"
+    i.kind == Kind.UPDATE -> "Update of ${day(i.built)}" + if (i.early) ", early build" else ""
+    i.kind == Kind.UP_TO_DATE || i.kind == Kind.NEWER_HERE -> "Up to date" + if (i.onEarly) ", early build" else ""
+    i.kind == Kind.GET && i.early -> "Early build"
     i.kind == Kind.NEEDS_ANDROID -> "Needs a newer Android"
     else -> null
 }

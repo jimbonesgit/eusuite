@@ -8,7 +8,9 @@ import org.json.JSONObject
  * eu-store.json by its SHA-256, and eu-store.json names every picture by its own, so nothing is shown that the family's
  * key did not vouch for. Plain Kotlin, tested on the JVM.
  */
-data class Picture(val file: String, val where: String, val caption: String, val width: Int, val height: Int, val size: Long, val sha256: String)
+data class Picture(val file: String, val where: String, val caption: String, val width: Int, val height: Int, val size: Long, val sha256: String,
+    /** Where its file is, when that is not where the public release's are (a page that came with an early build). */
+    val base: String? = null)
 data class Titled(val title: String, val text: String)
 data class News(val date: String, val items: List<String>)
 
@@ -84,15 +86,21 @@ object StoreReader {
 class StoreShelf(private val dir: java.io.File, private val get: (url: String, most: Long) -> ByteArray) {
     /** The pages the list names; null when there are none or they cannot be had (the apps are still listed without them). */
     fun book(ix: FamilyIndex): StoreBook? {
-        val named = ix.store ?: return null
-        val bytes = file(ix.base, named.file, named.size, named.sha256) ?: return null
-        val book = StoreReader.read(bytes, named) ?: return null
-        val keep = book.pictures().map { it.sha256 }.toSet() + named.sha256
+        val public = read(ix)
+        val early = ix.early?.let(::read)
+        val book = if (early == null) public else withEarly(public, early, ix)
+        if (book == null) return null
+        val keep = book.pictures().map { it.sha256 }.toSet() + listOfNotNull(ix.store?.sha256, ix.early?.store?.sha256)
         dir.listFiles()?.forEach { if (it.name !in keep) it.delete() }
         return book
     }
 
-    fun picture(base: String, p: Picture): ByteArray? = file(base, p.file, p.size, p.sha256)
+    private fun read(ix: FamilyIndex): StoreBook? {
+        val named = ix.store ?: return null
+        return StoreReader.read(file(ix.base, named.file, named.size, named.sha256) ?: return null, named)
+    }
+
+    fun picture(base: String, p: Picture): ByteArray? = file(p.base ?: base, p.file, p.size, p.sha256)
 
     private fun file(base: String, name: String, size: Long, sum: String): ByteArray? {
         val kept = java.io.File(dir, sum)
@@ -102,4 +110,16 @@ class StoreShelf(private val dir: java.io.File, private val get: (url: String, m
         runCatching { dir.mkdirs(); val t = java.io.File(dir, "$sum.${Thread.currentThread().id}.tmp"); t.writeBytes(bytes); if (!t.renameTo(kept)) t.delete() }
         return bytes
     }
+}
+
+/** The public pages, but an app offered as an early build has the page that came with that build, its pictures too. */
+internal fun withEarly(public: StoreBook?, early: StoreBook, ix: FamilyIndex): StoreBook? {
+    val apps = (ix.phone.filter { it.early != null }.map { it.app } + ix.computer.filter { it.early != null }.map { it.app }).toSet()
+    val base = ix.early?.base ?: return public
+    val pages = early.pages.filterKeys { it in apps }.mapValues { (_, p) -> p.copy(shots = p.shots.map { it.copy(base = base) }, icon = p.icon?.copy(base = base)) }
+    if (public == null) return if (pages.isEmpty()) null else StoreBook(early.sections.map { s -> s.first to s.second.filter(pages::containsKey) }.filter { it.second.isNotEmpty() }, pages)
+    // an app there is only an early build of comes under its own heading, after the ones there
+    val added = early.sections.map { s -> s.first to s.second.filter { it in pages && it !in public.order } }.filter { it.second.isNotEmpty() }
+    val sections = public.sections.map { s -> s.first to s.second + added.filter { it.first == s.first }.flatMap { it.second } } + added.filter { a -> public.sections.none { it.first == a.first } }
+    return StoreBook(sections, public.pages + pages)
 }

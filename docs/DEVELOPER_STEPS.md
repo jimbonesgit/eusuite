@@ -548,6 +548,24 @@ this build of eusync".
    A second release on the same day is named `<date>.2` by itself. It ends with "PUBLISHED:" and the release's address. About 1.5 GB is uploaded.
 5. Delete the gathered folder: `rm -rf ~/eusuite-release`.
 
+### 10a. Early builds: for yourself and whoever helps try them out
+
+The same builds, put out so that only a device with "Try early builds" on is offered them (euinstaller, Settings). It
+takes the place of the install scripts for your own testing. The first time, each device needs an euinstaller that has the
+switch: publish one public release first, or run the install scripts once more.
+1. Build, exactly as in points 1 and 2 above (`scripts/publish-release.sh build`, then the layer apps that changed), and commit
+   the number's file. An early build takes the family's next number like any other. A public release after it is always higher,
+   also when you make it from a branch.
+2. Publish the source (step 7), as for any release: the apps' licences ask that whoever gets a build can get its source.
+3. Look first, publishing nothing: `scripts/publish-release.sh --early`. It gathers into `~/eusuite-release/early-<date>/`.
+4. Publish: `scripts/publish-release.sh --early --go`. It ends with "PUBLISHED as early builds:". GitHub shows `early-<date>` (a second
+   one that day: `.2`) and `early`, where euinstaller looks, both marked Pre-release; "Latest" stays the public one.
+   "NOT FINISHED" gives the one command that finishes it.
+5. On a device: euinstaller, Settings, Try early builds, then Updates.
+
+An old early release may be deleted on GitHub at any time, but never the one named `early` nor the newest `early-<date>`. Each takes
+about 1.5 GB there.
+
 **Worked if** the release page lists the files, and an `.apk` downloaded on another phone installs and opens.
 
 **How people stay up to date:** on the phone, euinstaller (installed from the release once, by hand) gets the other

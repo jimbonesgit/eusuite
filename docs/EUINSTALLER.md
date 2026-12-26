@@ -152,6 +152,68 @@ build of the family, whoever offers it and whether or not anybody presses a butt
   next `build`), so one can go over the other either way, as before. Apps not built since 2026-12-21 keep their old
   number until they are; the first release after that goes over them as an ordinary update.
 
+- **One number, however many branches** (2026-12-26): an early build is made from main, a public release may be made from
+  a branch beside it (`release-2026-12-25` was), and each has its own copy of the file. `next` therefore goes above the
+  highest number anywhere: its own file's, every branch's, and the last one given out from any worktree of the
+  repository, kept in `.git/eu-version-last` whether or not it was committed. So a public release built after an early one
+  is always the higher. Another clone of the repository knows only what was committed and fetched there: build releases from this one.
+
+## Early builds
+
+Jim, 2026-12-25, agreed: early builds for their own testing come through euinstaller, not the install scripts; off by
+default, so that no one else meets unfinished work.
+
+**The switch.** Settings, "Try early builds", on the phone, the TV and the computer; off. On: beside the public list the
+device reads the early one, and each app is offered in the newer of the two builds, marked "early build" in its row and on
+its page (which is then the page that came with that build). "Update by itself" treats an early build like any other update.
+A public release that is newer wins, also with the switch on.
+
+| | Which build is the newer |
+|---|---|
+| Phone, TV | the app's own versionCode ("One number"). The same number, or the same file: the public one. An early build this Android is too old for hides nothing. An early build with a higher number is also offered over a build of one's own that was put on after it was made (`decide`), which the times alone would call the newer |
+| Computer | a package has no such number, so the release's: the highest versionCode among the list's phone apps. The release with the higher one gives every app it has; the same number: the public one |
+
+It is one device's choice, never synced. On the phone it is a file in Android's no-backup folder: eusafe's sealed backup carries
+euinstaller's settings, and put back on another phone they must not switch it on there. On the computer it is
+`/var/lib/eu-updates/early.on`, which only root writes, asked for by the window through `do early on|off` behind the same
+password as "Update by itself" (in a terminal: `sudo eu-apply-updates early on`). No link, app, file or list sets it.
+
+**Off again.** Nothing is uninstalled or taken back. An early build that was downloaded and had not gone on is put aside (what
+stood before it stands again). An app already on an early build stays on it until a newer public one comes. On the phone
+Android refuses the older version in any case. The computer could go back, but what a newer version has written an older one
+may not be able to read, so euinstaller recommends staying, says it in the same words on every device (`EARLY_STAYS`), and
+the helper never puts a build of a lower number over an early one: not by the daily fetch, not by `get all`, not by name,
+not when the early list cannot be read (`early/<package>` holds the sum and number of every early build it took). A person
+who wants the older one all the same takes the app off and gets it again.
+
+**The address.** `releases/latest/download/…` never shows a pre-release, and asking GitHub's API which one is newest would be a
+counted request (60 an hour for an address, shared behind one router), made by every device every day. So there is one fixed pre-release tagged
+`early`, the pointer: it holds only `eu-early.json` and its signature, replaced with each early release, and that list's
+`base` names the dated pre-release (`early-2026-12-26`) whose files it lists. What it costs:
+- one more entry on the releases page, which says it is nothing to download;
+- a few seconds, while the two files are replaced, in which a reader may find one missing or not matching. It then keeps what
+  it had and says the early builds could not be read; the next look is right;
+- the pointer's own source archive stays that of the day it was first made. Each dated release is tagged properly;
+- whoever deletes a dated early release the pointer names leaves a list whose files are gone: the download then fails, and the public builds are not affected.
+
+**The two lists cannot stand in for each other.** Both are signed by the one list key, so each says inside, under the signature,
+which it is: public is `"format": 1` with no channel, early is `"format": 2, "channel": "early"`, in a file of another name. A
+reader takes the one kind at the one address and the other at the other, and refuses anything else, whoever serves it. The
+format differs and not only a word, because every euinstaller and helper from before this day believes any signed list of
+format 1: format 2 it refuses outright (tried with the helper of 771c3ab9). `make-index.py` makes and
+checks each only under its own name and tag, and will not make one beside the other.
+
+**An older list** is refused per channel: the time of the last one believed is kept for each by itself, on the phone, in the
+window and in the helper. So a public list older than the early one is still read, and switching either way locks nobody out.
+An early list that is missing, unsigned, swapped or old never stands in the public one's way.
+
+**Publishing**: `scripts/publish-release.sh --early`, and `--early --go` (`scripts/release/publish-early.sh`; DEVELOPER_STEPS.md
+step 10a). The same gathering and the same refusals as a public release (keys, names, permissions, look, store pages), without the two
+files a newcomer starts with. It refuses when the builds' number is not above the newest public release's, since nobody
+would be offered them, and when the early list out now is newer.
+
+**The first time**: an euinstaller that has the switch must be on the device first, so it comes with the next public release (or the install scripts).
+
 ## One key
 
 Until 2026-12-18 `install-phone.sh` installed debug-signed apps, and a release carried the release key: Android does
@@ -336,6 +398,14 @@ on another workspace.
   opening on what was known, the helper's words; an update that waits: a made-up app on a socket of the test's own
   is named as running with no window, asked to quit and gone, one from before is named and cannot be asked, and
   with nothing answering the plain words stay. `StoreShotsTest` draws the store for its own page.
+- "Early builds" (2026-12-26): `EarlyTest` (each list in the other's place, half of one and half of the other, another key, an
+  older one; which build is offered; the pages), `EarlyComputerTest` (the window: off, on, no password, off again, lists not
+  believed), `scripts/desktop-updates/test_early.sh` (the helper over http from 127.0.0.1, 47: the switch, what stays, and the attacks,
+  against the helper from before too), `scripts/release/test-early-publish.sh` (publish-release.sh whole, on a throwaway copy with
+  throwaway keys and a stand-in for `gh`, 38), `scripts/release/test-eu-version.sh` (a branch beside main).
+  `euinstaller/tests/early.sh` on the emulator in airplane mode, both lists over `adb reverse`: 17 of 17 on 2026-12-26 (the switch
+  pressed on the screen, the early build put on, off again, the daily check leaving it, each list in the other's place refused).
+  **Not tried:** a real early release on GitHub, any real phone, a TV, the computer's window and its password question.
 - `scripts/desktop-updates/test_fetch.sh`: the computer's fetch on a throwaway tree with a key of its own and file://
   addresses: staged when newer, not when not installed, not over a newer local build, not over the same source; a bad
   signature, a wrong file and an older list refused; off and on; get, remove, and what `do` lets through (29). `scripts/desktop-updates/test.sh` still passes (48).

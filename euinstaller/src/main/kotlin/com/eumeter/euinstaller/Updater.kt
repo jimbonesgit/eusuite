@@ -14,6 +14,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import com.eumeter.common.EuApps
 import com.eumeter.euinstaller.core.Asks
+import com.eumeter.euinstaller.core.Channel
 import com.eumeter.euinstaller.core.Done
 import com.eumeter.euinstaller.core.Family
 import com.eumeter.euinstaller.core.Family.hex
@@ -30,6 +31,7 @@ import com.eumeter.euinstaller.core.asks
 import com.eumeter.euinstaller.core.decide
 import com.eumeter.euinstaller.core.everyTimeWhy
 import com.eumeter.euinstaller.core.newPermissions
+import com.eumeter.euinstaller.core.offered
 import com.eumeter.euinstaller.core.olderThanHere
 import com.eumeter.euinstaller.core.signedByFamily
 import java.io.File
@@ -57,7 +59,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 object Updater {
     data class Row(val build: PhoneBuild, val kind: Kind, val have: Installed?, val name: String, val what: String, val canOpen: Boolean,
         /** Why Android asks at every update of this app here; empty in the ordinary case (core/Asking.kt). */
-        val asksNote: String = "")
+        val asksNote: String = "",
+        /** The app here is an early build that no public one has passed. */
+        val onEarly: Boolean = false)
 
     data class Ui(
         val rows: List<Row> = emptyList(),
@@ -82,6 +86,8 @@ object Updater {
         val said: String? = null,
         /** What was put on or updated lately, the newest first. */
         val lately: List<Done> = emptyList(),
+        /** "Try early builds" is on; what there is to say of the early list. */
+        val early: Boolean = false, val earlySaid: String? = null,
     )
 
     val ui = MutableStateFlow(Ui())
@@ -98,12 +104,15 @@ object Updater {
 
     // ------------------------------------------------------------------------------------------------- the list
 
-    private fun kept(ctx: Context) = com.eumeter.euinstaller.core.KeptList(File(ctx.filesDir, "list"))
+    private fun kept(ctx: Context, ch: Channel = Channel.PUBLIC) = com.eumeter.euinstaller.core.KeptList(File(ctx.filesDir, "list"), ch)
+    /** The early list last believed, while the switch is on. */
+    private fun keptEarly(ctx: Context) = if (Store(ctx).early) kept(ctx, Channel.EARLY).read(testHost = testList(ctx) != null) else null
 
     /** What the last check found, from this phone alone, so the page is never empty while a new one is on its way. */
     suspend fun known(ctx: Context) = withContext(Dispatchers.IO) {
         if (ui.value.index != null) return@withContext
-        val ix = kept(ctx).read(testHost = testList(ctx) != null) ?: return@withContext
+        ui.update { it.copy(early = Store(ctx).early) }
+        val ix = offered(kept(ctx).read(testHost = testList(ctx) != null) ?: return@withContext, keptEarly(ctx), Build.VERSION.SDK_INT)
         val rows = rowsFor(ctx, ix)
         val book = StoreShelf(File(ctx.cacheDir, "store")) { _, _ -> throw IOException("not asked") }.book(ix)
         ui.update { if (it.index != null) it else it.copy(index = ix, rows = rows, book = book) }
@@ -137,22 +146,22 @@ object Updater {
     /** Reads the newest list; on success the page's rows follow it. */
     suspend fun check(ctx: Context): Result<FamilyIndex> = withContext(Dispatchers.IO) {
         val store = Store(ctx)
-        ui.update { it.copy(checking = true, trouble = null) }
+        ui.update { it.copy(checking = true, trouble = null, early = store.early) }
+        var earlySaid: String? = null
         val r = runCatching {
-            val test = testList(ctx)
-            val url = test ?: Family.INDEX_URL
             // No list at the address: no release has been published yet (or it was taken down). Said as that,
             // not as a fault: the apps on the phone are untouched and nothing is wrong with them.
-            val json = try { fetchSmall(ctx, url) } catch (e: NotFound) { throw NotPublished() }
-            val sig = fetchSmall(ctx, "$url.sig")
-            IndexReader.read(json, sig, store.lastPublished, testHost = test != null).getOrThrow().also { kept(ctx).keep(json, sig) }
+            val public = try { readList(ctx, Channel.PUBLIC, store.lastPublished) } catch (e: NotFound) { throw NotPublished() }
+            store.lastPublished = public.published
+            earlySaid = if (store.early) lookEarly(ctx, store) else null
+            // (the switch as it is now: it may have been pressed while the lists were on their way)
+            offered(public, keptEarly(ctx), Build.VERSION.SDK_INT)
         }
         r.onSuccess { ix ->
             store.lastCheck = System.currentTimeMillis()
-            store.lastPublished = ix.published
             store.lastResult = "The list of ${ix.release} (${ix.phone.size} apps)"
             // the apps first; their pages may still be on the way (and an older book is better than none meanwhile)
-            ui.update { it.copy(index = ix, rows = rowsFor(ctx, ix)) }
+            ui.update { it.copy(index = ix, rows = rowsFor(ctx, ix), early = store.early, earlySaid = earlySaid.takeIf { store.early }) }
             val book = shelf(ctx).book(ix)
             ui.update { it.copy(book = book ?: it.book, checking = false) }
         }.onFailure { e ->
@@ -161,6 +170,46 @@ object Updater {
             ui.update { it.copy(checking = false, trouble = words) }
         }
         r
+    }
+
+    private fun readList(ctx: Context, ch: Channel, last: String?): FamilyIndex {
+        val test = testList(ctx)
+        val url = if (test == null) ch.url else test.substringBeforeLast('/') + "/" + ch.file
+        val json = fetchSmall(ctx, url); val sig = fetchSmall(ctx, "$url.sig")
+        return IndexReader.read(json, sig, last, testHost = test != null, channel = ch).getOrThrow().also { kept(ctx, ch).keep(json, sig) }
+    }
+
+    /**
+     * The early list, kept when it is believed. It never stands in the public one's way: none out is no fault, and one that
+     * cannot be read leaves the last one believed. Returns what there is to say of it.
+     */
+    private fun lookEarly(ctx: Context, store: Store): String? = try {
+        store.earlyPublished = readList(ctx, Channel.EARLY, store.earlyPublished).published
+        null
+    } catch (e: NotFound) { kept(ctx, Channel.EARLY).drop(); com.eumeter.euinstaller.shared.EARLY_NONE }
+    catch (e: Exception) { "The early builds could not be read: ${say(e)}. The public ones are not affected." }
+
+    /**
+     * "Try early builds", from the switch in Settings and from nowhere else. Off: what was queued or waits for a yes is let
+     * go (it may be an early build; an update that is still one comes back with the next look). Nothing installed is touched.
+     */
+    fun tryEarly(ctx: Context, on: Boolean) {
+        val app = ctx.applicationContext
+        scope.launch {
+            Store(app).early = on
+            if (!on) {
+                ui.value.now?.let(::stop)
+                confirmations.clear()
+                val pi = app.packageManager.packageInstaller
+                pi.mySessions.forEach { s -> if (!results.containsKey(s.sessionId)) runCatching { pi.abandonSession(s.sessionId) } }
+                ui.update { it.copy(queued = emptyList(), waiting = emptySet(), earlySaid = null) }
+            }
+            ui.update { it.copy(early = on) }
+            kept(app).read(testHost = testList(app) != null)?.let { p -> offered(p, keptEarly(app), Build.VERSION.SDK_INT) }?.let { ix ->
+                ui.update { it.copy(index = ix, rows = rowsFor(app, ix)) }
+            }
+            check(app)
+        }
     }
 
     /** The rows again from the list already read (after an install, or back on the page). */
@@ -177,14 +226,16 @@ object Updater {
             val app = EuApps.ALL.firstOrNull { it.androidPackage == b.pkg }
             val have = installed(ctx, b.pkg)
             if (!OnTv.shows(b, tv, have != null)) return@mapNotNull null
-            val kind = decide(b, have, ix.commit, Build.VERSION.SDK_INT)
+            val kind = decide(b, have, ix.commitOf(b), Build.VERSION.SDK_INT)
             // found the same by its source: the list's builds are followed from here on, whatever the next list's commit
             if (kind == Kind.UP_TO_DATE && have != null && have.sha256 != b.sha256) Store(ctx).setSameAs(b.pkg, have.lastUpdate, b.sha256)
             val name = app?.name ?: b.app
             // made for an Android too old for this one to update unasked (euhome, on purpose): said on its page, once, not at every update
             val why = if (have == null) "" else runCatching { ctx.packageManager.getApplicationInfo(b.pkg, 0).targetSdkVersion }.getOrNull()
                 ?.let { everyTimeWhy(Build.VERSION.SDK_INT, it, name) }.orEmpty()
-            Row(b, kind, have, name, app?.what ?: if (b.pkg == OnTv.EUTUBE) OnTv.EUTUBE_WHAT else "", front(ctx, b.pkg) != null, why)
+            // (a file that is also the public list's own is no early build any more)
+            val onEarly = have?.sha256 != null && have.sha256 in Store(ctx).earlyFiles(b.pkg) && !(b.early == null && b.sha256 == have.sha256)
+            Row(b, kind, have, name, app?.what ?: if (b.pkg == OnTv.EUTUBE) OnTv.EUTUBE_WHAT else "", front(ctx, b.pkg) != null, why, onEarly)
         }.sortedBy { r -> order.indexOf(r.build.pkg).let { if (it < 0) Int.MAX_VALUE else it } }   // the family's own order, never alphabetical
     }
 
@@ -263,6 +314,10 @@ object Updater {
                 ui.update { it.copy(doing = "Installing") }
                 // (written before: an install the person confirms later is this file too; it counts only while the app IS this file)
                 Store(ctx).setPublicFile(b.pkg, b.sha256)
+                if (b.early != null) {
+                    if (!Store(ctx).early) throw Stopped()   // (switched off while it was coming down)
+                    Store(ctx).addEarlyFile(b.pkg, b.sha256)
+                }
                 val (installer, owner) = cameBy(ctx, b.pkg)
                 val what = Done(b.pkg, name, System.currentTimeMillis(), archive.versionName ?: b.versionName, byItself = quiet, fresh = here == null,
                     newPermissions = if (here == null) emptyList() else newPermissions(here.requestedPermissions.orEmpty().toList(), archive.requestedPermissions.orEmpty().toList()))
@@ -450,10 +505,10 @@ object Updater {
     private fun debuggable(ctx: Context) = ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
 
     /** A debug build only: the list the tests serve to the emulator (set over adb by src/debug's TestList). */
-    private fun testList(ctx: Context): String? = if (!debuggable(ctx)) null else Store(ctx).testList?.takeIf { it.startsWith(Family.TEST_HOST) }
+    private fun testList(ctx: Context): String? = if (!debuggable(ctx)) null else Store(ctx).testList?.takeIf(Family::isTest)
 
     private fun connect(ctx: Context, url: String): HttpURLConnection {
-        if (!url.startsWith("https://") && !(url.startsWith(Family.TEST_HOST) && testList(ctx) != null)) throw IOException("not an https address: $url")
+        if (!url.startsWith("https://") && !(Family.isTest(url) && testList(ctx) != null)) throw IOException("not an https address: $url")
         return (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 30_000; readTimeout = 60_000; instanceFollowRedirects = true
             setRequestProperty("User-Agent", "euinstaller")

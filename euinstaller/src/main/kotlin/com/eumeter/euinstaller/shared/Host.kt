@@ -36,6 +36,10 @@ data class Item(
     val canClose: Boolean = false,
     /** With [canClose]: what the button says it does. */
     val closeWord: String = "Quit and update",
+    /** What is offered is an early build ("Try early builds"). */
+    val early: Boolean = false,
+    /** The copy that is here is an early build, and no public one has passed it. */
+    val onEarly: Boolean = false,
     /** Another way this copy got here, worth saying on its page; empty in the ordinary case. */
     val note: String = "",
     /** This device's own build can be exchanged for the public one ([StoreHost.install] does it). */
@@ -70,6 +74,8 @@ data class StoreUi(
     val lately: List<String> = emptyList(),
     /** The app being asked to quit now ([StoreHost.close]); null: none. */
     val asking: String? = null,
+    /** "Try early builds" is on; the early release read; what there is to say of the early list (none out, not read). */
+    val early: Boolean = false, val earlyRelease: String = "", val earlySaid: String? = null,
 ) {
     val updates: List<Item> get() = items.filter { it.kind == Kind.UPDATE && !it.whenClosed }
     val have: List<Item> get() = items.filter { it.installed }
@@ -106,6 +112,8 @@ interface StoreHost {
      * kill, and nothing is started again: the person starts it from the menu). Null where there is no such thing.
      */
     val close: ((app: String) -> Unit)? get() = null
+    /** Switches "Try early builds" on this device; [StoreUi.early] follows once it is so (the computer asks for the password first). */
+    fun tryEarly(on: Boolean)
     /** This device's own lines of Settings (updating by itself, telling). */
     @Composable fun Settings()
     @Composable fun Back(enabled: Boolean, onBack: () -> Unit)

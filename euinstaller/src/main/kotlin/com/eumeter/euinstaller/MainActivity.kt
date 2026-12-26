@@ -102,6 +102,7 @@ private class PhoneHost(private val ctx: Context, override val device: Device) :
     override fun link(url: String) { go(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     private fun go(i: Intent) = runCatching { ctx.startActivity(i) }.isSuccess
 
+    override fun tryEarly(on: Boolean) = Updater.tryEarly(ctx, on)
     override fun picture(p: Picture): ByteArray? = Updater.ui.value.index?.let { Updater.shelf(ctx).picture(it.base, p) }
     override fun decode(bytes: ByteArray): ImageBitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
 
@@ -154,7 +155,7 @@ private fun storeUi(up: Updater.Ui, mayInstall: Boolean, lastCheck: Long, device
         Item(app = r.name, pkg = b.pkg, name = r.name, line = up.book?.pages?.get(r.name)?.line ?: r.what, kind = kind,
             built = b.built, size = b.size, version = b.versionName,
             installed = r.have != null, installedVersion = r.have?.versionName, installedAt = r.have?.lastUpdate ?: 0, canOpen = r.canOpen && r.have != null && r.name != "euinstaller",
-            waiting = b.pkg in up.waiting, note = r.asksNote,
+            waiting = b.pkg in up.waiting, note = r.asksNote, early = b.early != null, onEarly = r.onEarly,
             // (a build of one's own with a HIGHER number cannot be exchanged for the public one: Android refuses to go back)
             canExchange = kind == Kind.NEWER_HERE && (r.have?.versionCode ?: 0L) <= b.versionCode)
     }
@@ -163,5 +164,6 @@ private fun storeUi(up: Updater.Ui, mayInstall: Boolean, lastCheck: Long, device
         .filter { it.app !in known && "phone" !in it.platforms }.map { Item(it.app, null, it.app, it.line, kind = null) }
     return StoreUi(here + elsewhere, up.book, up.index?.release.orEmpty(), up.checking, up.now?.let(::nameOf), up.doing, up.progress, up.queued.map(::nameOf), up.canStop,
         trouble = up.trouble, quiet = up.trouble == NOT_PUBLISHED, lastCheck = lastCheck, mayInstall = mayInstall,
-        said = up.said, lately = up.lately.map(::latelyLine))
+        said = up.said, lately = up.lately.map(::latelyLine),
+        early = up.early, earlyRelease = up.index?.early?.release.orEmpty(), earlySaid = up.earlySaid)
 }
