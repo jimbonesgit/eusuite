@@ -2536,3 +2536,174 @@ zorbleth" and Undo; `quimb`, the + touched, Undo, `asse`: `quimbasse` stands in 
 and its withdrawal and counts `quimbasse` as typed; on the page Forget, "Forgotten: zorbleth", Undo: kept, typed 3
 times, as before; a made-up copy of another device brought in and taken back, its file gone. **Not tried**: a real
 phone; Undo of words brought from a real Gboard export; two phones with eusync between the press and its Undo.
+
+## 25. A hand's own key mistakes (2026-12-25)
+
+Jim: "smart personalised learning of words. Typos that get corrected the same way over and over should take that
+information to learn. Never leaving persons own device of course. Everyone has their own common key errors and
+mistakes, learning which key mistakes are common and correcting accordingly would be fantastic."
+
+### 25.1 The first half: the pairs (§17.2, §19)
+
+"Corrected the same way over and over" is there since 2026-12-23: offered after one correction, made after three.
+Read against ordinary typing, it falls short in these places:
+
+- *A slip put right in the middle of a word teaches the pairs nothing* unless it was the last letter: "mos", backspace
+  twice, "nose" is no pair of two words, and that is how many slips are mended by hand. §25.2 learns from it.
+- *A slip the keyboard always corrects teaches the pairs nothing*, on purpose (it is not the person's act). §25.2
+  counts it for half, once the correction has stood until the next word.
+- *It is one word at a time*: a slip has to be made in every word before it is known there. That is what §25.2 is for.
+- *Three is not too many for the keyboard acting by itself*: until then the word stands first on the strip after one
+  correction, and the number is on the page (1 to 10). Left at three.
+- *A word swiped* teaches neither: its keys were not hit.
+- *A slip that is itself a word* ("if" for "of") is never changed, by either. The pairs offer it.
+
+### 25.2 The second half: the pattern behind the pairs
+
+**What is counted** (`words/Habits.kt`, `words/Lean.kt`, pure Kotlin): how often each letter was meant, and how often
+this hand hit another key for it, left it out or typed it twice; how often a double letter was typed once; which two
+neighbours were swapped; and how far off the middle of the keys the finger lands on average. One set for each keyboard and way of holding (`qwerty-upright`, `azerty-lying`, `-onehand`,
+`-split`, `-floating`). Two languages on one keyboard share it: the slips are the finger's, not the language's.
+
+**What makes a habit.** At least four times, and, at the low end of what so few counts can say, half as often again as
+any hand does it and as this hand does it on the whole. A hurried hand that slips everywhere alike has none. A lean
+counts from 150 touches (some thirty words), less twice its own uncertainty and a twelfth of a key. All counts fade: one part in 600 of a letter's counts goes
+each time that letter is meant, so a habit given up is gone after some hundreds of that letter.
+
+**Where it enters HeliBoard's choice**: twice, one line each in `Suggest.kt` (`android/edits_mistakes.py`, 6b).
+
+1. *Before the engine scores*: each touch is moved back by what the hand is off. The engine weighs every letter by how
+   near the finger came to its key, so a hand that always lands low is misread the same way every time; moved, a slip
+   looks like the near miss it was. This is the only place where the touches still are touches.
+2. *After it has scored*: a candidate that a habit explains gets more points, by how many times likelier the habit
+   makes that slip, in the engine's own measure, and the list is put in order again. This is the only place where a
+   letter left out, doubled or swapped can be weighed: the engine has one fixed cost for each and no way to be told
+   another short of changing its C++.
+
+HeliBoard's own rules then decide as ever whether the first word is good enough to correct to. Its native code is
+untouched. **Three brakes** keep a habit from turning names into words. A candidate gets points only when habits explain
+all of it: a guess on top of a habit gets none. A neighbouring key hit for its neighbour decides which word stands first,
+not whether the keyboard corrects by itself: the engine weighs a near miss already. And a word whose touches were moved must be better than HeliBoard's
+limit before the keyboard corrects by itself, by so much for each part of a key it was moved: moved touches make the
+engine surer of everything, of a wrong guess too. Without them the same bench changed 7.4 unknown names in 100 where
+HeliBoard changes 6.9; with them fewer than HeliBoard. What is held back is still first on the strip. *Not chosen*: changing the engine's costs (an edit of its C++ in a dozen places, for every user of the
+library in the app, and no page could explain it); moving the keys' own middles in its proximity data (made once with
+the keyboard, so nothing learnt would count until the keyboard was made again, nor would Forget).
+
+**What it never does.** What was typed is a word in a dictionary in use, among the person's words or in any other
+language switched on: nothing is moved and nothing weighed. That other language's words are looked up as sorted numbers (a few megabytes,
+made in the background the first time a habit asks); until they are there nothing is done. No habit: both lines hand
+back the very object they were given, and HeliBoard is HeliBoard.
+
+**Learning** goes through the one gate the pairs have (`EuMistakes.committed`, inside HeliBoard's own learning): not a
+password, a private field, a field without suggestions or one that asks not to be learnt from, not with personalised
+suggestions off. A correction taken back teaches that what was typed was meant.
+
+**The files**: `files/here/habits/<keyboard>-<holding>.csv`, lines like `letter,n,,412.000,` and `hit,n,m,38.500,`.
+Counts of letters against letters, no word, no order, no time; a test holds the file to one letter a field. **They stay
+on this phone.** The pairs and the words travel with "Carry with eusync"; these do not, whatever the switch says: they
+are the habits of one hand on one phone, and on a tablet they would be wrong. The family door refuses anything outside
+`carry/` (`FamilyDoorTest`). Not in HeliBoard's backup nor in a saved copy either; HeliBoard's Restore leaves them.
+
+**The page**: Your words, under "Mistakes you often correct": "Keys you often miss" with one switch (on to start),
+"You often hit m for n, about 1 time in 7", each with a switch and Forget, "You land a little low on the keys",
+"Forget all of these", what is and is not kept. Forget and Forget all have Undo (§24).
+
+**Japanese** is left alone. Rōmaji and the 12 keys go to Mozc and never reach Suggest or HeliBoard's learning: nothing
+is counted there and nothing weighed. It does not fall out for free: Mozc takes kana, not touches.
+
+**Swiping, sized and not built.** The swipe engine takes a path and a box for each key. The lean could be given to it by
+moving the path (or the boxes) by the same offset: one line in `EuSwipe`, half a day with its desk test, but whether a
+hand that taps low also swipes low is not known, and a wrong shift hurts every swipe. Left-out and swapped letters mean
+nothing in a path. To be tried only with real swipes, on a phone, by someone who wants it.
+
+### 25.3 What it is worth, measured
+
+`android/tests/habits_bench.sh`, repeatable, no network: fifteen made-up hands, each in English on qwerty and French on
+azerty, type made-up text; HeliBoard's own engine, compiled for the computer, answers with the app's dictionaries; the
+rule for correcting is HeliBoard's. The words of the test are never among the words learnt from. One word in three of
+the test is a name no dictionary has, typed right or not, to have enough of them to count. The rule was settled on
+seeds 1, 2, 21, 22, 31 and 32 (an average for each letter was dropped: no gain, more names changed); the figures are of
+seeds 41 and 42, looked at once, when nothing more was changed.
+
+Slips put right, in 100 (of the slips that are no word themselves), HeliBoard today and with what was learnt:
+
+| Hands | slips | today | 50 words | 200 | 500 | 1,000 | 2,500 | 5,000 |
+|---|---|---|---|---|---|---|---|---|
+| none (steady; hurried) | 1,298 | 85.7 | 85.7 | 85.7 | 85.7 | 85.7 | 85.7 | 85.7 |
+| light (a little low; m for n now and then; 1 double letter in 8 once) | 1,154 | 86.7 | 86.7 | 86.7 | 86.7 | 86.7 | 86.7 | 86.8 |
+| heavy (low; to the right; doubles once; a for e; e and i left out; swaps) | 4,761 | 84.9 | 84.9 | 85.4 | 85.6 | 85.7 | 86.4 | 86.6 |
+| two habits (low and doubles; m for n and s for d) | 1,479 | 85.9 | 85.9 | 86.7 | 86.7 | 86.6 | 86.7 | 87.4 |
+
+Names no dictionary has, typed right, changed to a word, in 100:
+
+| Hands | names | today | 50 words | 200 | 500 | 1,000 | 2,500 | 5,000 |
+|---|---|---|---|---|---|---|---|---|
+| none | 7,104 | 7.3 | 7.3 (+0) | 7.3 (+0) | 7.3 (+0) | 7.3 (+0) | 7.3 (+0) | 7.3 (+0) |
+| light | 11,177 | 6.8 | 6.8 (+0) | 6.9 (+3) | 6.9 (+1) | 6.8 (-1) | 6.8 (-1) | 6.9 (+1) |
+| heavy | 21,192 | 6.3 | 6.3 (+0) | 6.2 (-21) | 6.2 (-29) | 6.2 (-34) | 6.2 (-32) | 6.2 (-33) |
+| two habits | 7,246 | 5.8 | 5.8 (+0) | 5.8 (-4) | 5.7 (-10) | 5.7 (-11) | 5.7 (-10) | 5.7 (-10) |
+
+A hand that changes after 1,000 words (low, then to the right; a for e, then i for o), each figure against today for the
+hand it is then: slips put right 79.8 to 82.0 at 1,000, 92.2 to 92.2 at 1,500, 92.2 to 92.3 at 2,500, 92.2 to 92.2 at 5,000; names changed 5.9 to 6.0 at 1,000, 7.5 to 7.3 at 1,500, 7.5 to 6.6 at 5,000.
+
+Hand by hand after 5,000 words, slips put right today > then, names changed today > then:
+
+| Hand | English | French |
+|---|---|---|
+| steady | no slip; the same | no slip; the same |
+| hurried | 86.5 > 86.5; 5.4 > 5.4 | 84.9 > 84.9; 6.3 > 6.3 |
+| lands a little low | 92.6 > 92.6; 6.3 > 6.3 | 85.5 > 85.5; 6.7 > 6.7 |
+| m for n now and then | 87.9 > 87.9; 6.8 > 6.8 | 85.3 > 85.3; 7.5 > 7.5 |
+| double letters once, 1 in 8 | 84.7 > 85.3; 6.7 > 6.8 | 83.5 > 84.0; 6.9 > 6.9 |
+| lands low | 91.7 > 93.1; 4.1 > 4.4 | 88.3 > 89.9; 5.5 > 5.5 |
+| lands to the right | 94.5 > 94.4; 6.4 > 4.6 | 89.9 > 89.9; 7.2 > 6.0 |
+| double letters once, 1 in 3 | 83.7 > 88.3; 6.4 > 6.6 | 83.3 > 84.0; 6.6 > 6.7 |
+| a for e | 68.9 > 76.4; 7.1 > 7.1 | 53.7 > 61.1; 7.0 > 7.0 |
+| leaves e and i out | 83.4 > 85.3; 6.7 > 6.7 | 76.8 > 77.7; 6.5 > 6.6 |
+| swaps two letters | 88.3 > 88.3; 5.9 > 5.9 | 85.7 > 87.3; 6.7 > 6.7 |
+| lands low, double letters once | 86.1 > 89.5; 5.3 > 5.2 | 81.9 > 84.1; 5.1 > 4.9 |
+| m for n, s for d | 89.1 > 88.9; 5.7 > 5.6 | 86.0 > 86.0; 7.1 > 7.1 |
+| low, then to the right (its second hand) | 94.5 > 94.3; 7.0 > 5.5 | 90.7 > 90.6; 7.6 > 5.6 |
+| a for e, then i for o (its second hand) | 93.1 > 93.4; 7.6 > 7.5 | 89.8 > 90.1; 7.7 > 7.5 |
+
+**Everybody together**, 10,324 slips and 53,699 names: slips put right **84.5 today, 85.3 after 500 words; 86.7 today,
+87.7 after 5,000** (today's figure moves because two hands have become others); the right word first on the strip 90.3 and
+91.0; changed to a wrong word 7.4 and 6.9. **Names changed 6.6 today, 6.5 after** (101 fewer). Of some 100,000 words typed
+right that a dictionary knows, 4 were changed today and the same 4 after.
+
+*Read plainly.* A hand with no habit gets today's keyboard to the word. A light habit gets next to nothing. A heavy one is
+where it is worth having: a for e, double letters typed once, landing low; up to seven or eight slips more put right in
+100. A hand that leans to the right gets fewer names changed and no more slips put right. After 50 words nothing differs;
+a lean is seen within 200 words, a slip that is made often within 500 to 2,500, a rare one (double letters) only near
+5,000. A habit that changes is unlearnt without harm. Names: no sort of hand loses; hand by hand the figures go up or
+down by a few in 1,800, the most for a hand that lands low in English (4.1 to 4.4), which HeliBoard had trusted less.
+
+*Speed* (the same computer): the engine needs some 2 to 4 ms for a word; weighing its 18 candidates adds 0.01 to 0.04 ms,
+learning a word 0.02 ms, off the typing thread.
+
+**What it does not show**: the people are made up, and their habits are of the kinds the rule looks for. A real hand may
+have fewer, or others. The person's typing history and the pairs are left out of every arm, so on a phone, where they
+too put words right, the difference will be smaller for the words one types every day. The bench says the machinery
+works and does no harm; only weeks on a real phone say what it is worth to Jim.
+
+### 25.4 Seen on the emulator, and what was not (2026-12-26)
+
+Debug build, no network, made-up text. With `paople` and `nevar` typed some fifteen times (the keyboard putting most
+right by itself), the file held `hit,e,a,6.891,` and the page "You often hit a for e, about 1 time in 3". Then, never
+typed before: `gama sarves gardan styla` became game, serves, garden, style. The switch off, other words of the same
+kind: `horsas lowar sida stata uppar` stood as horsas, lowar, soda, stats, uppar, the very words the bench says
+HeliBoard makes of them, and nothing was counted while it was off. `wom`, backspace, `n`: the slip counted in both
+places. Forty words typed low on the keys: "You land a little low on the keys". `zorbath`, a word nobody knows, was left alone. Forget
+and Forget all, each with Undo: the file is what it was, to the digit; Forget all removes it. 38 letters in a password
+field: nothing counted. The pair `wom → won` forgotten and taken back, its count kept. The settings opened from cold in 0.66 s
+before and after (six times each, the middle one).
+
+**Not tried**: a real phone, a real hand; French on the emulator (the bench has it); lying down, one-handed, split and
+floating (each its own file, by the code); two keyboards switched on, so the look-up of the other language's words; the
+keyboard's speed on a slow phone; HeliBoard's own Restore with these files there.
+
+**How Jim can try it**: type as usual for some days with Your words, "Keys you often miss" switched on (it is, to start).
+Look there: does a line name a slip you know you make? Then type a word with that slip that you do not often type, and
+see what the strip puts first; switch that one line off and type it again to compare. If a name is changed against
+your will more often than before, say so, and switch the whole thing off meanwhile.

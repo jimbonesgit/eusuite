@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eukeyboard: a hand's own key mistakes (words/HabitsSection.kt). No em dashes; app names lowercase. -->
+<resources>
+    <string name="eu_habits_title">Keys you often miss</string>
+    <string name="eu_habits_about">Every hand slips in its own way. The keyboard counts which key you hit for which, which letters you leave out or type twice, which two you swap, and how far off the middle of the keys you land. When what you typed is not a word, the word your own slips explain comes first more often, also a word you never mistyped before. A real word in any of your languages is never changed for this.</string>
+    <string name="eu_habits_is_off">Off: nothing is counted and nothing is used. What was counted stays here until you forget it.</string>
+    <plurals name="eu_habits_none">
+        <item quantity="one">No habit found yet. %d letter counted lately; it takes a few hundred words.</item>
+        <item quantity="other">No habit found yet. %d letters counted lately; it takes a few hundred words.</item>
+    </plurals>
+    <string name="eu_habits_hit">You often hit %1$s for %2$s</string>
+    <string name="eu_habits_left">You often leave out %1$s</string>
+    <string name="eu_habits_twice">You often type %1$s twice</string>
+    <string name="eu_habits_once">You often type a double letter once</string>
+    <string name="eu_habits_swap">You often type %2$s for %1$s</string>
+    <string name="eu_habits_often">about 1 time in %1$d</string>
+    <string name="eu_habits_lean">You land a little %1$s</string>
+    <string name="eu_habits_lean_both">You land a little %1$s and %2$s</string>
+    <string name="eu_habits_low">low on the keys</string>
+    <string name="eu_habits_high">high on the keys</string>
+    <string name="eu_habits_right">to the right</string>
+    <string name="eu_habits_to_left">to the left</string>
+    <string name="eu_habits_lean_about">Allowed for when the keyboard looks for the word you meant.</string>
+    <string name="eu_habits_place">%1$s, %2$s</string>
+    <string name="eu_habits_upright">phone upright</string>
+    <string name="eu_habits_lying">phone lying</string>
+    <string name="eu_habits_onehand">one-handed</string>
+    <string name="eu_habits_split">split keyboard</string>
+    <string name="eu_habits_floating">floating keyboard</string>
+    <string name="eu_habits_forget_all">Forget all of these</string>
+    <string name="eu_habits_forgot_all">keys you often miss</string>
+    <string name="eu_habits_kept">Kept: how often each letter was meant, how often each slip was made, and your average distance from the middle of the keys; older counts fade as you type. Never kept: what you typed. Nothing is counted in a password field, a private field, a field without suggestions, or with personalised suggestions off; swiping teaches it nothing. These are the habits of one hand on one phone, so they stay on this phone: eusync does not carry them, even with "Carry with eusync" on. The files are in %1$s, plain text.</string>
+</resources>

@@ -183,6 +183,8 @@ fun WordsScreen(onClickBack: () -> Unit) {
                         GboardSection(onChanged = { load() })
                         // what was typed and what was meant, for the slips the person keeps putting right
                         MistakesSection()
+                        // and the pattern behind them: which keys this hand misses
+                        HabitsSection()
                         SelectionContainer {
                             Text(
                                 stringResource(R.string.eu_words_where, "files/carry/words/" + EuWords.device(context) + ".jsonl") + "\n" +

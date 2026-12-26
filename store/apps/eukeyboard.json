@@ -47,6 +47,10 @@
      "text": "A word you did not keep is only learnt after you have typed it and left it standing three times. Deleting or correcting it counts against it."
     },
     {
+     "title": "It learns which keys you miss",
+     "text": "The keyboard counts which key you often hit for which, which letters you leave out, double or swap, and how far off the keys you land, and weighs its corrections by it, also for words you never mistyped before. A real word is never changed for this. Only counts are kept, never what you typed, and they stay on this phone."
+    },
+    {
      "title": "A page of everything it knows",
      "text": "Settings, Your words: kept, learnt, seen and forgotten, with how often and when. Keep or Forget on every one, search, and add by hand. Undo puts back the last thing you pressed."
     },
@@ -73,6 +77,10 @@
   {
    "title": "Mistakes you often correct",
    "text": "Corrected for you after one to ten corrections of your own; three to start. Each one has a switch and Forget."
+  },
+  {
+   "title": "Keys you often miss",
+   "text": "On to start. One switch for all of it; each habit it finds has a switch and Forget, and Forget all clears everything. eusync never carries it."
   },
   {
    "title": "Colours",
@@ -134,6 +142,7 @@
  },
  "notyet": [
   "It is new and nobody has typed on it for a week yet. How good the swiping feels next to Gboard is not known.",
+  "Learning which keys you miss was measured with made-up people on a computer, not yet with a real hand. It needs a few hundred words before it says anything, and does nothing for swiping or Japanese.",
   "The keys were matched to Gboard on an emulator at a Pixel's sizes, not on a Samsung phone. On the Japanese 12 keys the top left key changes language, where Gboard has undo, and the bottom left key opens symbols on both Japanese keyboards.",
   "The swipe model was trained on English, French, German and Spanish; other languages swipe by the shape of the stroke alone. French swiping is weaker than English.",
   "Japanese is new and has only been typed on an emulator, never on a real phone.",
@@ -168,6 +177,7 @@
   {
    "date": "2026-12-25",
    "items": [
+    "The keyboard learns your own key mistakes: which key you often hit for which, letters you leave out, double or swap, and where on the keys you land. The word you meant comes first more often. See it, switch it off or forget it under Your words, Keys you often miss. It never leaves this phone.",
     "Undo for a + pressed by mistake: \"Kept: word\" and Undo stand above the keys for eight seconds while you type on. Undo puts the word back exactly as it was, and in the middle of a word you simply go on typing it.",
     "Keep and Forget on Your words, Forget on a mistake you often correct, and bringing in a copy have Undo too, at the foot of the page."
    ]

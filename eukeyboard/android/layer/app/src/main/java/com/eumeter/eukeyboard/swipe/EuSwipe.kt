@@ -205,6 +205,29 @@ object EuSwipe {
         }
     }
 
+    /**
+     * The words of the main dictionaries of [locales] as sorted numbers (the hash of each in small letters), told to
+     * [then] on the maker's thread: for whoever asks of every word typed whether it is a word somewhere (EuHabits), and
+     * must not hold the lists themselves. Null when they could not be read.
+     */
+    @JvmStatic fun wordNumbers(context: Context, locales: List<Locale>, then: (IntArray?) -> Unit) {
+        maker.execute {
+            then(try {
+                var out = IntArray(1 shl 16); var n = 0
+                for (locale in locales.distinct()) for (line in String(mainWords(context, locale)).lineSequence()) {
+                    val end = line.indexOf('\t').let { if (it < 0) line.length else it }
+                    if (end == 0) continue
+                    if (n == out.size) out = out.copyOf(2 * n)
+                    out[n++] = line.substring(0, end).lowercase(Locale.ROOT).hashCode()
+                }
+                out.copyOf(n).also { it.sort() }.takeIf { n > 0 }
+            } catch (e: Throwable) {
+                Log.e(TAG, "the words could not be read: ${e.javaClass.simpleName}")
+                null
+            })
+        }
+    }
+
     /** "word<TAB>frequency" lines of the main dictionaries of [locale], from the kept list when it is still true. */
     private fun mainWords(context: Context, locale: Locale): ByteArray {
         val cache = File(context.noBackupFilesDir, "euswipe-words-${locale.toLanguageTag()}.tsv")

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eukeyboard : les fautes de touche propres à une main (words/HabitsSection.kt). Pas de tiret cadratin. -->
+<resources>
+    <string name="eu_habits_title">Touches que vous manquez souvent</string>
+    <string name="eu_habits_about">Chaque main se trompe à sa façon. Le clavier compte quelle touche vous frappez pour quelle autre, quelles lettres vous oubliez ou tapez deux fois, lesquelles vous inversez, et à quelle distance du milieu des touches vous tombez. Quand ce que vous avez tapé n\'est pas un mot, le mot que vos propres fautes expliquent vient plus souvent en premier, même un mot que vous n\'aviez jamais mal tapé. Un vrai mot d\'une de vos langues n\'est jamais changé pour cela.</string>
+    <string name="eu_habits_is_off">Désactivé : rien n\'est compté, rien n\'est utilisé. Ce qui a été compté reste ici jusqu\'à ce que vous l\'oubliiez.</string>
+    <plurals name="eu_habits_none">
+        <item quantity="one">Aucune habitude trouvée pour l\'instant. %d lettre comptée récemment ; il faut quelques centaines de mots.</item>
+        <item quantity="many">Aucune habitude trouvée pour l\'instant. %d lettres comptées récemment ; il faut quelques centaines de mots.</item>
+        <item quantity="other">Aucune habitude trouvée pour l\'instant. %d lettres comptées récemment ; il faut quelques centaines de mots.</item>
+    </plurals>
+    <string name="eu_habits_hit">Vous tapez souvent %1$s au lieu de %2$s</string>
+    <string name="eu_habits_left">Vous oubliez souvent %1$s</string>
+    <string name="eu_habits_twice">Vous tapez souvent %1$s deux fois</string>
+    <string name="eu_habits_once">Vous ne tapez souvent qu\'une fois une lettre double</string>
+    <string name="eu_habits_swap">Vous tapez souvent %2$s au lieu de %1$s</string>
+    <string name="eu_habits_often">environ 1 fois sur %1$d</string>
+    <string name="eu_habits_lean">Vous tombez un peu %1$s</string>
+    <string name="eu_habits_lean_both">Vous tombez un peu %1$s et %2$s</string>
+    <string name="eu_habits_low">bas sur les touches</string>
+    <string name="eu_habits_high">haut sur les touches</string>
+    <string name="eu_habits_right">à droite</string>
+    <string name="eu_habits_to_left">à gauche</string>
+    <string name="eu_habits_lean_about">Le clavier en tient compte quand il cherche le mot que vous vouliez.</string>
+    <string name="eu_habits_place">%1$s, %2$s</string>
+    <string name="eu_habits_upright">téléphone debout</string>
+    <string name="eu_habits_lying">téléphone couché</string>
+    <string name="eu_habits_onehand">à une main</string>
+    <string name="eu_habits_split">clavier divisé</string>
+    <string name="eu_habits_floating">clavier flottant</string>
+    <string name="eu_habits_forget_all">Oublier tout cela</string>
+    <string name="eu_habits_forgot_all">touches que vous manquez souvent</string>
+    <string name="eu_habits_kept">Gardé : combien de fois chaque lettre était voulue, combien de fois chaque faute a été faite, et votre distance moyenne au milieu des touches ; les anciens comptes s\'effacent à mesure que vous tapez. Jamais gardé : ce que vous avez tapé. Rien n\'est compté dans un champ de mot de passe, un champ privé, un champ sans suggestions, ou si les suggestions personnalisées sont désactivées ; glisser le doigt ne lui apprend rien. Ce sont les habitudes d\'une main sur un téléphone, elles restent donc sur ce téléphone : eusync ne les transporte pas, même si « Transporter avec eusync » est activé. Les fichiers sont dans %1$s, en texte simple.</string>
+</resources>

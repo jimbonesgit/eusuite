@@ -122,6 +122,7 @@ object EuMistakes {
         if (c == null) return
         val forms = now.filterValues { it.correct }.keys
         val locales = languages()
+        languagesNow = locales
         if (locales == null) { cleared = emptySet(); asked = null; return }
         val ask = forms to locales
         if (asked == ask) return
@@ -145,6 +146,10 @@ object EuMistakes {
         }
     }
 
+    /** The languages switched on, as last looked at: when the keyboard was shown, or they changed. Null: not known. */
+    @Volatile var languagesNow: List<Locale>? = null
+        private set
+
     /** Every language switched on for this keyboard, the second languages of a layout too. Null when it cannot be known. */
     private fun languages(): List<Locale>? = runCatching {
         SubtypeSettings.getEnabledSubtypes(true).flatMap { listOf(it.locale()) + getSecondaryLocales(it.extraValue) }.distinct()
@@ -160,6 +165,7 @@ object EuMistakes {
     @JvmStatic fun start(context: Context?) {
         val c = context?.applicationContext ?: return
         app = c
+        EuHabits.start(c)
         io.execute { guarded("start") { store(c).refresh(); look() } }
     }
 
@@ -198,8 +204,8 @@ object EuMistakes {
         }
     }
 
-    /** The keyboard itself made a word into another (an auto-correction): not a correction of the person's, so nothing is held. */
-    @JvmStatic fun corrected() { held = null }
+    /** The keyboard itself makes [typed] into [word] (an auto-correction): not a correction of the person's, so nothing is held. */
+    @JvmStatic fun corrected(typed: String, word: String) { held = null; EuHabits.corrected(typed, word) }
 
     /** A word on the strip was chosen while [typed] was being typed. */
     @JvmStatic fun picked(typed: String?, chosen: String?) {
@@ -242,6 +248,15 @@ object EuMistakes {
     @JvmStatic fun committed(context: Context?, word: String?, locale: Locale?, autoCapitalized: Boolean, isWord: (String) -> Boolean?) {
         val h = held
         held = null
+        // the pattern behind the pairs learns from every word typed, this one too, under the same gates
+        guarded("habits") {
+            val c = context?.applicationContext.takeIf { !secret() }
+            val before = h?.takeIf { SystemClock.elapsedRealtime() - it.at <= WINDOW_MS && (it.expect == null || it.expect == word) }
+            if (word.isNullOrEmpty() || locale == null) EuHabits.committed(null, "", null, false) { false }
+            else EuHabits.committed(c, word, before?.typed, before?.expect != null) {
+                isWord(word) == true || c != null && EuWords.store(c).let { w -> w.find(word, lang(locale))?.known == true }
+            }
+        }
         guarded("committed") {
             if (h == null || word.isNullOrEmpty() || locale == null) return
             val c = context?.applicationContext ?: return
@@ -268,6 +283,7 @@ object EuMistakes {
         guarded("reverted") {
             val c = context?.applicationContext ?: return
             if (typed.isNullOrEmpty() || corrected.isNullOrEmpty() || secret()) return
+            EuHabits.reverted(c, typed)
             if (MistakeStore.pair(typed, corrected) == null) return
             io.execute { guarded("revert") { if (store(c).reverted(typed, corrected)) look() } }
         }
@@ -320,6 +336,7 @@ object EuMistakes {
         guarded("restore") {
             val sub = if (CARRIED) "carry" else "here"
             fold(File(File(oldFiles ?: return, sub), MistakeStore.KIND), File(root(c), MistakeStore.KIND))
+            EuHabits.afterRestore(c, oldFiles)
         }
         reconcile(c)
     }

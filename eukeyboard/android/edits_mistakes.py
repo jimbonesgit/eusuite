@@ -116,6 +116,23 @@ def edits(edit, must, read, J, R):
          "        ) { mDictionaryFacilitator.isValidSpellingWord(it) || mDictionaryFacilitator.isValidSpellingWord(it.lowercase(mDictionaryFacilitator.currentLocale)) }\n"
          "        val typedWordInfo = SuggestedWordInfo(typedWordString, \"\", SuggestedWordInfo.MAX_SCORE,\n")
 
+    # 6b ── this hand's own key mistakes (EuHabits; docs/EUKEYBOARD.md §25): the touches are moved back by what the hand is
+    # off before the engine is asked, and what the engine answers is weighed by the habits before HeliBoard decides.
+    # With nothing learnt both hand back what they were given. Only for a word typed letter by letter.
+    H = "com.eumeter.eukeyboard.words.EuHabits"
+    edit(S, "the touches of the word being typed are moved back by what this hand is off",
+         "            else mDictionaryFacilitator.getSuggestionResults(wordComposer.composedDataSnapshot, ngramContext, keyboard,\n",
+         f"            else mDictionaryFacilitator.getSuggestionResults({H}.touches(wordComposer.composedDataSnapshot, keyboard) {{ mDictionaryFacilitator.isValidSpellingWord(it) }}, ngramContext, keyboard, // eukeyboard\n")
+    edit(S, "the candidates are weighed by this hand's own key mistakes",
+         "        val suggestionsContainer = ArrayList(suggestionResults)\n        capitalizeAndAddTrailingSingleQuotes(suggestionsContainer, capsMode, trailingSingleQuotesCount, mDictionaryFacilitator.mainLocale)\n",
+         f"        val suggestionsContainer = {H}.weigh(ArrayList(suggestionResults), typedWordString, keyboard) {{ mDictionaryFacilitator.isValidSpellingWord(it) }} // eukeyboard\n"
+         "        capitalizeAndAddTrailingSingleQuotes(suggestionsContainer, capsMode, trailingSingleQuotesCount, mDictionaryFacilitator.mainLocale)\n")
+    # what EuHabits takes for no habit: how far under the middle of a key the engine itself expects a finger, row by row
+    must("app/src/main/res/values/touch-position-correction.xml", "the engine still expects a finger where EuHabits.ENGINE_DOWN says",
+         "        <item>-0.0005677</item>\n")
+    must("app/src/main/res/values/touch-position-correction.xml", "and in the second row", "        <item>0.0381731</item>\n")
+    must("app/src/main/res/values/touch-position-correction.xml", "and in the third", "        <item>0.0880847</item>\n")
+
     # 7 ── the keyboard's own correction is not one of the person's: whatever was taken back before it is let go
     edit(IL, "an auto-correction is not counted as a correction by hand",
          "        if (stringToCommit != null) {\n"
@@ -123,7 +140,7 @@ def edits(edit, must, read, J, R):
          "            commitChosenWord(settingsValues, stringToCommit, LastComposedWord.COMMIT_TYPE_DECIDED_WORD, separator);\n",
          "        if (stringToCommit != null) {\n"
          "            final boolean isBatchMode = mWordComposer.isBatchMode();\n"
-         f"            if (!typedWord.equals(stringToCommit)) {M}.corrected(); // eukeyboard\n"
+         f"            if (!typedWord.equals(stringToCommit)) {M}.corrected(typedWord, stringToCommit); // eukeyboard\n"
          "            commitChosenWord(settingsValues, stringToCommit, LastComposedWord.COMMIT_TYPE_DECIDED_WORD, separator);\n")
 
     # 8 ── read when the keyboard is shown (beside the words): the files, and the languages switched on
