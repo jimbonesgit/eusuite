@@ -116,7 +116,11 @@ class ReaderTest {
             r.editing = r.marks.single(); pump(); val c = at("What you think of it"); click(c.x, c.y); type("half a thought"); pump(); assertEquals("half a thought", s.commenting!!.text)
         }
         val again = Store(File(tmp.root, "d3"), phone, now, now, never)
-        Screen(again, 400, 820, 2f).use { pump(60); val r = s.reading!!; assertEquals(r.marks.single().id, r.editing?.id); press("Keep"); pump(); assertEquals("half a thought", r.marks.single().comment); assertFalse(File(tmp.root, "d3/half.json").exists()) }
+        Screen(again, 400, 820, 2f).use { pump(60); val r = s.reading!!; assertEquals(r.marks.single().id, r.editing?.id); press("Keep"); pump(); assertEquals("half a thought", r.marks.single().comment); assertFalse(File(tmp.root, "d3/half.json").exists())
+            // written on elsewhere while it is being written here: both are shown, and neither goes unasked (the sixth walk)
+            val m = r.marks.single(); r.editing = m; pump(); val f = at("What you think of it"); click(f.x, f.y); type(" of mine"); pump(); again.caught { x -> x.marks.keep(r.id, r.key, m.copy(comment = "the laptop's thought", changed = "2027-01-01T00:00:00Z")) }
+            press("Keep"); pump(60); assertTrue(words().joinToString { it.first }, has("the laptop's thought")); assertEquals("the laptop's thought", again.marksNow(r.id, r.key).single().comment); shot("57-mark-both")
+            press("Put both together"); pump(); press("Keep"); pump(60); val said = again.marksNow(r.id, r.key).single().comment; assertTrue(said, said.startsWith("the laptop's thought") && "of mine" in said) }
     }
 
     @Test fun `a search also looks inside the PDFs when told to, and reads each PDF's words only once`() {
