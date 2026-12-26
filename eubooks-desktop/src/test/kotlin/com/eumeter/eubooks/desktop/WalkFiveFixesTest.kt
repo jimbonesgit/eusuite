@@ -108,9 +108,11 @@ class WalkFiveFixesTest {
     }
     /** Books being made ready say so at the shelf's foot and move nothing: a press on what stands above the books, in that moment, was lost once in four (seen in the quiet run, 2026-12-26). */
     @Test fun whatGoesOnBehindTheShelfMovesNothing() = Stage(w = 1100, h = 900) { Big.books(it, 80) }.use {
-        until("the shelf", 900) { hasPart("Check details") }; fun at() = words().first { it.first.startsWith("Check details") }.second.top
-        val seen = HashSet<Float>(); var said = false; until("all are ready", 3000) { seen += at(); said = said || hasPart("ready"); store.preparing == 0 }; pump(30); seen += at()
-        assertTrue("it was said while it went on", said); assertEquals("and the shelf stood still: $seen", 1, seen.size)
+        until("the shelf, read", 3000) { hasPart("Check details") && store.preparing == 0 }; pump(30)
+        fun at() = words().first { it.first.startsWith("Check details") }.second.top
+        val was = at()
+        val id = "0123456789abcdef0123456789abcdef"; store.chooseCarrying(true); File(data, "carry/books").mkdirs(); File(data, "carry/books/phone.jsonl").writeText(JSONObject().put("id", id).put("name", "far.epub").put("size", 900_000).put("title", "Far Away").put("at", 5L).put("gone", false).toString() + "\n"); store.settle()
+        until("it is said") { has("1 book on its way here") }; assertEquals("the shelf stands still", was, at()); store.dropComing(id); until("and is over") { !hasPart("on its way here") }; assertEquals(was, at())
     }
     /** "Check details" opened while books are still being read: those that come after join its list. */
     @Test fun checkDetailsOpenedEarlyHasThemAll() { for (n in 0 until 3) Stage(w = 1100, h = 900) { Big.books(it, 80) }.use {
