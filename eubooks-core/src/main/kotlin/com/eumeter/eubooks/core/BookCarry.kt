@@ -27,7 +27,7 @@ import java.security.MessageDigest
  * What lies in the folder says little by itself:
  *
  *   a file that is not there      nothing: its disk may be away, or it was lost. It is brought back, never taken off elsewhere
- *   an empty or missing folder    nothing at all: nothing is read out of it and nothing is brought into it ([Standing.away])
+ *   an empty or missing folder, or one with none of the books that stood in it (of two or more)    nothing at all: nothing is read out of it and nothing is brought into it ([Standing.away])
  *   a file that this device had and that was taken off elsewhere    leaves, whatever its date
  *   a file that this device did not have, or had taken off itself   was put there by the person: added
  *   a file that was here and is not, while another file of the same book is   was replaced by that one
@@ -66,7 +66,14 @@ class BookCarry(private val root: File, private val data: File, private val devi
          * one of today's only where there is no other it can have meant. So its silence, or its clock, can bring a book back
          * and never take one away.
          */
-        private fun ended(e: Row, a: Row): Boolean = e.over?.contains(a.key) ?: (a.at <= e.at && (a.over == null || added.none { it !== a && it.at <= e.at }))
+        private fun ended(e: Row, a: Row): Boolean = e.over?.let { o -> a.key in o || o.any { k -> k.substringBefore('.') == "${a.at}" && added.none { it.key == k && !same(it, a) } } }
+            ?: (a.at <= e.at && (a.over == null || added.none { it !== a && !same(it, a) && it.at <= e.at }))
+        /**
+         * ONE ADDING IN TWO JOURNALS is one: a device that got another name (a home copied to a second computer, a system put on
+         * anew) wrote what it had said once more under the new one, and no removal named the copy: every book ever taken off
+         * was on its way again, for good (the fifth walk). What ends the one ends the other, wherever that has happened already.
+         */
+        private fun same(x: Row, y: Row) = x.at == y.at && x.name == y.name && x.size == y.size && x.title == y.title && x.over == y.over
         val stands = added.any { a -> ends.none { ended(it, a) } }
         // (taken off by whoever knew of every adding; replaced where that is all that ended one of them: that takes nothing away)
         val gone = !stands && (ends.any { e -> e.gone && added.all { ended(e, it) } } || ends.none { it.now.isNotEmpty() })
@@ -83,6 +90,7 @@ class BookCarry(private val root: File, private val data: File, private val devi
     class Standing(val here: Int, val coming: List<Pair<Row, Int>>, /** Came and were not what they said. */ val broken: Int, /** Something in the library or the notes changed. */ val changed: Boolean,
         /** The library's folder is empty or not there, though books stood in it: nothing is concluded from that, and nothing brought into it. */ val away: Boolean = false,
         /** Taken off on another device, and so here now: their names. */ val left: List<String> = emptyList(),
+        /** Why books that came whole could not be put into the library, in words; null when they could. They wait, whole. */ val shut: String? = null,
         /** Files that lie here still and were replaced by another of the same book: each with that one. */ val replaced: Map<String, String> = emptyMap())
 
     private val lines = File(root, "books")
@@ -102,8 +110,11 @@ class BookCarry(private val root: File, private val data: File, private val devi
      * What this device said, kept beside its other journals too: the carry folder goes when the person stops carrying, and
      * begun again without what was taken off or replaced, those books came back.
      */
-    private val own = File(data, "shelf.jsonl")
-    private fun ownThere() { val there = File(lines, "$device.jsonl")
+    private val own = File(data, "shelf-$device.jsonl")
+    private fun ownThere() { val there = File(lines, "$device.jsonl"); val before = File(data, "shelf.jsonl")
+        // (kept without the device's name for some hours of 2026-12-26: what another journal has is that one's)
+        if (!own.isFile && before.isFile) runCatching { val others = lines.listFiles { f -> f.name.endsWith(".jsonl") && f != there }.orEmpty().flatMapTo(HashSet()) { it.readLines() }
+            val mine = before.readLines().filter { it.isNotBlank() && it !in others }; if (mine.isNotEmpty()) SafeFile.writeText(own, mine.joinToString("\n", postfix = "\n")); before.delete() }
         runCatching { val a = if (own.isFile) own.readLines() else emptyList(); val b = if (there.isFile) there.readLines() else emptyList(); if (a == b) return
             val all = (b + a).distinct(); if (all != b) SafeFile.writeText(there, all.joinToString("\n", postfix = "\n")); if (all != a) { data.mkdirs(); SafeFile.writeText(own, all.joinToString("\n", postfix = "\n")) } } }
 
@@ -115,7 +126,8 @@ class BookCarry(private val root: File, private val data: File, private val devi
         listOf("notes", "places", "state").forEach { File(root, it).mkdirs() }; lines.mkdirs(); files.mkdirs(); ownThere()
         var changed = journals("notes") or journals("places") or journals("state")
         val how = all().toMutableMap(); val known = known()
-        if (empty && !anyway && known.any { how[it]?.stands == true }) return Standing(0, emptyList(), 0, changed, away = true)
+        val were = known.filter { how[it]?.stands == true }
+        if (!anyway && were.isNotEmpty() && (empty || were.size > 1 && books.none { hashOf(it) in known })) return Standing(0, emptyList(), 0, changed, away = true)
         val have = LinkedHashMap<String, File>(); val old = LinkedHashMap<String, String>(); val stuck = HashSet<String>(); val off = HashSet<String>()
         val fresh = LinkedHashMap<String, Row>(); val left = ArrayList<String>()
         for (f in books) {
@@ -150,8 +162,11 @@ class BookCarry(private val root: File, private val data: File, private val devi
         // (known before it stands here: ended between the two, it would be taken for one the person put there)
         val had = known + have.keys + old.keys - off
         if (whole.isNotEmpty()) keepKnown(had + whole.map { it.first.id })
+        var shut: String? = null
         for ((r, parts) in whole) {
-            val f = join(r, parts)
+            // (nothing can be written there: they are no worse for it, and wait as they are)
+            val f = if (shut != null) null else try { join(r, parts) } catch (e: CantWrite) { shut = Keeper.why(e); null }
+            if (shut != null) { coming += r to 100; continue }
             if (f == null) { broken++; parts.forEach { it.delete() }; continue }
             have[r.id] = f; changed = true
         }
@@ -161,7 +176,7 @@ class BookCarry(private val root: File, private val data: File, private val devi
         files.listFiles().orEmpty().forEach { f -> CarryLent.piece("files/${f.name}")?.first?.removePrefix("files/")?.let { id -> if (id in have || ended(id)) f.delete() } }
         val now2 = had + have.keys - how.filter { (id, h) -> h.endedHere && id !in have }.keys
         if (now2 != known()) keepKnown(now2)
-        return Standing(have.size, coming.sortedBy { it.first.at }, broken, changed, left = left, replaced = old)
+        return Standing(have.size, coming.sortedBy { it.first.at }, broken, changed, left = left, shut = shut, replaced = old)
     }
 
     /** [id] and every file that it replaced or that replaced it. */
@@ -189,15 +204,15 @@ class BookCarry(private val root: File, private val data: File, private val devi
 
     private fun join(r: Row, parts: List<File>): File? {
         val tmp = File(library, ".${r.id}.part")
-        return runCatching {
-            library.mkdirs()
+        return try {
+            cantWrite { library.mkdirs() }
             val md = MessageDigest.getInstance("SHA-256")
-            tmp.outputStream().use { o -> for (p in parts) { val b = p.readBytes(); md.update(b); o.write(b) } }
+            cantWrite { Outward(tmp.outputStream()) }.use { o -> for (p in parts) { val b = p.readBytes(); md.update(b); o.write(b) } }
             if (md.digest().take(16).joinToString("") { "%02x".format(it) } != r.id) { tmp.delete(); return null }
             val to = free(library, r.name)
-            if (!tmp.renameTo(to)) { tmp.copyTo(to); tmp.delete() }
+            if (!tmp.renameTo(to)) { cantWrite { tmp.copyTo(to) }; tmp.delete() }
             to
-        }.getOrElse { tmp.delete(); null }
+        } catch (e: CantWrite) { tmp.delete(); throw e } catch (e: Exception) { tmp.delete(); null }
     }
 
     /** This device's journal out, the others' in. True when something of another device's came. */

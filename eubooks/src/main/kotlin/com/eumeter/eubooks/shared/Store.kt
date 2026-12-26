@@ -390,6 +390,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
         val files = bookFiles().associateBy { keyOf(it) }; val now = files.keys
         val was = seen; seen = now
         if (was != null && was != now || unwritten.keys.any(::again)) libraryVersion++
+        (gone() || host.carrying && between?.away == true).let { if (it != away) away = it }
         val t = System.currentTimeMillis()
         synchronized(standing) { standing.keys.retainAll(now); files.forEach { (k, f) ->
             // (one last written a minute ago or more stands since then: taken for just come at every start of eubooks, the whole
@@ -464,6 +465,9 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
      * book they go into the library as one file with it, so the book is whole there and on every device it is carried to.
      */
     fun add(name: String, sides: List<Pair<String, () -> java.io.InputStream>>, open: () -> java.io.InputStream): String {
+        // THE LIBRARY'S FOLDER IS AWAY (its disk): it is not made anew in that place for one book, or the whole library would
+        // be fetched into it from the other devices
+        if (!emptyMeant && (gone() || between?.away == true)) { away = true; libraryVersion++; return "$name was not added: your library's folder is away just now (${host.libraryDir.path}). Add it again when its disk is there, or press Bring my books here again on the shelf." }
         host.libraryDir.mkdirs()
         val given = name.substringAfterLast('/')
         if (KindleParts.isSide(given)) return "$given: ${KindleParts.SIDE}"
@@ -666,7 +670,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
             keepIndex()
             // (a file that is now another's older one, or was: the shelf follows)
             if (s.replaced != between?.replaced.orEmpty()) libraryVersion++
-            between = s
+            between = s; away = s.away || gone()
             if (s.left.isNotEmpty()) board.word = (if (s.left.size == 1) "“${s.left[0]}” was" else "${s.left.size} books were") + " taken off on another device, and so here too. " + (if (s.left.size == 1) "Its" else "Their") + " highlights stay."
             if (s.changed) { states = null; ties = null; tellOlder(); stateVersion++; notesVersion++; libraryVersion++ }
         }
@@ -674,7 +678,12 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
     private val settling = Any()
     /** The library is empty because the person emptied it: what stands on their other devices is brought here again. */
     @Volatile private var emptyMeant = false
-    fun bringAll() { emptyMeant = true; host.libraryDir.mkdirs(); settle() }
+    fun bringAll() { emptyMeant = true; host.libraryDir.mkdirs(); away = false; settle(); libraryVersion++ }
+    /** The folder that had books is not there. */
+    private fun gone() = !host.libraryDir.isDirectory && synchronized(lock) { !index.isEmpty }
+    /** The library's folder is away, or none of its books is in it: said on the shelf and in Settings, and nothing is concluded from it. */
+    var away by mutableStateOf(false)
+        private set
     /** A book on its way here that the person doesn't want: taken off all devices' lists. */
     fun dropComing(id: String) { runCatching { carry().gone(id) }; settle() }
 

@@ -307,7 +307,7 @@ internal fun Quiet(text: String, modifier: Modifier = Modifier) = SelectionConta
 internal fun LibraryAway(store: Store, modifier: Modifier = Modifier) {
     val host = LocalHost.current; val scope = androidx.compose.runtime.rememberCoroutineScope()
     Column(modifier) {
-        SelectionContainer { Text("Your library's folder is empty or not there just now: ${host.libraryDir.path}. If it is on a disk or a network folder that is away, your books are back when it is. Nothing is taken off your other devices, and nothing is brought here meanwhile.", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
+        SelectionContainer { Text("Your library's folder is not there just now, or none of the books that stood in it is: ${host.libraryDir.path}. If it is on a disk or a network folder that is away, your books are back when it is. Nothing is concluded from it: nothing is taken off your other devices, and nothing is brought here meanwhile.", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
         androidx.compose.material3.FilledTonalButton(onClick = { scope.launch(kotlinx.coroutines.Dispatchers.IO) { store.bringAll() } }) { EuLabel("Bring my books here again") }
     }
 }
@@ -327,9 +327,10 @@ internal fun Between(store: Store) {
     val b = store.between
     if (!store.carrying) return
     if (b == null) { Quiet("Looking at your books…"); return }
-    if (b.away) { LibraryAway(store); return }
+    if (store.away) { LibraryAway(store); return }
     Text("${b.here} here" + if (b.coming.isEmpty()) "." else ", ${b.coming.size} on the way.", color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
     var unwanted by remember { mutableStateOf<com.eumeter.eubooks.core.BookCarry.Row?>(null) }
+    b.shut?.let { why -> SelectionContainer { Text("Books that came can't be put into your library: $why (${host.libraryDir.path}). They wait here whole, and go in as soon as it can be written.", color = colors.onSurface, style = MaterialTheme.typography.bodyMedium) } }
     if (b.broken > 0) Quiet("${b.broken} came damaged and will come again.")
     for ((r, part) in b.coming.take(40)) Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         SelectionContainer(Modifier.weight(1f)) { Text(r.title.ifBlank { r.name } + if (part > 0) " · $part%" else "", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }

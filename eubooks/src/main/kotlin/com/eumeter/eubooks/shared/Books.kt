@@ -427,7 +427,7 @@ fun LibraryScreen(
         when {
             books == null || sh == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             sh.books.isEmpty() -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-                if (store.between?.away == true) { LibraryAway(store, Modifier.widthIn(max = 560.dp)); Spacer(Modifier.height(24.dp)) }
+                if (store.away) { LibraryAway(store, Modifier.widthIn(max = 560.dp)); Spacer(Modifier.height(24.dp)) }
                 Text("Your books will be here.", color = colors.onBackground, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(8.dp))
                 Text("Books you own, of every kind: ${com.eumeter.eubooks.core.BookFiles.WORDS}." + if (host.pointer) " Add them, or drop them on this window." else "", color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
