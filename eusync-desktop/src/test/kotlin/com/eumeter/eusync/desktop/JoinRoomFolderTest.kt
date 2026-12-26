@@ -158,4 +158,58 @@ class JoinRoomFolderTest {
             assertTrue(s.says("ours")); assertEquals(id, DeskPrefs.roomIs(url(id))!!.uid)
         }
     }
+
+    // ── an invite that says it is a room this device has (docs/EUSYNC_SPEC.md §19) ──
+    /** The room's record with [n] notes, as anybody who was in the room has it. */
+    private fun notes(uid: String, name: String, n: Int) = record(uid, name, "x").replace("\"notes\":[", "\"notes\":[" + (1..n).joinToString("") { """{"uid":"k$it","text":"kept $it","timestamp":$it,"updatedAt":$it},""" })
+    private fun asked(id: String, name: String, agreed: String? = null): String { val e = runCatching { manager().join(invite(id, name), agreed = agreed) }.exceptionOrNull(); assertTrue("$e", e is com.eumeter.eusync.core.SameRoomQuestion); return e!!.message!! }
+
+    @Test fun `a former member's invite to a room shared here joins nothing, whatever it holds`() {
+        val real = shared("real", "theirs", "Choir"); real.files["data.json"] = notes("theirs", "Choir", 6).toByteArray(); manager().join(invite("real", "Choir"))
+        val dir = File(rooms, "Choir"); File(dir, "journal").mkdirs(); File(dir, "journal/w1.jsonl").writeText("nobody's business"); val before = all(dir)
+        for ((id, rec) in listOf("uid" to record("theirs", "Choir", "bait"), "copy" to String(real.files.getValue("data.json")), "other name" to notes("theirs", "Band", 6))) {
+            val s = shared(id.replace(" ", ""), "x", "x"); s.files["data.json"] = rec.toByteArray(); val said = refused(id.replace(" ", ""), "Choir")
+            assertTrue(said, "already shares" in said && url("real") in said); assertEquals(listOf("data.json"), s.files.keys.toList())
+        }
+        assertEquals(before, all(dir)); assertEquals(url("real"), DeskPrefs.rooms().single().key); assertEquals(listOf("Choir"), rooms.list()!!.toList())
+        // it moved, its host says: the shared room is removed first, then asked about, and an old invite to the first place is not the room any more
+        DeskPrefs.removeRoom(url("real")); val q = asked("copy", "Choir"); assertTrue(q, url("real") in q); assertEquals(0, DeskPrefs.rooms().size); assertEquals(before, all(dir))
+        manager().join(invite("copy", "Choir"), agreed = q); assertEquals(url("copy"), DeskPrefs.rooms().single().key); refused("real", "Choir"); assertEquals(url("copy"), DeskPrefs.rooms().single().key)
+    }
+
+    @Test fun `a room of the person's own is never given to an invite that knows its uid`() {
+        val o = own("Diary", "mine", "Diary"); val before = all(o)
+        val s = shared("one", "mine", "Diary"); s.files["data.json"] = record("mine", "Diary", "bait").replace("n-mine", "other").toByteArray(); assertTrue("is not that room" in refused("one", "Diary"))
+        // under another name, beside a room of the inviter's, inside it, first in the list
+        for ((n, r) in listOf(""""uid":"mine","name":"x"""", """"uid":"mine","name":"x","parentRoomUid":"t"""").withIndex()) for (first in listOf(true, false)) {
+            val t = """{"uid":"t","name":"Band"}"""; val b = shared("b$n$first", "t", "Band"); b.files["data.json"] = """{"version":2,"kind":"eumeter-room-data","rooms":[${if (first) "{$r},$t" else "$t,{$r}"}]}""".toByteArray(); assertTrue("“Diary”" in refused("b$n$first", "Band"))
+        }
+        assertEquals(before, all(o)); assertEquals(0, DeskPrefs.rooms().size)
+    }
+
+    @Test fun `a storage that says it is a kept room only after it was joined brings nothing`() {
+        val o = own("Diary", "mine", "Diary"); val before = all(o); val s = shared("late", "t", "Band"); s.files.clear(); manager().join(invite("late", "Band")); val band = File(rooms, "Band")
+        s.files["data.json"] = record("mine", "Diary", "bait").toByteArray(); s.files["journal/w7.jsonl"] = "bait".toByteArray()
+        assertTrue(runCatching { manager().syncRoom(DeskPrefs.rooms().single(), thorough = true) }.exceptionOrNull() is OtherRoomException); assertTrue("${all(band)}", all(band).values.none { "bait" in it }); assertEquals(before, all(o))
+        // it says one thing when it is asked and another when it is fetched
+        s.files["data.json"] = record("t", "Band", "ours").toByteArray(); s.files.remove("journal/w7.jsonl"); manager().syncRoom(DeskPrefs.rooms().single(), thorough = true)
+        var asked = 0; val lies = object : Endpoint by s { override fun download(ref: String) = if (ref == "data.json" && asked++ > 0) record("mine", "Diary", "bait").toByteArray() else s.download(ref) }
+        s.files["data.json"] = record("t", "Band", "ours, newer").toByteArray()
+        runCatching { SyncManager(storage = { lies }, reachable = { true }).syncRoom(DeskPrefs.rooms().single(), thorough = true) }
+        // a folder further inside that says it is the kept room's
+        s.files["data.json"] = record("t", "Band", "ours, newest").toByteArray(); s.files["rooms/Solo/data.json"] = record("mine", "Diary", "bait").toByteArray()
+        runCatching { manager().syncRoom(DeskPrefs.rooms().single(), thorough = true) }; assertTrue(!File(band, "rooms/Solo/data.json").exists())
+        assertTrue("fetched twice", asked > 1); assertTrue(all(band).values.none { "bait" in it }); assertEquals(before, all(o))
+    }
+
+    @Test fun `beside an eusync from before this, or after one, nothing joins either`() {
+        // the room as an earlier eusync left it here: shared, with nothing noted of which room it is; and only its folder, brought by the person's own record from a device that has it
+        val dir = own("Choir", "older", "Choir"); val s = shared("real", "older", "Choir"); val rec = File(dir, "data.json").readText(); s.files["data.json"] = rec.toByteArray()
+        shared("copy", "older", "Choir").files["data.json"] = rec.toByteArray(); val before = all(dir)
+        assertTrue("no note of where" in asked("copy", "Choir")); assertEquals(0, DeskPrefs.rooms().size)
+        DeskPrefs.putRoom(DeskPrefs.Room(url("real"), "Choir", "webdav", org.json.JSONObject().put("url", url("real")), dir.absolutePath, hosting = false)); refused("copy", "Choir")
+        // shared in place by its host: the card has no folder
+        DeskPrefs.removeRoom(url("real")); DeskPrefs.putRoom(DeskPrefs.Room("1AbC", "Choir", "gdrive", org.json.JSONObject().put("folderId", "1AbC"), "", hosting = true)); refused("copy", "Choir")
+        assertEquals(before, all(dir)); assertEquals(1, stores.getValue(url("copy")).files.size)
+    }
 }

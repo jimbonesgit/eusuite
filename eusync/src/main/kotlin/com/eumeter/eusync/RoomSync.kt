@@ -714,8 +714,9 @@ class RoomSync(
         // THIS ROOM, AND NO OTHER, on both sides (eusync-core RoomFolder): asked before anything goes either way.
         if (room.kind != "main" && scope == null) {
             val known = store.roomIs(room.key)
+            val kept = RoomsHere.beside(context, store, room)
             val now = try {
-                com.eumeter.eusync.core.RoomFolder.check(room.name, SafTree(context, root), endpoint, store.loadSyncState(room.key), known, room.hosting, far)
+                com.eumeter.eusync.core.RoomFolder.check(room.name, SafTree(context, root), endpoint, store.loadSyncState(room.key), known, room.hosting, far, kept)
             } catch (e: com.eumeter.eusync.core.OtherRoomException) {
                 // Once a cause, not at every try: with the names of what is in the other storage too (the run log has them all).
                 if (store.rooms().firstOrNull { it.key == room.key }?.lastSyncNote?.contains(e.message.orEmpty()) != true) {
@@ -726,6 +727,10 @@ class RoomSync(
                 throw e
             }
             if (now != null && now != known) store.setRoomIs(room.key, now)
+        }
+        // The folder as this pass writes to it: no other room's record comes in (eusync-core RoomFolder.Guarded).
+        val folder: com.eumeter.eusync.core.LocalTree = SafTree(context, root).let {
+            if (room.kind == "main") it else com.eumeter.eusync.core.RoomFolder.Guarded(room.name, it, RoomsHere.beside(context, store, room)) { store.roomIs(room.key) }
         }
 
         val state = store.loadSyncState(room.key)
@@ -762,10 +767,10 @@ class RoomSync(
         // is answered here, before the engine is asked, so a missing file
         // simply falls through to the ordinary quick exchange.
         val namedMissing = changedPath != null &&
-            FixedRooms.tree(room, SafTree(context, root)).stat(changedPath) == null
+            FixedRooms.tree(room, folder).stat(changedPath) == null
         if (changedPath != null && !namedMissing) {
             namedPush = MirrorSync(
-                FixedRooms.tree(room, SafTree(context, root)), endpoint, onProgress,
+                FixedRooms.tree(room, folder), endpoint, onProgress,
                 onCheckpoint = { store.saveSyncState(room.key, it) },
                 scope = scope,
             ).syncOnePath(state, changedPath)
@@ -822,7 +827,7 @@ class RoomSync(
         if (ordinary) {
             onProgress("sending what changed on this device")
             localCarry = MirrorSync(
-                FixedRooms.tree(room, SafTree(context, root)), endpoint, onProgress,
+                FixedRooms.tree(room, folder), endpoint, onProgress,
                 onCheckpoint = { store.saveSyncState(room.key, it) },
                 scope = scope,
             ).pushLocalChanges(state)
@@ -835,7 +840,7 @@ class RoomSync(
         // ── Quick exchange: journals both ways, nothing else ────────────
         if (exchange) {
             val mirror = MirrorSync(
-                FixedRooms.tree(room, SafTree(context, root)), endpoint, onProgress,
+                FixedRooms.tree(room, folder), endpoint, onProgress,
                 onCheckpoint = { store.saveSyncState(room.key, it) },
                 scope = scope,
             )
@@ -859,7 +864,7 @@ class RoomSync(
             // ingest. Declined means: nothing pulled here, the walk (or
             // the next pass) carries both ways.
             var ownDeclined = false
-            val tree = FixedRooms.tree(room, SafTree(context, root))
+            val tree = FixedRooms.tree(room, folder)
             val roomPushes = mutableListOf<MirrorSync.Result>()
             if (me != null) {
                 val ownPath = "${com.eumeter.app.domain.sync.Journal.DIR_NAME}/$me.jsonl"
@@ -1007,7 +1012,7 @@ class RoomSync(
         // now, so a walk that dies partway is not asked for again next tick.
         if (priorSignature == null) store.setLastWalkAttemptAt(room.key, System.currentTimeMillis())
         val result = MirrorSync(
-            FixedRooms.tree(room, SafTree(context, root)), endpoint, onProgress,
+            FixedRooms.tree(room, folder), endpoint, onProgress,
             // Persist agreements AS THEY ARE MADE: a run that dies partway
             // through must not throw away what it already reconciled, or
             // the next run sees those files as never-seen and conflicts
@@ -1064,7 +1069,7 @@ class RoomSync(
         // moves, so the one run that would clear it never happened, and the
         // copy outlived its usefulness indefinitely (Jim: a count stuck for
         // ages). The scan is cheap and returns immediately on an empty set.
-        runCatching { tidyResolvedConflicts(room, FixedRooms.tree(room, SafTree(context, root)), onProgress) }
+        runCatching { tidyResolvedConflicts(room, FixedRooms.tree(room, folder), onProgress) }
         return result
     }
 

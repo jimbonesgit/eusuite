@@ -171,6 +171,8 @@ class DriveRest(
         val md5: String?,
         /** Bytes, where a listing asked for it and Drive said it (it says none for a folder or a Google document). */
         val size: Long? = null,
+        /** Whose it is, by Google's own word; only [getMeta] asks. */
+        val owner: String? = null,
     )
 
     fun listChildren(folderId: String): List<RemoteFile> {
@@ -292,7 +294,7 @@ class DriveRest(
 
     fun getMeta(fileId: String): RemoteFile {
         val f = expectJson(
-            request("GET", "$API/files/${enc(fileId)}?fields=${enc("id,name,mimeType,md5Checksum")}"),
+            request("GET", "$API/files/${enc(fileId)}?fields=${enc("id,name,mimeType,md5Checksum,owners(emailAddress)")}"),
             "get metadata",
         )
         return RemoteFile(
@@ -300,6 +302,7 @@ class DriveRest(
             name = f.getString("name"),
             isFolder = f.optString("mimeType") == FOLDER_MIME,
             md5 = f.optString("md5Checksum").takeIf { it.isNotBlank() },
+            owner = f.optJSONArray("owners")?.optJSONObject(0)?.optString("emailAddress")?.takeIf { it.isNotBlank() },
         )
     }
 

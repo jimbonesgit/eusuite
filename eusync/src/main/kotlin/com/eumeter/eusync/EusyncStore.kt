@@ -255,6 +255,8 @@ class EusyncStore private constructor(private val context: Context) {
 
     fun removeRoom(key: String) {
         editRooms { current -> current.filter { it.key != key } }
+        // where it was: an invite to it from anywhere else is not taken for it (eusync-core RoomFolder.place)
+        roomIs(key)?.let { known -> edit { it.put("roomhome-${known.uid}", key) } }
         setRoomIs(key, null)
         AtomicFile(syncStateFile(key)).delete()
     }
@@ -682,6 +684,8 @@ class EusyncStore private constructor(private val context: Context) {
 
     /** Which room this one is, by its own record (eusync-core RoomFolder.Known); null: not asked yet. */
     fun roomIs(key: String): com.eumeter.eusync.core.RoomFolder.Known? = com.eumeter.eusync.core.RoomFolder.Known.of(load().optString("roomis-${key.hashCode()}"))
+    /** The address a room was last shared through here, by its uid; null: not known. */
+    fun roomHome(uid: String): String? = load().optString("roomhome-$uid").takeIf { it.isNotBlank() }
     fun setRoomIs(key: String, known: com.eumeter.eusync.core.RoomFolder.Known?) { edit { it.put("roomis-${key.hashCode()}", known?.text().orEmpty()) } }
 
     // When eusafe's vault was last carried whole, both ways (eusync-core VaultPass), and why it last was not.

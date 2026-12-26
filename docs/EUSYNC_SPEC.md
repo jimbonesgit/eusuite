@@ -854,7 +854,7 @@ A joined room is kept in a folder under `rooms/`, and a folder of one room must 
 is used to be judged by less than it should. `RoomFolder` (eusync-core, the phone and the computer alike) asks the uid in
 the room's own `data.json`.
 
-**Before a join** (`place`): the room's own folder, wherever in `rooms/` it is and whatever it is called (a second device,
+**Before a join** (`place`, and §19 for a room this device has already): the room's own folder, wherever in `rooms/` it is and whatever it is called (a second device,
 joining again after leaving, a room renamed since); else an empty or a new one, under the name in the room's RECORD, since
 eumeter goes by that and the invite may be older; and where the name is taken by anything else, nothing. Taken means one
 name to a person or to a phone's storage: letters' case, how an accent is written, wide letters, a dot or space at the
@@ -895,3 +895,32 @@ belongs to docs/SYNC_ENGINE_SPEC.md §10.7.
 purpose; the question before every pass is asked there too.
 
 Tests: `RoomFolderTest` (eusync-core), `RoomNamesTest` (eu-common), `JoinRoomFolderTest` (eusync-desktop, through the real join).
+
+## 19. An invite to a room this device already has (2026-12-26)
+
+A uid says which room a record claims to be; it proves nothing. Anybody who was ever in a room, or has a copy of its folder,
+can write that uid into a storage of their own and invite somebody to it. What tells the room from a copy is **where it is**: Drive's
+own id of the folder, or the server's address (`sameAddress`: a name in any case, the usual port, a slash at the end; another
+path, port or a server without the lock is another place). So an invite to a room that is here already joins at once only at
+the address the room is shared through here, or was last (`roomhome-<uid>`, noted when a shared room is removed). From
+anywhere else (`RoomFolder.elsewhere`):
+
+| The room here | What happens |
+|---|---|
+| is shared now, through another place (its own folder, or in place as its host) | Not joined, whatever the invite leads to. The words name both places. If the room really moved, the person removes the shared room first (files stay) and uses the invite again |
+| is only kept: it was left, came with the person's own record, or was never shared | What the invite leads to must hold at least half of the things kept here, by uid (the room's own row counts for nothing); else not joined. If it does, the person is asked: which room, where the invite leads (on Drive also whose folder it is), where the room was last, how much of it is there and from when to when what is missing was written. "Keep them apart" is what the keyboard and Back do. The yes is the question handed back, so it counts only while the answer would be the same |
+
+**A copy taken once looks like the room.** The comparison refuses whoever knows only the uid; it cannot refuse a former member's whole
+copy of a room this person has left. That is said in the question. While the room is shared here, a copy never comes in.
+
+**The storage may not name a kept room by a side door either.** eumeter knows a room's folder by the first room in its record, so every
+row counts, one inside another and a deleted one too (`Id.all`): before a join, before a pass when the storage names a room it did not
+before (`Kept`; asked once, `Known.inside`), and once more as a record is written here (`Guarded`), for the storage that answers
+differently the second time, for conflict copies, and for a room's folder further inside (`rooms/<x>/data.json`). A record that
+cannot be read as a room's is not taken for "nothing yet".
+
+**Mixed versions.** Nothing new is written to a storage, a record or an invite. A device of the person's with an eusync from before this
+still joins as it did; this one asks or refuses for itself whatever the other did. Rooms shared before this need nothing: their address
+is on their card. Of a room left before this no address is known, and the question says so.
+
+Tests: `RoomFolderTest`, `JoinRoomFolderTest`.

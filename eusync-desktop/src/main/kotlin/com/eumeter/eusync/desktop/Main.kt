@@ -360,7 +360,7 @@ class SyncManager(
         /** False: the change feed said nothing here moved (CheapLook, the timed look only): ours is sent, no folder is listed. */
         far: Boolean = true,
     ): MirrorSync.Result? {
-        val local = FileTree(File(room.localDir))
+        val local = folderOf(room)
         val mirror = MirrorSync(
             local, endpointFor(room),
             onCheckpoint = { DeskPrefs.saveSyncState(room.key, it) },
@@ -613,7 +613,7 @@ class SyncManager(
         val result = quickResult ?: try {
             progress("comparing every file here and in the folder")
             MirrorSync(
-                FileTree(File(room.localDir)), endpointFor(room),
+                folderOf(room), endpointFor(room),
                 onProgress = progress,
                 onCheckpoint = { DeskPrefs.saveSyncState(room.key, it) },
                 scope = scope,
@@ -1210,7 +1210,7 @@ class SyncManager(
     private fun stillThatRoom(room: DeskPrefs.Room, far: Boolean) {
         val known = DeskPrefs.roomIs(room.key)
         try {
-            val now = com.eumeter.eusync.core.RoomFolder.check(room.name, FileTree(File(room.localDir)), endpointFor(room), DeskPrefs.loadSyncState(room.key), known, room.hosting, far)
+            val now = com.eumeter.eusync.core.RoomFolder.check(room.name, FileTree(File(room.localDir)), endpointFor(room), DeskPrefs.loadSyncState(room.key), known, room.hosting, far, keptBeside(room))
             if (now != null && now != known) DeskPrefs.setRoomIs(room.key, now)
         } catch (e: com.eumeter.eusync.core.OtherRoomException) {
             // said on the room's card and once in the history, not at every try
@@ -1225,25 +1225,46 @@ class SyncManager(
         }
     }
 
-    /** Where the room of an invite is kept: its own folder if it is here already, a new one, or nowhere (an OtherRoomException says why). */
-    private fun joinedDirFor(invited: String, key: String, endpoint: Endpoint): Pair<File, com.eumeter.eusync.core.RoomFolder.Id?> {
-        val rule = com.eumeter.eusync.core.RoomFolder
-        val storage = endpoint.list(endpoint.rootRef).firstOrNull { !it.isDir && it.name == rule.RECORD }?.let { rule.id(endpoint.download(it.ref)) }
-        val top = DeskPrefs.roomsDir(); val shared = DeskPrefs.rooms().filter { it.kind != "main" && it.localDir.isNotBlank() && it.key != key }.map { File(it.localDir).absolutePath }.toSet()
+    /** Every folder of rooms/ here, with the room it is and where that is shared. [key]: the invite's own, which is in nobody's way. */
+    private fun roomsHere(key: String?): List<com.eumeter.eusync.core.RoomFolder.Here> {
+        val rule = com.eumeter.eusync.core.RoomFolder; val top = DeskPrefs.roomsDir()
+        val shared = DeskPrefs.rooms().filter { it.kind != "main" }; val byDir = shared.filter { it.localDir.isNotBlank() }.associateBy { File(it.localDir).absolutePath }
         val here = ArrayList<com.eumeter.eusync.core.RoomFolder.Here>()
         fun walk(dir: File, at: String, depth: Int) {
             // (a folder that cannot be listed is not an empty one)
             for (d in (dir.listFiles() ?: throw java.io.IOException("the rooms folder could not be read; nothing was joined")).filter { it.isDirectory }) {
-                val path = if (at.isEmpty()) d.name else "$at/${d.name}"
-                here += com.eumeter.eusync.core.RoomFolder.Here(path, rule.id(File(d, rule.RECORD).takeIf { it.isFile }?.readBytes()), empty = d.walkTopDown().none { it.isFile }, shared = d.absolutePath in shared)
+                val path = if (at.isEmpty()) d.name else "$at/${d.name}"; val file = File(d, rule.RECORD)
+                val id = rule.id(file.takeIf { it.isFile }?.readBytes())
+                // one shared in place has no folder of its own on its card: it goes by its name ("A/B")
+                val by = byDir[d.absolutePath] ?: shared.firstOrNull { it.localDir.isBlank() && rule.same(it.name, path.replace("/rooms/", "/")) }
+                here += com.eumeter.eusync.core.RoomFolder.Here(path, id, empty = d.walkTopDown().none { it.isFile }, shared = by != null && by.localDir.isNotBlank() && by.key != key,
+                    home = by?.key ?: id?.uids?.firstNotNullOfOrNull(DeskPrefs::roomHome), lives = by != null, record = { file.takeIf { it.isFile }?.readBytes() })
                 File(d, "rooms").takeIf { it.isDirectory && depth < 8 }?.let { walk(it, "$path/rooms", depth + 1) }
             }
         }
-        walk(top, "", 1)
-        return when (val p = rule.place(storage, invited, here)) {
+        if (top.exists()) walk(top, "", 1)
+        return here
+    }
+    /** A room's folder as a pass writes to it: no other room's record comes in (eusync-core RoomFolder.Guarded). */
+    private fun folderOf(room: DeskPrefs.Room): com.eumeter.eusync.core.LocalTree = FileTree(File(room.localDir)).let {
+        if (room.kind == "main") it else com.eumeter.eusync.core.RoomFolder.Guarded(room.name, it, keptBeside(room)) { DeskPrefs.roomIs(room.key) }
+    }
+
+    /** Is one of these the uid of a room kept outside [room]'s own folder? Asked only when its storage names a room it did not before. */
+    private fun keptBeside(room: DeskPrefs.Room) = com.eumeter.eusync.core.RoomFolder.Kept { uids ->
+        val own = room.localDir.takeIf { it.isNotBlank() }?.let { File(it).absoluteFile.toPath() }
+        roomsHere(room.key).firstOrNull { h -> h.id != null && h.id!!.uids.any { it in uids } && (own == null || !File(DeskPrefs.roomsDir(), h.path).absoluteFile.toPath().startsWith(own)) }
+            ?.let { h -> h.id!!.names.entries.first { it.key in uids }.value.ifBlank { h.path } }
+    }
+
+    /** Where the room of an invite is kept: its own folder if it is here already, a new one, or nowhere (an OtherRoomException says why, a SameRoomQuestion asks). */
+    private fun joinedDirFor(invited: String, key: String, endpoint: Endpoint, words: String, agreed: String?): Pair<File, com.eumeter.eusync.core.RoomFolder.Id?> {
+        val rule = com.eumeter.eusync.core.RoomFolder; val top = DeskPrefs.roomsDir().apply { mkdirs() }
+        val record = endpoint.list(endpoint.rootRef).firstOrNull { !it.isDir && it.name == rule.RECORD }?.let { endpoint.download(it.ref) }
+        return when (val p = rule.place(record, invited, roomsHere(key), com.eumeter.eusync.core.RoomFolder.From(key, words), agreed)) {
             is com.eumeter.eusync.core.RoomFolder.Place.Use -> File(top, p.path)
             is com.eumeter.eusync.core.RoomFolder.Place.Make -> File(top, p.name).apply { if (!mkdirs() && !isDirectory) throw java.io.IOException("the folder for this room could not be made; nothing was joined") }
-        } to storage
+        } to rule.id(record)
     }
 
     private fun mirrorDirFor(name: String): File {
@@ -1268,7 +1289,9 @@ class SyncManager(
         }
     }
 
-    fun join(payload: InviteCodec.Payload, yourName: String = "") {
+    /** [agreed]: the question ([com.eumeter.eusync.core.SameRoomQuestion]) the person said yes to. */
+    fun join(payload: InviteCodec.Payload, yourName: String = "", agreed: String? = null) {
+        var owner: String? = null
         val room = when (payload.recipe) {
             "webdav" -> {
                 val url = payload.url ?: throw IllegalStateException("Invite has no server URL.")
@@ -1296,6 +1319,7 @@ class SyncManager(
                 val meta = runCatching { driveRest().getMeta(folderId) }.getOrElse { e ->
                     throw IllegalStateException(driveJoinBlocked(e), e)
                 }
+                owner = meta.owner
                 val name = payload.name.ifBlank { meta.name }
                 // The silent half of the same problem: files.list does not
                 // refuse an unauthorised folder, it returns NOTHING — so a
@@ -1327,7 +1351,7 @@ class SyncManager(
                 )
             }
         }
-        val (dir, storage) = joinedDirFor(room.name, room.key, endpointFor(room))
+        val (dir, storage) = joinedDirFor(room.name, room.key, endpointFor(room), com.eumeter.eusync.core.RoomFolder.placeWords(room.key, owner), agreed)
         val named = room.copy(
             // the room's own name, where its record says one: the invite's may be from before a rename
             name = storage?.names?.values?.singleOrNull()?.takeIf { it.isNotBlank() } ?: room.name, localDir = dir.absolutePath,
@@ -2393,6 +2417,19 @@ private fun EusyncWindow(manager: SyncManager) {
         }
     }
 
+    /** The room an invite says it is, asked about before anything is joined; its question handed back is the yes. */
+    var sameRoom by remember { mutableStateOf<Triple<InviteCodec.Payload, String, com.eumeter.eusync.core.SameRoomQuestion>?>(null) }
+    fun joinNow(payload: InviteCodec.Payload, yourName: String, agreed: String?) = job("joining…") {
+        try { manager.join(payload, yourName, agreed) } catch (q: com.eumeter.eusync.core.SameRoomQuestion) { sameRoom = Triple(payload, yourName, q); Outcome("nothing was joined yet: eusync asks first") }
+    }
+    sameRoom?.let { (payload, yourName, q) ->
+        // the keyboard starts on the way that joins nothing
+        androidx.compose.runtime.CompositionLocalProvider(com.eumeter.look.LocalEuAskFirst provides false) { com.eumeter.look.EuConfirm(
+            title = "Is this “${q.room}”?", text = q.message, confirm = "Same room, join", dismiss = "Keep them apart",
+            onConfirm = { sameRoom = null; joinNow(payload, yourName, q.message) }, onDismiss = { sameRoom = null },
+        ) }
+    }
+
     fun driveReady(): Boolean =
         !DeskPrefs.driveClientId.isNullOrBlank() &&
             !DeskPrefs.driveClientSecret.isNullOrBlank() &&
@@ -2644,7 +2681,7 @@ private fun EusyncWindow(manager: SyncManager) {
                 showJoin = false
                 val payload = InviteCodec.decode(text)
                 if (payload == null) manager.error.value = "That doesn't look like an invite."
-                else job("joining…") { manager.join(payload, yourName) }
+                else joinNow(payload, yourName, null)
             },
         )
     }

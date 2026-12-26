@@ -559,35 +559,21 @@ private fun EusyncApp(store: EusyncStore) {
 
     /**
      * Where the room of an invite is kept (eusync-core RoomFolder): its own folder if it is here already, a new one, or
-     * nowhere, and then the exception says why in words. With it the storage's own word on which room it is.
+     * nowhere, and then the exception says why in words, or asks (SameRoomQuestion). With it the storage's own word on which room it is.
      */
-    fun joinedDir(invited: String, key: String, endpoint: com.eumeter.eusync.core.Endpoint): Pair<androidx.documentfile.provider.DocumentFile, com.eumeter.eusync.core.RoomFolder.Id?> {
+    fun joinedDir(invited: String, key: String, endpoint: com.eumeter.eusync.core.Endpoint, words: String, agreed: String?): Pair<androidx.documentfile.provider.DocumentFile, com.eumeter.eusync.core.RoomFolder.Id?> {
         val rule = com.eumeter.eusync.core.RoomFolder
-        val storage = endpoint.list(endpoint.rootRef).firstOrNull { !it.isDir && it.name == rule.RECORD }?.let { rule.id(endpoint.download(it.ref)) }
-        val top = roomsDir(); val shared = store.rooms().filter { it.kind != "main" && it.mirrored && it.key != key }.map { it.localDirUri }.toSet()
-        val dirs = LinkedHashMap<String, androidx.documentfile.provider.DocumentFile>(); val here = ArrayList<com.eumeter.eusync.core.RoomFolder.Here>()
-        fun holdsAFile(d: androidx.documentfile.provider.DocumentFile): Boolean = d.listFiles().any { !it.isDirectory || holdsAFile(it) }
-        fun walk(dir: androidx.documentfile.provider.DocumentFile, at: String, depth: Int) {
-            for (d in dir.listFiles()) {
-                // (one whose name cannot be read is in the way of nothing we could name: better no join than a wrong one)
-                val n = d.name ?: throw IllegalStateException("The rooms folder could not be read just now. Nothing was joined; try again.")
-                if (!d.isDirectory) continue
-                val path = if (at.isEmpty()) n else "$at/$n"; val kids = d.listFiles()
-                val record = kids.firstOrNull { !it.isDirectory && it.name == rule.RECORD }?.let { f -> context.contentResolver.openInputStream(f.uri)?.use { it.readBytes() } }
-                dirs[path] = d; here += com.eumeter.eusync.core.RoomFolder.Here(path, rule.id(record), empty = !holdsAFile(d), shared = d.uri.toString() in shared)
-                kids.firstOrNull { it.isDirectory && it.name == "rooms" }?.takeIf { depth < 8 }?.let { walk(it, "$path/rooms", depth + 1) }
-            }
-        }
-        walk(top, "", 1)
-        return when (val p = rule.place(storage, invited, here)) {
-            is com.eumeter.eusync.core.RoomFolder.Place.Use -> dirs.getValue(p.path)
+        val record = endpoint.list(endpoint.rootRef).firstOrNull { !it.isDir && it.name == rule.RECORD }?.let { endpoint.download(it.ref) }
+        val top = roomsDir(); val here = RoomsHere.of(context, store, top, key)
+        return when (val p = rule.place(record, invited, here.map { it.second }, com.eumeter.eusync.core.RoomFolder.From(key, words), agreed)) {
+            is com.eumeter.eusync.core.RoomFolder.Place.Use -> here.first { it.second.path == p.path }.first
             is com.eumeter.eusync.core.RoomFolder.Place.Make -> {
                 val made = top.createDirectory(p.name) ?: throw IllegalStateException("Cannot create the room's folder. Nothing was joined.")
                 // a storage that gave it another name knew one of this name that we did not see
                 if (made.name != p.name) { runCatching { if (made.listFiles().isEmpty()) made.delete() }; throw IllegalStateException("The phone's storage already has something called “${p.name}” in the rooms folder. Nothing was joined.") }
                 made
             }
-        } to storage
+        } to rule.id(record)
     }
 
     /** Names of the rooms eumeter already has here — the host flow picks
@@ -1093,8 +1079,11 @@ private fun EusyncApp(store: EusyncStore) {
         }
     }
 
-    fun joinRoomNow(payload: InviteCodec.Payload, yourName: String) {
-        runJob("Joining…", retry = { joinRoomNow(payload, yourName) }) {
+    /** The room an invite says it is, asked about before anything is joined; its question handed back is the yes. */
+    var sameRoom by remember { mutableStateOf<Triple<InviteCodec.Payload, String, com.eumeter.eusync.core.SameRoomQuestion>?>(null) }
+    fun joinRoomNow(payload: InviteCodec.Payload, yourName: String, agreed: String? = null) {
+        runJob("Joining…", retry = { joinRoomNow(payload, yourName, agreed) }) {
+          try {
             val room: EusyncStore.Room = when (payload.recipe) {
                 "webdav" -> {
                     val url = payload.url ?: throw IllegalStateException("Invite has no server URL.")
@@ -1103,7 +1092,7 @@ private fun EusyncApp(store: EusyncStore) {
                         Uri.decode(url.trimEnd('/').substringAfterLast('/'))
                     }
                     dav.stat(url) ?: throw IllegalStateException("Room not reachable at $url")
-                    val (dir, record) = joinedDir(name, url.trimEnd('/'), dav)
+                    val (dir, record) = joinedDir(name, url.trimEnd('/'), dav, com.eumeter.eusync.core.RoomFolder.placeWords(url), agreed)
                     EusyncStore.Room(
                         key = url.trimEnd('/'),
                         // the room's own name, where its record says one: the invite's may be from before a rename
@@ -1182,7 +1171,7 @@ private fun EusyncApp(store: EusyncStore) {
                         hosting = false,
                         displayName = yourName,
                     )
-                    val (dir, record) = joinedDir(name, folderId, endpointFor(asked))
+                    val (dir, record) = joinedDir(name, folderId, endpointFor(asked), com.eumeter.eusync.core.RoomFolder.placeWords(folderId, meta.owner), agreed)
                     asked.copy(name = record?.names?.values?.singleOrNull()?.takeIf { it.isNotBlank() } ?: name, localDirUri = dir.uri.toString())
                 }
             }
@@ -1195,7 +1184,14 @@ private fun EusyncApp(store: EusyncStore) {
             // The first sync just wrote the mirror — its record now names the
             // room, so the name choice can reach eumeter by uid.
             sendRoomIdentity(room)
+          } catch (q: com.eumeter.eusync.core.SameRoomQuestion) { sameRoom = Triple(payload, yourName, q) }
         }
+    }
+    sameRoom?.let { (payload, yourName, q) ->
+        androidx.compose.runtime.CompositionLocalProvider(com.eumeter.look.LocalEuAskFirst provides false) { com.eumeter.look.EuConfirm(
+            title = "Is this “${q.room}”?", text = q.message, confirm = "Same room, join", dismiss = "Keep them apart",
+            onConfirm = { sameRoom = null; joinRoomNow(payload, yourName, q.message) }, onDismiss = { sameRoom = null },
+        ) }
     }
 
     /**
