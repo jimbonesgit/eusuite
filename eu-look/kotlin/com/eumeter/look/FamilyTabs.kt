@@ -392,7 +392,7 @@ private fun TabMenu(extras: StripExtras, id: String, open: String?, set: (String
     val list = remember(id) { entries() }
     if (list.isEmpty()) { LaunchedEffect(id) { set(null) }; return }
     androidx.compose.runtime.DisposableEffect(id) { extras.menuOpen = true; onDispose { extras.menuOpen = false } }
-    androidx.compose.material3.DropdownMenu(true, { set(null) }) {
+    EuMenu(true, { set(null) }) {
         list.forEach { (words, run) -> EuMenuItem({ EuLabel(words) }, { set(null); run() }) }
     }
 }

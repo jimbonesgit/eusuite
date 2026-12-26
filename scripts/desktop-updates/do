@@ -11,6 +11,8 @@ case "$what" in
     [ "$#" -gt 0 ] && [ "$#" -le 64 ] || { echo "do: which apps?" >&2; exit 2; }
     for a in "$@"; do name "$a" || { echo "do: not an app of the family" >&2; exit 2; }; done ;;
   fetch) case "$*" in on|off) ;; *) echo "do: fetch on, or off" >&2; exit 2 ;; esac ;;
-  *) echo "do: get, remove or fetch" >&2; exit 2 ;;
+  # "Try early builds": the person's switch, behind the same password as "Update by itself"
+  early) case "$*" in on|off) ;; *) echo "do: early on, or off" >&2; exit 2 ;; esac ;;
+  *) echo "do: get, remove, fetch or early" >&2; exit 2 ;;
 esac
 exec /usr/local/sbin/eu-apply-updates "$what" "$@"

@@ -58,9 +58,22 @@ object FamilyOpen {
      */
     fun handOver(app: String, args: Array<String>, timeoutMs: Long = 4_000): Boolean {
         val req = request(args)
-        if (FamilySocket.ask(XdgPaths.socket(app), req, timeoutMs) != null) return true
+        if (FamilySocket.ask(XdgPaths.socket(app), req, timeoutMs) != null) {
+            // it said yes and shows nothing: it has quit, and this start is made again in its place, once
+            if (req.optString("op") == "show" && System.getenv(AGAIN) == null && !FamilyQuit.showed(app)) startAgain(args)
+            return true
+        }
         // an older copy that doesn't know "open" still comes forward
         return req.optString("op") != "show" && FamilySocket.ask(XdgPaths.socket(app), JSONObject().put("op", "show"), timeoutMs) != null
+    }
+
+    private const val AGAIN = "EU_STARTED_AGAIN"
+    private fun startAgain(args: Array<String>) {
+        val me = ProcessHandle.current().info().command().orElse(null) ?: return
+        runCatching {
+            ProcessBuilder(listOf(me) + args).apply { environment()[AGAIN] = "1"; environment().keys.removeAll(setOf("_JPACKAGE_LAUNCHER", "LD_LIBRARY_PATH")) }
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        }
     }
 
     /** Where a family program is installed on this computer, or null. */

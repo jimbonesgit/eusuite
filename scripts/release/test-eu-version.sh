@@ -19,6 +19,19 @@ printf 'code=2026122299\nname=x\n' > "$T/v"
 "${V[@]}" next --day 2026-12-22 >/dev/null 2>&1; is "a hundred in a day is refused" "$?" "1"
 is "  and nothing is written"     "$("${V[@]}" code)"                   "2026122299"
 "${V[@]}" next --day 2100-01-01 >/dev/null 2>&1; is "past Android's ceiling is refused" "$?" "1"
+# an early build from main, then a release from a branch beside main (as release-2026-12-25 was): always higher
+R="$T/repo"; mkdir -p "$R/gradle"; g() { git -C "$R" -c user.name=t -c user.email=t@example.invalid "$@" >/dev/null 2>&1; }
+printf 'code=2026122501\nname=2026-12-25\n' > "$R/gradle/eu-version.properties"
+g init -b main; g add -A; g commit -m one; g branch release
+W=(python3 -I scripts/release/eu-version.py --repo "$R" --file "$R/gradle/eu-version.properties")
+is "the early build's number"     "$("${W[@]}" next --day 2026-12-26)"  "2026122601 2026-12-26"
+g worktree add "$T/rel" release
+X=(python3 -I scripts/release/eu-version.py --repo "$T/rel" --file "$T/rel/gradle/eu-version.properties")
+is "  the branch still has the old one" "$("${X[@]}" code)"             "2026122501"
+is "the release from the branch the same day is above it, though nothing was committed" "$("${X[@]}" next --day 2026-12-26)" "2026122602 2026-12-26.2"
+g add -A; g commit -m two; rm -f "$R/.git/eu-version-last"; git -C "$T/rel" checkout -q -- gradle
+is "with the kept number lost, a branch's commit still counts" "$("${X[@]}" next --day 2026-12-26)" "2026122602 2026-12-26.2"
+is "and a clock a week back does not go under it" "$("${W[@]}" next --day 2026-12-19)" "2026122603 2026-12-26.3"
 # the repository's own file: a number of this kind, under the ceiling, and its name a day
 c=$(python3 -I scripts/release/eu-version.py code); n=$(python3 -I scripts/release/eu-version.py name)
 [ "$c" -ge 2026122100 ] && [ "$c" -lt 2100000000 ]; is "the family's number is in range ($c)" "$?" "0"

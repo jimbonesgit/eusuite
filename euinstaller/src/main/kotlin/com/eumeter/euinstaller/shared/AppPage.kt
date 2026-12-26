@@ -132,6 +132,8 @@ private fun Head(i: Item, ui: StoreUi, host: StoreHost, first: FocusRequester) {
             Quiet(listOfNotNull("Version ${i.version}".takeIf { i.version.isNotEmpty() }, "built ${day(i.built)}".takeIf { i.built > 0 }, size(i.size).takeIf { i.size > 0 }).joinToString(", "))
         }
         if (i.installed) Quiet("On ${host.device.here}: " + listOfNotNull(i.installedVersion?.let { "version $it" }, "put on ${day(i.installedAt)}".takeIf { i.installedAt > 0 }).joinToString(", ").ifEmpty { "yes" })
+        if (i.early) Quiet("This is an early build: newer than the public one, less tested, and it may have faults.")
+        if (i.onEarly) Quiet("The one here is an early build. It stays until a newer one comes; nothing takes it back to an older one.")
         if (i.note.isNotEmpty()) Quiet(i.note)
     } }
 }

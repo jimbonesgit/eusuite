@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -137,12 +139,18 @@ class EuSettingsState(open: String? = null, focus: String? = null, query: String
     /** Counts each landing, so the same setting found twice shows itself twice. */
     internal var landing by mutableIntStateOf(0)
 
-    /** Opens [group]'s page, at [setting] when one is named. */
-    fun go(group: String, setting: String? = null) { open = group; focus = setting; landing++ }
+    /** The open group was opened from outside the settings (a row on an app's home): Back from it leaves the settings. */
+    private var direct = false
+
+    /**
+     * Opens [group]'s page, at [setting] when one is named. [direct]: straight from outside the settings, so Back
+     * goes to where the person came from and not to a first page they never saw ([back] answers false and is at the first page).
+     */
+    fun go(group: String, setting: String? = null, direct: Boolean = false) { open = group; focus = setting; landing++; this.direct = direct }
 
     /** One step back inside the settings (a group's page → the first page; a search → cleared); false = already at the first page. */
     fun back(): Boolean = when {
-        open != null -> { open = null; focus = null; true }
+        open != null -> { open = null; focus = null; val stays = !direct; direct = false; stays }
         query.isNotEmpty() -> { query = ""; true }
         else -> false
     }
@@ -218,14 +226,21 @@ fun EuSettingsPages(
         val group = groups.firstOrNull { it.id == open }
         if (group == null) FirstPage(groups, state, onBack, title, lead, leadWords, foot)
         else Column(Modifier.fillMaxSize()) {
-            EuTopBar(group.title, { state.back() })
+            EuTopBar(group.title, { if (!state.back()) onBack?.invoke() })
             CompositionLocalProvider(LocalEuSettingsLanding provides EuSettingsLanding(state.focus, state.landing)) {
-                if (group.scrolls) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp)) { group.content() }
+                if (group.scrolls) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp).euSettingsWidth()) { group.content() }
                 else Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) { group.content() }
             }
         }
     }
 }
+
+/**
+ * A settings page in a wide window: its sentences are read, so they are no wider than a sentence is read at (720 dp), and a row's switch
+ * stands at the end of its sentence and not a window's width away. The page still scrolls from anywhere. A phone is never that wide.
+ */
+// (wrapContentWidth first: the page's column is handed the window's exact width, which a bare widthIn could not narrow)
+private fun Modifier.euSettingsWidth(): Modifier = if (EuDesk.active) this.wrapContentWidth(Alignment.Start).widthIn(max = 720.dp) else this
 
 @Composable
 private fun FirstPage(
@@ -237,7 +252,7 @@ private fun FirstPage(
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
         EuTopBar(title, onBack)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp).euSettingsWidth()) {
             EuSearchField(state.query, { state.query = it }, Modifier.fillMaxWidth(), placeholder = "Search settings")
             Spacer(Modifier.height(8.dp))
             val words = state.query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }

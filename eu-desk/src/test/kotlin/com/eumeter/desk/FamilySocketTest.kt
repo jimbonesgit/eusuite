@@ -94,4 +94,17 @@ class FamilySocketTest {
     }
 
     private fun org.json.JSONArray.toList() = (0 until length()).map { getString(it) }
+
+    /** Asked for by name, a program whose page stands in another app's window is told so (docs/FAMILY_UI.md §22), whichever program it is. */
+    @Test fun askedForByNameItsPageComesHome() {
+        val f = java.nio.file.Files.createTempDirectory("eu-asked").toFile()
+        val s = FamilySocket("eutest", file = java.io.File(f, "a.sock")) { op, _ -> if (op == "open") FamilySocket.err("not-a-link") else FamilySocket.ok() }
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        SelfWindow.wanted = { asked.incrementAndGet() }
+        try {
+            for (op in listOf("show", "open", "status", "tab")) s.answer(org.json.JSONObject().put("op", op))
+            java.awt.EventQueue.invokeAndWait {}
+            org.junit.Assert.assertEquals("show only: the open was refused, the others ask for nothing", 1, asked.get())
+        } finally { SelfWindow.wanted = null; f.deleteRecursively() }
+    }
 }

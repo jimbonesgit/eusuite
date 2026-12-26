@@ -25,6 +25,8 @@ import java.util.concurrent.TimeUnit
  *  - `show`   → the app's window comes forward (the handler is asked);
  *  - `status` → whatever the app adds, at least `{ok, app}`;
  *  - `tones`  → `{on}` sets this app's tones switch ([TonesPref]).
+ *  - `quit`   → the app ends itself by its own Quit ([FamilyQuit]; `hello`
+ *    then also says whether it has a window and a tray icon).
  * Anything else goes to the app's handler; an op it doesn't know answers
  * `{ok:false, error:"unknown"}`, which a caller reads as "absent".
  *
@@ -56,8 +58,13 @@ class FamilySocket(
     @Synchronized
     fun start(): Boolean {
         if (server != null) return true
+        EndSure.arm()   // closed is gone: where Java's exit never finishes, the kernel ends this process
         file.parentFile.mkdirs()
         runCatching { Files.setPosixFilePermissions(file.parentFile.toPath(), PosixFilePermissions.fromString("rwx------")) }
+        // THE FOLDER IS THIS ACCOUNT'S OWN AND CLOSED, LOOKED AT AND NOT HOPED FOR (2026-12-24, [FamilyPeer]): in
+        // another account's folder, or one that would not close, nothing listens and nothing there is asked (whoever
+        // answers in it is not this app). The app runs; its door is shut, and it says so.
+        FamilyPeer.closed(file.parentFile)?.let { FamilyPeer.say(app, it); return true }
         if (file.exists()) {
             if (ask(file, JSONObject().put("op", "hello"), 800) != null) return false
             Files.deleteIfExists(file.toPath())   // a dead copy's leftover
@@ -72,9 +79,13 @@ class FamilySocket(
         }
         runCatching { Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString("rw-------")) }
         server = s
+        // a copy from before, frozen in its exit (it answers nobody): out of the way, or its update waits for ever
+        if (file == XdgPaths.socket(app)) Thread({ runCatching { EndSure.clearLeftovers(app) } }, "eu-leftovers").apply { isDaemon = true }.start()
         Thread({
             while (s.isOpen) {
                 val c = runCatching { s.accept() }.getOrNull() ?: break
+                // only this account, as the kernel says; where it cannot be asked, nobody ([FamilyPeer])
+                if (!FamilyPeer.own(c)) { runCatching { c.close() }; continue }
                 runCatching { clients.execute { serve(c) } }.onFailure { runCatching { c.close() } }
             }
         }, "eu-$app-socket").apply { isDaemon = true }.start()
@@ -107,11 +118,16 @@ class FamilySocket(
     fun answer(req: JSONObject): JSONObject {
         val op = req.optString("op")
         return when (op) {
-            "hello" -> ok(app).put("version", VERSION).put("offers", org.json.JSONArray(offers + runCatching(liveOffers).getOrDefault(emptyList()) + com.eumeter.common.TonesFamily.OP))
+            // (also: has it a window, is its tray icon showing, can it be asked to quit: FamilyQuit)
+            "hello" -> FamilyQuit.hello(ok(app).put("version", VERSION).put("offers", org.json.JSONArray(offers + runCatching(liveOffers).getOrDefault(emptyList()) + com.eumeter.common.TonesFamily.OP + FamilyQuit.offers)))
+            // asked to quit (euinstaller, for an update that waits): the program's own Quit, once it has said how
+            FamilyQuit.OP -> FamilyQuit.answer() ?: err("unknown")
             // every app's tones switch, set by eumeter's "Apply to all family apps" (TonesPref)
             com.eumeter.common.TonesFamily.OP -> TonesPref.answer(app, req)
             "status" -> runCatching { handler(op, req) }.getOrNull()?.also { if (!it.has("app")) it.put("app", app) } ?: ok(app)
-            else -> runCatching { handler(op, req) }.getOrElse { err("failed") } ?: err("unknown")
+            else -> (runCatching { handler(op, req) }.getOrElse { err("failed") } ?: err("unknown"))
+                // asked for by name: a page of its that stands behind another tab in another app's window comes home
+                .also { if ((op == "show" || op == "open") && it.optBoolean("ok")) SelfWindow.asked() }
         }
     }
 
@@ -146,6 +162,9 @@ class FamilySocket(
                 runCatching {
                     SocketChannel.open(StandardProtocolFamily.UNIX).use { c ->
                         c.connect(UnixDomainSocketAddress.of(file.toPath()))
+                        // WHO ANSWERS IS ASKED TOO (2026-12-24): a socket of that name held by another account's
+                        // program is not the app, whatever it says; nothing is sent to it and nothing it says is read
+                        if (!FamilyPeer.own(c)) return@use null
                         writeLine(c, req.toString())
                         readLine(c)?.let { JSONObject(it) }
                     }

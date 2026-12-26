@@ -20,6 +20,14 @@ JBR="${EU_JBR:-/home/jim/Downloads/android-studio-panda4-patch1-linux/android-st
 # A CEILING ON THE WHOLE BUILD (2026-12-07): a test JVM grew to 8.7 GB, the machine ran out and the kernel took the
 # working session with it. The build and everything it starts may hold EU_GB_MEM (7 GB) and no swap; and nothing of
 # it is left running afterwards, however it ends (scripts/eu-run; 2026-12-15).
+# THE LIGHT LANE (2026-12-26): EU_GB_LIGHT=1 scripts/gb :module:test --tests '*OneClass*'  runs beside the one heavy
+# build, for small work in a git worktree of one's own: 5 GB, one worker, a smaller heap. See scripts/eu-run --light.
+if [ "${EU_GB_LIGHT:-0}" = 1 ]; then
+  exec nice -n 15 scripts/eu-run --light --mem 5G --hours 1 gradle_light -- \
+    java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
+    -Dorg.gradle.java.home="$JBR" --max-workers=1 "-Dorg.gradle.jvmargs=-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+    -Dorg.gradle.daemon=false -Dorg.gradle.parallel=false -Pkotlin.compiler.execution.strategy=in-process "$@"
+fi
 exec nice -n 10 scripts/eu-run --heavy --mem "${EU_GB_MEM:-7G}" gradle -- \
   java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
   -Dorg.gradle.java.home="$JBR" --max-workers="${EU_GB_WORKERS:-2}" \

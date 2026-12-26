@@ -54,7 +54,7 @@
     },
     {
      "title": "On the computer",
-     "text": "A window with Get, Update and Update all. An open app is updated once you close it."
+     "text": "A window with Get, Update and Update all. An open app is updated once you close it; the window says what is still running and can ask it to quit."
     }
    ]
   },
@@ -72,6 +72,10 @@
   {
    "title": "By itself or by hand",
    "text": "One switch for updates that come on their own."
+  },
+  {
+   "title": "Try early builds",
+   "text": "Off unless you switch it on, on each device by itself. You then get builds that are newer, less tested and may have faults, marked as early. A newer public one always wins. Switched off again, an app already on an early build stays on it until a newer public one comes."
   },
   {
    "title": "When to be told",
@@ -138,7 +142,7 @@
   "On Android 15 and newer every euhome update is asked about: euhome is made for an older Android on purpose, to keep its Bluetooth switch.",
   "Android 8 to 11 ask at every update.",
   "The store pages and the computer's window are brand new.",
-  "You cannot go back to an older version from here: an older build is refused, by euinstaller and by Android."
+  "You cannot go back to an older version from here: an older build is refused, by euinstaller and by Android. That goes for an early build too: nothing goes back by itself when you switch early builds off."
  ],
  "source": "euinstaller",
  "builton": "",
@@ -170,6 +174,32 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-26",
+   "items": [
+    "Settings has a new switch, Try early builds, off unless you switch it on. It offers you builds that are newer, less tested and may have faults, for people who help try them out. Each is marked as early.",
+    "An early build and a public one can never be mistaken for each other: each list says which it is, under the family's signature, and is believed only in its own place.",
+    "Switched off again, nothing goes back by itself: an app already on an early build stays on it until a newer public one comes, and then takes that. On the computer the switch asks for your password.",
+    "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it."
+   ]
+  },
+  {
+   "date": "2026-12-25",
+   "items": [
+    "On the computer, an app you close is gone. One close in some hundred left the program running with no window, and its update then waited for ever for it to be closed. Now it always ends, once what it had to save is saved.",
+    "On the computer, euinstaller's own update is one press now: Update and open again closes it, puts the update on, and opens it again.",
+    "An update no longer waits for what an older version left behind after it was closed: euinstaller ends such a leftover by itself. Only a program that has already finished everything it had to save is ever ended."
+   ]
+  },
+  {
+   "date": "2026-12-23",
+   "items": [
+    "On the computer, an update that waits for its app to be closed now says what is still running: open, in the tray, or running with no window.",
+    "Quit and update asks that app to quit, as its own Quit does, and the update goes on. Nothing is started again by itself: you start the app from the menu when you want it.",
+    "If the app does not answer, or is a version from before that cannot be asked, euinstaller says so and says how to end it.",
+    "Taking an app off the computer now also takes out what it wrote into the desktop's own settings (eusafe's keyboard shortcuts and its start at login), once the app is off. What could not be taken out is said, with where it is."
+   ]
+  },
   {
    "date": "2026-12-22",
    "items": [

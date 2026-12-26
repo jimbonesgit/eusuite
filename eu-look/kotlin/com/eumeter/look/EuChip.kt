@@ -34,6 +34,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -72,6 +75,8 @@ fun EuChip(
     action: String? = null,
     onAction: () -> Unit = {},
     lines: Int = 1,
+    /** Put on the [action] before it is made pressable: a host hands the keyboard to it through this ([EuChipHost]). */
+    actionModifier: Modifier = Modifier,
 ) {
     var swipeX by remember { mutableStateOf(0f) }
     val dismiss by rememberUpdatedState(onDismiss)
@@ -124,7 +129,7 @@ fun EuChip(
                     style    = MaterialTheme.typography.labelLarge,
                     color    = c.onSurfaceVariant,
                     maxLines = 1, softWrap = false,
-                    modifier = Modifier
+                    modifier = actionModifier
                         .clickable(onClick = onAction)
                         .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                 )
@@ -150,31 +155,74 @@ class EuChips {
     /** A plain word: a tap or a swipe puts it away. */
     fun say(text: String) = add(EuChipNote(next++, text, null, null))
 
-    /** A word with a way back ("Undo"): pressing it runs [undo] once and the chip goes. */
-    fun offer(text: String, action: String = "Undo", undo: () -> Unit) = add(EuChipNote(next++, text, action, undo))
+    /**
+     * A word with a way back ("Undo"): pressing it runs [undo] once and the chip goes. [stacked]: it is also one of the
+     * acts the keyboard's Undo walks back through ([takeBack]); a word that a way back itself brings up ("Taken back",
+     * with "Bring it back") is not, or the keyboard's Undo would do again what it has just undone.
+     */
+    fun offer(text: String, action: String = "Undo", undo: () -> Unit) = offer(text, action, !taking, undo)
+    fun offer(text: String, action: String = "Undo", stacked: Boolean, undo: () -> Unit) = EuChipNote(next++, text, action, undo).let { if (stacked) remember(it); add(it) }
+
+    /** A way back with no chip of its own, for an act too small for a word on screen (one tag put on one work): the keyboard's Undo still takes it back, in its turn, and says [text]. */
+    fun keep(text: String, undo: () -> Unit) { if (!taking) remember(EuChipNote(next++, text, "Undo", undo)) }
+
+    // every way back that was not taken yet, the oldest first, whether its chip is still shown or has gone after its time
+    private val backs = ArrayList<EuChipNote>()
+    private fun remember(n: EuChipNote) { backs += n; if (backs.size > KEPT) backs.removeAt(0) }
+
+    /** True while a way back is being run: what it offers in turn is not stacked. Read it where an offer is made later than the call that leads to it. */
+    var taking = false
+        private set
+    private fun run(n: EuChipNote) { taking = true; try { n.run?.invoke() } finally { taking = false } }
+
+    /**
+     * The newest way back that was not taken yet: what the keyboard's Undo (Ctrl+Z on a computer) takes back next, so a
+     * way back is never only six seconds long, and never only one deep.
+     */
+    val last: EuChipNote? get() = backs.lastOrNull()
+
+    /** Takes the newest way back, once, and returns it (its [EuChipNote.text] says what was taken back); null when there is none. Again, it takes the one before. */
+    fun takeBack(): EuChipNote? {
+        val n = backs.removeLastOrNull() ?: return null
+        dismiss(n.id); run(n)
+        return n
+    }
+
+    /** Takes [last] back, once; false when there is nothing to take back. */
+    fun takeLast(): Boolean = takeBack() != null
 
     fun take(id: Long) {
         val n = notes.firstOrNull { it.id == id } ?: return
+        backs.removeAll { it.id == id }
         dismiss(id)
-        n.run?.invoke()
+        run(n)
     }
 
     fun dismiss(id: Long) { notes = notes.filterNot { it.id == id } }
 
     private fun add(n: EuChipNote) { notes = (notes + n).takeLast(3) }
+
+    private companion object { /** How many ways back are kept for the keyboard's Undo. */ const val KEPT = 100 }
 }
 
-/** The chips of [chips], stacked where the caller places them (eumeter: bottom centre, above the bar); each goes after [lifeMs]. */
+/**
+ * The chips of [chips], stacked where the caller places them (eumeter: bottom centre, above the bar); each goes after [lifeMs].
+ * [toAction], asked for the keyboard (`requestFocus()`), puts it on the newest chip's way back ("Undo"), where Enter
+ * presses it; a chip whose way back has the keyboard stays until the keyboard leaves it.
+ */
 @Composable
-fun EuChipHost(chips: EuChips, modifier: Modifier = Modifier, lifeMs: Long = 6_000) {
+fun EuChipHost(chips: EuChips, modifier: Modifier = Modifier, lifeMs: Long = 6_000, toAction: FocusRequester? = null) {
+    val newest = chips.notes.lastOrNull { it.run != null }?.id
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         for (n in chips.notes) key(n.id) {
-            LaunchedEffect(n.id) { delay(lifeMs); chips.dismiss(n.id) }
+            var held by remember { mutableStateOf(false) }
+            LaunchedEffect(n.id, held) { if (!held) { delay(lifeMs); chips.dismiss(n.id) } }
             AnimatedVisibility(visible = true, enter = fadeIn(), exit = fadeOut()) {
                 EuChip(
                     text = n.text, onDismiss = { chips.dismiss(n.id) },
                     onText = if (n.run == null) ({ chips.dismiss(n.id) }) else null,
                     action = n.action, onAction = { chips.take(n.id) },
+                    actionModifier = if (toAction != null && n.id == newest) Modifier.focusRequester(toAction).onFocusChanged { held = it.hasFocus } else Modifier,
                     // a plain word may be a sentence (a reason something failed): it wraps, never cut off
                     lines = if (n.run == null) 3 else 1,
                 )

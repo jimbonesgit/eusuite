@@ -13,6 +13,12 @@ SHA-256 against it, and believe the list only with a signature the public key th
 old list cannot be replayed to hold an app back.
 
     scripts/release/make-index.py --verify <folder>    checks a folder's list as the apps do (signature, sizes, sums)
+
+AN EARLY LIST (--early; docs/EUINSTALLER.md, "Early builds") is for people who switched "Try early builds" on. It is signed by
+the same key, and it says inside, where the signature covers it, that it is early: "format": 2 and "channel": "early",
+in a file of another name (eu-early.json, .sig). Every reader takes format 1 at the public address and format 2 at the
+early one and nothing else, so neither can be passed off as the other, whoever serves it; and an euinstaller from before
+there were early builds refuses format 2 outright. --verify <folder> --early checks one.
 """
 import datetime
 import glob
@@ -28,6 +34,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 PUBLIC = os.path.join(HERE, "eu-index-public.pem")
 OWNER_REPO = "jimbonesgit/eusuite"
 FORMAT = 1
+EARLY_FORMAT = 2   # never 1: every euinstaller out there before 2026-12-26 believes any signed list of format 1
+EARLY_TAG = re.compile(r"^early-20\d\d-\d\d-\d\d(\.\d+)?$")
 STORE = "eu-store.json"
 # what a package of the family may be called: on the phone com.eumeter.<word> (euhome's com.eumeter.eulock and eusafe's
 # com.eumeter.keys among them), on the computer eu<letters/digits> (the helper installs nothing else either)
@@ -109,13 +117,20 @@ def public_of(key):
     return r.stdout
 
 
-def verify(folder, public=PUBLIC):
-    idx = os.path.join(folder, "eu-index.json")
+def name_of(early):
+    return "eu-early.json" if early else "eu-index.json"
+
+
+def verify(folder, public=PUBLIC, early=False):
+    idx = os.path.join(folder, name_of(early))
     r = subprocess.run(["openssl", "dgst", "-sha256", "-verify", public, "-signature", idx + ".sig", idx],
                        capture_output=True, text=True)
     if r.returncode != 0:
         die(f"the list's signature is NOT good ({r.stdout.strip() or r.stderr.strip()})")
     data = json.load(open(idx))
+    says = (data.get("format"), data.get("channel", "public"))
+    if says != ((EARLY_FORMAT, "early") if early else (FORMAT, "public")):
+        die(f"{name_of(early)} says it is {says[1]}, format {says[0]}: not what belongs under that name")
     bad = []
     files = data["phone"] + data["computer"]
     if "store" in data:
@@ -133,13 +148,15 @@ def verify(folder, public=PUBLIC):
             bad.append(f"{e['file']}: not the file the list names")
     if bad:
         die("; ".join(bad))
-    print(f"list good: signed, {len(data['phone'])} phone apps and {len(data['computer'])} computer packages, every file as named"
+    print(f"{'early list' if early else 'list'} good: signed, {len(data['phone'])} phone apps and {len(data['computer'])} computer packages, every file as named"
           + (f", the store's {len(pages)} pages and their pictures" if "store" in data else ""))
 
 
 def main(argv):
     if argv[:1] == ["--verify"] and len(argv) == 2:
         return verify(argv[1])
+    if argv[:1] == ["--verify"] and len(argv) == 3 and argv[2] == "--early":
+        return verify(argv[1], early=True)
     if len(argv) < 2:
         die(__doc__.strip().splitlines()[2].strip())
     folder, tag = argv[0], argv[1]
@@ -147,6 +164,12 @@ def main(argv):
     base = f"https://github.com/{OWNER_REPO}/releases/download/{tag}/"
     commit = subprocess.run(["git", "-C", ROOT, "rev-parse", "main"], capture_output=True, text=True).stdout.strip()
     rest = argv[2:]
+    early = "--early" in rest
+    rest = [a for a in rest if a != "--early"]
+    if early != bool(EARLY_TAG.match(tag)) or (not early and tag.startswith("early")):
+        die(f"the tag {tag} and {'an early' if early else 'a public'} list do not go together (early-<day> is an early release's)")
+    if os.path.exists(os.path.join(folder, name_of(not early))):
+        die(f"{folder} already holds {name_of(not early)}: a release is one or the other, never both")
     while rest:
         if rest[0] == "--key" and len(rest) > 1:
             key, rest = rest[1], rest[2:]
@@ -166,8 +189,11 @@ def main(argv):
     computer = [desk_entry(p) for p in sorted(glob.glob(os.path.join(folder, "*.deb")))]
     if not phone and not computer:
         die(f"nothing to list in {folder}")
+    if early and not phone:
+        die("an early list needs a phone app: the family's number, which says which release is newer, is read from it")
     index = {
-        "format": FORMAT,
+        "format": EARLY_FORMAT if early else FORMAT,
+        **({"channel": "early"} if early else {}),
         "published": iso(datetime.datetime.now(datetime.timezone.utc).timestamp()),
         "release": tag,
         # the source it was built from: a device whose own install came from the same source does not fetch it again
@@ -180,19 +206,19 @@ def main(argv):
     store = os.path.join(folder, STORE)
     if os.path.exists(store):
         index["store"] = {"file": STORE, "size": os.path.getsize(store), "sha256": sha256(store)}
-    out = os.path.join(folder, "eu-index.json")
+    out = os.path.join(folder, name_of(early))
     with open(out + ".tmp", "w") as f:
         json.dump(index, f, indent=1)
         f.write("\n")
     os.replace(out + ".tmp", out)
     sign(out, key)
     if default_key:
-        verify(folder)
+        verify(folder, early=early)
     else:   # (a key of the tests' own)
         with open(out + ".pub.tmp", "w") as f:
             f.write(pub)
         try:
-            verify(folder, out + ".pub.tmp")
+            verify(folder, out + ".pub.tmp", early)
         finally:
             os.remove(out + ".pub.tmp")
 

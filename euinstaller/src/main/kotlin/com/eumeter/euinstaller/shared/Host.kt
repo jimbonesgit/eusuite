@@ -27,6 +27,19 @@ data class Item(
     val waiting: Boolean = false,
     /** Downloaded; goes on when the app is next closed (computer). */
     val whenClosed: Boolean = false,
+    /**
+     * With [whenClosed]: what is known of the app still running, in words a person can act on ("eumessages is still
+     * running, with no window"); empty where it is not known (the row then says "Goes on when you close …").
+     */
+    val running: String = "",
+    /** With [whenClosed]: it can be asked to quit, so that its update goes on ([StoreHost.close]). */
+    val canClose: Boolean = false,
+    /** With [canClose]: what the button says it does. */
+    val closeWord: String = "Quit and update",
+    /** What is offered is an early build ("Try early builds"). */
+    val early: Boolean = false,
+    /** The copy that is here is an early build, and no public one has passed it. */
+    val onEarly: Boolean = false,
     /** Another way this copy got here, worth saying on its page; empty in the ordinary case. */
     val note: String = "",
     /** This device's own build can be exchanged for the public one ([StoreHost.install] does it). */
@@ -59,6 +72,10 @@ data class StoreUi(
     val said: String? = null,
     /** What was put on or updated lately, one quiet line each, the newest first. */
     val lately: List<String> = emptyList(),
+    /** The app being asked to quit now ([StoreHost.close]); null: none. */
+    val asking: String? = null,
+    /** "Try early builds" is on; the early release read; what there is to say of the early list (none out, not read). */
+    val early: Boolean = false, val earlyRelease: String = "", val earlySaid: String? = null,
 ) {
     val updates: List<Item> get() = items.filter { it.kind == Kind.UPDATE && !it.whenClosed }
     val have: List<Item> get() = items.filter { it.installed }
@@ -90,6 +107,13 @@ interface StoreHost {
     fun decode(bytes: ByteArray): ImageBitmap?
     /** Takes an app off this device, where euinstaller does that itself (the computer); null where [about] leads to it. */
     val remove: ((app: String) -> Unit)?
+    /**
+     * Asks a running app to quit, by its own Quit, so that the update waiting for it goes on (the computer; never a
+     * kill, and nothing is started again: the person starts it from the menu). Null where there is no such thing.
+     */
+    val close: ((app: String) -> Unit)? get() = null
+    /** Switches "Try early builds" on this device; [StoreUi.early] follows once it is so (the computer asks for the password first). */
+    fun tryEarly(on: Boolean)
     /** This device's own lines of Settings (updating by itself, telling). */
     @Composable fun Settings()
     @Composable fun Back(enabled: Boolean, onBack: () -> Unit)

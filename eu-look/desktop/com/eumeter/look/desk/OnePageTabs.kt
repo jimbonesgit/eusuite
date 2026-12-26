@@ -104,6 +104,9 @@ class OnePageTabs(val app: String, private val closedThere: () -> Unit, private 
         if (inView.isNotEmpty()) com.eumeter.desk.SelfWindow.raise()
     }
 
+    // asked for by name, its page behind another of the host's tabs: it comes home rather than nothing showing
+    init { com.eumeter.desk.SelfWindow.wanted = { needed() } }
+
     private val news = com.eumeter.desk.TabNews()
 
     /**
@@ -124,7 +127,7 @@ class OnePageTabs(val app: String, private val closedThere: () -> Unit, private 
     fun closing() { routeNotifications(false); runCatching { owner.quitting(false) }; host.closing(); host.stop() }
 
     /** The app quits ([then]: its own end), other programs' windows held in its strip closed first, their questions waited for (§25). */
-    fun quit(then: () -> Unit) = host.closeThen { closing(); then() }
+    fun quit(then: () -> Unit) = host.closeThen { com.eumeter.desk.EndSure.leaving(); closing(); then() }
 
     /** Its window closes while the app goes on (to the tray, still listening): what is in the window closes all the same (§25). */
     fun windowClosing(then: () -> Unit) = host.closeThen { host.closeHere(); then() }

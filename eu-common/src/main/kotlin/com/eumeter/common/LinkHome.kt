@@ -51,6 +51,15 @@ class LinkHome(val dir: File) {
         if (addr.isBlank()) it.remove("device") else it.put("device", JSONObject().put("addr", addr).put("name", name))
     }
 
+    /**
+     * The computer only: whether the phone's sound and calls may play through it. Pairing the two in the system's
+     * Bluetooth settings lets the phone use the computer as a speaker and a hands-free set; the link needs neither,
+     * so this starts off and eusync's helper closes those connections for this one phone (docs/DEVICE_LINK.md §6).
+     */
+    var phoneAudio: Boolean
+        get() = read().optBoolean("phoneAudio", false)
+        set(v) = edit { it.put("phoneAudio", v) }
+
     /** A channel's switch at this end. Every channel starts off. */
     fun channelOn(ch: String): Boolean = read().optJSONObject("chs")?.optBoolean(ch, false) == true
     fun setChannel(ch: String, on: Boolean) = edit { o ->

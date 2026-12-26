@@ -54,6 +54,8 @@ class DeskHost(private val computer: Computer, private val backs: DeskBack) : St
     override fun open(app: String) = off { computer.open(app) }
     override val about: ((String) -> Unit)? = null
     override val remove: (String) -> Unit = { app -> line.execute { computer.remove(app) } }
+    override val close: (String) -> Unit = { app -> off { computer.close(app) } }
+    override fun tryEarly(on: Boolean) { line.execute { computer.tryEarly(on) } }
     override fun allow(app: String) {}
     override fun allowInstalling() {}
     /** The person's default browser, whichever it is. */
@@ -104,6 +106,8 @@ fun main(args: Array<String>) {
         }
         val quit = { pageTabs.quit { exitApplication() } }
         quitNow = { javax.swing.SwingUtilities.invokeLater { quit() } }
+        // asked to quit on the family socket (euinstaller, for an update that waits): its own Quit (eu-desk FamilyQuit)
+        com.eumeter.desk.FamilyQuit.way = quitNow
         val page: @Composable () -> Unit = {
             run {
                 EuFamily(euDark()) {

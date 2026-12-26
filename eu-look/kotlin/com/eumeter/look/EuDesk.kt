@@ -79,7 +79,8 @@ object EuDesk {
 fun EuDeskProportions(content: @Composable () -> Unit) {
     if (!EuDesk.active) { content(); return }
     // a pointer needs no 48 dp finger target around a 40 dp button or a 20 dp box
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified, content = content)
+    // (and what has the keyboard is seen while the keyboard moves through the window: EuFocus.kt)
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) { EuFocusMark(content) }
 }
 
 /**
@@ -112,7 +113,8 @@ fun EuMenuItem(
             .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+        // (regular weight: a menu's rows are read like the list they drop over, not like buttons)
+        ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal)) {
             if (leadingIcon != null) {
                 CompositionLocalProvider(LocalContentColor provides if (enabled) colors.leadingIconColor else colors.disabledLeadingIconColor) {
                     Box(Modifier.size(EuDesk.MenuIcon), contentAlignment = Alignment.Center) { leadingIcon() }

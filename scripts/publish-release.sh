@@ -6,6 +6,14 @@
 #   scripts/publish-release.sh          gathers what is built into ~/eusuite-release/<date>/ and says what is in it
 #   scripts/publish-release.sh --go     gathers, then publishes that folder as the release "<date>"
 #                                       (a second one the same day is "<date>.2", and so on)
+#   scripts/publish-release.sh --early        the same gathering into ~/eusuite-release/early-<date>/, for people who
+#                                             switched "Try early builds" on (docs/EUINSTALLER.md, "Early builds")
+#   scripts/publish-release.sh --early --go   gathers, then publishes it as the PRE-release "early-<date>": never
+#                                             "latest", so nobody else meets it (scripts/release/publish-early.sh)
+#
+#   scripts/publish-release.sh --only <app> --rest <the last release's folder> [--go]
+#       A SMALL RELEASE (2026-12-26): <app> alone is new, every other file is the last release's own, not built and not
+#       signed again, so nobody is offered an update that changes nothing (scripts/release/rest-of-release.py checks both ends).
 #
 # Only a phone app signed with the release key goes in (the family's apps talk to each other only when all carry the
 # same key, so the set must be one key's). The layer apps' phone builds are made by their own scripts with --release.
@@ -37,7 +45,7 @@ if [ "${1:-}" = build ]; then
   # what is missing is built once more, one thing at a time.
   EU_TMP="$HOME/.cache/eu-build-tmp"; mkdir -p "$EU_TMP"; export TMPDIR="$EU_TMP"
   family_build() { # family_build <workers> <heap>
-    EU_GB_MEM=11G EU_GB_WORKERS="$1" scripts/gb -Djava.io.tmpdir="$EU_TMP" --console=plain --continue \
+    EU_GB_MEM=11G EU_GB_WORKERS="$1" scripts/gb -Djava.io.tmpdir="$EU_TMP" --no-build-cache --console=plain --continue \
       "-Dorg.gradle.jvmargs=-Xmx$2 -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8" "${T[@]}"
   }
   family_build 3 4608m || { echo "Not everything was built. Building what is missing once more, one at a time."; family_build 1 5g; } \
@@ -48,6 +56,16 @@ if [ "${1:-}" = build ]; then
     touch -c "$d"/build/outputs/apk/release/*-release.apk; done
   for m in "${DESK[@]}"; do d=$(ls -t "$m"/build/compose/binaries/main/deb/*.deb | head -1); touch -c "$d"; done
   echo "ALL BUILT."; exit 0
+fi
+EARLY=0; [ "${1:-}" = "--early" ] && { EARLY=1; shift; }
+ONLY=""; REST=""
+if [ "${1:-}" = "--only" ]; then
+  [ "${3:-}" = "--rest" ] && [[ "${2:-}" =~ ^eu[a-z0-9]+$ ]] && [ -d "${4:-}" ] && [ "$EARLY" = 0 ] \
+    || { echo "NOTHING GATHERED: --only <app> --rest <the last release's folder>"; exit 1; }
+  ONLY=$2; REST=$(realpath "$4"); shift 4
+  python3 -I scripts/release/rest-of-release.py check "$REST" "$ONLY" || { echo "NOTHING GATHERED: that folder is not a whole release (above)"; exit 1; }
+  keep() { local m; for m in "$@"; do [ "$(name_of "${m%%/*}")" = "$ONLY" ] && echo "$m"; done; }
+  mapfile -t PHONE < <(keep "${PHONE[@]}"); mapfile -t DESK < <(keep "${DESK[@]}"); mapfile -t LAYER_APKS < <(keep "${LAYER_APKS[@]}")
 fi
 GO=0; [ "${1:-}" = "--go" ] && GO=1
 
@@ -67,7 +85,8 @@ SHARED=(ui-core eu-look eu-common eu-desk eu-seam eu-widget-kit core-sync eusync
 # (euinstaller's computer package is made of more: the phone's store screens, the update helper, the list's public key)
 more_of() { case "$1" in euinstaller-desktop) echo euinstaller/src/main/kotlin/com/eumeter/euinstaller/core euinstaller/src/main/kotlin/com/eumeter/euinstaller/shared scripts/desktop-updates scripts/release/eu-index-public.pem ;; esac; }
 # shellcheck disable=SC2046
-stale() { local last; last=$(git log -1 --format=%ct main -- "$2" $(more_of "$2") "${SHARED[@]}"); [ "$(date -r "$1" +%s)" -lt "${last:-0}" ]; }
+# (a written list, <app>/permissions.allow or exported.allow, is read against the built app and is never part of it)
+stale() { local last; last=$(git log -1 --format=%ct main -- "$2" $(more_of "$2") "${SHARED[@]}" ':(exclude)*.allow'); [ "$(date -r "$1" +%s)" -lt "${last:-0}" ]; }
 
 # Always as $OWNER by name, whichever account gh has active: other folders may use another account.
 if [ "$GO" = 1 ]; then
@@ -78,9 +97,14 @@ if [ "$GO" = 1 ]; then
 fi
 # The release is named by the day. The files carry the day; a second release of the same day has its own name (the
 # tag), which the list euinstaller reads points at.
-DAY=$(date +%F); TAG=$DAY; n=2
-while [ "$GO" = 1 ] && gh release view "$TAG" --repo "$OWNER/$REPO" >/dev/null 2>&1; do TAG="$DAY.$n"; n=$((n + 1)); done
-OUT="$HOME/eusuite-release/$TAG"; rm -rf "$OUT"; mkdir -p "$OUT"
+DAY=$(date +%F); TAG=$DAY; [ "$EARLY" = 1 ] && TAG=early-$DAY; first=$TAG; n=2
+while [ "$GO" = 1 ] && gh release view "$TAG" --repo "$OWNER/$REPO" >/dev/null 2>&1; do TAG="$first.$n"; n=$((n + 1)); done
+# THE LAST RELEASE IS NEVER WRITTEN OVER (2026-12-26): made the same day, this one would have the last one's own folder, which is
+# emptied first and then copied from. It takes the next name; published, it must not be that folder at all.
+while [ -n "$ONLY" ] && [ "$GO" = 0 ] && [ "$(realpath -m "$HOME/eusuite-release/$TAG")" = "$REST" ]; do TAG="$first.$n"; n=$((n + 1)); done
+OUT="$HOME/eusuite-release/$TAG"
+[ -z "$ONLY" ] || [ "$(realpath -m "$OUT")" != "$REST" ] || { echo "NOTHING GATHERED: $OUT is the last release's own folder"; exit 1; }
+rm -rf "$OUT"; mkdir -p "$OUT"
 IN=(); LEFT=()
 take() { cp -p "$1" "$OUT/$2" && IN+=("$2 ($(date -r "$1" '+built %F %H:%M'))"); }
 # A PHONE APP is signed the family's one way before it goes in (scripts/release/family-sign.sh): the release key,
@@ -111,7 +135,7 @@ carries_own_client() {
 for a in "${LAYER_APKS[@]}"; do
   n=$(basename "${a%%/*}")
   if [ ! -f "$a" ]; then LEFT+=("$n phone: not built")
-  elif [ "$(date -r "$a" +%s)" -lt "$(git log -1 --format=%ct main -- "$n" ":(exclude)$n/desktop" ":(exclude)$n/docs" ':(exclude)*.md' ':(exclude)*/tests/*')" ]; then LEFT+=("$n phone: built $(date -r "$a" +%F), before its last change (${a%%/*}/android/build.sh --release)")
+  elif [ "$(date -r "$a" +%s)" -lt "$(git log -1 --format=%ct main -- "$n" ":(exclude)$n/desktop" ":(exclude)$n/docs" ':(exclude)*.md' ':(exclude)*/tests/*' ':(exclude)*.allow')" ]; then LEFT+=("$n phone: built $(date -r "$a" +%F), before its last change (${a%%/*}/android/build.sh --release)")
   elif [ "$(signer "$a")" != "$WANT" ]; then LEFT+=("$n phone: built with the debug key; rebuild with ${a%%/*}/android/build.sh --release")
   elif [ "$n" = eumail ] && carries_own_client "$a"; then LEFT+=("eumail phone: carries eusuite's own sign-in client (capped, given only by permission); build it again: eumail/android/build.sh --release")
   else take_phone "$a" "$n-$DAY.apk"; fi
@@ -125,14 +149,19 @@ done
 # What the computer's build never reads does not make its package old: the phone's side, the notes, the tests, and
 # layer_comments.py (only euoffice/android/apply.py takes it; euoffice/desktop/apply.py names what it takes).
 EUOFFICE_PHONE_ONLY=(':(exclude)euoffice/android' ':(exclude)euoffice/branding/android' ':(exclude)euoffice/docs'
-                     ':(exclude)euoffice/layer_comments.py' ':(exclude)*.md' ':(exclude)*/tests/*')
+                     ':(exclude)euoffice/layer_comments.py' ':(exclude)*.md' ':(exclude)*/tests/*' ':(exclude)*.allow')
+if [ -n "$ONLY" ]; then   # everything but the one app: the last release's files, as they are
+  r=$(python3 -I scripts/release/rest-of-release.py copy "$REST" "$ONLY" "$OUT") && IN+=("$r") || { echo "NOT GATHERED WHOLE: the rest could not be copied: $r"; exit 1; }
+fi
 d=$(ls -t euoffice/desktop/out/*.deb 2>/dev/null | head -1)
-if [ -z "$d" ]; then LEFT+=("euoffice computer: not built (euoffice/desktop/build.sh)")
+if [ -n "$ONLY" ] && [ "$ONLY" != euoffice ]; then :
+elif [ -z "$d" ]; then LEFT+=("euoffice computer: not built (euoffice/desktop/build.sh)")
 elif [ "$(date -r "$d" +%s)" -lt "$(git log -1 --format=%ct main -- euoffice "${EUOFFICE_PHONE_ONLY[@]}")" ]; then LEFT+=("euoffice computer: built $(date -r "$d" +%F), before its last change (euoffice/desktop/build.sh)")
 else take "$d" "$(basename "$d")"; fi
 
 # eubrowser, eumail, eutube and eushell for the computer: our layer and its installer, made from main as it stands
-if d=$(scripts/desktop-updates/make-layer-debs.sh "$OUT" 2>&1); then while read -r x; do IN+=("$(basename "$x")"); done <<<"$d"
+if [ -n "$ONLY" ]; then case "$ONLY" in eubrowser|eumail|eutube|eushell) echo "NOT GATHERED WHOLE: --only is for an app that is built, not for $ONLY's computer package"; exit 1 ;; esac
+elif d=$(scripts/desktop-updates/make-layer-debs.sh "$OUT" 2>&1); then while read -r x; do IN+=("$(basename "$x")"); done <<<"$d"
 else LEFT+=("eubrowser, eumail, eutube, eushell computer: $(tail -1 <<<"$d")"); fi
 # THE STORE: every app's page, its pictures and what is new (store/README.md). No release goes out with a page missing or wrong.
 if st=$(store/build.py "$OUT" 2>&1); then IN+=("$st")
@@ -145,16 +174,34 @@ if lk=$(scripts/check-family-look.py --release 2>&1); then IN+=("$lk")
 elif [ "$LOOK_MUST_PASS" = 1 ]; then echo "NOT GATHERED WHOLE: $lk"; exit 1
 else echo "WARNING (not yet a refusal): $lk"; fi
 # THE LIST euinstaller reads on the phone and on the computer, signed (scripts/release/make-index.py)
+# (an early release's is eu-early.json and says inside that it is early: neither can pass for the other)
 if [ "${#IN[@]}" -gt 0 ]; then
-  if ix=$(scripts/release/make-index.py "$OUT" "$TAG" 2>&1); then IN+=("eu-index.json and its signature: $ix")
+  LIST=(eu-index.json); [ "$EARLY" = 1 ] && LIST=(eu-early.json --early)
+  if ix=$(scripts/release/make-index.py "$OUT" "$TAG" "${LIST[@]:1}" 2>&1); then IN+=("${LIST[0]} and its signature: $ix")
   else echo "NOT GATHERED WHOLE: the list euinstaller reads could not be made: $ix"; exit 1; fi
+fi
+if [ -n "$ONLY" ]; then
+  if r=$(python3 -I scripts/release/rest-of-release.py same "$REST" "$ONLY" "$OUT" 2>&1); then IN+=("$r"); else echo "NOT GATHERED WHOLE: $r"; exit 1; fi
 fi
 # the two files a newcomer starts with, under names that never change, so a guide (or a TV's remote) can name one address:
 # …/releases/latest/download/euinstaller.apk and …/euinstaller.deb. After the list: they are copies, not more apps.
-cp -p "$OUT/euinstaller-$DAY.apk" "$OUT/euinstaller.apk" 2>/dev/null || LEFT+=("euinstaller.apk: the phone's way in is missing, do not publish this")
+# (not in an early release: a newcomer never starts with one)
+if [ "$EARLY" = 0 ]; then
+cp -p "$(ls "$OUT"/euinstaller-20*.apk 2>/dev/null | tail -1)" "$OUT/euinstaller.apk" 2>/dev/null || LEFT+=("euinstaller.apk: the phone's way in is missing, do not publish this")
 d=$(ls "$OUT"/euinstaller_*_amd64.deb 2>/dev/null | head -1); [ -n "$d" ] && cp -p "$d" "$OUT/euinstaller.deb"
+fi
 [ "${#IN[@]}" -gt 0 ] && ( cd "$OUT" && sha256sum -- * > SHA256SUMS )
-cat > "$OUT/NOTES.md" <<EOF
+if [ "$EARLY" = 1 ]; then cat > "$OUT/NOTES.md" <<EOF
+EARLY builds of eusuite, for people who help try them out: newer than the public release, less tested, and they may
+have faults. Made $DAY from $(git log -1 --format='%h' main) ($(git log -1 --format='%s' main | cut -c1-90)).
+
+To take them: euinstaller, Settings, "Try early builds". Switched off again, an app already on an early build stays on
+it until a newer public release comes. Not here to help try things out? Take the latest release instead:
+https://github.com/$OWNER/$REPO/releases/latest
+
+SHA256SUMS lists every file's checksum: \`sha256sum -c SHA256SUMS\`.
+EOF
+else cat > "$OUT/NOTES.md" <<EOF
 eusuite, built $DAY from $(git log -1 --format='%h' main) ($(git log -1 --format='%s' main | cut -c1-90)).
 
 **Phone (Android 8 or newer):** the easy way is euinstaller (euinstaller.apk): install it, and it gets the other
@@ -171,13 +218,14 @@ New here? docs/TRANSITION.md in the source takes you over from your old apps one
 
 SHA256SUMS lists every file's checksum: \`sha256sum -c SHA256SUMS\`.
 EOF
+fi
 
 echo "Gathered in $OUT:"; for x in "${IN[@]}"; do echo "  $x"; done
 # A phone app built before the family had one number (2026-12-21) still carries its own: said, not left out. Android
 # guards it against an older build only once it has been built again (its android/build.sh reads the number).
 old=$(python3 -I -c 'import json,sys
 d = json.load(open(sys.argv[1])); a, c = "app", "versionCode"
-print(", ".join("%s (%s)" % (e[a], e[c]) for e in d.get("phone", []) if e.get(c, 0) < 2026122100))' "$OUT/eu-index.json" 2>/dev/null)
+print(", ".join("%s (%s)" % (e[a], e[c]) for e in d.get("phone", []) if e.get(c, 0) < 2026122100))' "$OUT/${LIST[0]:-eu-index.json}" 2>/dev/null)
 [ -n "$old" ] && echo "Still carrying a version number of their own, until each is built again: $old."
 [ "${#LEFT[@]}" -gt 0 ] && { echo "Left out:"; for x in "${LEFT[@]}"; do echo "  $x"; done; }
 echo "In all $(du -sh "$OUT" | cut -f1)."
@@ -186,6 +234,15 @@ echo "In all $(du -sh "$OUT" | cut -f1)."
 # (scripts/release/check-artifacts.py); one hit and nothing is published.
 if nm=$(python3 -I scripts/release/check-artifacts.py "$OUT" 2>&1); then echo "No name in any file gathered."
 else echo "$nm" | tail -40; echo "NOT PUBLISHED: a name is in the files above. Take it out of the source, build again."; exit 1; fi
+# NO PERMISSION NOBODY ASKED FOR: in this tree euinstaller has its written list (the other apps' came to main later, and
+# their files here are the last release's own): the built APK may list nothing outside it, and is no debug build.
+E=$(ls "$OUT"/euinstaller-20*.apk | tail -1)
+python3 -I scripts/release/check-apk-permissions.py "$E" euinstaller/permissions.allow && python3 -I scripts/release/check-apk-permissions.py --not-debuggable "$E" \
+  || { echo "NOT PUBLISHED (above): euinstaller lists a permission its list does not allow, or is a debug build."; exit 1; }
+if [ "$EARLY" = 1 ]; then
+  [ "$GO" = 0 ] && { echo "Nothing was published (this gathered only). To publish these as early builds: scripts/publish-release.sh --early --go"; exit 0; }
+  GH_OWNER_REPO="$OWNER/$REPO" exec scripts/release/publish-early.sh "$OUT" "$TAG"
+fi
 if [ "$GO" = 0 ]; then echo "Nothing was published (this gathered only). To publish: scripts/publish-release.sh --go"; exit 0; fi
 
 if gh release create "$TAG" "$OUT"/* --repo "$OWNER/$REPO" --target main --latest --title "eusuite $TAG" --notes-file "$OUT/NOTES.md"; then

@@ -23,6 +23,9 @@ object Family {
     /** Where the newest list is: the latest public release. */
     const val INDEX_URL = "https://github.com/jimbonesgit/eusuite/releases/latest/download/eu-index.json"
 
+    /** Where the newest EARLY list is ([Channel.EARLY]): one address, whose list is replaced with each early release. */
+    const val EARLY_URL = "https://github.com/jimbonesgit/eusuite/releases/download/early/eu-early.json"
+
     /** The public half of the family's list key (scripts/release/eu-index-public.pem). */
     const val INDEX_KEY = """-----BEGIN PUBLIC KEY-----
 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEue82Ip2vnPMDZMSXg+SiccyuZUWq
@@ -36,6 +39,9 @@ yvwrnQgXtIzQkFSWNlOxwzdh8Moz9gJuZF6mreQmYInnEC/RBVZOMBvexg==
 
     /** A debug build's tests only (src/debug): the computer an emulator sees, over plain http. Never in a release build. */
     const val TEST_HOST = "http://10.0.2.2:"
+    /** The same over the USB cable's own way (`adb reverse`), so that the emulator can be in airplane mode with no network at all. */
+    const val TEST_CABLE = "http://127.0.0.1:"
+    fun isTest(url: String) = url.startsWith(TEST_HOST) || url.startsWith(TEST_CABLE)
 
     /** A package of the family: com.eumeter.<word> (euhome's com.eumeter.eulock, eusafe's com.eumeter.keys among them). */
     fun isFamilyPackage(pkg: String) = Regex("com\\.eumeter\\.[a-z0-9]+").matches(pkg)
@@ -51,15 +57,34 @@ yvwrnQgXtIzQkFSWNlOxwzdh8Moz9gJuZF6mreQmYInnEC/RBVZOMBvexg==
     fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
 }
 
+/**
+ * THE TWO LISTS (docs/EUINSTALLER.md, "Early builds"). Both are signed by the one list key, so each says inside, where the
+ * signature covers it, which it is: a public list is of format 1, an early one of format 2 with "channel": "early". Each is
+ * believed only where it belongs ([IndexReader.read]), whoever serves it; an euinstaller from before 2026-12-26 knows only
+ * format 1 and refuses an early list outright. The early one is read only while "Try early builds" is on.
+ */
+enum class Channel(val url: String, val format: Int, val word: String) {
+    PUBLIC(Family.INDEX_URL, 1, "public"), EARLY(Family.EARLY_URL, 2, "early");
+    /** Its list's file name. */
+    val file: String get() = url.substringAfterLast('/')
+}
+
+/** Set on a build that comes from the early list: where its files are, its source, and that release's number ([FamilyIndex.number]). */
+data class Early(val base: String, val commit: String, val number: Long)
+
 /** One phone app in a list. [built] is when it was built (ms since 1970), as make-index.py read it. */
 data class PhoneBuild(
     val app: String, val pkg: String, val file: String, val size: Long, val sha256: String, val built: Long,
     val versionCode: Long, val versionName: String, val minSdk: Int, val signer: String,
+    /** Null: from the public list. */
+    val early: Early? = null,
 )
 
 /** One package for a computer in a list. */
 data class DeskBuild(
     val app: String, val pkg: String, val file: String, val size: Long, val sha256: String, val built: Long, val version: String, val arch: String,
+    /** Null: from the public list. */
+    val early: Early? = null,
 )
 
 /** A file of the release that is no app (the store's pages). */
@@ -70,8 +95,36 @@ data class FamilyIndex(
     val computer: List<DeskBuild> = emptyList(),
     /** The store's pages (StorePages.kt); null in a list older than the store. */
     val store: ListedFile? = null,
+    /** The early list, when this one is the two together ([offered]). */
+    val early: FamilyIndex? = null,
 ) {
-    fun urlOf(b: PhoneBuild) = base + b.file
+    fun urlOf(b: PhoneBuild) = (b.early?.base ?: base) + b.file
+    fun commitOf(b: PhoneBuild) = b.early?.commit ?: commit
+    fun commitOf(b: DeskBuild) = b.early?.commit ?: commit
+    fun numberOf(b: DeskBuild) = b.early?.number ?: number
+    /** The family's one number (gradle/eu-version.properties) this release was built with: the highest of its phone apps'. */
+    val number: Long get() = phone.filter { it.early == null }.maxOfOrNull { it.versionCode } ?: 0
+}
+
+/**
+ * WHAT A DEVICE IS OFFERED OF BOTH LISTS: each app's newer build. A phone app's own version number says which that is; a
+ * computer's package has none, so there the release with the higher family number gives every app it has (as
+ * eu-apply-updates `one_list` does). The same number, or the same file: the public one. An early build this Android ([sdk])
+ * is too old for never hides a public one it can take. [early] null (the switch off, or no early list): the public list as it is.
+ */
+fun offered(public: FamilyIndex, early: FamilyIndex?, sdk: Int = Int.MAX_VALUE): FamilyIndex {
+    if (early == null) return public
+    val mark = Early(early.base, early.commit, early.number)
+    val phone = early.phone.associateBy { it.pkg }
+    val desk = early.computer.associateBy { it.pkg }
+    fun newer(p: PhoneBuild, e: PhoneBuild?) = e != null && e.versionCode > p.versionCode && e.sha256 != p.sha256 && !(e.minSdk > sdk && p.minSdk <= sdk)
+    return public.copy(
+        phone = public.phone.map { p -> phone[p.pkg].let { e -> if (newer(p, e)) e!!.copy(early = mark) else p } } +
+            early.phone.filter { e -> public.phone.none { it.pkg == e.pkg } }.map { it.copy(early = mark) },
+        computer = public.computer.map { p -> desk[p.pkg].let { e -> if (e != null && early.number > public.number && e.sha256 != p.sha256) e.copy(early = mark) else p } } +
+            early.computer.filter { e -> public.computer.none { it.pkg == e.pkg } }.map { it.copy(early = mark) },
+        early = early,
+    )
 }
 
 object IndexReader {
@@ -79,19 +132,23 @@ object IndexReader {
     private val TIME = Regex("\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ")
 
     /**
-     * The list in [json], or why it is not believed. [lastPublished] is the time of the last list believed: an older
+     * The list in [json], read at [channel]'s address, or why it is not believed: a list of the other channel is refused there,
+     * however well it is signed. [lastPublished] is the time of the last list believed: an older
      * one is refused. Entries that are not the family's, or not whole, are left out, never guessed at.
      */
-    fun read(json: ByteArray, sig: ByteArray, lastPublished: String?, publicKeyPem: String = Family.INDEX_KEY, testHost: Boolean = false): Result<FamilyIndex> {
+    fun read(json: ByteArray, sig: ByteArray, lastPublished: String?, publicKeyPem: String = Family.INDEX_KEY, testHost: Boolean = false, channel: Channel = Channel.PUBLIC): Result<FamilyIndex> {
         if (!Family.signatureGood(json, sig, publicKeyPem)) return Result.failure(Refused("the list's signature is not good"))
         val d = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrElse { return Result.failure(Refused("the list is not readable")) }
-        if (d.optInt("format") != 1) return Result.failure(Refused("a list of a format this euinstaller does not know; update euinstaller"))
+        val says = d.optString("channel", Channel.PUBLIC.word)
+        Channel.entries.firstOrNull { it != channel && it.format == d.optInt("format") && it.word == says }
+            ?.let { return Result.failure(Refused("the list at this address is the ${it.word} one, not the ${channel.word} one")) }
+        if (d.optInt("format") != channel.format || says != channel.word) return Result.failure(Refused("a list of a format this euinstaller does not know; update euinstaller"))
         val published = d.optString("published")
         if (!TIME.matches(published)) return Result.failure(Refused("the list has no time"))
         if (!lastPublished.isNullOrBlank() && published < lastPublished)
             return Result.failure(Refused("the list is older than one already seen ($published, before $lastPublished)"))
         val base = d.optString("base")
-        if (!base.startsWith("https://") && !(testHost && base.startsWith(Family.TEST_HOST)))
+        if (!base.startsWith("https://") && !(testHost && Family.isTest(base)))
             return Result.failure(Refused("the list's files are not at an https address"))
         val phone = d.optJSONArray("phone")
         val builds = (0 until (phone?.length() ?: 0)).mapNotNull { i ->
@@ -167,6 +224,9 @@ enum class Kind { GET, UPDATE, UP_TO_DATE, NEWER_HERE, NEEDS_ANDROID }
 fun decide(b: PhoneBuild, i: Installed?, commit: String, sdk: Int): Kind = when {
     sdk < b.minSdk -> Kind.NEEDS_ANDROID
     i?.versionCode != null && b.versionCode < i.versionCode && i.sha256 != b.sha256 -> Kind.NEWER_HERE
+    // an early build with a higher number is the newer, also on a phone whose own copy was put on (over adb) after it was built:
+    // the times alone would call that copy the newer and the early build would never be offered (seen on the emulator, 2026-12-26)
+    b.early != null && i?.versionCode != null && b.versionCode > i.versionCode && !sameSource(i, commit) -> Kind.UPDATE
     else -> decide(b.sha256, b.built, i, commit)
 }
 
@@ -205,15 +265,17 @@ fun signedByFamily(signers: Collection<String>, sdk: Int): Boolean =
  * THE LAST LIST BELIEVED, kept as it came with its signature, so the store opens on what it knows and checks for news
  * after (Jim, 2026-12-20). Read back it is believed no more than a fresh one: the signature is checked again.
  */
-class KeptList(private val dir: java.io.File) {
-    private val json = java.io.File(dir, "list.json"); private val sig = java.io.File(dir, "list.json.sig")
+class KeptList(private val dir: java.io.File, private val channel: Channel = Channel.PUBLIC) {
+    private val name = if (channel == Channel.PUBLIC) "list.json" else "${channel.word}-list.json"
+    private val json = java.io.File(dir, name); private val sig = java.io.File(dir, "$name.sig")
+    fun drop() { json.delete(); sig.delete() }
     fun keep(list: ByteArray, signature: ByteArray) { runCatching {
         dir.mkdirs()
         for ((f, b) in listOf(sig to signature, json to list)) { val t = java.io.File(dir, f.name + ".tmp"); t.writeBytes(b); if (!t.renameTo(f)) t.delete() }
     } }
     /** Null: none yet, or not whole (a list half replaced has another's signature; the next check writes both again). */
     fun read(publicKeyPem: String = Family.INDEX_KEY, testHost: Boolean = false): FamilyIndex? = runCatching {
-        IndexReader.read(json.readBytes(), sig.readBytes(), null, publicKeyPem, testHost).getOrNull()
+        IndexReader.read(json.readBytes(), sig.readBytes(), null, publicKeyPem, testHost, channel).getOrNull()
     }.getOrNull()
 }
 

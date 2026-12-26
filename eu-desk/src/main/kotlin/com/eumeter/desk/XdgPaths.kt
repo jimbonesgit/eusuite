@@ -17,11 +17,19 @@ object XdgPaths {
 
     /**
      * The person's runtime folder ($XDG_RUNTIME_DIR, normally /run/user/<uid>:
-     * theirs alone, emptied at logout). Without one, a private folder under
-     * the temp directory named for the user.
+     * theirs alone, emptied at logout). Without the variable: /run/user/<uid>
+     * itself where the system made it (the family's Python doors look there
+     * too), else a folder in the person's own home. NEVER one under the shared
+     * temp folder (until 2026-12-24 it was /tmp/eu-<user>, which another
+     * account could make first and then answer as any family app).
      */
-    val runtime: File get() = env("XDG_RUNTIME_DIR")?.let(::File)
-        ?: File(System.getProperty("java.io.tmpdir"), "eu-" + System.getProperty("user.name"))
+    val runtime: File get() = env("XDG_RUNTIME_DIR")?.let(::File) ?: fallbackRuntime(home)
+
+    internal fun fallbackRuntime(home: String, run: File = File("/run/user")): File {
+        val uid = runCatching { java.nio.file.Files.getAttribute(File(home).toPath(), "unix:uid") as Int }.getOrNull()
+        val system = uid?.let { File(run, it.toString()) }
+        return if (system != null && system.isDirectory && FamilyPeer.closed(system) == null) system else File(home, ".cache/eu-runtime")
+    }
 
     /** The family's folder in it ($XDG_RUNTIME_DIR/eu), 0700. */
     fun familyRuntime(): File = File(runtime, "eu").also { d ->

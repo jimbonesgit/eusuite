@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eu-run [--heavy] [--mem 7G] [--hours 4] <label> -- <command…>
+# scripts/eu-run [--heavy|--light|--alone] [--mem 7G] [--hours 4] <label> -- <command…>
 #
 # Runs a command so that NOTHING it started is left behind (Jim, 2026-12-15: agents keep leaving memory-heavy
 # programs running after they say they are done, "even after log out log in"; that day an idle Gradle daemon from a
@@ -12,13 +12,24 @@
 #   - it has run for --hours (default 4).
 # --mem is a ceiling for all of it together, with no swap: a runaway is ended alone, and nothing else is touched.
 # --heavy: waits until Jim's own install scripts have finished, then takes the one-build-at-a-time lock.
+#   Waiting jobs go in the order they came; EU_FIRST=1 in the environment goes ahead of them (say so to the others).
+# --light: the second lane (2026-12-26: seven jobs stood behind one build for hours while half the memory lay free). For
+#   SMALL work only: one module's compile or a few test classes, in a git worktree of its own, 5G at most. One light job
+#   at a time beside the heavy one, and a second when 2 GB more than that lie free. It starts only while the computer
+#   has its ceiling and 5 GB more to spare, and it is
+#   ended (exit 75, run it again later) if what is free falls under 2.5 GB: it gives way, the heavy job and Jim's own
+#   programs never do. Never an emulator, a package, a release build or a whole family build.
+# --alone: a heavy job that MEASURES (a speed test): it takes the heavy turn and then both light places, so nothing of
+#   ours runs beside it. Short entries only (minutes), since every light job waits for it.
 #
 # For anything that stays or grows: builds, servers, emulators, headless browsers, soffice, Xvfb, test apps.
 # What is left over now, if anything:  scripts/eu-left
 set -u
-HEAVY=0; MEM=7G; HOURS=4
+HEAVY=0; LIGHT=0; ALONE=0; MEM=7G; HOURS=4
 while [ $# -gt 0 ]; do case "$1" in
   --heavy) HEAVY=1; shift ;;
+  --light) LIGHT=1; shift ;;
+  --alone) ALONE=1; HEAVY=1; shift ;;
   --mem) MEM="$2"; shift 2 ;;
   --hours) HOURS="$2"; shift 2 ;;
   *) break ;;
@@ -35,8 +46,44 @@ if [ "$HEAVY" = 1 ]; then
   while pgrep -f '^bash (\./|/[^ ]*/)?install-(desktop|phone)\.sh' >/dev/null; do
     [ $said = 0 ] && echo "eu-run: Jim's install script is running; waiting for it to finish." >&2; said=1; sleep 10
   done
-  exec 9>>"${EU_BUILD_LOCK:-/tmp/eu-build.lock}"
-  flock -n 9 || { echo "eu-run: another build is running; waiting for it to finish." >&2; flock 9; }
+  # FIRST COME, FIRST SERVED (2026-12-26: the lock alone let jobs queued hours later in before older ones). Each job
+  # draws a number, a file named by the time and its pid; whose number is the lowest still waiting takes the lock next.
+  # EU_FIRST=1 goes ahead of every number, for what cannot wait. A number whose job is gone counts for nothing.
+  LOCK="${EU_BUILD_LOCK:-/tmp/eu-build.lock}"; QUEUE="$LOCK.queue"; mkdir -p "$QUEUE"
+  T="$QUEUE/$([ "${EU_FIRST:-0}" = 1 ] && echo 0 || echo 1)-$(date +%s%N)-$$"; : > "$T"
+  trap 'rm -f "$T"' EXIT; trap 'rm -f "$T"; exit 143' TERM HUP; trap 'rm -f "$T"; exit 130' INT
+  my_turn() {
+    local n
+    for n in "$QUEUE"/*; do
+      [ "$n" = "$T" ] && return 0
+      kill -0 "${n##*-}" 2>/dev/null && return 1
+      rm -f "$n"
+    done
+  }
+  exec 9>>"$LOCK"; said=0
+  until my_turn && flock -n 9; do
+    [ $said = 0 ] && echo "eu-run: another build is running; waiting for it to finish ($(ls "$QUEUE" | wc -l) in the queue)." >&2; said=1; sleep 3
+  done
+  rm -f "$T"; trap - EXIT TERM HUP INT
+  if [ "$ALONE" = 1 ]; then   # a measurement: both light places are held too, once what runs there has ended
+    echo "eu-run: --alone: waiting for the light lane to empty." >&2
+    exec 6>>"${EU_LIGHT_LOCK:-/tmp/eu-light.lock}" 7>>"${EU_LIGHT_LOCK:-/tmp/eu-light.lock}.2"; flock 6; flock 7
+  fi
+fi
+
+free_mb() { awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo; }
+if [ "$LIGHT" = 1 ] && [ "$HEAVY" = 0 ]; then
+  CAP=${MEM%G}; case "$CAP" in ''|*[!0-9]*) echo "eu-run: --light takes --mem in whole G" >&2; exit 2 ;; esac
+  [ "$CAP" -le 5 ] || { echo "eu-run: a light job holds 5G at most; this is a heavy one (--heavy)." >&2; exit 2; }
+  [ -f "$(git rev-parse --show-toplevel 2>/dev/null)/.git" ] || { echo "eu-run: a light job runs in a git worktree of its own, never in the main folder (two builds in one folder spoil each other)." >&2; exit 2; }
+  # two places: the first asks for the job's cap and 5G free, the second (2026-12-26 evening: ten short jobs stood
+  # behind one) for 2G more, so it opens only when the heavy lane is idle or small. The watcher below still ends a
+  # light job when memory runs short.
+  L=${EU_LIGHT_LOCK:-/tmp/eu-light.lock}; said=0
+  take() { exec 8>>"$1"; [ "$(free_mb)" -ge $(( (CAP + $2) * 1024 )) ] && flock -n 8; }
+  until ! pgrep -f '^bash (\./|/[^ ]*/)?install-(desktop|phone)\.sh' >/dev/null && { take "$L" 5 || take "$L.2" 7; }; do
+    [ $said = 0 ] && echo "eu-run: the light lane is taken, or memory is short; waiting." >&2; said=1; sleep 5
+  done
 fi
 
 # the session this belongs to: the nearest Claude above us, if there is one
@@ -59,8 +106,18 @@ setsid bash -c '
   systemctl --user stop "$3.scope"' eu-run-watch "$$" "${SESSION:-0}" "$UNIT" 9>&- </dev/null >/dev/null 2>&1 &
 
 EU_JOB="$UNIT" systemd-run --user --scope -q --unit="$UNIT" -p MemoryMax="$MEM" -p MemorySwapMax=0 -p RuntimeMaxSec="${HOURS}h" \
-  -p TimeoutStopSec=10 "$@" 9>&- &
-wait $!; code=$?
+  -p TimeoutStopSec=10 "$@" 9>&- 8>&- 7>&- 6>&- &
+JOB=$!
+if [ "$LIGHT" = 1 ] && [ "$HEAVY" = 0 ]; then   # it gives way when memory runs short
+  ( while kill -0 "$JOB" 2>/dev/null; do
+      if [ "$(free_mb)" -lt 2560 ]; then echo "eu-run: memory is short; the light job is ended to give way (run it again later)." >&2; : > "/tmp/$UNIT.gaveway"; systemctl --user stop "$UNIT.scope"; break; fi
+      sleep 5
+    done ) 8>&- 9>&- &
+  WATCH=$!
+fi
+wait $JOB; code=$?
+[ -n "${WATCH:-}" ] && kill "$WATCH" 2>/dev/null
+[ -e "/tmp/$UNIT.gaveway" ] && { rm -f "/tmp/$UNIT.gaveway"; code=75; }
 # said aloud, so that it can be mended at its source
 left=$(systemctl --user show -p ControlGroup --value "$UNIT.scope" 2>/dev/null)
 if [ -n "$left" ] && [ -n "$(cat "/sys/fs/cgroup$left/cgroup.procs" 2>/dev/null)" ]; then

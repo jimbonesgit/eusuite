@@ -1,0 +1,16 @@
+# EVERY PERMISSION euinstaller's phone APK may list, and nothing else (docs/PERMISSIONS.md; Jim, 2026-12-25: "written
+# permissions list for every phone app"). scripts/release/check-apk-permissions.py reads this file against the BUILT
+# app: an APK of euinstaller that lists a permission that is not here is not installed (install-phone.sh) and not
+# published (scripts/publish-release.sh), and the check says which. A line is a permission's full name; what
+# follows is why euinstaller holds it. To add one is Jim's decision, never a library's: a library that brings a
+# permission of its own is answered in the app's manifest (tools:node="remove") or put to him.
+# After a change here: python3 scripts/release/permissions-doc.py (docs/PERMISSIONS.md is made from these lists).
+
+android.permission.INTERNET                                        reads the family's signed list and the apps from the public releases, and nothing else
+android.permission.REQUEST_INSTALL_PACKAGES                        installs them; Android also asks the person once, in its own settings
+android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION             Android 12 on: updates of apps it installed go on without a question
+android.permission.ACCESS_NETWORK_STATE                            the daily check waits for Wi-Fi or another unmetered network, and Android requires this of a job that does
+android.permission.RECEIVE_BOOT_COMPLETED                          the daily check is kept across a restart
+android.permission.POST_NOTIFICATIONS                              only asked when "Tell me when an update needs me" is switched on
+com.eumeter.permission.FAMILY_SEAM                                 the family's own, held only by apps signed as the family: the door the family apps ask each other through; reaches nothing of Android's (eu-seam)
+com.eumeter.euinstaller.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   Android's own library adds it to every app: it keeps euinstaller's own in-app listeners closed to other apps; made by euinstaller, held by euinstaller alone

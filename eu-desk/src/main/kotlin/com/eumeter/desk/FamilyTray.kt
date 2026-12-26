@@ -34,7 +34,7 @@ import java.io.File
  *    libayatana there is no fallback to clear: the ghost cannot exist;
  *  - the stuck icon: libappindicator raised NewIcon only when the icon's
  *    file NAME changed (eusync's twin-named files). Here every icon set is
- *    told to the desktop;
+ *    told to the desktop, and told AGAIN once things are quiet ([settle]);
  *  - a menu-only item: no Activate, so a click could only ever open the menu.
  *
  * The item is registered with org.kde.StatusNotifierWatcher (GNOME's
@@ -61,6 +61,24 @@ import java.io.File
  * or transparent — white for a dark panel (GNOME's top bar is dark in light
  * and dark styles alike), black where a light panel is found ([PanelTone]).
  *
+ * THE NEWEST STATE IS TOLD AGAIN AT REST ([settle]; Jim, 2026-12-24: eusync's
+ * icon "frozen incomplete while saying sync carried"). Telling the desktop
+ * once is not enough. Ubuntu's AppIndicator extension (appIndicator.js,
+ * _onSignalAsync) notes a NewIcon or NewToolTip and asks for the property
+ * 30 ms later, and until that asking and its 60 ms of batching are over
+ * (about a tenth of a second, more when the shell is busy) a further signal
+ * is only NOTED: nothing is asked for it until some LATER signal comes. So a
+ * change told hard on the heels of another (the finished icon right after
+ * the last frame of an animation, or after a progress line) stayed unseen
+ * until the next change, which at rest is the next sync: an animation frame
+ * under a menu that said "record carried". eusync's old lane waited half a
+ * second before the resting icon and repeated it under a twin name; both
+ * went with the tray library on 2026-12-20, on the belief that every icon
+ * set here reaches the desktop. So: after the last thing told, once the
+ * item has been quiet for each of [settle]'s times, the icon and the tooltip
+ * are told again. The desktop then asks, and gets what is true now. The same
+ * pixels again change nothing that is seen.
+ *
  * Every call is cheap and thread-safe; nothing blocks the caller on the bus.
  * Anything failing means NO_TRAY, never a crash.
  */
@@ -78,6 +96,13 @@ class FamilyTray(
     private val onState: (State) -> Unit = {},
     /** A bus address; null = the session bus (tests give a private one). */
     private val address: String? = null,
+    /**
+     * How long after the LAST thing told the icon and tooltip are told again, in ms: each is counted from that last
+     * telling, and anything told meanwhile starts them over. The first is longer than an animation's beat (eusync's
+     * 350 ms), so nothing is repeated while a picture moves; the second is for a desktop that was busy at the first.
+     * Empty: told once only (a test showing what that leaves behind).
+     */
+    private val settle: List<Long> = SETTLE,
 ) : AutoCloseable {
     enum class State { STARTING, UP, NO_TRAY }
 
@@ -85,8 +110,11 @@ class FamilyTray(
     sealed class Item {
         /** Unclickable text (a status line). */
         data class Line(val text: String) : Item()
-        /** Something to do. */
-        class Action(val text: String, val enabled: Boolean = true, val run: () -> Unit) : Item()
+        /**
+         * Something to do. [outside]: what a press runs INSTEAD when it did not come from the desktop's tray itself
+         * ([pressedByTray]); null (every program but one that keeps something behind its window): [run], whoever pressed.
+         */
+        class Action(val text: String, val enabled: Boolean = true, val outside: (() -> Unit)? = null, val run: () -> Unit) : Item()
         object Separator : Item()
     }
 
@@ -103,6 +131,10 @@ class FamilyTray(
     @Volatile private var closed = false
     private val busName = "org.kde.StatusNotifierItem-${ProcessHandle.current().pid()}-${serial.incrementAndGet()}"
     private val handlers = ArrayList<AutoCloseable>()
+    /** The tellings-again that wait ([settle]); its one thread is made at the first of them. */
+    private val again = java.util.concurrent.ScheduledThreadPoolExecutor(1) { r -> Thread(r, "eu-tray-$id-settle").apply { isDaemon = true } }
+        .apply { removeOnCancelPolicy = true }
+    private var waiting: List<java.util.concurrent.Future<*>> = emptyList()
 
     /** Starts on its own thread and returns at once; [state] follows. */
     fun start(): FamilyTray {
@@ -172,18 +204,38 @@ class FamilyTray(
     // ── what the item shows ────────────────────────────────────────────────
 
     /** The icon: [TrayMark.pixmaps] of the app's mark (or of a state picture). Told to the desktop every time. */
-    fun setIcon(p: List<Pixmap>) { pixmaps = p; signal { SniSignals.NewIcon(ITEM_PATH) } }
+    fun setIcon(p: List<Pixmap>) { pixmaps = p; signal { SniSignals.NewIcon(ITEM_PATH) }; settleSoon() }
 
     /** Text beside the icon (GNOME and the Ayatana hosts show it); [guide] is the widest it gets, so the bar does not shift. */
     fun setLabel(text: String, guide: String = "") {
         if (text == label && guide == labelGuide) return
         label = text; labelGuide = guide
         signal { SniSignals.XAyatanaNewLabel(ITEM_PATH, text, guide) }
+        settleSoon()
     }
 
-    fun setTitle(t: String) { if (t == title) return; title = t; signal { SniSignals.NewTitle(ITEM_PATH) } }
+    fun setTitle(t: String) { if (t == title) return; title = t; signal { SniSignals.NewTitle(ITEM_PATH) }; settleSoon() }
 
-    fun setTooltip(t: String) { if (t == tooltip) return; tooltip = t; signal { SniSignals.NewToolTip(ITEM_PATH) } }
+    fun setTooltip(t: String) { if (t == tooltip) return; tooltip = t; signal { SniSignals.NewToolTip(ITEM_PATH) }; settleSoon() }
+
+    /**
+     * THE LAST STATE ALWAYS WINS (the class's note, [settle]): whatever was told last is told again once the item has
+     * been quiet, so a desktop that only noted it asks now. Anything told meanwhile starts the wait over; what is
+     * told again does not.
+     */
+    private fun settleSoon() {
+        if (settle.isEmpty() || closed) return
+        synchronized(lock) {
+            waiting.forEach { it.cancel(false) }
+            waiting = runCatching { settle.map { ms -> again.schedule({ tellAgain() }, ms, java.util.concurrent.TimeUnit.MILLISECONDS) } }.getOrDefault(emptyList())
+        }
+    }
+
+    private fun tellAgain() {
+        if (closed) return
+        signal { SniSignals.NewIcon(ITEM_PATH) }
+        signal { SniSignals.NewToolTip(ITEM_PATH) }
+    }
 
     /** The whole menu; sent again only when it differs from what is shown. */
     fun setMenu(next: List<Item>) {
@@ -211,6 +263,7 @@ class FamilyTray(
 
     override fun close() {
         closed = true
+        runCatching { again.shutdownNow() }
         val c = conn ?: return
         conn = null
         handlers.forEach { runCatching { it.close() } }
@@ -289,7 +342,10 @@ class FamilyTray(
         override fun Event(id: Int, eventId: String, data: Variant<*>, timestamp: UInt32) {
             if (eventId != "clicked") return
             val it = items.getOrNull(id - 1) as? Item.Action ?: return
-            if (it.enabled) later(it.run)
+            if (!it.enabled) return
+            // (who sent this, asked of the bus while the call is still this thread's: [pressedByTray]. EventGroup comes through here.)
+            val out = it.outside
+            if (out != null && !pressedByTray()) { note("tray: \u201c${it.text}\u201d was pressed by a program that is not the desktop's tray"); later(out) } else later(it.run)
         }
 
         override fun EventGroup(events: List<MenuEvent>): List<Int> {
@@ -321,6 +377,31 @@ class FamilyTray(
         }
     }
 
+    /**
+     * WHO PRESSED (2026-12-25). A menu line is pressed by a D-Bus call, and the session bus lets any program of the
+     * account make that call: "Open" and "Quit" of a tray item were anybody's to press. For most programs that is no
+     * more than starting or ending them, which that program could do anyway. For one that keeps something behind its
+     * window (eusafe: an unlocked vault), "Open" pressed by another program put it on the screen. So a line may say
+     * what to do INSTEAD when the press is not the tray's own ([Item.Action.outside]), and this says whose it was.
+     *
+     * The tray's own: the call came from the bus name that owns the watcher the item is registered with (GNOME's
+     * AppIndicator extension is the watcher AND draws the icons, inside the shell), or from a desktop's own panel
+     * program ([HOSTS]: KDE's plasmashell draws the icons while kded holds the watcher), told by the FILE that
+     * connection's process runs, which must be the very one at its place in the system's folders: not by its name,
+     * which a program can arrange for itself ([FamilyProgram]; 2026-12-25, the seventh read). Anything else, and
+     * anything that cannot be asked, is not the tray. Asked while the call is being handled, on its thread.
+     * What this does not close: a program that takes the watcher's name before the desktop does is "the tray" to
+     * every item on the bus (and no icon is then drawn by anyone); docs/EUSAFE.md §14.49.
+     */
+    internal fun pressedByTray(): Boolean = runCatching {
+        val c = conn ?: return false
+        val sender = org.freedesktop.dbus.connections.AbstractConnection.getCallInfo()?.source ?: return false
+        val bus = c.getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
+        if (runCatching { bus.GetNameOwner(WATCHER) }.getOrNull() == sender) return true
+        val pid = bus.GetConnectionUnixProcessID(sender).toLong()
+        isHost(FamilyProgram.look(pid))
+    }.getOrDefault(false)
+
     /** Off the bus's thread: an app's callback must never hold up the desktop's call. */
     private fun later(r: () -> Unit) {
         Thread({ runCatching(r).onFailure { note("tray: a click failed: ${it.message}") } }, "eu-tray-$id-click").apply { isDaemon = true; start() }
@@ -331,11 +412,22 @@ class FamilyTray(
         fun held(entry: String, busName: String, unique: String): Boolean =
             listOf(busName, unique).any { n -> entry == n || entry.startsWith("$n/") || entry.startsWith("$n@") }
 
+        /** The panel programs that draw tray icons while another program holds the watcher's name. */
+        val HOSTS = setOf("plasmashell", "gnome-shell", "cinnamon", "xfce4-panel", "lxqt-panel", "mate-panel", "budgie-panel", "waybar")
+        /** [p] runs one of [HOSTS]: the very file at that place here, and not one that was given its name ([FamilyProgram.Seen.runs]). */
+        fun isHost(p: FamilyProgram.Seen): Boolean = p.started != null && isHost(p.exe) && p.named
+
+        /** [exe] is a place one of [HOSTS] stands at, in the system's own folders (where this account cannot put a file). */
+        fun isHost(exe: String?): Boolean = exe != null && (exe.startsWith("/usr/") || exe.startsWith("/bin/")) &&
+            !exe.startsWith("/usr/local/") && exe.substringAfterLast('/') in HOSTS
+
         const val WATCHER = "org.kde.StatusNotifierWatcher"
         const val WATCHER_PATH = "/StatusNotifierWatcher"
         const val SNI = "org.kde.StatusNotifierItem"
         const val ITEM_PATH = "/StatusNotifierItem"
         const val MENU_PATH = "/MenuBar"
+        /** [settle] as every program has it. */
+        val SETTLE = listOf(450L, 2_500L)
         private const val NODE_SIG = "(ia{sv}av)"
         private val serial = java.util.concurrent.atomic.AtomicInteger()
     }
