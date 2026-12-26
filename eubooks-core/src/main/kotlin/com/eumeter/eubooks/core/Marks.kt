@@ -68,7 +68,8 @@ class Marks {
      */
     fun toTell(): List<Annotation> = of.keys.mapNotNull { uid ->
         val s = state(uid)!!; val l = sorted(of.getValue(uid).rows).last()
-        if (l.colour == s.colour && l.note.trim() == s.note.trim() && l.deleted == s.deleted && l.anchor == s.anchor && l.placement == s.placement) null
+        // (of two of one moment an older one takes whichever it reads last: both must say it)
+        if (of.getValue(uid).rows.all { r -> r.updatedAt < l.updatedAt || r.colour == s.colour && r.note.trim() == s.note.trim() && r.deleted == s.deleted && r.anchor == s.anchor && r.placement == s.placement }) null
         else s.copy(says = emptySet(), by = "", over = s.heads, into = l.into.takeIf { s.deleted }.orEmpty(), updatedAt = l.updatedAt + 1)
     }
     /** The devices whose newest row names no facts: an older eubooks is what last wrote there. */
@@ -105,7 +106,7 @@ class Marks {
                     if (import || (Fact.GONE in says && !r.deleted)) { if (r.note.isBlank()) says = says - Fact.NOTE; if (r.colour.isEmpty()) says = says - Fact.COLOUR }
                     before = seen[p]
                     // (which of two different notes it took the place of cannot be told: of neither, so that neither is lost)
-                    over = if (Fact.NOTE !in says) before else mayBe(rows, i, p).fold(before) { l, k -> l.filter { it in seen[k] } }
+                    over = if (Fact.NOTE !in says) before else mayBe(rows, i, p).fold(before) { l, k -> if (k < i) l.filter { it in seen[k] } else emptyList() }
                 }
             }
             if (Fact.NOTE in says) {
@@ -143,12 +144,22 @@ class Marks {
         if (r.deleted != p.deleted) add(Fact.GONE)
     }
 
-    /** The other rows [i] may as well have been copied from as [p], with another note than [p] has. */
+    /**
+     * The other rows [i] may as well have been copied from as [p], with another note than [p] has. ONE THAT STANDS LATER
+     * may be it too: a device whose clock is behind wrote [i] with the time it took it for, and what it had in sight was
+     * the newest row by the time in it, not its own last (tried with the released build, its clock an hour behind: what
+     * was typed there took the place of a note it had never shown). Only a row of today's kind says whether it had seen
+     * [i]; between two older ones the time is taken as it stands, as both of them do.
+     */
     private fun mayBe(rows: List<Annotation>, i: Int, p: Int): List<Int> {
         val r = rows[i]; val was = rows[p]; val n = differing(r, was).size
-        if (goesOn(was.note, r.note)) return emptyList()
+        // (where it reads like [p]'s note gone on with, only one that is nearer to it still: in fewer facts, or with every
+        // word of its own in [r] where [p] has words that are not)
+        val like = goesOn(was.note, r.note); val whole = like && holds(r.note, was.note)
+        fun may(x: Annotation) = differing(r, x).size.let { d -> if (!like) d <= n else d < n || !whole && d <= n && x.note.isNotBlank() && holds(r.note, x.note) }
         val own = (i - 1 downTo 0).firstOrNull { rows[it].writer == r.writer } ?: 0
-        return (own until i).filter { k -> k != p && (k == own || rows[k].writer != r.writer) && rows[k].note.trim() != was.note.trim() && differing(r, rows[k]).size == n }
+        return (own until i).filter { k -> k != p && (k == own || rows[k].writer != r.writer) && rows[k].note.trim() != was.note.trim() && may(rows[k]) } +
+            (i + 1 until rows.size).filter { k -> rows[k].let { x -> x.writer != r.writer && x.says != null && x.updatedAt <= r.updatedAt + BEHIND && idOf(r) !in x.over && x.note.trim() != was.note.trim() && may(x) } }
     }
 
     /** The row an older eubooks copied row [i] from: its device's own last one, or a newer one of another device it may have had by then. -1: none, this one began it. */
@@ -165,6 +176,8 @@ class Marks {
         }
         return best
     }
+
+    private fun holds(all: String, part: String): Boolean { val w = all.split(Regex("\\s+")).toHashSet(); return part.split(Regex("\\s+")).all { it.isEmpty() || it in w } }
 
     /** Whether [now] reads like [was] gone on with: most of its words are still there. */
     private fun goesOn(was: String, now: String): Boolean {
@@ -231,6 +244,8 @@ class Marks {
     }
 
     companion object {
+        /** How far behind an older device's clock may be, and what it wrote is still read as written after what it had seen. */
+        private const val BEHIND = 2 * 60 * 60_000L
         /** The id of the note [r] says, by which another row says it was written over it. */
         fun idOf(r: Annotation) = "${r.updatedAt}.${r.writer}.${r.uid}"
     }

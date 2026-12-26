@@ -133,10 +133,10 @@ class MarksTest {
      * words each act had in sight. In the end every note's words are there that nobody replaced or removed having seen them, and all
      * of today's devices show the same.
      */
-    private fun anything(seed: Int, withOlder: Boolean) {
+    private fun anything(seed: Int, withOlder: Boolean, olderAhead: Long = 0) {
         val r = Random(seed); time = 100_000_000L
-        val ds = listOf(Device("a", ahead = r.nextLong(-3_600_000, 3_600_000)), Device("b", ahead = r.nextLong(-3_600_000, 3_600_000)), Device("c", released = withOlder, ahead = if (withOlder) 0 else r.nextLong(-3_600_000, 3_600_000)))
-        if (withOlder) ds.forEach { it.ahead = it.ahead / 1000 }     // (an older one takes the bare time: its clock is the person's own to set)
+        val ds = listOf(Device("a", ahead = r.nextLong(-3_600_000, 3_600_000)), Device("b", ahead = r.nextLong(-3_600_000, 3_600_000)), Device("c", released = withOlder, ahead = if (withOlder) olderAhead else r.nextLong(-3_600_000, 3_600_000)))
+        if (withOlder) ds.filter { !it.released }.forEach { it.ahead = it.ahead / 1000 }     // (an older one takes the bare time: its clock is the person's own to set)
         val must = LinkedHashMap<String, String>()                    // the words written → where
         var n = 0
         fun seen(d: Device) = d.alive().flatMap { a -> must.keys.filter { a.note.contains(it) } }.toSet()
@@ -160,12 +160,15 @@ class MarksTest {
         repeat(3) { for (x in ds) for (y in ds) if (x !== y) meet(x, y) }
         // (a word that was taken out on one device and stood in a longer note gone on with on another may be there still: more is no loss)
         for (d in ds) { val there = seen(d); val lost = must.keys - there
-            assertTrue("seed $seed, ${d.name}${if (d.released) " (released)" else ""}: vanished $lost\n" + ds.flatMap { x -> x.own }.map { l -> Annotation.parse(l)!! }.filter { it.uid in lost.map { w -> must[w] } }.sortedBy { it.updatedAt }.joinToString("\n") { "${it.updatedAt} ${it.writer} ${it.uid} says=${it.says} note=${it.note.replace('\n', '/')} colour=${it.colour} at=${it.anchor?.start} gone=${it.deleted} over=${it.over} into=${it.into}" }, lost.isEmpty()) }
+            assertTrue("seed $seed, ${d.name}${if (d.released) " (released)" else ""}: vanished $lost\n" + ds.flatMap { x -> x.own }.map { l -> Annotation.parse(l)!! }.let { l -> val of = lost.map { w -> must[w] }.toSet(); val on = l.filter { it.uid in of }.map { it.into }.toSet(); l.filter { it.uid in of || it.uid in on } }.sortedBy { it.updatedAt }.joinToString("\n") { "${it.updatedAt} ${it.writer} ${it.uid} says=${it.says} note=${it.note.replace('\n', '/')} colour=${it.colour} at=${it.anchor?.start} gone=${it.deleted} over=${it.over} into=${it.into}" }, lost.isEmpty()) }
         val shown = ds.map { d -> d.alive().associate { it.uid to listOf(it.note, it.colour, it.anchor!!.start) } }
         assertEquals("seed $seed: the devices show the same", shown[0], shown[1]); assertEquals("seed $seed", shown[0], shown[2])
     }
     @Test fun nothingVanishesOnTodaysDevices() { for (s in 1..400) anything(s, withOlder = false) }
     @Test fun nothingVanishesBesideAnOlderOne() { for (s in 1..400) anything(s, withOlder = true) }
+
+    /** (what an older one with its clock behind writes it does not show itself: that is in the released build, and nothing of it is lost here) */
+    @Test fun nothingVanishesBesideAnOlderOneWithItsClockWrong() { for (s in 1..300) { anything(s, true, -3_400_000); anything(s, true, 3_400_000) } }
 
     @Test fun aLineTwiceSaysItOnce() {
         val d = Device("d"); d.make("h", "a"); d.note("h", "b")
