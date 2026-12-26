@@ -43,9 +43,11 @@ class LinkSessionTest {
         val failed = LinkedBlockingQueue<String>()
         val codes = LinkedBlockingQueue<String>()
         val msgUps = LinkedBlockingQueue<Boolean>()
+        /** What arrived, in the order it was handed over: a channel's name, or a file's. */
+        val order = CopyOnWriteArrayList<String>()
         @Volatile var last: LinkState? = null
-        override fun deliver(ch: String, frame: JSONObject) { got.add(ch to frame) }
-        override fun fileArrived(part: File, name: String, mime: String) { files.add(name to part.readBytes()); part.delete() }
+        override fun deliver(ch: String, frame: JSONObject) { order.add(ch); got.add(ch to frame) }
+        override fun fileArrived(part: File, name: String, mime: String) { order.add(name); files.add(name to part.readBytes()); part.delete() }
         override fun fileSent(name: String) { sent.add(name) }
         override fun fileFailed(name: String, why: String) { failed.add("$name: $why") }
         override fun msgUp(up: Boolean) { msgUps.add(up) }
@@ -221,18 +223,31 @@ class LinkSessionTest {
         assertTrue(p.home.outDir.listFiles().orEmpty().isEmpty())
     }
 
+    /**
+     * The message is sent from inside the write of the file's twentieth part, so it is asked for in the middle of the
+     * file however fast the socket is; nothing here waits to see the file on its way.
+     */
     @Test fun aMessageNeverWaitsBehindAFile() {
         val p = End(home(), true); val c = End(home(), false)
         on(p, LinkFrames.FILE, LinkFrames.MSG, LinkFrames.CLIP); on(c, LinkFrames.FILE, LinkFrames.MSG, LinkFrames.CLIP)
         pair(p, c)
-        val bytes = Random(2).nextBytes(6_000_000)
+        sockets.forEach { it.close() }
+        waitFor("dropped") { p.session.state.phase == LinkSession.Phase.IDLE && c.session.state.phase == LinkSession.Phase.IDLE }
+        val bytes = Random(2).nextBytes(1_000_000)
         assertNull(p.session.sendFile(bytes.inputStream(), "big.bin", "application/octet-stream"))
-        waitFor("streaming") { p.session.state.sending.startsWith("Sending big.bin:") }
-        assertTrue(p.session.sendMsgLine(JSONObject().put("t", "msg").put("id", 1).put("text", "hi").toString()))
-        val first = c.rec.got.poll(5, TimeUnit.SECONDS)
-        assertNotNull(first)
-        assertTrue("the message came while the file was still going", c.rec.files.isEmpty())
+        val message = JSONObject().put("t", "msg").put("id", 1).put("text", "hi").toString()
+        var parts = 0; var partsWhenAsked = 0
+        var asked = false
+        var next: Int? = null                               // how long the first line after the ask is
+        connect(p, c) { line ->
+            if (asked && next == null) next = line.length
+            if (line.length > 10_000 && ++parts == 20) { partsWhenAsked = parts; asked = p.session.sendMsgLine(message) }
+        }
         assertEquals("big.bin", c.rec.files.poll(30, TimeUnit.SECONDS)!!.first)
+        assertTrue("the message was taken in the middle of the file", asked)
+        assertTrue("much of the file was still to go ($parts parts)", parts > partsWhenAsked + 20)
+        assertTrue("the line after the ask is the message, not a part ($next)", next!! < 1_000)
+        assertEquals("the message came while the file was still going", listOf("msg", "big.bin"), c.rec.order)
     }
 
     @Test fun aDroppedTransferCarriesOnFromWhereItStopped() {
