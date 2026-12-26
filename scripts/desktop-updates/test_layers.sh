@@ -12,6 +12,12 @@ mkdir -p "$T/repo/scripts" "$T/home" "$T/xdg"
 cp -r "$repo/eubrowser" "$T/repo/eubrowser"; rm -rf "$T/repo/eubrowser/android" "$T/repo/eubrowser/art/out"
 cp -r "$repo/eumail" "$T/repo/eumail"; rm -rf "$T/repo/eumail/android"
 cp "$repo/scripts/mozilla-engine.sh" "$repo/scripts/family_icons.py" "$T/repo/scripts/"
+# what the two installers take from outside their own folders (grep '\.\./\.\./' in their install.sh): a file missing
+# here ends the installer at its first step and fails every check below
+cp -r "$repo/scripts/mozilla" "$T/repo/scripts/mozilla"
+mkdir -p "$T/repo/eu-look/web" "$T/repo/eureferences-desktop/src/main/resources"
+cp "$repo/eu-look/web/eu-tide.js" "$T/repo/eu-look/web/"
+cp "$repo/eureferences-desktop/src/main/resources/eureferences-icon.png" "$T/repo/eureferences-desktop/src/main/resources/"
 mkdir -p "$T/repo/eumaps"; cp -r "$repo/eumaps/art" "$T/repo/eumaps/art"   # the icon builder's drawing helpers
 export HOME="$T/home" XDG_RUNTIME_DIR="$T/xdg"
 unset DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY EUBROWSER_HOME EUMAIL_HOME
