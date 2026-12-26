@@ -213,6 +213,7 @@ private fun Updates(ui: StoreUi, host: StoreHost, scroll: ScrollState, first: Fo
                     due.size == 1 -> "1 update"
                     due.isNotEmpty() -> "${due.size} updates"
                     ui.have.isEmpty() || ui.items.none { it.kind != null } -> "No app of the family is listed yet"
+                    ui.items.any { it.whenClosed } -> ui.items.count { it.whenClosed }.let { n -> if (n == 1) "1 update is ready" else "$n updates are ready" }
                     else -> "Everything is up to date"
                 }, style = MaterialTheme.typography.titleLarge)
                 Quiet(if (ui.checking && ui.items.isNotEmpty()) "Checking for changes" else lastLooked(ui))
@@ -342,7 +343,7 @@ internal fun Act(i: Item, ui: StoreUi, host: StoreHost, big: Boolean = false, fo
         i.kind == Kind.UPDATE && !i.whenClosed -> FilledTonalButton({ host.install(listOf(i.app)) }, m, enabled = ui.mayInstall) { EuLabel("Update") }
         i.kind == Kind.GET -> FilledTonalButton({ host.install(listOf(i.app)) }, m, enabled = ui.mayInstall) { EuLabel("Get") }
         // an update that waits for the app to be closed: the app is asked to quit (its own Quit), and the update goes on
-        i.whenClosed && i.canClose && host.close != null -> FilledTonalButton({ host.close?.invoke(i.app) }, m, enabled = ui.asking == null) { EuLabel(if (ui.asking == i.app) "Asking" else "Quit and update") }
+        i.whenClosed && i.canClose && host.close != null -> FilledTonalButton({ host.close?.invoke(i.app) }, m, enabled = ui.asking == null && ui.now == null) { EuLabel(if (ui.asking == i.app) "Asking" else i.closeWord) }
         i.canOpen && big -> FilledTonalButton({ host.open(i.app) }, m) { EuLabel("Open") }
         i.canOpen -> TextButton({ host.open(i.app) }, m) { EuLabel("Open") }
     }

@@ -1314,6 +1314,27 @@ menu's first lines, all made from one value (eusafe: `SafeTray`).
 euweather and eusync were built before it and keep their own code for the same rule (euweather-desktop `Main.kt`,
 eusync-desktop `DeskTray.kt`); a new app that stays uses `StayTray`.
 
+**Closed is GONE** (Jim, 2026-12-25: "euinstaller i closed and reopned but still saus waiting to be closed"). Closing the
+window had worked and the program had finished its work, and yet its process stood there for two days: Java's own exit had
+frozen. Read from the released package's own threads, which froze by itself once in about 160 closes on the invisible
+desktop: a window has just gone; Java's X11 thread asks the X server about it, is told "no such window", and libX11 calls
+Java's handler with the display's lock held; at that moment Java leaves and stops every thread for good, that one inside
+the handler; the graphics library's last step (libGLX) then waits for that lock for ever. Read in euinstaller; every
+desktop program of ours stands on the same parts. eu-desk **`EndSure`** ends it, for every program with a `FamilySocket`:
+
+- the last thing before Java's exit is to take the window kit's own lock and keep it: nobody is inside the X library then
+  (the root build file opens `java.base/java.lang` and `java.desktop/sun.awt` to the packages for it);
+- for any other exit that never finishes, the kernel ends the process ten seconds after the leaving work is done
+  (alarm(2)). **What is being saved is never cut off**: while a shutdown hook runs, the alarm is put off, up to two minutes;
+- a Quit still not over after 15 seconds (`EndSure.leaving`) leaves through Java's exit, hooks and all;
+- a leftover of an older version is ended by the next start of that app (eumessages asks before it gives way to its lock), and by euinstaller when an update waits for an app
+  that answers nobody. Only this account's own, that app's own program file, and only once Java has stopped its timer
+  thread, which it does after every shutdown hook has ended; seen so twice, four seconds apart.
+
+**Started again, something shows** (`FamilySocket`, `SelfWindow.asked`, `FamilyQuit.showed`): an app asked for by name whose page stands
+behind another tab in another app's window comes home to a window of its own; one that says yes and still shows no window
+eight seconds later is asked to quit, and the start that asked goes on in its place.
+
 **Asked to quit.** Every desktop program answers `quit` on its family socket by its own Quit (it saves what it
 holds; eusafe locks and clears what it copied; never a kill), and its `hello` says whether it has a window and a
 tray icon (eu-desk `FamilyQuit`). euinstaller uses both: a row whose update waits for the app says what is still
@@ -1325,7 +1346,7 @@ again, that is the person's, from the menu (docs/EUINSTALLER.md).
 | App | Closing the last window | What can stay with no window | What is seen while it does | How it is ended |
 |---|---|---|---|---|
 | eumeter | ends (every open editor saved first) | nothing. While a tab of its own stands in another family app's window, eumeter goes on to draw it; started to lend a tab and lending none, it ends after a minute. It has no tray icon, decided (Jim, 2026-12-23): closing eumeter ends it, and an alarm missed on the computer is meant, since it rings on the phone and the other devices | the tab, in that app's window | close that tab or that window |
-| eusync | goes to the tray (as it always did: it is the carrier) | eusync, carrying | its tray icon; where the desktop has no tray, Java's plain icon; where even that cannot stand, the window opens, says that no tray icon can show, and closing it **quits** (was: minimised) | the icon's menu › Quit eusync |
+| eusync | goes to the tray (as it always did: it is the carrier); with no tray it ends, also when it was closed before it knew | eusync, carrying | its tray icon; where the desktop has no tray, Java's plain icon; where even that cannot stand, the window opens, says that no tray icon can show, and closing it **quits** (was: minimised) | the icon's menu › Quit eusync |
 | euhome | ends | nothing | | |
 | eumessages | **ends** (was: stayed, unseen). With Settings › Where messages come from › "Keep listening in the tray when the window is closed" on and the icon in the tray: goes to the tray | eumessages listening, and with it the windowless helpers of the services it is linked to | its tray icon | the icon's menu › Quit eumessages; the gear › Quit eumessages |
 | euweather | ends; with Settings › Tray icon on (it is, until switched off) and the icon in the tray: goes to the tray | euweather, renewing home's forecast about hourly | its tray icon with the temperature | the icon's menu › Quit euweather |
@@ -1354,6 +1375,26 @@ tray switch is on and the icon shows. Nothing starts eusafe, euweather or eumess
 line starts it with `--hidden`, puts its window away, or marks its window not wanted. What is left is excused
 line by line in `scripts/family-look-allow.txt` with the reason nobody is left hunting (a tab standing in
 another app's window; a line that starts another program, which has a tray).
+
+**Every program, every way** (2026-12-25): `EUT_PLAY=closesall eushell/tests/run.sh` closes each of the fourteen packaged
+Java programs right after its start, after a while, by `quit`, after a second start, after it could not run for a while, with its tab
+in euhome's window (that window closed; the tab's own ✕; behind another tab and started again), with a guest tab in its
+window, with a tray, and with what froze euinstaller made certain (`closes_xerror.c`, `closes_frozen.c`), and fails when a
+process is left that has no icon in the tray. EUT_ONE and EUT_WAYS pick programs and ways.
+
+Before and after, on the invisible desktop, no tray unless said (what the released packages of 2026-12-25 did, then these):
+
+| Way of closing | The released packages | With this |
+|---|---|---|
+| after a while; started twice; could not run meanwhile; its page or tab closed in euhome; a guest tab in it | gone within a second or two, but eumessages and eusync stayed every time (the 23 December rule was not in that release) | all fourteen gone, eusafe's page and guest ways not being there (it lends no tab and takes none) |
+| with a tray | eumessages stayed with no icon; eusync and euweather in the tray, eusafe ended | eusync, eusafe and euweather in the tray, the others gone; eumessages gone with its switch off, in the tray with it on |
+| its tab behind another in euhome, started again | nothing showed: eusync, eutime, eucalendar, euweather, eumessages, eubooks, euinstaller, eureferences | every one shows |
+| the X server's "no such window" at the last moment | process left behind: euinstaller, eutime, eucalendar, euhome, euview, eusafe, eubooks, eustudio, eumeter (eufiles, euweather and eureferences got through it the once each was tried) | gone by its own exit |
+| an exit that never finishes, whatever the cause | stays (tried on euinstaller and eutime) | ended after ten seconds |
+| a leftover frozen before, then a new start | its lock kept a new eumessages from ever showing | cleared, and the window opens |
+
+Not tried: Jim's own session, a real computer's sleep (the programs were stopped for twenty seconds and woken), the real updater
+behind "Update and open again" (a stand-in), a long job under way in each program, KDE or any desktop but GNOME.
 
 **Seen running** (2026-12-23): `EUT_PLAY=closes eushell/tests/run.sh` starts the packaged eumessages and eusafe
 on an invisible GNOME desktop of their own (Ubuntu's tray extension, an empty home, no network) and closes their

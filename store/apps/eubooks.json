@@ -259,6 +259,7 @@
   {
    "date": "2026-12-25",
    "items": [
+    "On the computer, an app you close is gone. One close in some hundred left the program running with no window, and its update then waited for ever for it to be closed. Now it always ends, once what it had to save is saved.",
     "eubooks shares only the books of its own library with your other devices, whatever a list from elsewhere asks for.",
     "Look up never opens another app unsaid. The first time, it names the app that will open, says it may use the internet, and waits for Go on or Not now; with several apps you pick. Settings, Library, Look up takes a yes back.",
     "The shelf's search looks through every book, whatever Read or Unread was chosen, and finds Kindle highlights that have no place in their book yet. When more than 200 are found it says how many there are.",

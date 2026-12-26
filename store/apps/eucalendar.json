@@ -163,6 +163,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-25",
+   "items": [
+    "On the computer, an app you close is gone. One close in some hundred left the program running with no window, and its update then waited for ever for it to be closed. Now it always ends, once what it had to save is saved."
+   ]
+  },
+  {
    "date": "2026-12-21",
    "items": [
     "A week page and a day page drawn by the hour, from the start of your day to its end: a party from 22:00 to 03:00 is one block, and the night the clocks change is as long as it really is.",

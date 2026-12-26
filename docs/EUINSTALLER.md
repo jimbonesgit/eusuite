@@ -312,6 +312,17 @@ An app that is running is never updated under itself: its new build is staged an
   menu: nothing is ever relaunched); it cannot be asked (a version from before: open it and use its own Quit, or
   log out); it said yes and is still there (it may be asking something in its window).
 
+- **euinstaller's own update** (2026-12-25). It cannot go on while euinstaller is the window being looked at, so its
+  row says so ("euinstaller's own update is ready. It needs euinstaller closed for a moment") and its button is
+  **Update and open again**: a small script outside euinstaller (`Computer.reopenAfter`) waits until the program is
+  gone and the helper has put the update on (or put the old one back), then starts it; after two minutes it starts
+  it in any case. It is the one program started again, since the press says so. The script's command line names no
+  file under /opt, or the helper would take it for euinstaller still running.
+- **What a closed copy left behind** (2026-12-25; docs/FAMILY_UI.md §22, "Closed is gone"). An update that waits
+  for an app that answers nobody: if what runs is only a copy frozen in Java's exit, euinstaller ends it (eu-desk
+  `EndSure.clearLeftovers`; its saving is over, or it is left alone), and the helper goes on. Seen with
+  euinstaller itself: closed on 23 December, its update still waiting on the 25th.
+
 Since the same day no family program stays running where it cannot be seen (docs/FAMILY_UI.md §22), so the
 first case should not come up again; the row and the button stay for the tray apps and for a window left open
 on another workspace.

@@ -414,6 +414,7 @@
   {
    "date": "2026-12-25",
    "items": [
+    "On the computer, an app you close is gone. One close in some hundred left the program running with no window, and its update then waited for ever for it to be closed. Now it always ends, once what it had to save is saved.",
     "On the phone, a backup takes sound only from where eumeter keeps your recordings, whatever a row that came with your record says. Your recordings, the old ones too, are copied as before.",
     "Two rooms beside each other can no longer be given one name: the name field says which room has it. A room from a file, or a deleted room brought back, gets a number after its name when that is taken."
    ]

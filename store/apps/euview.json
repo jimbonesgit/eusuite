@@ -162,6 +162,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-25",
+   "items": [
+    "On the computer, an app you close is gone. One close in some hundred left the program running with no window, and its update then waited for ever for it to be closed. Now it always ends, once what it had to save is saved."
+   ]
+  },
+  {
    "date": "2026-12-22",
    "items": [
     "With euoffice installed, a sheet has \"Edit in euoffice\" in its table view too, beside \"Save as CSV\".",

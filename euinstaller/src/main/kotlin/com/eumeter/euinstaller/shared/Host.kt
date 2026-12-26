@@ -34,6 +34,8 @@ data class Item(
     val running: String = "",
     /** With [whenClosed]: it can be asked to quit, so that its update goes on ([StoreHost.close]). */
     val canClose: Boolean = false,
+    /** With [canClose]: what the button says it does. */
+    val closeWord: String = "Quit and update",
     /** Another way this copy got here, worth saying on its page; empty in the ordinary case. */
     val note: String = "",
     /** This device's own build can be exchanged for the public one ([StoreHost.install] does it). */

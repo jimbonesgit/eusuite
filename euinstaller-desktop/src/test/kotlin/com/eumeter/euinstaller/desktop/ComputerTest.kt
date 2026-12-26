@@ -33,6 +33,8 @@ class ComputerTest {
 
     /** What euinstaller was asked to undo of an app's own writing into the desktop's settings, and what the stand-in says could not be. */
     private val undone = ArrayList<String>(); private var stays = emptyList<String>()
+    /** What euinstaller asked to be cleared; the app of which a frozen copy is left; its own closing. */
+    private val cleared = java.util.concurrent.CopyOnWriteArrayList<String>(); private var left = ""; private var reopens = 0; private var quits = 0
     private fun computer(helper: String = "exit 0", sock: File? = null) = run {
         val f = File(t, "helper").apply { writeText("#!/bin/sh\necho \"\$@\" >> '$t/asked'\n$helper\n"); setExecutable(true) }
         Computer(Places(state = File(t, "state"), config = File(t, "config"), cache = File(t, "cache"), key = pem, asRoot = listOf(f.path), home = File(t, "home"),
@@ -40,6 +42,7 @@ class ComputerTest {
             get = { url, _ -> if (url.endsWith(".sig")) Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(list); sign() } else list },
             // a made-up app on a socket of the test's own; with none, nothing is running
             running = { if (sock == null) null else FamilyQuit.running(it, sock) }, quit = { if (sock == null) FamilyQuit.Asked.NOT_RUNNING else FamilyQuit.ask(it, sock, 5_000) },
+            clear = { cleared += it; if (it == left) { File(t, "state/pending/$it.deb").delete(); 1 } else 0 }, reopen = { reopens++; true }, quitSelf = { quits++ },
             followMs = 50, leaves = { undone += it; stays }))
     }
     private fun put(path: String, b: ByteArray) = File(t, "state/$path").apply { parentFile.mkdirs(); writeBytes(b) }
@@ -164,6 +167,42 @@ class ComputerTest {
         val row = c.ui.value.item("euview")!!
         assertEquals("", row.running); assertFalse(row.canClose)
         assertEquals("Goes on when you close euview", com.eumeter.euinstaller.shared.state(row))
+    }
+
+    @Test fun whatAClosedCopyLeftBehindIsClearedAndTheUpdateGoesOn() {
+        put("pending/euview.deb", deb); left = "euview"
+        val c = computer(); c.check()
+        val until = System.currentTimeMillis() + 10_000
+        while (c.ui.value.item("euview")!!.whenClosed && System.currentTimeMillis() < until) Thread.sleep(20)
+        assertFalse(c.ui.value.item("euview")!!.whenClosed); assertEquals("euview", cleared.first())
+    }
+
+    @Test fun itsOwnUpdateIsOnePress() {
+        list = String(list).replace("${'"'}computer${'"'}:[", "${'"'}computer${'"'}:[${entry("euinstaller")},").toByteArray()
+        packages += "euinstaller installed 0.9\n"; put("pending/euinstaller.deb", deb)
+        val c = computer(); c.check()
+        val row = c.ui.value.item("euinstaller")!!
+        assertTrue(row.whenClosed); assertTrue("without asking its own socket", row.canClose)
+        assertEquals("euinstaller's own update is ready. It needs euinstaller closed for a moment", com.eumeter.euinstaller.shared.state(row))
+        assertEquals("Update and open again", row.closeWord)
+        c.close("euinstaller")
+        assertEquals(1, reopens); assertEquals(1, quits); assertFalse("euinstaller" in cleared)
+    }
+
+    @Test fun itOpensAgainOnlyOnceTheUpdateIsOn() {
+        val opened = File(t, "opened"); val program = File(t, "bin").apply { writeText("#!/bin/sh\necho x >> '$opened'\n"); setExecutable(true) }
+        put("pending/euinstaller.deb", deb); put("status/euinstaller", "waiting 1 0 running\n".toByteArray())
+        val old = ProcessBuilder("sleep", "60").start()
+        assertTrue(Computer.reopenAfter(File(t, "state"), program, old.pid()))
+        Thread.sleep(700); assertFalse("the old one is still there", opened.exists())
+        old.destroyForcibly().waitFor(); Thread.sleep(700); assertFalse("the update is not on yet", opened.exists())
+        File(t, "state/pending/euinstaller.deb").delete(); put("status/euinstaller", "applying 1 0\n".toByteArray()); Thread.sleep(700); assertFalse(opened.exists())
+        put("status/euinstaller", "installed 1 0\n".toByteArray())
+        val until = System.currentTimeMillis() + 5_000; while (!opened.exists() && System.currentTimeMillis() < until) Thread.sleep(50)
+        assertTrue(opened.exists())
+        // no update came (the helper is off): opened all the same, in the end
+        opened.delete(); put("status/euinstaller", "waiting 1 0\n".toByteArray())
+        assertTrue(Computer.reopenAfter(File(t, "state"), program, old.pid(), most = 5)); Thread.sleep(2_500); assertTrue(opened.exists())
     }
 
     @Test fun theWordsForEachCase() {

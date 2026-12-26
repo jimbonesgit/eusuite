@@ -170,6 +170,14 @@ private object Instance {
         held = lock
         return true
     }
+    /**
+     * The lock, also where a copy closed long ago still holds it, frozen in Java's exit (eu-desk EndSure): nobody answers
+     * then, that copy is ended if it is such a one, and this start goes on. Until 2026-12-26 every new start gave way to
+     * it and nothing showed.
+     */
+    fun claimOrClear(home: File): Boolean = claim(home) ||
+        (!com.eumeter.desk.FamilySocket.isRunning("eumessages") && com.eumeter.desk.EndSure.clearLeftovers("eumessages") > 0 &&
+            (0 until 20).any { Thread.sleep(100); claim(home) })
     /** The running copy comes forward (with a link to open, if one was given): over the family socket, else (an older copy) its "show" file. */
     fun ask(home: File, link: String? = null, files: List<String> = emptyList()) {
         val req = if (files.isNotEmpty()) org.json.JSONObject().put("op", DeskFiles.OP_SHARE).put("paths", org.json.JSONArray(files))
@@ -223,7 +231,7 @@ fun main(args: Array<String>) {
     val linkArg = com.eumeter.desk.FamilyOpen.linkArg(args)
     // files named at the start are shared in: a conversation is picked for them (FilesDesk)
     val fileArgs = DeskFiles.readable(com.eumeter.desk.FamilyOpen.pathArgs(args)).map { it.absolutePath }
-    if (!Instance.claim(store.home)) { Instance.ask(store.home, linkArg, fileArgs); return }
+    if (!Instance.claimOrClear(store.home)) { Instance.ask(store.home, linkArg, fileArgs); return }
     if (fileArgs.isNotEmpty()) DeskFiles.shared.value = DeskFiles.SharedIn(DeskFiles.readable(fileArgs))
     // this copy holds the folder: what the last run left half-done is put straight (a send cut short says so; a delete never undone is final)
     store.resume()

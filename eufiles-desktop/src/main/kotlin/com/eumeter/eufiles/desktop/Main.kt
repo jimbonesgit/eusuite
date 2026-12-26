@@ -167,7 +167,7 @@ private fun run(args: Array<String>) = application {
     // (the place eufiles was started on is for the first window only)
     val remade = remember { androidx.compose.runtime.mutableStateOf(false) }
     // closing the window closes what is in it, other programs' windows first, their questions waited for (docs/SHARED_TABS.md §25)
-    val close: () -> Unit = { val h = hostTabs; val end = { h?.closing(); hostTabs = null; ownerTabs.quitting(false); exitApplication() }; if (h != null) h.closeThen(end) else end() }
+    val close: () -> Unit = { val h = hostTabs; val end = { com.eumeter.desk.EndSure.leaving(); h?.closing(); hostTabs = null; ownerTabs.quitting(false); exitApplication() }; if (h != null) h.closeThen(end) else end() }
     // the library the lent folders' pages read (the window's own, once it is up)
     val lib = remember { androidx.compose.runtime.mutableStateOf<DesktopLibrary?>(null) }
     // A FOLDER LENT TO ANOTHER FAMILY APP: its page, a folder view of its own over that app's page (docs/SHARED_TABS.md §13)

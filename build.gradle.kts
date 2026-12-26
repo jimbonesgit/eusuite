@@ -43,6 +43,9 @@ extra["euDesktopJvmArgs"] = { maxHeap: String ->
         "-XX:MinHeapFreeRatio=10",
         "-XX:MaxHeapFreeRatio=30",
         "-XX:TrimNativeHeapInterval=30000",
+        // the last step before Java's exit (eu-desk EndSure): without it one close in some hundred leaves the process behind
+        "--add-opens=java.base/java.lang=ALL-UNNAMED",
+        "--add-opens=java.desktop/sun.awt=ALL-UNNAMED",
     )
 }
 

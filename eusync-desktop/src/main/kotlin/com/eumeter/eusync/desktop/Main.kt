@@ -1982,7 +1982,8 @@ private fun runApp(args: Array<String>) = application {
     var windowVisible by remember { mutableStateOf("--hidden" !in args) }
     val showRequest by showWindowRequests.collectAsState()
     LaunchedEffect(showRequest) {
-        if (showRequest > 0) windowVisible = true
+        // (whoever asked, a second start by its own older way too: a page standing behind another tab elsewhere comes home)
+        if (showRequest > 0) { windowVisible = true; pageTabs.needed() }
     }
     // eumeter's sync button, arriving over the instance socket. It carries
     // WITHOUT showing the window — the press happened in eumeter, and
@@ -2217,6 +2218,9 @@ private fun runApp(args: Array<String>) = application {
         Unit
     }
     var noTrayAtAll by remember { mutableStateOf(false) }
+    // the window closed by the person before eusync knew whether this desktop has a tray: with none, that close quits
+    // (docs/FAMILY_UI.md §22, rule 3), where it used to bring the window back
+    var closedBeforeTray by remember { mutableStateOf(false) }
     // made where it was left, so its first frame is there (eu-desk WindowMemory.opening)
     val windowState = run { val o = remember { com.eumeter.desk.WindowMemory.opening("eusync", 560, 720, decorated = true) }; rememberWindowState(placement = if (o.maximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating, position = if (o.x != null && o.y != null) androidx.compose.ui.window.WindowPosition((o.x ?: 0).dp2p(), (o.y ?: 0).dp2p()) else androidx.compose.ui.window.WindowPosition.PlatformDefault, size = androidx.compose.ui.unit.DpSize(o.width.dp2p(), o.height.dp2p())) }
     // IN THE DESKTOP'S TRAY (DeskTray.kt: the family's own tray icon). A desktop with no
@@ -2239,7 +2243,7 @@ private fun runApp(args: Array<String>) = application {
         onQuit = { pageTabs.quit { exitApplication() } },
         onSendClipboard = sendClipboard,
         onSendFile = sendFiles,
-        onNoTray = { none -> plainTray = none; trayUp = !none; if (!none) noTrayAtAll = false },
+        onNoTray = { none -> plainTray = none; trayUp = !none; if (!none) { noTrayAtAll = false; closedBeforeTray = false } },
     )
     // asked on the family socket (euinstaller, for an update that waits): what shows of it, and its own Quit (eu-desk FamilyQuit)
     remember {
@@ -2260,7 +2264,10 @@ private fun runApp(args: Array<String>) = application {
             nearby = nearbyOn,
             onSendClipboard = sendClipboard,
             onSendFile = sendFiles,
-            onNoTray = { noTrayAtAll = true; windowVisible = true },
+            onNoTray = {
+                noTrayAtAll = true
+                if (closedBeforeTray && !windowVisible) pageTabs.quit { exitApplication() } else windowVisible = true
+            },
         )
     }
 
@@ -2270,7 +2277,7 @@ private fun runApp(args: Array<String>) = application {
     val closeWindow: () -> Unit = {
         when (closeDoes(noTrayAtAll)) {
             WindowClose.QUIT -> pageTabs.quit { exitApplication() }
-            WindowClose.TO_TRAY -> pageTabs.windowClosing { windowVisible = false }
+            WindowClose.TO_TRAY -> { closedBeforeTray = !trayUp; pageTabs.windowClosing { windowVisible = false } }
         }
     }
     closedThere = { javax.swing.SwingUtilities.invokeLater { closeWindow() } }

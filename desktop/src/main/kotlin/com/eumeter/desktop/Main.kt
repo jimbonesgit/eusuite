@@ -121,6 +121,7 @@ fun main(args: Array<String>) {
         // desktop's pause. Flush every open editor BEFORE exiting —
         // exitApplication() does not promise the composition a dispose.
         val end = {
+            com.eumeter.desk.EndSure.leaving()   // closed is gone, whatever a step below does (docs/FAMILY_UI.md §22)
             com.eumeter.desktop.ui.EditorFlush.all()
             FamilyDoor.shell.value?.let { runCatching { it.persist() } }
             // Preferences are written a beat after they change (off the

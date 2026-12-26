@@ -4,6 +4,8 @@
 #   scripts/gb :desktop:packageDeb :euhome-desktop:packageDeb :eustudio-desktop:packageDeb :eusync-desktop:packageDeb
 #   eushell/tests/run.sh [pictures' folder]        (EUT_PLAY=corners: only the windows' corners, corners.py; EUT_PLAY=tray: eusync in the bar, tray.py;
 #   EUT_PLAY=closes: closing a window closes the app, closes.py, after scripts/gb :eumessages-desktop:packageDeb, :eusafe-desktop:packageDeb and, for its made-up vault, :eusafe-desktop:test --tests "*SafeTrayTest*")
+#   EUT_PLAY=closesall: EVERY program closed in EVERY way, closesall.py (all fourteen packaged; EUT_DEBS=folder of packages,
+#   EUT_ONE="eutime eusync" and EUT_WAYS="xerror corpse": only those; the whole of it takes over an hour)
 # The home folder in there is EMPTY and in memory (nothing of the person's is seen, eumeter's record least of all), there
 # is no network, and it all ends with the command.
 # NOT IN /opt (2026-12-25): the computer's updater takes every program under /opt/<app>/ for the installed app, running,
@@ -23,8 +25,8 @@ if [ -z "${EUT_IN:-}" ]; then
   [ "${EUT_PLAY:-}" = closes ] && which="eumessages:eumessages-desktop eusafe:eusafe-desktop"
   # (EUT_PLAY=safesearch, safesearch.py: eusafe's list, search and pages in the real window, docs/EUSAFE.md §14.40)
   [ "${EUT_PLAY:-}" = safesearch ] && which="eusafe:eusafe-desktop"
-  # (EUT_APPS="eutime:eutime-desktop …": other programs than the play's own)
   [ -n "${EUT_APPS:-}" ] && which="$EUT_APPS"
+  [ "${EUT_PLAY:-}" = closesall ] && which="eumeter:desktop eusync:eusync-desktop euhome:euhome-desktop euview:euview-desktop eufiles:eufiles-desktop euweather:euweather-desktop eumessages:eumessages-desktop eutime:eutime-desktop eusafe:eusafe-desktop eubooks:eubooks-desktop eustudio:eustudio-desktop euinstaller:euinstaller-desktop eureferences:eureferences-desktop eucalendar:eucalendar-desktop"
   apps=(); for a in $which; do
     # (EUT_DEBS: a folder of packages kept from before a change, to see the same play over what was there before it)
     n="${a%%:*}"; deb="$(ls -t "${EUT_DEBS:-$REPO/${a#*:}/build/compose/binaries/main/deb}/${n}"_*.deb 2>/dev/null | head -1)"
@@ -33,7 +35,7 @@ if [ -z "${EUT_IN:-}" ]; then
     apps+=(--ro-bind "$IN/opt/$n" "/tmp/opt/$n"); done
   o="$REPO/euoffice/desktop/out/stage/opt/euoffice"; [ -d "$o" ] && apps+=(--ro-bind "$o" /tmp/opt/euoffice)
   # (/var/lib/dpkg is emptied in there: an app's launcher asks dpkg where its Java is, and dpkg knows only what is installed)
-  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 EUT_IN=1 ${EUT_ONE:+EUT_ONE="$EUT_ONE"} ${EUT_PLAY:+EUT_PLAY="$EUT_PLAY"} USER="$USER" HOME="$HOME" \
+  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 EUT_IN=1 ${EUT_ONE:+EUT_ONE="$EUT_ONE"} ${EUT_PLAY:+EUT_PLAY="$EUT_PLAY"} ${EUT_WAYS:+EUT_WAYS="$EUT_WAYS"} USER="$USER" HOME="$HOME" \
     unshare --user --map-current-user --keep-caps --net \
     sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --unshare-pid --die-with-parent --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" --tmpfs /run/dbus --tmpfs /run/systemd --tmpfs /var/lib/dpkg --tmpfs /opt $([ -d /var/lib/eu-updates ] && echo --tmpfs /var/lib/eu-updates) \
       --ro-bind "$REPO" "$REPO" --bind "$OUT" /tmp/out "${apps[@]}" \

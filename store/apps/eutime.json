@@ -189,6 +189,7 @@
   {
    "date": "2026-12-25",
    "items": [
+    "On the computer, an app you close is gone. One close in some hundred left the program running with no window, and its update then waited for ever for it to be closed. Now it always ends, once what it had to save is saved.",
     "Music started while the metronome is ticking goes quieter too, when \"Lower other sound while it ticks\" is on. Before, only what was already playing did."
    ]
   },

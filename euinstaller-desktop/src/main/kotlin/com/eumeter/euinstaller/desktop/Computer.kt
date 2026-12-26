@@ -42,6 +42,11 @@ class Places(
     val running: (pkg: String) -> FamilyQuit.Running? = { FamilyQuit.running(it) },
     /** Asks it to quit by its own Quit and waits for it to be gone. Never a kill. */
     val quit: (pkg: String) -> FamilyQuit.Asked = { FamilyQuit.ask(it) },
+    /** What is left of [pkg] frozen in its exit is ended (eu-desk EndSure: only this account's, its leaving work done); how many. */
+    val clear: (pkg: String) -> Int = { com.eumeter.desk.EndSure.clearLeftovers(it) },
+    /** euinstaller's own update: something outside it waits for the update and opens it again ([Computer.reopenAfter]), then it quits. */
+    val reopen: (state: File) -> Boolean = { Computer.reopenAfter(it) },
+    val quitSelf: () -> Unit = { FamilyQuit.way?.invoke() },
     /** How long [Computer.close] follows the helper putting the update on once the app has gone. */
     val followMs: Long = 20_000,
     /** What the app [pkg] wrote into the desktop's own settings is taken out again (eu-desk Leaves); what could not be, in words. */
@@ -124,6 +129,7 @@ class Computer(private val at: Places = Places()) {
     }
 
     /** What this computer has now, against the list already read. Blocking. */
+    private val clearing = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Synchronized fun look() {
         val ix = index ?: return
         val book = ui.value.book
@@ -133,6 +139,10 @@ class Computer(private val at: Places = Places()) {
         val elsewhere = book?.let { k -> k.order.mapNotNull { k.pages[it] } }.orEmpty().filter { it.app !in known && "computer" !in it.platforms }
             .map { Item(it.app, null, it.app, it.line, kind = null) }
         ui.update { it.copy(items = here + elsewhere) }
+        // waiting for an app that answers nobody: is it only what a closed copy left behind? (Jim, 2026-12-25)
+        here.filter { it.whenClosed && it.running.isEmpty() && it.pkg != SELF }.mapNotNull { it.pkg }.filter { clearing.add(it) }.forEach { p ->
+            Thread({ val n = try { runCatching { at.clear(p) }.getOrDefault(0) } finally { clearing.remove(p) }; if (n > 0) { Thread.sleep(minOf(4_000, at.followMs)); look() } }, "euinstaller-leftovers").apply { isDaemon = true }.start()
+        }
     }
 
     private fun item(b: DeskBuild, ix: FamilyIndex, version: String?, line: String?): Item {
@@ -140,13 +150,14 @@ class Computer(private val at: Places = Places()) {
         val i = if (version == null) null else installed(b, at.since(b.pkg))
         val pending = File(at.state, "pending/${b.pkg}.deb").exists()
         // an update that waits for the app to be closed: what is still running of it, as the app itself says
-        val still = if (pending && version != null) runCatching { at.running(b.pkg) }.getOrNull() else null
+        val still = if (pending && version != null && b.pkg != SELF) runCatching { at.running(b.pkg) }.getOrNull() else null
         val kind = if (own) Kind.NEWER_HERE else decide(b.sha256, b.built, i, ix.commit)
         return Item(app = b.app, pkg = b.pkg, name = b.app, line = line ?: if (b.pkg == "eushell") EUSHELL_LINE else "", kind = kind,
             built = b.built, size = b.size, version = b.version, installed = version != null || own, installedVersion = version, installedAt = i?.lastUpdate ?: 0,
             canOpen = (version != null || own) && b.pkg != "eushell" && b.pkg != "euinstaller",
             whenClosed = pending && version != null,
-            running = if (pending && version != null) runningWords(b.app, still) else "", canClose = pending && version != null && still?.canQuit == true,
+            running = if (!pending || version == null) "" else if (b.pkg == SELF) OWN_UPDATE else runningWords(b.app, still),
+            canClose = pending && version != null && (b.pkg == SELF || still?.canQuit == true), closeWord = if (b.pkg == SELF) OWN_WORD else "Quit and update",
             note = if (own) "This copy was put on from the source, in your own folder. The public releases renew it once you take the public build; your profile stays." else "",
             canExchange = kind == Kind.NEWER_HERE && !pending, canRemove = version != null && b.pkg !in LAYERS && b.pkg != "euinstaller")
     }
@@ -212,6 +223,7 @@ class Computer(private val at: Places = Places()) {
     fun close(app: String) {
         val i = ui.value.item(app)?.takeIf { it.whenClosed && it.pkg != null } ?: return
         if (ui.value.asking != null) return
+        if (i.pkg == SELF) { closeSelf(); return }
         ui.update { it.copy(asking = app, said = null, trouble = null) }
         val words = try {
             val before = runCatching { at.running(i.pkg!!) }.getOrNull()
@@ -222,6 +234,16 @@ class Computer(private val at: Places = Places()) {
         // the helper puts it on by itself now: the row follows, for a little while
         val until = System.currentTimeMillis() + at.followMs
         while (ui.value.item(app)?.whenClosed == true && System.currentTimeMillis() < until) { Thread.sleep(minOf(1_000, at.followMs)); look() }
+    }
+
+    /**
+     * EUINSTALLER'S OWN UPDATE: it cannot go on while euinstaller is what the person is looking at, and closing it by hand
+     * leaves them to guess when to open it again. One press: it closes, the update goes on, it opens again.
+     */
+    private fun closeSelf() {
+        ui.update { it.copy(asking = SELF, said = null, trouble = null) }
+        if (runCatching { at.reopen(at.state) }.getOrDefault(false)) at.quitSelf()
+        else ui.update { it.copy(asking = null, trouble = "euinstaller could not arrange to be opened again. Close its window yourself: the update goes on, and euinstaller is in the apps menu.") }
     }
 
     /** Newer builds once a day by themselves: on unless switched off (the helper's own switch). */
@@ -277,6 +299,29 @@ class Computer(private val at: Places = Places()) {
     }
 
     companion object {
+        private const val SELF = "euinstaller"
+        const val OWN_UPDATE = "euinstaller's own update is ready. It needs euinstaller closed for a moment"
+        const val OWN_WORD = "Update and open again"
+
+        /**
+         * A small script outside euinstaller: waits for this program to be gone and for the helper to have put the update on
+         * (or to have failed, the old one back in place), then starts euinstaller; two minutes at most, so that the person
+         * is never left without it. No path of the program in its command line: the helper takes such a line for euinstaller
+         * still running (eu-apply-updates in_use), and would wait for this very script.
+         */
+        fun reopenAfter(state: File, program: File? = FamilyOpen.program(SELF), pid: Long = ProcessHandle.current().pid(), most: Int = 600): Boolean {
+            val p = program ?: return false
+            val wait = "i=0; while kill -0 \"\$EU_PID\" 2>/dev/null && [ \$i -lt \$EU_MOST ]; do sleep 0.2; i=\$((i+1)); done; " +
+                "i=0; while [ \$i -lt \$EU_MOST ]; do s=; [ -r \"\$EU_STATE/status/$SELF\" ] && read -r s rest < \"\$EU_STATE/status/$SELF\"; " +
+                "[ ! -e \"\$EU_STATE/pending/$SELF.deb\" ] && case \$s in installed|failed) break;; esac; sleep 0.2; i=\$((i+1)); done; " +
+                "p=\$EU_PROGRAM; unset EU_PROGRAM EU_STATE EU_PID EU_MOST _JPACKAGE_LAUNCHER LD_LIBRARY_PATH; exec \"\$p\""
+            return runCatching {
+                ProcessBuilder("setsid", "sh", "-c", wait).apply {
+                    environment().putAll(mapOf("EU_PROGRAM" to p.path, "EU_STATE" to state.path, "EU_PID" to "$pid", "EU_MOST" to "$most"))
+                }.directory(File("/")).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            }.isSuccess
+        }
+
         /** The row of an update that waits: what is still running, with or without a window. Empty: not known (nothing answers for this person). */
         fun runningWords(name: String, r: FamilyQuit.Running?): String = when {
             r == null -> ""

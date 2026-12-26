@@ -58,6 +58,7 @@ class FamilySocket(
     @Synchronized
     fun start(): Boolean {
         if (server != null) return true
+        EndSure.arm()   // closed is gone: where Java's exit never finishes, the kernel ends this process
         file.parentFile.mkdirs()
         runCatching { Files.setPosixFilePermissions(file.parentFile.toPath(), PosixFilePermissions.fromString("rwx------")) }
         // THE FOLDER IS THIS ACCOUNT'S OWN AND CLOSED, LOOKED AT AND NOT HOPED FOR (2026-12-24, [FamilyPeer]): in
@@ -78,6 +79,8 @@ class FamilySocket(
         }
         runCatching { Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString("rw-------")) }
         server = s
+        // a copy from before, frozen in its exit (it answers nobody): out of the way, or its update waits for ever
+        if (file == XdgPaths.socket(app)) Thread({ runCatching { EndSure.clearLeftovers(app) } }, "eu-leftovers").apply { isDaemon = true }.start()
         Thread({
             while (s.isOpen) {
                 val c = runCatching { s.accept() }.getOrNull() ?: break
@@ -122,7 +125,9 @@ class FamilySocket(
             // every app's tones switch, set by eumeter's "Apply to all family apps" (TonesPref)
             com.eumeter.common.TonesFamily.OP -> TonesPref.answer(app, req)
             "status" -> runCatching { handler(op, req) }.getOrNull()?.also { if (!it.has("app")) it.put("app", app) } ?: ok(app)
-            else -> runCatching { handler(op, req) }.getOrElse { err("failed") } ?: err("unknown")
+            else -> (runCatching { handler(op, req) }.getOrElse { err("failed") } ?: err("unknown"))
+                // asked for by name: a page of its that stands behind another tab in another app's window comes home
+                .also { if ((op == "show" || op == "open") && it.optBoolean("ok")) SelfWindow.asked() }
         }
     }
 

@@ -34,7 +34,9 @@ object FamilyQuit {
 
     /** What `hello` adds. */
     internal fun hello(o: JSONObject): JSONObject {
-        runCatching { seen?.invoke() }.getOrNull()?.let { o.put("window", it.window).put("tray", it.tray) }
+        // (one that does not say more has no tray icon: its windows are all there is. Only once it is up: the window kit
+        // must not be woken from here before the program has set its scale)
+        runCatching { seen?.invoke() ?: if (way != null) Seen(window = SelfWindow.showing(), tray = false) else null }.getOrNull()?.let { o.put("window", it.window).put("tray", it.tray) }
         return o
     }
 
@@ -69,6 +71,22 @@ object FamilyQuit {
         STILL_THERE,
         /** It runs but does not know the word (a version from before 2026-12-23), or refused. */
         CANNOT,
+    }
+
+    /**
+     * [app], asked for by a second start, said yes: does something of it SHOW? (Jim, 2026-12-25: closed, started again, and
+     * nothing on screen.) True: it does, or it does not say (an older one). False: [waitMs] later there is still no window;
+     * it was asked to quit and is gone, and the start that asked goes on in its place ([FamilyOpen.handOver]).
+     */
+    fun showed(app: String, file: File = XdgPaths.socket(app), waitMs: Long = 8_000): Boolean {
+        val until = System.currentTimeMillis() + waitMs
+        while (true) {
+            val r = running(app, file) ?: return true
+            if (r.window != false) return true
+            if (System.currentTimeMillis() > until) break
+            Thread.sleep(250)
+        }
+        return ask(app, file) != Asked.ENDED
     }
 
     /** Asks [app] to quit and waits up to [waitMs] for it to be gone. Blocking. */

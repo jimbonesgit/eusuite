@@ -65,6 +65,20 @@ class FamilyQuitTest {
         } finally { s.stop() }
     }
 
+    @Test fun askedToShowAndShowingNothingItQuitsAndTheStartGoesOn() {
+        val f = tmp.root.resolve("nothing.sock")
+        val s = FamilySocket("eutest", file = f) { _, _ -> null }
+        assertTrue(s.start())
+        var window = false
+        FamilyQuit.seen = { FamilyQuit.Seen(window = window, tray = false) }
+        FamilyQuit.way = { s.stop() }
+        Thread { Thread.sleep(400); window = true }.start()
+        assertTrue("its window came within a moment", FamilyQuit.showed("eutest", f, waitMs = 5_000)); assertTrue(s.running)
+        window = false
+        assertFalse("nothing shows: it has quit", FamilyQuit.showed("eutest", f, waitMs = 300)); assertFalse(s.running)
+        assertTrue("nobody there: nothing to do", FamilyQuit.showed("eutest", f, waitMs = 300))
+    }
+
     @Test fun oneThatSaysYesAndStaysIsStillThere() {
         val f = tmp.root.resolve("stays.sock")
         val s = FamilySocket("eutest", file = f) { _, _ -> null }

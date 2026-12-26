@@ -250,6 +250,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-25",
+   "items": [
+    "On the computer, an app you close is gone. One close in some hundred left the program running with no window, and its update then waited for ever for it to be closed. Now it always ends, once what it had to save is saved."
+   ]
+  },
+  {
    "date": "2026-12-23",
    "items": [
     "Explore asks When: the whole year as before, or a visit's own dates, the next two weeks, a season or a month. For those days it shows what past years were like: by day and by night, rain days and how much, sun, wind, and the wettest and driest year.",

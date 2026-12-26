@@ -171,6 +171,14 @@
  ],
  "new": [
   {
+   "date": "2026-12-25",
+   "items": [
+    "On the computer, an app you close is gone. One close in some hundred left the program running with no window, and its update then waited for ever for it to be closed. Now it always ends, once what it had to save is saved.",
+    "On the computer, euinstaller's own update is one press now: Update and open again closes it, puts the update on, and opens it again.",
+    "An update no longer waits for what an older version left behind after it was closed: euinstaller ends such a leftover by itself. Only a program that has already finished everything it had to save is ever ended."
+   ]
+  },
+  {
    "date": "2026-12-23",
    "items": [
     "On the computer, an update that waits for its app to be closed now says what is still running: open, in the tray, or running with no window.",

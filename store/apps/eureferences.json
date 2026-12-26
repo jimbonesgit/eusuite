@@ -247,6 +247,7 @@
   {
    "date": "2026-12-25",
    "items": [
+    "On the computer, an app you close is gone. One close in some hundred left the program running with no window, and its update then waited for ever for it to be closed. Now it always ends, once what it had to save is saved.",
     "A PDF that was linked on another device is shared from this computer only when it is the very file that device says it is. Settings says how many are not shared, and why.",
     "Enter or a double click on a work opens its PDF here, in the reader. “Open outside”, on the work and in its menu, opens it in your own program.",
     "Find in the reader looks as you type.",
