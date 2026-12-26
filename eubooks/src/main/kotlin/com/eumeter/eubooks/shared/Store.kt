@@ -73,6 +73,7 @@ data class Shelved(val file: File, val id: String, val title: String, val author
     /** The title and authors as read from the file by eubooks' rules, before anything the person wrote. */ val readTitle: String = title, val readAuthors: List<String> = authors,
     /** A cover the person chose from their own files, kept in eubooks' data. */ val ownCover: File? = null,
     /** Each author as sorted ("Austen, Jane"), as far as the book or eubooks' rules give it. */ val sortAuthors: List<String> = emptyList(),
+    /** When its file came, as the shelf was read: asked of the disk once, and not at every letter typed over the shelf (the order is made anew on the drawing thread; seen in a profile). */ val since: Long = file.lastModified(),
     /** [trouble] is the disk's and not the book's: nothing could be written, and it is tried again. */ val waits: Boolean = false,
     /** The series the book's own details name, and its place in it ("2"); empty where it names none. */ val series: String = "", val seriesIndex: String = "",
     /** Its file is not on this device (taken away, not come yet, or changed so that eubooks does not know it): there are highlights of it, and they are listed all the same. */ val missing: Boolean = false)
@@ -406,13 +407,13 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
      * last touched (read, or added), so a book just brought in is never at the bottom.
      */
     fun inOrder(books: List<Shelved>, read: Map<String, Place>): List<Shelved> {
-        val added = compareByDescending<Shelved> { it.file.lastModified() }
+        val added = compareByDescending<Shelved> { it.since }
         if (order == ShelfOrder.ADDED) return books.sortedWith(added)
         // by title leaves a leading "The", "A", "An" out; by author is by family name, books with no author named last
         if (order == ShelfOrder.TITLE) return books.sortedWith(compareBy<Shelved> { Fold.key(it.title).replace(Regex("^(the|a|an) "), "") }.then(added))
         if (order == ShelfOrder.AUTHOR) return books.sortedWith(compareBy<Shelved>({ it.authors.isEmpty() }, { Fold.key(it.sortAuthors.firstOrNull() ?: it.authors.firstOrNull().orEmpty()) }, { Fold.key(it.title) }))
         val first = books.filter { it.id in read }.maxByOrNull { read.getValue(it.id).at }
-        return listOfNotNull(first) + books.filter { it !== first }.sortedByDescending { maxOf(it.file.lastModified(), read[it.id]?.at ?: 0L) }
+        return listOfNotNull(first) + books.filter { it !== first }.sortedByDescending { maxOf(it.since, read[it.id]?.at ?: 0L) }
     }
 
     /**

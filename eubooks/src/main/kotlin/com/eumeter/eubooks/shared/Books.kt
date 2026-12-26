@@ -371,7 +371,9 @@ fun LibraryScreen(
         val readPlaces = sh?.read.orEmpty().filterKeys { stands[it] == Stand.READING }
         // (what a book is found by is made once for a shelf, not at every letter typed: at 423 books that was each letter's wait)
         val foundBy = remember(sh) { sh?.books.orEmpty().associate { b -> b.id to Fold.key(b.title + " " + b.authors.joinToString(" ") + " " + b.series) } }
-        val books = sh?.let { s -> store.inOrder(s.books, readPlaces).filter { b -> val t = foundBy[b.id].orEmpty(); words.all { it in t } }
+        // (the order too: by title it folds every name at every comparison)
+        val ordered = remember(sh, readPlaces, store.order) { sh?.let { store.inOrder(it.books, readPlaces) } }
+        val books = sh?.let { ordered.orEmpty().filter { b -> val t = foundBy[b.id].orEmpty(); words.all { it in t } }
             // (words typed look through every book: Read, a collection or a series chosen before are not shown while
             // one searches, so they must not narrow what is found)
             .filter { b -> words.isNotEmpty() || view.filter.stand == null || stands[b.id] == view.filter.stand }
