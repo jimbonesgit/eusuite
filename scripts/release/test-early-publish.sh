@@ -135,7 +135,7 @@ if [ ! -f "$NEW" ]; then echo "  NOT RUN: no euinstaller-newer.apk in the folder
   # (this copy builds no computer package: the last release has none of euinstaller's either)
   pub --only euinstaller --rest "$L"; is "an euinstaller that is not newer is refused" "$rc" 1; said "  in words" "not newer than the last release"
   scripts/release/family-sign.sh "$NEW" "$E" 2>/dev/null; touch "$E"
-  pub --only euinstaller --rest "$L"; is "a newer one gathers" "$rc" 0; said "  nothing was published" "Nothing was published"
+  pub --only euinstaller --rest "$L"; is "a newer one gathers" "$rc" 0; said "  nothing was published" "Nothing was published"; said "  and the command it names is the small one" "To publish: scripts/publish-release.sh --only euinstaller --rest "
   is "  every other file is the last release's" "$(sums "$O/$DAY")" "$(sums "$L")"
   is "  the newcomer's file is the new one" "$(sha256sum < "$O/$DAY/euinstaller.apk")" "$(sha256sum < "$O/$DAY/euinstaller-$DAY.apk")"
   python3 -I scripts/release/make-index.py --verify "$O/$DAY" >/dev/null 2>&1; is "  its list is good" "$?" 0

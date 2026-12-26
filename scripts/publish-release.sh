@@ -246,7 +246,7 @@ if [ "$EARLY" = 1 ]; then
   [ "$GO" = 0 ] && { echo "Nothing was published (this gathered only). To publish these as early builds: scripts/publish-release.sh --early --go"; exit 0; }
   GH_OWNER_REPO="$OWNER/$REPO" exec scripts/release/publish-early.sh "$OUT" "$TAG"
 fi
-if [ "$GO" = 0 ]; then echo "Nothing was published (this gathered only). To publish: scripts/publish-release.sh --go"; exit 0; fi
+if [ "$GO" = 0 ]; then echo "Nothing was published (this gathered only). To publish: scripts/publish-release.sh ${ONLY:+--only $ONLY --rest $REST }--go"; exit 0; fi
 
 if gh release create "$TAG" "$OUT"/* --repo "$OWNER/$REPO" --target main --latest --title "eusuite $TAG" --notes-file "$OUT/NOTES.md"; then
   echo "PUBLISHED: https://github.com/$OWNER/$REPO/releases/tag/$TAG"
