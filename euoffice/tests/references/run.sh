@@ -35,4 +35,4 @@ setpriv --ambient-caps=-all --inh-caps=-all bwrap --bind / / --dev-bind /dev /de
   --bind "$REPO/euoffice/desktop/layer/euoffice-family.py" /opt/euoffice/lib/euoffice/euoffice-family.py \
   /opt/euoffice/bin/euoffice "$EUR_DOC" > "$EUR/app.log" 2>&1 &
 sleep "${EUR_WAIT:-22}"
-timeout 240 node "${1:-$HERE/panel.mjs}" || { echo "--- app"; tail -5 "$EUR/app.log"; exit 1; }
+timeout 360 node "${1:-$HERE/panel.mjs}" || { echo "--- app"; tail -5 "$EUR/app.log"; exit 1; }

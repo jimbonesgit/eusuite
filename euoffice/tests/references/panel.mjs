@@ -21,8 +21,12 @@ if (!(await ev(`!!document.querySelector('.eu-ref')`))) { console.log('(the butt
 want('the panel opens', await ev(`!!document.querySelector('.eu-ref')`));
 
 // Check
-await press(btn('Check the document')); 
-for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('.eu-ref h3')`)); i++) await sleep(500);
+// (the first question starts the rules' own Java. On a busy computer that took longer than the 20 seconds this waited for, and then
+// every check after it failed though nothing was wrong: 2026-12-26. The door gives up after 90 seconds and says so; so long is waited)
+const asked = Date.now(); await press(btn('Check the document'));
+for (let i = 0; i < 200 && !(await ev(`!!document.querySelector('.eu-ref h3, .eu-ref-note.bad')`)); i++) await sleep(500);
+console.log('the first answer took', ((Date.now() - asked) / 1000).toFixed(1), 's;', execFileSync('sh', ['-c', 'cat "$EUR/helper.log" 2>/dev/null || true'], { encoding: 'utf8' }).trim().replace(/\n/g, ' | '));
+want('the first question is answered', await ev(`!!document.querySelector('.eu-ref h3')`), await ev(`document.querySelector('.eu-ref-body')?.innerText.slice(0,300)||''`));
 const summary = await ev(`[...document.querySelectorAll('.eu-ref-body .eu-ref-note')].map(e=>e.textContent).join(' | ')`);
 console.log('summary:', summary);
 const kinds = await ev(`JSON.stringify([...document.querySelectorAll('.eu-ref-kind')].map(e=>e.textContent))`);
