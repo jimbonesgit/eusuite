@@ -276,6 +276,10 @@ class Win(val id: Int) {
         private set
     /** Where euoffice is on this computer, or null: asked each time a file is shown, so installing it needs no restart. Only a test puts another answer here. */
     var euoffice: () -> File? = { com.eumeter.desk.FamilyOpen.program(com.eumeter.common.EuApps.EUOFFICE.desktopProgram ?: "euoffice") }
+    /** Where eubrowser is on this computer, or null (then its reader is not offered): asked as a PDF is shown. Only a test puts another answer here. */
+    var eubrowser: () -> File? = { com.eumeter.desk.FamilyOpen.program(com.eumeter.common.EuApps.EUBROWSER.desktopProgram ?: "eubrowser") }
+    /** The hand-over itself ([BrowserReader.open]); only a test puts another here. */
+    var toBrowserReader: (File, File) -> BrowserReader.How = { file, bin -> BrowserReader.open(file, bin) }
     /** Opened with `--edit`: start in the editor (when the file can be edited). */
     var startEdit by mutableStateOf(false)
         private set
@@ -448,6 +452,20 @@ class Win(val id: Int) {
         }
     }
 
+    /**
+     * "Open in eubrowser's reader" ([BrowserReader]): the PDF as it is on disk goes to eubrowser; euview keeps showing
+     * it. [unsavedHere]: annotations made here and not saved are not in the file yet, and that is said.
+     */
+    fun openInBrowserReader(src: PathSource, unsavedHere: Boolean = false) {
+        val bin = BrowserReader.offeredFor(src, eubrowser()) ?: run { chips.say("eubrowser is no longer on this computer."); return }
+        ui.launch {
+            when (withContext(Dispatchers.IO) { toBrowserReader(src.file, bin) }) {
+                BrowserReader.How.FAILED -> chips.say("eubrowser didn't open ${src.name}. ⋮ › Open with… lists the other programs.")
+                else -> if (unsavedHere) chips.say("eubrowser shows ${src.name} as it was last saved. What you annotated here and haven't saved is still here.")
+            }
+        }
+    }
+
     fun askOpenWith(src: PathSource) {
         val ask = OpenWithAsk(src.file, null)
         openWithAsk = ask
@@ -556,6 +574,8 @@ class Win(val id: Int) {
                 add("Find…   Ctrl+F" to { pdf.openFind() })
                 add("Copy this page's text   Ctrl+Shift+C" to { pdf.copyPageText() })
                 add("Show this page's text…" to { pdf.textAsk = pdf.page })
+                // only where eubrowser is on this computer (BrowserReader): offered, never forced
+                if (BrowserReader.offeredFor(src, eubrowser()) != null) add("Open in eubrowser's reader" to { openInBrowserReader(src, unsavedHere = !pdf.annotations.changes.isEmpty) })
             }
             add("Show in folder" to { showInFolder(src) })
             add("Copy path" to { copyText(src.path); chips.say("Copied: ${src.path}") })

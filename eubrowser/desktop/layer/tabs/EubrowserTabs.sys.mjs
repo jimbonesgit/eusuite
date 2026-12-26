@@ -737,11 +737,8 @@ export async function openSaved(members, path, name) {
   const from = members.find(t => t.selected && t.ownerDocument.defaultView === front) || members.find(t => t.selected) || members[0];
   if (!from) return false;
   try {
-    const src = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
-    src.initWithPath(String(path || ""));
-    if (!src.exists() || src.isSymlink() || !src.isFile() || src.fileSize < 5 || src.fileSize > 256 * 1024 * 1024) return false;
-    const head = await IOUtils.read(src.path, { maxBytes: 5 });
-    if (String.fromCharCode(...head) !== "%PDF-") return false;
+    const src = await pdfAt(path);
+    if (!src) return false;
     const { Downloads } = ChromeUtils.importESModule("resource://gre/modules/Downloads.sys.mjs");
     const { DownloadPaths } = ChromeUtils.importESModule("resource://gre/modules/DownloadPaths.sys.mjs");
     let leaf = DownloadPaths.sanitize(String(name || src.leafName || "")) || "document.pdf";
@@ -763,6 +760,50 @@ export async function openSaved(members, path, name) {
     raiseWindow(w);
     return true;
   } catch (e) { report("open saved", e); return false; }
+}
+
+/** The file at [path] when it is what a family app may hand over as a PDF: one ordinary file, not a link to one, at
+ *  most 256 MB, that starts as a PDF does ("%PDF-"). Otherwise null. */
+async function pdfAt(path) {
+  const src = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+  src.initWithPath(String(path || ""));
+  if (!src.exists() || src.isSymlink() || !src.isFile() || src.fileSize < 5 || src.fileSize > 256 * 1024 * 1024) return null;
+  const head = await IOUtils.read(src.path, { maxBytes: 5 });
+  return String.fromCharCode(...head) === "%PDF-" ? src : null;
+}
+
+/**
+ * A PDF OF THE PERSON'S OWN, OPENED IN THIS BROWSER'S READER WHERE IT LIES (euview's "Open in eubrowser's reader"; Jim,
+ * 2026-12-24: docs/EUVIEW.md "PDFs: one reader for the family", step 2). euview asks for it over the family's door
+ * (`pdf {path}`, EubrowserFamily) only when the person presses that button on a PDF they have open there. The same
+ * narrow taking as [openSaved] ([pdfAt]), with one difference on purpose: the file is not copied into Downloads, for
+ * it is no attachment without a home but a file the person already keeps where they put it; a copy at every press
+ * would be litter. It is only read: the reader's Save asks where to, as it does for any PDF. A tab of the newest
+ * ordinary window (never a window lent to another app's page), chosen, the window forward; the same file already
+ * open there is chosen and not opened twice. False: no window to put it in, or not such a file; euview then starts
+ * eubrowser with the file, as the desktop itself would.
+ */
+export async function openOwn(path) {
+  try {
+    const src = await pdfAt(path);
+    if (!src) return false;
+    const plain = w => w && !w.closed && w.gBrowser && !w.document.documentElement.hasAttribute("eu-lent");
+    let w = Services.wm.getMostRecentWindow("navigator:browser");
+    if (!plain(w)) w = [...Services.wm.getEnumerator("navigator:browser")].find(plain);
+    if (!w) return false;
+    const g = w.gBrowser, url = Services.io.newFileURI(src).spec;
+    // (a tab just made for it still says about:blank until the file has begun to load: known by what it was made for)
+    const shows = t => { const at = t.linkedBrowser.currentURI?.spec; return at === url || (t._euOwnPdf === url && (!at || at === "about:blank")); };
+    const had = [...g.tabs].find(t => !t.closing && shows(t));
+    if (had) g.selectedTab = had;
+    else {
+      g.selectedTab = g.addTab(url, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+      g.selectedTab._euOwnPdf = url;
+      try { linksOutAsTabs(g, g.selectedTab); } catch (e) { report("own pdf links", e); }
+    }
+    raiseWindow(w);
+    return true;
+  } catch (e) { report("open own pdf", e); return false; }
 }
 
 /**

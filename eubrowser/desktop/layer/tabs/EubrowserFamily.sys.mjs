@@ -24,7 +24,7 @@
    tab until the person chooses it. Its tabs show the owner's own icon, as a site's tab shows the site's. */
 
 import { setTimeout, setInterval } from "resource://gre/modules/Timer.sys.mjs";
-import { Line, shell, sleep, covered, eumailTo, openHere, mirror, follow, chosen, wearOrb, unwearOrb, away, hostAlert, unAlert, raiseWindow, openFor, openSaved } from "resource://eubrowser-tabs/EubrowserTabs.sys.mjs";
+import { Line, shell, sleep, covered, eumailTo, openHere, mirror, follow, chosen, wearOrb, unwearOrb, away, hostAlert, unAlert, raiseWindow, openFor, openSaved, openOwn } from "resource://eubrowser-tabs/EubrowserTabs.sys.mjs";
 
 const ME = "eubrowser";
 const PAGE = "about:eutab";
@@ -464,7 +464,9 @@ async function tick() {
 
 // ── the door ────────────────────────────────────────────────────────────────
 async function answer(o) {
-  if (o.op === "hello") return ok({ version: 1, offers: ["tab", "show", "tones"] });
+  if (o.op === "hello") return ok({ version: 1, offers: ["tab", "show", "tones", "pdf"] });
+  // a PDF of the person's own, in this browser's reader where it lies (euview's "Open in eubrowser's reader"; openOwn)
+  if (o.op === "pdf") return (await openOwn(o.path)) ? ok() : err("not opened");
   if (o.op === "tones") return ChromeUtils.importESModule("resource://eubrowser-tabs/EuTones.sys.mjs").answer(o);
   if (o.op === "show") { const w = Services.wm.getMostRecentWindow("navigator:browser"); w?.focus(); return ok(); }
   if (o.op !== "tab" || o.v !== V) return err("unknown");

@@ -30,6 +30,49 @@ import java.io.File
 fun officeFor(source: com.eumeter.ui.files.FileSource, euoffice: File?): File? =
     euoffice?.takeIf { source is PathSource && FileKinds.forOffice(source.name, source.mime) }
 
+// ── eubrowser's reader, offered ─────────────────────────────────────────────
+
+/**
+ * "OPEN IN eubrowser's READER" (Jim, 2026-12-24; docs/EUVIEW.md "PDFs: one reader for the family", step 2). Where
+ * eubrowser is on this computer, a PDF open in euview can be handed to eubrowser's reader, Firefox's, which also
+ * fills forms and signs. Offered, never forced: euview goes on showing the PDF with its own reader, and where
+ * eubrowser is absent nothing is offered at all.
+ *
+ * The hand-over is the family's door, the way eumail's attachments already go (eubrowser's EubrowserTabs.sys.mjs):
+ * `{ op: "pdf", path }` to eubrowser's family socket. The running eubrowser shows the file where it lies, as a tab of
+ * its window, and comes forward. It answers only for one ordinary file that starts as a PDF does, so what is sent is
+ * the file's real place (a link to it followed here). Not running, or an older one that does not know the word:
+ * eubrowser's program is started with the file, as the desktop itself opens a file with a program.
+ */
+object BrowserReader {
+    enum class How { DOOR, STARTED, FAILED }
+
+    /** eubrowser's program when [source] can be handed to it: a file with a path on this computer. Null: not offered. */
+    fun offeredFor(source: com.eumeter.ui.files.FileSource, eubrowser: File?): File? =
+        eubrowser?.takeIf { source is PathSource && source.file.isFile }
+
+    /** Where the file really is (a link followed): what eubrowser is told. */
+    fun real(file: File): File = runCatching { file.canonicalFile }.getOrDefault(file.absoluteFile)
+
+    /** The one line said to eubrowser's door. */
+    fun request(file: File): JSONObject = JSONObject().put("op", "pdf").put("path", real(file).path)
+
+    /**
+     * Hands [file] to eubrowser ([bin], its program). Blocking (a socket ask, a process start): off the UI thread.
+     * [ask] and [start] are the door and the program start; only a test puts others here.
+     */
+    fun open(
+        file: File, bin: File,
+        ask: (JSONObject) -> JSONObject? = { com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUBROWSER, it, 8_000) },
+        start: (List<String>) -> Boolean = { cmd ->
+            runCatching { ProcessBuilder(cmd).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start() }.isSuccess
+        },
+    ): How {
+        if (ask(request(file))?.optBoolean("ok") == true) return How.DOOR
+        return if (start(listOf(bin.absolutePath, real(file).path))) How.STARTED else How.FAILED
+    }
+}
+
 // ── the command line ────────────────────────────────────────────────────────
 
 /** What a launch asked for: the files to open (in the order named), what could not be one, and whether to start in the editor. */

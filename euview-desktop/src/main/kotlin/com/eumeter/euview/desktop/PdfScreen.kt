@@ -488,7 +488,7 @@ private fun ColumnScope.PdfReader(win: Win, ctl: PdfCtl, doc: PopplerDoc) {
         if (rowW > vw) HorizontalScrollbar(rememberScrollbarAdapter(ctl.sideways), Modifier.align(Alignment.BottomCenter).fillMaxWidth(), style = com.eumeter.look.desk.euScrollbarStyle())
     }
     // (in full screen the pages are alone, as a picture is: the keys still work, and Esc or F11 brings the bar back)
-    if (!win.full) { HorizontalDivider(); if (ctl.annotations.on) AnnotateBar(ctl.annotations); PdfBar(ctl) }
+    if (!win.full) { HorizontalDivider(); if (ctl.annotations.on) AnnotateBar(ctl.annotations); PdfBar(win, ctl) }
 
     if (ctl.goAsk) GoToPage(ctl.count, ctl.page, onDismiss = { ctl.goAsk = false }) { ctl.goAsk = false; ctl.toPage(it) }
     ctl.textAsk?.let { i -> PageText(win, doc, i, onDismiss = { ctl.textAsk = null }) }
@@ -583,7 +583,7 @@ private fun PdfFindBar(ctl: PdfCtl) {
 }
 
 @Composable
-private fun PdfBar(ctl: PdfCtl) {
+private fun PdfBar(win: Win, ctl: PdfCtl) {
     val page = ctl.page
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
@@ -607,6 +607,15 @@ private fun PdfBar(ctl: PdfCtl) {
         Tool(if (writing.on) "Stop annotating" else "Annotate", if (writing.on) "Put the tools away; what isn't saved stays (Esc)" else "Highlight, write, draw and put pictures on the pages, saved in the PDF itself", enabled = !writing.saving) { writing.toggle() }
         Tool("Find", "Find words in this PDF (Ctrl+F)") { ctl.openFind() }
         Tool("Copy page text", "Copy the words of page ${page + 1} (Ctrl+Shift+C). To pick out some of them: ⋮ › Show this page's text…") { ctl.copyPageText() }
+        // eubrowser's reader, offered only where eubrowser is on this computer (BrowserReader): never forced, never shown without it
+        val own = win.source
+        val reader = remember(own) { own?.let { BrowserReader.offeredFor(it, win.eubrowser()) } }
+        if (own != null && reader != null) {
+            Box(Modifier.padding(horizontal = 8.dp))
+            Tool("Open in eubrowser's reader", "This PDF in eubrowser's reader too, which also fills in forms and signs. It stays open here.") {
+                win.openInBrowserReader(own, unsavedHere = !writing.changes.isEmpty)
+            }
+        }
     }
 }
 

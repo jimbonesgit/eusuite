@@ -303,6 +303,56 @@ class ScreensHarnessTest {
         assertEquals(2L, Session.resume.load(win.source!!, "pdf-page"))
     }
 
+    /**
+     * eubrowser's reader (Jim, 2026-12-24): offered on a PDF where eubrowser is on the computer, in the bar and in the
+     * ⋮, and nowhere without it; pressed, the very file is handed over and euview goes on showing it. eubrowser is
+     * stood in for by a made-up program file and a hand-over that writes down what it was given. Pictures:
+     * build/shots/pdf-reader-with.png, pdf-reader-alone.png.
+     */
+    @Test fun eubrowsersReaderIsOfferedOnAPdfOnlyWhereEubrowserIs() {
+        org.junit.Assume.assumeTrue("poppler-utils isn't installed on this machine", PopplerRun.has(PopplerCmd.INFO) && PopplerRun.has(PopplerCmd.RENDER) && PopplerRun.has(PopplerCmd.TEXT))
+        val bytes = tinyPdf("A made-up lease", "Signed below")
+        val f = File(tmp, "lease.pdf").apply { writeBytes(bytes) }
+        val stand = File(tmp, "eubrowser-stand-in").apply { writeText("#!/bin/sh\n"); setExecutable(true) }
+        fun until(frames: (Long) -> Unit, what: String, ok: () -> Boolean) { var n = 0; while (!ok() && n++ < 100) frames(100); assertTrue(what, ok()) }
+        fun words(w: Win) = w.moreFor(w.source!!, com.eumeter.ui.files.FileKind.PDF).map { it.first }
+
+        val alone = Win(130).apply { eubrowser = { null } }
+        assertTrue(alone.show(f))
+        drive(alone, "pdf-reader-alone") { frames ->
+            until(frames, "the PDF opened") { alone.pdf?.ready == true }
+            assertTrue("nothing of eubrowser is offered without it", words(alone).none { it.contains("eubrowser") })
+        }
+
+        val handed = java.util.concurrent.CopyOnWriteArrayList<Pair<File, File>>()
+        val with = Win(131).apply { eubrowser = { stand }; toBrowserReader = { file, bin -> handed += file to bin; BrowserReader.How.DOOR } }
+        assertTrue(with.show(f))
+        drive(with, "pdf-reader-with") { frames ->
+            until(frames, "the PDF opened") { with.pdf?.ready == true }
+            val offer = with.moreFor(with.source!!, com.eumeter.ui.files.FileKind.PDF).single { it.first == "Open in eubrowser's reader" }
+            offer.second()
+            until(frames, "handed over") { handed.isNotEmpty() }
+            assertEquals(listOf(f to stand), handed.toList())
+            // euview goes on showing it, and says nothing when there is nothing to say
+            assertTrue(with.pdf?.ready == true && with.source?.file == f)
+            assertTrue(with.chips.notes.none { it.text.contains("eubrowser") })
+        }
+        // eubrowser that would not open it is said, with the way on
+        val refused = Win(132).apply { eubrowser = { stand }; toBrowserReader = { _, _ -> BrowserReader.How.FAILED } }
+        assertTrue(refused.show(f))
+        drive(refused, "pdf-reader-refused") { frames ->
+            until(frames, "the PDF opened") { refused.pdf?.ready == true }
+            refused.openInBrowserReader(refused.source!!)
+            until(frames, "said") { refused.chips.notes.any { it.text.contains("eubrowser didn't open lease.pdf") } }
+        }
+        // a text file is never offered it, with eubrowser there
+        val text = File(tmp, "notes for the reader.txt").apply { writeText("made up") }
+        val other = Win(133).apply { eubrowser = { stand } }
+        assertTrue(other.show(text))
+        assertTrue(other.moreFor(other.source!!, com.eumeter.ui.files.FileKind.TEXT).none { it.first.contains("eubrowser") })
+        assertEquals("handing over changed nothing in the file", bytes.toList(), f.readBytes().toList())
+    }
+
     @Test fun aPdfIsAnnotatedWithTheMouseSavedInItselfAndTakenBack() {
         org.junit.Assume.assumeTrue("poppler-utils isn't installed on this machine", PopplerRun.has(PopplerCmd.INFO) && PopplerRun.has(PopplerCmd.RENDER) && PopplerRun.has(PopplerCmd.TEXT))
         val before = tinyPdf("First page of it", "Second page")

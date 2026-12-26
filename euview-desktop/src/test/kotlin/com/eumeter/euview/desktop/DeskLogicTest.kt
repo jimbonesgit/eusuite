@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
@@ -285,5 +286,46 @@ class DeskLogicTest {
         for (n in listOf("letter.docx", "tides.xlsx", "talk.pptx", "novel.epub")) assertNull(n, officeFor(src(n), null))
         // a file that is not a path on this computer (one inside an archive) has nothing to hand over
         assertNull(officeFor(com.eumeter.ui.files.BytesSource("letter.docx", "abc".toByteArray()), euoffice))
+    }
+
+    /** eubrowser's reader is offered only where eubrowser is, and only for a file with a path here. */
+    @Test fun eubrowsersReaderIsOfferedOnlyWhereEubrowserIsAndOnlyForAFileHere() {
+        val dir = Files.createTempDirectory("euview-reader").toFile(); val eubrowser = File(dir, "eubrowser")
+        val pdf = File(dir, "lease.pdf").apply { writeText("%PDF-1.4 made up") }
+        assertEquals(eubrowser, BrowserReader.offeredFor(PathSource(pdf), eubrowser))
+        // eubrowser is not on this computer: nothing is offered
+        assertNull(BrowserReader.offeredFor(PathSource(pdf), null))
+        // a PDF that is not a file here (one inside an archive), or one that has gone: nothing to hand over
+        assertNull(BrowserReader.offeredFor(com.eumeter.ui.files.BytesSource("lease.pdf", "%PDF-".toByteArray()), eubrowser))
+        assertNull(BrowserReader.offeredFor(PathSource(File(dir, "gone.pdf")), eubrowser))
+    }
+
+    /** The hand-over: the door first, by the file's real place; eubrowser's program with the file when nobody takes it there. */
+    @Test fun thePdfGoesToEubrowsersDoorAndToItsProgramWhenTheDoorDoesNotTakeIt() {
+        val dir = Files.createTempDirectory("euview-reader").toFile().canonicalFile; val bin = File(dir, "eubrowser")
+        val pdf = File(dir, "lease.pdf").apply { writeText("%PDF-1.4 made up") }
+        val link = File(dir, "link to lease.pdf").also { Files.createSymbolicLink(it.toPath(), pdf.toPath()) }
+        val asked = mutableListOf<String>(); val started = mutableListOf<List<String>>()
+        fun open(f: File, answer: JSONObject?, starts: Boolean = true) =
+            BrowserReader.open(f, bin, ask = { asked += it.toString(); answer }, start = { started += it; starts })
+
+        // eubrowser runs and takes it: one line said, exactly this, and no program started
+        assertEquals(BrowserReader.How.DOOR, open(pdf, JSONObject().put("ok", true).put("app", "eubrowser")))
+        assertEquals(listOf(JSONObject().put("op", "pdf").put("path", pdf.path).toString()), asked)
+        assertTrue(started.isEmpty())
+        // a link to the file: eubrowser is told where the file really is (it takes no links)
+        asked.clear()
+        assertEquals(BrowserReader.How.DOOR, open(link, JSONObject().put("ok", true)))
+        assertEquals(pdf.path, JSONObject(asked.single()).getString("path"))
+        // not running (no answer), an older eubrowser ("unknown"), or it would not ("not opened"): its program, with the file
+        for (answer in listOf(null, JSONObject().put("ok", false).put("error", "unknown"), JSONObject().put("ok", false).put("error", "not opened"))) {
+            started.clear()
+            assertEquals(BrowserReader.How.STARTED, open(pdf, answer))
+            assertEquals(listOf(listOf(bin.absolutePath, pdf.path)), started)
+        }
+        // and when that will not start either, it is known (and said by the window)
+        assertEquals(BrowserReader.How.FAILED, open(pdf, null, starts = false))
+        // nothing was written or changed by any of it
+        assertEquals("%PDF-1.4 made up", pdf.readText())
     }
 }
