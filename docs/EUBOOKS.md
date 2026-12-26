@@ -1416,6 +1416,93 @@ can be given another place at any time.
 eubooks, a power cut: the shelf says a note is kept, and the book opens with it in its box, with what it would have
 replaced.
 
+### The fourth walk: what counts as a person's wish (2026-12-26)
+
+Twenty-one findings, and again a few causes. eubooks still took things for a person's wish that were none: a file's
+date, a folder's contents, letters that look alike. The rules since, each in one place:
+
+**A book taken off, put back, replaced** (`core/BookCarry`). A book leaves a library or comes back to it only by what a
+person did with that very file, and that is written down: ADDED, TAKEN OFF, or REPLACED by another file of the same
+book. Taking off and replacing name every adding they knew of (`over`); an adding none of them knew of stands. So no
+clock decides between a removal and a book, and no file's date counts.
+
+| What stands in the folder | What is concluded |
+|---|---|
+| a file is not there | nothing. It is brought back when another device has it, and is taken off nowhere |
+| the folder is empty or not there, and books stood in it | nothing at all. Nothing is read out of it and nothing is brought into it; the shelf and Settings say so, with "Bring my books here again" for whoever emptied it on purpose. The folder is not made anew in the place of a disk that is away |
+| a file this device had, taken off on another | it goes (the wastebasket on a computer), whatever its date, and the shelf says which |
+| a file this device did not have, or had taken off itself | a person put it there: added |
+| a file that was here and is not, while another file of the same book is | replaced by that one. Which file is the same book is known by its words, a moment after they are read, or the person is asked; until then the missing one is not brought back beside the new one |
+| the same file under another name, or twice | that one book. One of two such files removed is one file removed |
+
+On the other device the newer file comes, and the shelf shows it alone. The older file there is NOT thrown away: it is
+out of the shelf's sight, named on the book's page, where it can go, or be said to be another book (then both stand
+again, everywhere). Removing the book removes it with every older file of it. A DEVICE STILL ON AN OLDER EUBOOKS writes no
+`over` and no "replaced". From that silence NOTHING is concluded. Among rows of the older one alone the newest stands, as
+it always read them; of an adding made by today's, its removal counts only where there is no other adding it can have
+meant. So beside an older one, whatever its clock, the worst is a book that comes back, never one that goes. Where the
+newest row says "taken off" of a book that stands, today's says "added" once more, so the older one reads the same.
+
+**Notes** (`core/Marks`, `Store`). A note the person has not been shown is never joined over, dropped, or taken for
+another by its letters. The box of a joining remembers which notes it showed when it opened, half typed for days too: a
+note that came since goes on to the new highlight. Remove takes the notes that were on the page, and one's own. A removal
+is held against what ANY removal since the highlight last stood had seen, so what its own writer removed does not come
+back because somebody else removed it too. A highlight that stands only for a note that came after its removal is kept
+by whatever the person does with it (a colour, "in the right place", a note, also an emptied one). Two notes are one only
+when they are the same words. Undo of a joining gives each highlight its own lines, with those written on the joined one
+since (`Merge3.share`).
+
+**Kindle** (`core/KindleImport`, `KindleTransfer`, `Placer`). Where a highlight stands decides before its words do: the
+same words at three locations are three highlights, and two of one export are never one. Repeated words go to their
+places in the order of their locations; fewer than forty letters that stand in several places are always "to check".
+Of several exports the newest says a highlight's colour and note, and that arrives in the book wherever the person has
+not touched that colour or note here. It takes the place only of what this device's own files show to be older, so a
+device that never saw the newer file does not put the old note back. What was deleted on the Kindle stays here (an
+export does not say it), and an ending made shorter on the Kindle shows only through the e-reader's own file. "Undo"
+after "This is my copy" takes the highlights out of that book again; what was written on them meanwhile waits with them.
+Clippings of a Kindle set to Japanese or Chinese: the page's number stands before its word, and the kind may stand in
+the second piece or be missing (the form is that read by a
+[published parser made for such files](https://github.com/kanjieater/Smart-Japanese-Kindle-Highlights); no real file has
+been tried here).
+
+**Another edition** (`core/Refind`). Words are looked for in the whole book, and what stood round them decides. Words
+that stand in several places are sure only where their surroundings are as they were and no other place's nearly so, or
+where they stand as far from a sure highlight of the same chapter as before; the rest are shown at the likeliest place,
+"to check", and "It is in the right place" (in a PDF's list too) settles that. A highlight with no place in the open
+edition answers no press.
+
+**The disk refused** (`core/EpubWriter`: `CantWrite`). A failure to write is never a fault of the book's and never
+"done": the book says "Not ready yet", why, and is tried again by itself and at a press; verdicts of that kind kept by
+the eubooks before are looked at again. A file in "From Kindle" that could not be kept is read a minute later.
+
+**A ceiling for very long chapters** (`shared/Layout`: `LaidText`). Words measured for the page take some four hundred
+bytes a letter, outside Java's memory on a computer. At most 220,000 letters are held measured, over all chapters and
+text sizes; a page keeps where its lines begin and end, and its paragraphs are measured again when they are looked at.
+What was let go is given back every half million letters. A paragraph over 12,000 letters is set in stretches.
+
+**Which device this is** (`Store.deviceId`). A home folder copied onto a second computer brought the first one's name
+along, and each wrote over the other's journal. The name is kept with a mark made of the machine's own id (which no home
+folder holds). On a machine that has no mark where another has, a new name is given;
+the copy reads what the first wrote as the first's, and keeps its place in every book. THE FIRST START after the update
+marks whichever machine it is, so no device is made new by it; where the id cannot be read the name stays, and where it
+became another (a system put on anew) the device counts as new and all its old rows are read as ever. The mark is a
+one-way hash with a word of eubooks' own before it and stands in `settings.properties` alone; a home used from two machines in turn keeps one name on
+each. Two computers that were copied from one another BEFORE this version both take the old name as their own and are
+not told apart: on one of them, delete the line `device=` and those beginning `deviceOn.` from eubooks'
+`settings.properties` once.
+
+**Words chosen with the keyboard alone**: F7, in books and PDFs. Arrows go from word to word and line to line, Shift
+reaches, H highlights, N writes a note, Escape lets go; it is in the list of keys.
+
+**What was tried, and what was not** (2026-12-26). Each finding has a test in `WalkFourCoreTest` or `WalkFourFixesTest`,
+and each mend taken out makes its test fail. The upgrade was proved with 37869a54's own classes: its library opened by
+today's and by itself again, equal; two devices updated one after the other; and forty and sixty mixed runs of both
+versions beside each other, clocks up to a day apart, books put in and taken off. The one book lost there 37869a54 had
+thrown away itself (taken off and put back at once with its old date; its file is in the wastebasket). NOT MEASURED YET
+when this was written: how long one colour on thousands of highlights takes (the test waited for it in vain once, cause
+unknown), one press of twenty-two that took 148 ms, and the phone in hand (finger, volume keys, sharing, the note's box
+on its side). No real Kindle file in any language has been tried.
+
 ### Open for Jim
 
 - The desktop library's place: `~/Documents/eubooks/` proposed (taken unless Jim says otherwise).
