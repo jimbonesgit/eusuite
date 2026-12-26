@@ -90,18 +90,22 @@ interface BooksHost {
     /**
      * Words into a file the person chooses, in a place they choose, through the system's own "save" window: no leave is
      * asked for and nothing else of theirs is seen. [name] is offered as the file's name. [onDone]: where it went, as
-     * words to show; null when they chose nothing or it could not be written.
+     * words to show; else why it could not be written; neither when they chose nothing.
      */
-    fun saveText(name: String, text: String, onDone: (String?) -> Unit) = onDone(null)
+    fun saveText(name: String, text: String, onDone: (String?, String?) -> Unit) = onDone(null, null)
 
     /** Words from the clipboard (the Kindle notebook page's words, copied by the person); null when there are none. */
     fun paste(): String?
 
-    /** Lets the person choose files of any kind (Kindle's exports come as HTML, CSV, TXT…). */
-    fun chooseFiles(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit)
+    /**
+     * Lets the person choose files of any kind (Kindle's exports come as HTML, CSV, TXT…). [what] they are for: "kindle",
+     * or "cover:" and a book's id. A phone may end eubooks while its own window for choosing is open; what comes back is
+     * then done by this word, with [onChosen] gone.
+     */
+    fun chooseFiles(what: String = "kindle", onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit)
 
-    /** Lets the person choose a folder (to find their own copies of books in it); null when they didn't. */
-    fun chooseFolder(onChosen: (DoorFolder?) -> Unit)
+    /** Lets the person choose a folder ([what] for: "copies" of their Kindle books to be found in it, or "books" to be added whole); null when they didn't. */
+    fun chooseFolder(what: String = "copies", onChosen: (DoorFolder?) -> Unit)
 
     /**
      * The desktop's door: a folder the person puts Kindle files in, read by itself while eubooks is open.

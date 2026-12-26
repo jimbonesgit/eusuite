@@ -52,7 +52,9 @@ class ReceiveActivity : ComponentActivity() {
                     !text.isNullOrBlank() -> kindle.receivePasted(text)
                     else -> listOf("Nothing came with that.")
                 }
-            }.getOrElse { listOf("It couldn't be taken in: ${it.message}") }
+            }.getOrElse { listOf("It couldn't be taken in: ${it.message}") } +
+                // (this card is all there is on the screen: what could not be written is said here)
+                (store.board.trouble?.let { listOf(troubleWords("phone", it)) } ?: emptyList())
         }
         setContent {
             CompositionLocalProvider(LocalHost provides host) {
@@ -119,8 +121,8 @@ private class PhoneHostLite(private val activity: ComponentActivity) : BooksHost
         set(_) {}
     override fun decodeImage(bytes: ByteArray) = null
     override fun chooseBooks(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {}
-    override fun chooseFiles(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {}
-    override fun chooseFolder(onChosen: (DoorFolder?) -> Unit) {}
+    override fun chooseFiles(what: String, onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {}
+    override fun chooseFolder(what: String, onChosen: (DoorFolder?) -> Unit) {}
     override fun copy(text: String) {}
     override fun paste(): String? = null
     override fun openOutside(url: String) {}

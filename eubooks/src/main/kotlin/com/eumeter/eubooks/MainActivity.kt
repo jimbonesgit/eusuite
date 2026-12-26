@@ -28,10 +28,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.eumeter.look.EuFamily
 import com.eumeter.look.EuTheme
 import com.eumeter.look.euDark
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import java.io.File
 
 const val EXTRA_KINDLE = "com.eumeter.eubooks.KINDLE"
+private const val ASKED = "eubooks.asked"
+private const val FOLDER = "eubooks.folder"
 
 /** A folder the person chose through the system's chooser, read through Android's documents (no storage permission). */
 class TreeFolder(private val cr: android.content.ContentResolver, private val tree: Uri) : DoorFolder {
@@ -185,10 +189,10 @@ class PhoneHost(private val activity: MainActivity) : BooksHost {
         cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(activity)?.toString()
     }.getOrNull()
 
-    override fun chooseFiles(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) = activity.chooseAny(onChosen)
+    override fun chooseFiles(what: String, onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) = activity.chooseAny(what, onChosen)
 
-    override fun chooseFolder(onChosen: (DoorFolder?) -> Unit) = activity.chooseFolder(onChosen)
-    override fun saveText(name: String, text: String, onDone: (String?) -> Unit) = activity.saveText(name, text, onDone)
+    override fun chooseFolder(what: String, onChosen: (DoorFolder?) -> Unit) = activity.chooseFolder(what, onChosen)
+    override fun saveText(name: String, text: String, onDone: (String?, String?) -> Unit) = activity.saveText(name, text, onDone)
 
     /** The phone's door is the share list (ReceiveActivity), not a folder. */
     override val doorDir: File? = null
@@ -210,50 +214,75 @@ class PhoneHost(private val activity: MainActivity) : BooksHost {
 }
 
 class MainActivity : ComponentActivity() {
+    // THE SYSTEM'S OWN WINDOWS for choosing and saving stand over eubooks, and Android may end eubooks behind them to
+    // make room: what comes back then finds none of what asked for it. So WHAT each was opened for is kept with the
+    // window's saved state ([ASKED], [FOLDER]) and, for a file being saved, its words in eubooks' own storage; and what
+    // comes back is done by that ([late]) and said on the shelf.
+    private var asked = "books"
+    private var folderFor = "copies"
+    private fun openers(uris: List<Uri>): List<Pair<String, () -> java.io.InputStream>> = uris.map { u -> nameOf(u) to { contentResolver.openInputStream(u) ?: error("The file couldn't be read.") } }
+    private fun late(work: suspend (Store, KindleIn) -> String?) = lifecycleScopeLaunch {
+        val s = store ?: return@lifecycleScopeLaunch; val k = kindle ?: return@lifecycleScopeLaunch
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { work(s, k) }.getOrElse { "It couldn't be taken in: ${it.message}" } }?.let { s.board.word = it }
+    }
+
     private var chosen: ((List<Pair<String, () -> java.io.InputStream>>) -> Unit)? = null
 
     // the system's own chooser: no storage permission; each chosen file is read once, then copied into the library
     private val picker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val cb = chosen; chosen = null
-        if (cb == null || uris.isEmpty()) return@registerForActivityResult
-        cb(uris.map { u -> nameOf(u) to { contentResolver.openInputStream(u) ?: error("The file couldn't be read.") } })
+        if (uris.isEmpty()) return@registerForActivityResult
+        if (cb != null) cb(openers(uris)) else late { _, k -> k.receive(openers(uris), forKindle = false); null }
     }
 
     private var chosenAny: ((List<Pair<String, () -> java.io.InputStream>>) -> Unit)? = null
     private val anyPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val cb = chosenAny; chosenAny = null
-        if (cb == null || uris.isEmpty()) return@registerForActivityResult
-        cb(uris.map { u -> nameOf(u) to { contentResolver.openInputStream(u) ?: error("The file couldn't be read.") } })
+        if (uris.isEmpty()) return@registerForActivityResult
+        val what = asked
+        if (cb != null) cb(openers(uris)) else if (what.startsWith("cover:")) late { s, _ ->
+            val ok = s.shelf().firstOrNull { it.id == what.removePrefix("cover:") }?.let { b -> openers(uris).first().second().use { s.chooseOwnCover(b, it.readBytes()) } }
+            if (ok == true) null else "That file is not a picture eubooks can show (JPEG, PNG, GIF, WebP)."
+        } else late { _, k -> k.receive(openers(uris), forKindle = true); null }
     }
 
     /** Any file: Kindle's exports come as HTML, CSV or text, and My Clippings.txt straight from a connected Kindle. */
-    fun chooseAny(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {
-        chosenAny = onChosen
+    fun chooseAny(what: String, onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {
+        chosenAny = onChosen; asked = what
         anyPicker.launch(arrayOf("*/*"))
     }
 
     // a file of the person's own making (their highlights as Markdown): the system's "save" window, no storage permission
-    private var saving: Pair<String, (String?) -> Unit>? = null
+    private var saving: ((String?, String?) -> Unit)? = null
+    private val savingFile get() = File(cacheDir, "being-saved.md")
     private val saver = registerForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
-        val (text, done) = saving ?: return@registerForActivityResult
+        val done = saving ?: { where, why -> store?.board?.word = if (where != null) "Saved as $where" else if (why != null) "It couldn't be saved there: $why." else null }
         saving = null
-        if (uri == null) { done(null); return@registerForActivityResult }
+        if (uri == null) { savingFile.delete(); done(null, null); return@registerForActivityResult }
         Thread {
-            val ok = runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray(Charsets.UTF_8)) } }.isSuccess
-            runOnUiThread { done(if (ok) nameOf(uri) else null) }
+            val r = runCatching { val words = savingFile.readBytes(); contentResolver.openOutputStream(uri, "wt")!!.use { it.write(words) } }
+            // the system made the file empty before a word was written: an empty one is not left as if it were saved
+            if (r.isFailure) runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) }
+            savingFile.delete()
+            runOnUiThread { r.fold({ done(nameOf(uri), null) }, { done(null, com.eumeter.eubooks.core.Keeper.why(it)) }) }
         }.start()
     }
-    fun saveText(name: String, text: String, onDone: (String?) -> Unit) { saving = text to onDone; saver.launch(name) }
+    fun saveText(name: String, text: String, onDone: (String?, String?) -> Unit) {
+        runCatching { savingFile.writeText(text) }.onFailure { savingFile.delete(); onDone(null, com.eumeter.eubooks.core.Keeper.why(it)); return }
+        saving = onDone; saver.launch(name)
+    }
 
     private var chosenFolder: ((DoorFolder?) -> Unit)? = null
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val cb = chosenFolder; chosenFolder = null
-        cb?.invoke(uri?.let { TreeFolder(contentResolver, it) })
+        val folder = uri?.let { TreeFolder(contentResolver, it) }
+        if (cb != null) { cb(folder); return@registerForActivityResult }
+        if (folder != null) if (folderFor == "books") late { s, _ -> gathered(s.addFolder(folder)).joinToString("\n") } else late { _, k -> k.refresh(); k.findCopies(folder).joinToString("\n") }
     }
 
     /** A folder, read through the system's chooser (no storage permission): only while eubooks looks through it once. */
-    fun chooseFolder(onChosen: (DoorFolder?) -> Unit) {
-        chosenFolder = onChosen
+    fun chooseFolder(what: String, onChosen: (DoorFolder?) -> Unit) {
+        chosenFolder = onChosen; folderFor = what
         folderPicker.launch(null)
     }
 
@@ -262,6 +291,19 @@ class MainActivity : ComponentActivity() {
         // every file: each provider names the same book its own way, and a Kindle file has no name of its own at most of
         // them. What is no book is said to be none (Store.add)
         picker.launch(arrayOf("*/*"))
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(ASKED, asked); outState.putString(FOLDER, folderFor)
+    }
+
+    /** "Open eubooks" on a share's card while this window is open already: the Kindle page is shown, as it is when it opens anew. */
+    private var kindleAsked by androidx.compose.runtime.mutableStateOf(0)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_KINDLE, false)) kindleAsked++
     }
 
     private fun nameOf(u: Uri): String = runCatching {
@@ -285,6 +327,8 @@ class MainActivity : ComponentActivity() {
     /** What was read or marked just now is ready for eusync before this window is put away. */
     override fun onStop() {
         super.onStop()
+        // (from here on Android may end eubooks at any moment: what is being typed and what waits is written now)
+        store?.let { runCatching { it.keepAll() } }
         store?.takeIf { it.carrying }?.let { s -> Thread { runCatching { s.settle() } }.start() }
     }
 
@@ -300,6 +344,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.let { asked = it.getString(ASKED, asked); folderFor = it.getString(FOLDER, folderFor) }
         // edge to edge with the family's bars before anything is drawn (eu-look EuBars)
         com.eumeter.look.euBarsAtStart(this)
         val prefs = getSharedPreferences("eubooks", MODE_PRIVATE)
@@ -311,7 +356,8 @@ class MainActivity : ComponentActivity() {
             ?.ifBlank { null } ?: Build.MODEL ?: "Phone"
         val store = Store(host, name).also { this.store = it }
         val kindle = KindleIn(store, host).also { this.kindle = it }
-        val startOnKindle = intent?.getBooleanExtra(EXTRA_KINDLE, false) == true
+        // (not again when Android brings the window back later: it opens where it was left)
+        val startOnKindle = savedInstanceState == null && intent?.getBooleanExtra(EXTRA_KINDLE, false) == true
         setContent {
             val dark = euDark()
             // the bars' icons follow the app's own dark or light from the first frame (eu-look EuBars)
@@ -319,7 +365,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalHost provides host) {
                 EuFamily(dark) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().safeDrawingPadding()) { BooksApp(store, kindle, startOnKindle) }
+                        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().safeDrawingPadding()) { BooksApp(store, kindle, startOnKindle, kindleAsked) }
                     }
                 }
             }

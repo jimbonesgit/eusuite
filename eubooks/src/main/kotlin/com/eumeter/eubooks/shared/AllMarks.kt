@@ -74,7 +74,7 @@ class MarksView {
     var newest by mutableStateOf(false)
     val list = androidx.compose.foundation.lazy.LazyListState()
     /** What was last read from the store: shown at once on the way back from a book, so the list stands where it was left (read anew behind it). */
-    internal var kept: Pair<List<Shelved>, List<Annotation>>? = null
+    internal var kept: Pair<List<Shelved>, Map<String, List<Annotation>>>? = null
 }
 
 /** With more books than this, the list of all highlights opens with every book folded: the books alone, each with its count. */
@@ -102,20 +102,25 @@ private object ChapterNames {
         names.filter { it.first < chapter || (it.first == chapter && it.second <= start) }.maxWithOrNull(compareBy({ it.first }, { it.second }))?.third
 }
 
+/** The chapter [a] stands in, by its name in [b]; null where none is known. Reads the book: never on the window's thread. */
+private fun chapterOf(b: Shelved, a: Annotation): String? = a.anchor?.takeIf { b.read != null && a.placement != Placement.UNPLACED && it.chapter >= 0 && a.file.ifEmpty { a.book } == b.id }?.let { ChapterNames.at(ChapterNames.of(b), it.chapter, it.start) }
+
 /** Every highlight given, book by book, as a Markdown file: a heading a book, a quote a highlight, its note and where it is from under it. */
-internal fun marksMarkdown(groups: List<Pair<Shelved, List<Annotation>>>, day: (Long) -> String): String = buildString {
+internal fun marksMarkdown(groups: List<Pair<Shelved, List<Annotation>>>, /** The chapter a highlight stands in, by its name. */ chapter: (Shelved, Annotation) -> String? = { _, _ -> null }, day: (Long) -> String): String = buildString {
     val n = groups.sumOf { it.second.size }
     append("# Highlights and notes\n\n").append(n).append(" in ").append(groups.size).append(if (groups.size == 1) " book" else " books").append(", from eubooks.\n")
     for ((b, rows) in groups) {
         append("\n## ").append(b.title.replace('\n', ' ')).append('\n')
         if (b.authors.isNotEmpty()) append('*').append(b.authors.joinToString(", ")).append("*\n")
+        if (b.missing) append("\nIts file is not on this device.\n")
         for (a in rows) {
-            val words = (a.anchor?.exact?.ifBlank { null } ?: a.quote).trim()
+            val words = a.words.trim()
             append('\n')
             if (a.kind == Kind.BOOKMARK) append("Bookmark: ").append(words.replace('\n', ' ')).append('\n')
             else words.lines().forEach { append("> ").append(it).append('\n') }
             if (a.note.isNotBlank()) append('\n').append(a.note.trim()).append('\n')
-            val under = listOfNotNull(a.kindlePage.ifBlank { null }?.let { "p. $it" }, a.kindleLocation.ifBlank { null }?.let { "location $it" },
+            kindleWords(a)?.let { append("\nKindle's words: ").append(it.replace('\n', ' ').trim()).append('\n') }
+            val under = listOfNotNull(chapter(b, a), if (a.kind == Kind.HIGHLIGHT && a.colour.isNotEmpty()) Mark.of(a.colour).label.lowercase() else null, a.kindlePage.ifBlank { null }?.let { "p. $it" }, a.kindleLocation.ifBlank { null }?.let { "location $it" },
                 whenMade(a).takeIf { it > 0 }?.let(day), KindleSource.words(a.source), if (a.placement == Placement.UNPLACED) "not placed in the book" else null)
             if (under.isNotEmpty()) append('\n').append('*').append(under.joinToString(" · ")).append("*\n")
         }
@@ -135,7 +140,7 @@ internal fun marksMarkdown(groups: List<Pair<Shelved, List<Annotation>>>, day: (
  * saved as a Markdown file where the person chooses.
  */
 @Composable
-internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpenAt: (Shelved, Int, Int) -> Unit, onPlace: (Shelved, Annotation) -> Unit = { _, _ -> }) {
+internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpenAt: (Shelved, Annotation) -> Unit, onPlace: (Shelved, Annotation) -> Unit = { _, _ -> }) {
     val host = LocalHost.current
     val colors = MaterialTheme.colorScheme
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -143,25 +148,25 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
     host.Back(true) { if (picked.active) picked.clear() else onClose() }
     // Escape first empties the search, then leaves the page (one way in every search field of eubooks)
     host.Back(view.query.isNotEmpty() && !picked.active) { view.query = "" }
-    var removed by remember { mutableStateOf<List<Annotation>>(emptyList()) }
-    LaunchedEffect(removed) { if (removed.isNotEmpty()) { kotlinx.coroutines.delay(9000); removed = emptyList() } }
+    val undoing = store.board.undo != null || store.board.busy != null
     var said by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(said) { if (said != null) { kotlinx.coroutines.delay(7000); said = null } }
-    val all by produceState<Pair<List<Shelved>, List<Annotation>>?>(view.kept, store.notesVersion, store.libraryVersion) {
+    // (a book whose file is not here stands at the end with its highlights: they are searched and exported like any)
+    val all by produceState<Pair<List<Shelved>, Map<String, List<Annotation>>>?>(view.kept, store.notesVersion, store.libraryVersion) {
         value = withContext(Dispatchers.IO) {
             val shelf = runCatching { store.shelf() }.getOrDefault(emptyList())
             val reading = runCatching { store.myPlaces() }.getOrDefault(emptyMap())
-            store.inOrder(shelf, reading) to runCatching { store.allNotes() }.getOrDefault(emptyList())
+            val books = store.inOrder(shelf, reading) + runCatching { store.missing() }.getOrDefault(emptyList())
+            books to books.associate { b -> b.id to runCatching { store.notes(b.id) }.getOrDefault(emptyList()) }
         }
         view.kept = value
     }
     val words = Fold.key(view.query).split(' ').filter { it.isNotEmpty() }
     // what there is at all, so only the chips that would show something are offered
-    val has = remember(all) { val n = all?.second.orEmpty(); Triple(n.any { KindleSource.isKindle(it.source) }, n.any { it.placement == Placement.UNPLACED }, n.any { it.placement == Placement.CHECK }) }
+    val has = remember(all) { val n = all?.second.orEmpty().values.flatten(); Triple(n.any { KindleSource.isKindle(it.source) }, n.any { it.placement == Placement.UNPLACED }, n.any { it.placement == Placement.CHECK }) }
     // each book with rows, and its rows that pass what is asked for
     val groups = remember(all, view.query, view.only, view.book, view.from) {
-        val (books, notes) = all ?: return@remember emptyList<Pair<Shelved, List<Annotation>>>()
-        val by = notes.groupBy { it.book }
+        val (books, by) = all ?: return@remember emptyList<Pair<Shelved, List<Annotation>>>()
         books.mapNotNull { b ->
             if (view.book.isNotEmpty() && b.id != view.book) return@mapNotNull null
             val name = Fold.key(b.title + " " + b.authors.joinToString(" "))
@@ -169,7 +174,7 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
                 when (view.only) { "" -> true; "note" -> a.note.isNotBlank(); "bookmark" -> a.kind == Kind.BOOKMARK; else -> a.kind == Kind.HIGHLIGHT && Mark.of(a.colour).key == view.only } &&
                     when (view.from) { "kindle" -> KindleSource.isKindle(a.source); "mine" -> !KindleSource.isKindle(a.source); "unplaced" -> a.placement == Placement.UNPLACED; "check" -> a.placement == Placement.CHECK; else -> true } &&
                     (words.isEmpty() || (name + " " + Fold.key(a.quote + " " + (a.anchor?.exact ?: "") + " " + a.note)).let { t -> words.all { it in t } })
-            }.sortedWith(compareBy({ it.anchor?.takeIf { x -> x.chapter >= 0 }?.chapter ?: Int.MAX_VALUE }, { it.anchor?.start ?: 0 }))
+            }.sortedWith(IN_BOOK)
             if (rows.isEmpty()) null else b to rows
         }
     }
@@ -185,23 +190,27 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
     val flat = remember(groups, view.newest) { if (!view.newest) emptyList() else groups.flatMap { (b, rs) -> rs.map { b to it } }.sortedByDescending { whenMade(it.second) } }
     val dayFormat = remember { java.text.SimpleDateFormat("yyyy/MM/dd") }
     fun day(at: Long): String = dayFormat.format(java.util.Date(at))
-    val total = all?.second?.size ?: 0
+    val total = remember(all) { all?.second?.values?.sumOf { it.size } ?: 0 }
     fun rows(uids: Set<String>) = groups.flatMap { it.second }.filter { it.uid in uids }
-    fun remove(list: List<Annotation>) { if (list.isEmpty()) return; list.forEach { store.write(it.copy(deleted = true)) }; removed = list; picked.clear() }
-    fun only(list: List<Annotation>): List<Pair<Shelved, List<Annotation>>> = groups.mapNotNull { (b, rs) -> rs.filter { r -> list.any { it.uid == r.uid } }.takeIf { it.isNotEmpty() }?.let { b to it } }
+    // (many at once are written in one go, away from the window's thread, with a word that it goes on: Store.many)
+    fun remove(list: List<Annotation>) { if (list.isEmpty()) return; picked.clear(); store.many(list.size, "Removing") { store.removeMarks(list, if (list.size == 1) "Removed" else "${list.size} removed") } }
+    fun only(list: List<Annotation>): List<Pair<Shelved, List<Annotation>>> { val these = list.mapTo(HashSet()) { it.uid }; return groups.mapNotNull { (b, rs) -> rs.filter { it.uid in these }.takeIf { it.isNotEmpty() }?.let { b to it } } }
     fun text(list: List<Annotation>): String = only(list).joinToString("\n\n\n") { (b, mine) ->
-        b.title + (if (b.authors.isEmpty()) "" else ", " + b.authors.joinToString(", ")) + "\n\n" + mine.joinToString("\n\n") { a -> (a.anchor?.exact?.ifBlank { null } ?: a.quote) + if (a.note.isBlank()) "" else "\nNote: ${a.note}" } }
+        b.title + (if (b.authors.isEmpty()) "" else ", " + b.authors.joinToString(", ")) + "\n\n" + mine.joinToString("\n\n") { a -> a.words + if (a.note.isBlank()) "" else "\nNote: ${a.note}" } }
     /** As a Markdown file, in a place and under a name the person chooses in the system's own window. */
     fun save(list: List<Annotation>) {
         val g = only(list); if (g.isEmpty()) return
         val name = (if (g.size == 1) g[0].first.title.replace(Regex("[\\\\/:*?\"<>|\\n]"), " ").trim().take(60) + " highlights" else "Highlights " + day(System.currentTimeMillis()).replace('/', '-')) + ".md"
         scope.launch {
-            val md = withContext(Dispatchers.Default) { marksMarkdown(g, ::day) }
-            host.saveText(name, md) { where -> said = if (where != null) "Saved as $where" else null }
+            val md = withContext(Dispatchers.IO) { marksMarkdown(g, { b, a -> chapterOf(b, a) }, ::day) }
+            host.saveText(name, md) { where, why -> said = if (where != null) "Saved as $where" else if (why != null) "It couldn't be saved there: $why." else null }
         }
     }
-    fun open(b: Shelved, a: Annotation) { if (a.placement == Placement.UNPLACED || a.anchor == null || a.anchor!!.chapter < 0) onPlace(b, a) else onOpenAt(b, a.anchor!!.chapter, a.anchor!!.start) }
-    fun settle(a: Annotation) = store.write(a.copy(placement = Placement.PLACED))
+    fun open(b: Shelved, a: Annotation) { if (b.missing) said = notHere(b) else if (a.placement == Placement.UNPLACED || a.anchor == null || a.anchor!!.chapter < 0) onPlace(b, a) else onOpenAt(b, a) }
+    fun settle(a: Annotation) = store.settleMark(a)
+    /** A book whose file is not here, being said to be one that is. */
+    var being by remember { mutableStateOf<Shelved?>(null) }
+    being?.let { old -> BookPicker("Which book is “${old.title}” now?", all?.first.orEmpty().filter { !it.missing }, onDismiss = { being = null }) { new -> being = null; store.answerSame(old, new, true) } }
 
     // what stands in the search, with its caret; whether the search has the keys (then a letter is its own)
     var field by remember { mutableStateOf(fieldOf(view.query)) }
@@ -222,7 +231,8 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
                 TextButton(onClick = { colour = true }) { EuLabel("Colour") }
                 DropdownMenu(colour, { colour = false }) {
                     for (m in Mark.entries) EuMenuItem(text = { Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(14.dp).background(Color(m.argb), CircleShape)); Spacer(Modifier.width(10.dp)); EuLabel(m.label) } },
-                        onClick = { colour = false; rows(picked.keys).filter { it.kind == Kind.HIGHLIGHT }.forEach { store.write(it.copy(colour = m.key)) }; picked.clear() })
+                        onClick = { colour = false; val these = rows(picked.keys).filter { it.kind == Kind.HIGHLIGHT }; picked.clear()
+                            if (these.isNotEmpty()) store.many(these.size, "Colouring") { store.colour(these, m, if (these.size == 1) "Coloured ${m.label.lowercase()}" else "${these.size} coloured ${m.label.lowercase()}") } })
                 }
             }
             TextButton(onClick = { remove(rows(picked.keys)) }) { EuLabel("Remove", color = colors.error) }
@@ -304,9 +314,10 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
                         Row(Modifier.fillMaxWidth().clickable { view.folded = if (b.id in view.folded) view.folded - b.id else view.folded + b.id }.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(b.title, color = colors.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(listOfNotNull(b.authors.joinToString(", ").ifEmpty { null }, "${rs.size}", if (open) null else "folded away").joinToString(" · "), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOfNotNull(b.authors.joinToString(", ").ifEmpty { null }, "${rs.size}", if (b.missing) "its file is not here" else null, if (open) null else "folded away").joinToString(" · "), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            if (open && view.book.isEmpty() && groups.size > 1) TextButton(onClick = { view.book = b.id }) { EuLabel("Only this book") }
+                            if (b.missing) TextButton(onClick = { being = b }) { EuLabel("It is one of my books") }
+                            else if (open && view.book.isEmpty() && groups.size > 1) TextButton(onClick = { view.book = b.id }) { EuLabel("Only this book") }
                         }
                     }
                     if (open) items(rs.size, key = { rs[it].uid }) { i -> val a = rs[i]
@@ -321,11 +332,9 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
             host.Scrollbar(view.list, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
             // far down a long list: one press back to its top
             val far by remember { androidx.compose.runtime.derivedStateOf { view.list.firstVisibleItemIndex > 12 } }
-            if (far && removed.isEmpty() && said == null) androidx.compose.material3.AssistChip(onClick = { scope.launch { view.list.scrollToItem(0) } }, label = { EuLabel("To the top") },
+            if (far && !undoing && said == null) androidx.compose.material3.AssistChip(onClick = { scope.launch { view.list.scrollToItem(0) } }, label = { EuLabel("To the top") },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp), colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(containerColor = colors.surfaceVariant))
-            if (removed.isNotEmpty()) EuChip(if (removed.size == 1) "Removed" else "${removed.size} removed", onDismiss = { removed = emptyList() }, action = "Undo",
-                onAction = { removed.forEach { store.write(it.copy(deleted = false)) }; removed = emptyList() }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
-            else said?.let { EuChip(it, onDismiss = { said = null }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) }
+            if (!undoing) said?.let { EuChip(it, onDismiss = { said = null }, lines = 3, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) }
         }
     }
 }
@@ -340,10 +349,10 @@ internal fun AllMarks(store: Store, view: MarksView, onClose: () -> Unit, onOpen
 private fun MarkRow(b: Shelved, a: Annotation, book: String?, day: (Long) -> String, picking: Boolean, picked: Boolean, onPick: () -> Unit, onOpen: () -> Unit, onRemove: () -> Unit,
                     onCopy: () -> Unit, onSettle: () -> Unit, onPlace: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val names by produceState(emptyList<Triple<Int, Int, String>>(), b.id) { if (b.read != null) value = withContext(Dispatchers.IO) { ChapterNames.of(b) } }
+    val names by produceState(emptyList<Triple<Int, Int, String>>(), b.id) { if (b.read != null && a.file.ifEmpty { a.book } == b.id) value = withContext(Dispatchers.IO) { ChapterNames.of(b) } }
     val unplaced = a.placement == Placement.UNPLACED
     NoteRow(picked = picked, picking = picking, onPick = onPick, onOpen = onOpen, onRemove = onRemove, extra = { close ->
-        if (unplaced) EuMenuItem(text = { EuLabel("Find its place") }, onClick = { close(); onPlace() })
+        if (!b.missing && a.kind != Kind.BOOKMARK && (unplaced || KindleSource.isKindle(a.source))) EuMenuItem(text = { EuLabel(if (unplaced) "Find its place" else "Give it another place") }, onClick = { close(); onPlace() })
         if (a.placement == Placement.CHECK) EuMenuItem(text = { EuLabel("It is in the right place") }, onClick = { close(); onSettle() })
         EuMenuItem(text = { EuLabel("Copy") }, onClick = { close(); onCopy() })
     }) {
@@ -358,7 +367,7 @@ private fun MarkRow(b: Shelved, a: Annotation, book: String?, day: (Long) -> Str
                 // one without a date says nothing here: why is said once, over the whole list (AllMarks, NO_DATE)
                 whenMade(a).takeIf { it > 0 }?.let(day)).joinToString(" · ")
             if (over.isNotEmpty()) Text(over, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val words = a.anchor?.exact?.ifBlank { null } ?: a.quote
+            val words = a.words
             val an = a.anchor
             // a word or two: shown in the line it stands in
             if (an != null && !unplaced && words.length < 28 && (an.prefix.isNotBlank() || an.suffix.isNotBlank())) Text(androidx.compose.ui.text.buildAnnotatedString {
@@ -367,9 +376,9 @@ private fun MarkRow(b: Shelved, a: Annotation, book: String?, day: (Long) -> Str
                 pushStyle(androidx.compose.ui.text.SpanStyle(color = colors.onSurfaceVariant)); append(an.suffix.replace('\n', ' ').trimEnd() + "…"); pop()
             }, maxLines = 3, overflow = TextOverflow.Ellipsis)
             else Text(words, color = colors.onSurface, maxLines = 5, overflow = TextOverflow.Ellipsis)
-            if (a.note.isNotBlank()) Text(a.note, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+            UnderMark(a)
             // how it stands in the person's copy, said plainly and with what to do: never an alarm in red that a press does nothing for
-            if (unplaced) Text("Not placed in your copy yet: open it to find its place", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            if (b.missing) {} else if (unplaced) Text("Not placed in your copy yet: open it to find its place", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             else if (a.placement == Placement.CHECK) Text("Placed, to check", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
         }
     }

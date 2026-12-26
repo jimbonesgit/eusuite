@@ -149,7 +149,7 @@ fun BookPage(book: Shelved, store: Store, kindle: KindleIn?, onClose: () -> Unit
                 EuSection("Cover", if (b.ownCover != null) "A picture you chose, kept on this device." else if (b.cover == null) "This book names no cover and has no picture on its first page." else null)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = {
-                        host.chooseFiles { files -> scope.launch {
+                        host.chooseFiles("cover:" + b.id) { files -> scope.launch {
                             val ok = withContext(Dispatchers.IO) { runCatching { files.firstOrNull()?.second?.invoke()?.use { it.readBytes() }?.let { store.chooseOwnCover(b, it) } }.getOrNull() }
                             said = if (ok == true) null else "That file is not a picture eubooks can show (JPEG, PNG, GIF, WebP)."
                         } }
@@ -165,12 +165,24 @@ fun BookPage(book: Shelved, store: Store, kindle: KindleIn?, onClose: () -> Unit
                     for (s in kindle.inBook(b.id)) {
                         val c = kindle.counts(s)
                         Text("From Kindle, “${s.incoming.book.title}”: ${c.sentence}" + (s.evidence?.let { " Known by its words: ${it.words}." } ?: ""), color = colors.onSurface)
-                        TextButton(onClick = { kindle.decide(s, null); scope.launch { kindle.refresh() } }) { EuLabel("Not my copy") }
+                        var parting by remember(s.incoming.key) { mutableStateOf(false) }
+                        TextButton(onClick = { parting = true }) { EuLabel("Not my copy") }
+                        if (parting) NotMyCopy(s, kindle) { parting = false }
                     }
                     val waiting = kindle.waiting()
                     if (waiting.isNotEmpty()) {
                         Text((if (waiting.size == 1) "1 Kindle book has" else "${waiting.size} Kindle books have") + " highlights that are in no book yet.", color = colors.onSurfaceVariant)
                         FilledTonalButton(onClick = { bringing = true }) { EuLabel("Bring waiting highlights here") }
+                    }
+                }
+
+                // an earlier file of this book, whose highlights and place are found in this one: said, and taken back where it is wrong
+                val earlier = remember(store.stateVersion, store.notesVersion, b.id) { runCatching { store.earlier(b.id) }.getOrDefault(emptyList()) }
+                if (earlier.isNotEmpty()) {
+                    EuSection("The same book in another file")
+                    for (e in earlier) {
+                        Text("“${e.title}” (${e.file.name}) was this book before its file changed. What you highlighted and where you were are found here by their words.", color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = { store.notSame(e, b.id) }) { EuLabel("It is another book") }
                     }
                 }
 
@@ -190,7 +202,7 @@ fun BookPage(book: Shelved, store: Store, kindle: KindleIn?, onClose: () -> Unit
     if (editing) EditDetails(b, onDismiss = { editing = false }) { t, a -> editing = false; store.rename(b, t, a) }
     if (bringing && kindle != null) KindlePicker(kindle.waiting(), onDismiss = { bringing = false }) { s ->
         bringing = false
-        kindle.decide(s, b.id); scope.launch { kindle.refresh() }
+        kindle.pair(s, b.id)
     }
 }
 

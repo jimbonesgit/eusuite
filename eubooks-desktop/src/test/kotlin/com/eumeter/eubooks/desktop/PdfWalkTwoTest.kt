@@ -165,7 +165,7 @@ class PdfWalkTwoTest {
         key(Key.Escape); pump(20)
         // the list
         bar(); press("Highlights"); until("the list") { has("Not found on this PDF's pages") }
-        press("Remove"); until("removed, with a way back") { has("Removed") && has("Undo") }
+        press("Remove"); until("removed, with a way back") { has("Highlight removed") && has("Undo") }
         assertEquals(1, highlights().size)
         press("Undo"); until("back in the list") { has("Not found on this PDF's pages") }
         assertEquals(2, highlights().size)

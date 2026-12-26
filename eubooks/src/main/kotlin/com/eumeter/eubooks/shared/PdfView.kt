@@ -289,7 +289,7 @@ internal fun paperFilter(p: PdfPaper): ColorFilter? = when (p) {
 internal fun paperColor(p: PdfPaper): Color = when (p) { PdfPaper.ASIS -> Color.White; PdfPaper.DARK -> Color(0xFF0D0D0D); PdfPaper.SEPIA -> Color(0xFFFFF0D1) }
 
 /** A coloured box over the page's words: a highlight, the words being chosen, a place found. */
-internal class PageMarkBox(val box: PdfBox, val color: Color)
+internal class PageMarkBox(val box: PdfBox, val color: Color, /** Drawn round (the mark of a note), not as a stretch of words. */ val dot: Boolean = false)
 
 /** Draws the pages where they lie: the paper, the page as last drawn, over it the part drawn for looking closely, then the marks. */
 internal fun DrawScope.drawSheets(doc: PdfDoc, sheets: List<Sheet>, paper: PdfPaper, filter: ColorFilter?, marks: (Int) -> List<PageMarkBox>) {
@@ -314,7 +314,8 @@ internal fun DrawScope.drawSheets(doc: PdfDoc, sheets: List<Sheet>, paper: PdfPa
                 val base = doc.base(s.page)
                 base?.let(::lay)
                 doc.sharp(s.page)?.takeIf { base == null || it.perPoint > base.perPoint * 1.05f }?.let(::lay)
-                for (m in marks(s.page)) drawRect(m.color, Offset(ox + (m.box.x - s.box.x) * s.scale, oy + (m.box.y - s.box.y) * s.scale), Size(m.box.w * s.scale, m.box.h * s.scale),
+                for (m in marks(s.page)) if (m.dot) drawCircle(m.color, m.box.w * s.scale / 2, Offset(ox + (m.box.x + m.box.w / 2 - s.box.x) * s.scale, oy + (m.box.y + m.box.h / 2 - s.box.y) * s.scale))
+                else drawRect(m.color, Offset(ox + (m.box.x - s.box.x) * s.scale, oy + (m.box.y - s.box.y) * s.scale), Size(m.box.w * s.scale, m.box.h * s.scale),
                     blendMode = if (paper == PdfPaper.DARK) BlendMode.SrcOver else BlendMode.Multiply)
             }
         }

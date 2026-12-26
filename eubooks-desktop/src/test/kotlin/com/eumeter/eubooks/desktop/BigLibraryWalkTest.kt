@@ -97,9 +97,9 @@ class BigLibraryWalkTest {
         val (x, y) = row.second.center.let { it.x to it.y }
         drag(x, y, x, y, hold = 70, steps = 1); shot("big-10b-held"); assertTrue("a hold picks: ${words().map { it.first }.take(40)}", has("Select all shown") || has("More"))
         press("More"); press("Select all shown"); shot("big-11-picked")
-        press("Remove"); pump(20)
-        assertEquals(3000 - shown, store.allNotes().size); assertTrue(has("Undo")); shot("big-12-removed")
-        press("Undo"); pump(20); assertEquals(3000, store.allNotes().size)
+        press("Remove"); until("removed, with the way back") { has("Undo") }
+        assertEquals(3000 - shown, store.allNotes().size); shot("big-12-removed")
+        press("Undo"); until("all back") { store.allNotes().size == 3000 }; until("and written") { store.board.busy == null }
         assertEquals("kept for a store opened afresh", 3000, Store(host, "test").allNotes().size)
     }
 

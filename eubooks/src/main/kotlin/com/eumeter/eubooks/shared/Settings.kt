@@ -318,10 +318,16 @@ internal fun Between(store: Store) {
     if (!store.carrying) return
     if (b == null) { Quiet("Looking at your books…"); return }
     Text("${b.here} here" + if (b.coming.isEmpty()) "." else ", ${b.coming.size} on the way.", color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+    var unwanted by remember { mutableStateOf<com.eumeter.eubooks.core.BookCarry.Row?>(null) }
     if (b.broken > 0) Quiet("${b.broken} came damaged and will come again.")
     for ((r, part) in b.coming.take(40)) Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         SelectionContainer(Modifier.weight(1f)) { Text(r.title.ifBlank { r.name } + if (part > 0) " · $part%" else "", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
-        TextButton(onClick = { scope.launch(kotlinx.coroutines.Dispatchers.IO) { store.dropComing(r.id) } }) { EuLabel("Not wanted") }
+        TextButton(onClick = { unwanted = r }) { EuLabel("Not wanted") }
+    }
+    unwanted?.let { r ->
+        com.eumeter.look.EuConfirm(title = "Take “${r.title.ifBlank { r.name }}” off all your devices?", confirm = "Off all devices", destructive = true,
+            text = "Its file is not only not brought here: it leaves the library of every device that has it. Highlights and notes of it stay. To keep it there, leave it on its way.",
+            onConfirm = { unwanted = null; scope.launch(kotlinx.coroutines.Dispatchers.IO) { store.dropComing(r.id) } }, onDismiss = { unwanted = null })
     }
     if (b.coming.size > 40) Quiet("and ${b.coming.size - 40} more")
     Quiet("“Not wanted” takes that book off all your devices. A book removed in eubooks goes from all of them too; its highlights stay.")

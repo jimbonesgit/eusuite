@@ -58,7 +58,7 @@ enum class PdfCrop(val key: String, val label: String) {
  * for all; for one PDF, how it is turned, whether its first page stands alone in a spread, and whether it is read as
  * flowing text instead of its pages (off unless asked for).
  */
-class PdfPrefs private constructor(dataDir: File) {
+class PdfPrefs private constructor(dataDir: File, private val keeper: com.eumeter.eubooks.core.Keeper) {
     private val file = File(dataDir, "pdf.properties")
     private val p: Properties = SafeFile.readProperties(file)
     var layout by mutableStateOf(PdfLayout.of(p.getProperty("layout"))); private set
@@ -89,11 +89,11 @@ class PdfPrefs private constructor(dataDir: File) {
     fun pageTurn(store: Store): TurnStyle = turnStyle ?: store.turn.takeIf { it != TurnStyle.SCROLL } ?: TurnStyle.SLIDE
     fun choosePageTurn(t: TurnStyle) { turnStyle = t; set("pageTurn", t.key) }
 
-    private fun set(k: String, v: String) { p.setProperty(k, v); runCatching { SafeFile.writeProperties(file, p, "eubooks: how PDFs are shown") } }
+    private fun set(k: String, v: String) { p.setProperty(k, v); keeper.properties(file, p, "eubooks: how PDFs are shown") }
 
     companion object {
         private val all = HashMap<String, PdfPrefs>()
-        fun of(dataDir: File): PdfPrefs = synchronized(all) { all.getOrPut(dataDir.absolutePath) { PdfPrefs(dataDir) } }
+        fun of(dataDir: File, keeper: com.eumeter.eubooks.core.Keeper = com.eumeter.eubooks.core.Keeper()): PdfPrefs = synchronized(all) { all.getOrPut(dataDir.absolutePath) { PdfPrefs(dataDir, keeper) } }
     }
 }
 

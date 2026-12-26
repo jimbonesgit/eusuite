@@ -162,7 +162,7 @@ class DeskHost(private val backs: DeskBack) : BooksHost {
         java.awt.Toolkit.getDefaultToolkit().systemClipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor) as? String
     }.getOrNull()
 
-    override fun chooseFiles(onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {
+    override fun chooseFiles(what: String, onChosen: (List<Pair<String, () -> java.io.InputStream>>) -> Unit) {
         // the system's own dialog (native chrome stays native); off the window's thread, it blocks
         Thread {
             val files = Native.pickFiles(doorDir.takeIf { it.isDirectory } ?: downloads())
@@ -170,15 +170,19 @@ class DeskHost(private val backs: DeskBack) : BooksHost {
         }.apply { isDaemon = true }.start()
     }
 
-    override fun saveText(name: String, text: String, onDone: (String?) -> Unit) {
+    /** Where a file is to be saved, asked of the person: a test puts its own answer in. */
+    internal var askWhere: (File) -> File? = { Native.saveFile(it) }
+    override fun saveText(name: String, text: String, onDone: (String?, String?) -> Unit) {
         Thread {
-            val f = Native.saveFile(File(System.getProperty("user.home"), name))
-            onDone(f?.let { runCatching { com.eumeter.common.SafeFile.writeText(it, text); it.path }.getOrNull() })
+            val f = askWhere(File(System.getProperty("user.home"), name))
+            if (f == null) onDone(null, null) else runCatching { com.eumeter.common.SafeFile.writeText(f, text) }.fold({ onDone(f.path, null) }, { onDone(null, com.eumeter.eubooks.core.Keeper.why(it)) })
         }.apply { isDaemon = true }.start()
     }
 
-    override fun chooseFolder(onChosen: (DoorFolder?) -> Unit) {
-        Thread { onChosen(Native.pickFolder(File(System.getProperty("user.home")))?.let { FileFolder(it) }) }.apply { isDaemon = true }.start()
+    /** Which folder, asked of the person: a test puts its own answer in. */
+    internal var folder: () -> DoorFolder? = { Native.pickFolder(File(System.getProperty("user.home")))?.let { FileFolder(it) } }
+    override fun chooseFolder(what: String, onChosen: (DoorFolder?) -> Unit) {
+        Thread { onChosen(folder()) }.apply { isDaemon = true }.start()
     }
 
     /** The door: a folder in the library, "From Kindle" (docs/EUBOOKS.md, "Bring your Kindle"). */
@@ -278,7 +282,11 @@ fun main(args: Array<String>) {
                 tk.javaClass.getDeclaredField("awtAppClassName").apply { isAccessible = true }.set(tk, "eubooks")
             }
         }
-        val quit = { runCatching { store.settle() }; pageTabs.quit { exitApplication() } }
+        // what is being typed and what waits is written first; where it cannot be, the person is asked before it is lost
+        val quit = {
+            fun end() { runCatching { store.settle() }; pageTabs.quit { exitApplication() } }
+            if (store.keepAll()) end() else store.board.leaving = { end() }
+        }
         quitNow = { javax.swing.SwingUtilities.invokeLater { quit() } }
         // asked to quit on the family socket (euinstaller, for an update that waits): its own Quit (eu-desk FamilyQuit)
         com.eumeter.desk.FamilyQuit.way = quitNow

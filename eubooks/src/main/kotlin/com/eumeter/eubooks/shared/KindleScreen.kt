@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -343,7 +344,7 @@ private fun RouteSteps(route: KindleRoute, store: Store, kindle: KindleIn, recei
                 QuietLine("On a phone, Kindle gives out its notes one book at a time. All books at once is done in a web browser on a computer, where a small helper can run on Kindle's own page of your notes.")
                 KindleSteps.sitePhone.forEachIndexed { i, s -> Step(i + 1, s) }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { host.chooseFiles(receive) }) { Text("Choose the saved file") }
+                    FilledTonalButton(onClick = { host.chooseFiles(onChosen = receive) }) { Text("Choose the saved file") }
                 }
                 var trying by remember { mutableStateOf(false) }
                 var copied by remember { mutableStateOf(false) }
@@ -417,7 +418,7 @@ private fun RouteSteps(route: KindleRoute, store: Store, kindle: KindleIn, recei
             KindleRoute.EREADER -> {
                 KindleSteps.steps(KindleWay.EREADER, host.device).forEachIndexed { i, s -> Step(i + 1, s) }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { host.chooseFiles(receive) }) { Text("Choose the file") }
+                    FilledTonalButton(onClick = { host.chooseFiles(onChosen = receive) }) { Text("Choose the file") }
                 }
                 if (!phone) QuietLine("If nothing comes: on the Kindle, the file is documents/My Clippings.txt (named in the Kindle's own language). Choose it, or drop it on this window.")
                 QuietLine(KindleSteps.note(KindleWay.EREADER))
@@ -433,7 +434,7 @@ private fun RouteSteps(route: KindleRoute, store: Store, kindle: KindleIn, recei
                     if (open == w) steps.forEachIndexed { i, s -> Step(i + 1, s) }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { host.chooseFiles(receive) }) { Text("Choose files") }
+                    FilledTonalButton(onClick = { host.chooseFiles(onChosen = receive) }) { Text("Choose files") }
                     TextButton(onClick = { val t = host.paste(); scope.launch { kindle.receivePasted(t.orEmpty()) } }) { Text("Paste") }
                 }
                 QuietLine(KindleSteps.note(KindleWay.ANDROID))
@@ -447,7 +448,7 @@ private fun RouteSteps(route: KindleRoute, store: Store, kindle: KindleIn, recei
                         color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { host.chooseFiles(receive) }) { Text("Choose files") }
+                    FilledTonalButton(onClick = { host.chooseFiles(onChosen = receive) }) { Text("Choose files") }
                     FilledTonalButton(onClick = { val t = host.paste(); scope.launch { kindle.receivePasted(t.orEmpty()) } }) { Text("Paste") }
                     if (door != null) TextButton(onClick = { door.mkdirs(); host.showFolder(door) }) { Text("Open the folder") }
                 }
@@ -701,8 +702,10 @@ private fun BookLine(s: KindleTransfer.Status, kindle: KindleIn, isOpen: Boolean
     var marks by remember { mutableStateOf(false) }
     // THESE HIGHLIGHTS BELONG TO THIS BOOK: any book of the shelf, by the person's own word, whatever its title says
     if (picking) BookPicker("Which book are these highlights in?", kindle.books(), onDismiss = { picking = false }) { chosen ->
-        picking = false; kindle.decide(s, chosen.id); scope.launch { kindle.refresh() }
+        picking = false; kindle.pair(s, chosen.id)
     }
+    var parting by remember { mutableStateOf(false) }
+    if (parting) NotMyCopy(s, kindle) { parting = false }
     val hs = b.clips.count { it.kind == Kind.HIGHLIGHT }
     val ns = b.clips.count { it.kind == Kind.NOTE || it.note.isNotEmpty() }
     Surface(modifier, shape = MaterialTheme.shapes.small, tonalElevation = if (isOpen) 2.dp else 0.dp) {
@@ -724,18 +727,20 @@ private fun BookLine(s: KindleTransfer.Status, kindle: KindleIn, isOpen: Boolean
                         Text("In “${bk.title}”: ${c.sentence}" + (s.evidence?.let { " Known by its words: ${it.words}." } ?: ""), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             kindle.shelved(bk.id)?.let { sh -> FilledTonalButton(onClick = { onOpen(sh) }) { Text("Open") } }
-                            TextButton(onClick = { kindle.decide(s, null); scope.launch { kindle.refresh() } }) { Text("Not my copy") }
+                            TextButton(onClick = { parting = true }) { Text("Not my copy") }
                         }
                     }
                     KindleTransfer.State.TO_CONFIRM -> {
                         Text("Is one of these your copy?" + (s.evidence?.let { " (${it.words.replace("this book", "“" + s.candidates.first().book.title + "”")})" } ?: ""), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (m in s.candidates.take(3)) FilledTonalButton(onClick = { kindle.decide(s, m.book.id); scope.launch { kindle.refresh() } }) {
-                                Text(m.book.title + (m.book.authors.firstOrNull()?.let { ", $it" } ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val three = s.candidates.take(3); fun name(m: com.eumeter.eubooks.core.BookMatch.Match) = m.book.title + (m.book.authors.firstOrNull()?.let { ", $it" } ?: "")
+                            for (m in three) FilledTonalButton(onClick = { kindle.pair(s, m.book.id) }) {
+                                // two copies of one name are told apart by their files
+                                Text(name(m) + if (three.count { name(it) == name(m) } > 1) kindle.shelved(m.book.id)?.let { " · ${it.file.name}, ${size(it.file.length())}" }.orEmpty() else "", maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                             TextButton(onClick = { picking = true }) { Text("Choose from my books") }
                             TextButton(onClick = addCopy) { Text("Add my copy") }
-                            TextButton(onClick = { kindle.decide(s, null); scope.launch { kindle.refresh() } }) { Text("I have no copy") }
+                            TextButton(onClick = { kindle.pair(s, null) }) { Text("I have no copy") }
                         }
                     }
                     KindleTransfer.State.WAITING -> {
@@ -743,7 +748,7 @@ private fun BookLine(s: KindleTransfer.Status, kindle: KindleIn, isOpen: Boolean
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilledTonalButton(onClick = addCopy) { Text("Add my copy") }
                             TextButton(onClick = { picking = true }) { Text("Choose from my books") }
-                            TextButton(onClick = { kindle.decide(s, null); scope.launch { kindle.refresh() } }) { Text("I have no copy") }
+                            TextButton(onClick = { kindle.pair(s, null) }) { Text("I have no copy") }
                         }
                     }
                     KindleTransfer.State.NO_COPY -> {
@@ -755,16 +760,19 @@ private fun BookLine(s: KindleTransfer.Status, kindle: KindleIn, isOpen: Boolean
                     }
                 }
                 Text(KindleList.from(s) + ".", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                val withWords = b.clips.filter { it.text.isNotBlank() }
+                val withWords = b.clips.withIndex().filter { it.value.text.isNotBlank() }
+                // what the person wrote on them here while they were in a copy: shown with them, and back with them
+                val mine = remember(s, marks) { if (marks && s.state != KindleTransfer.State.IN_BOOK) runCatching { kindle.ownNotes(s) }.getOrDefault(emptyMap()) else emptyMap() }
                 EuFoldHeader("Its highlights and notes", withWords.size, marks) { marks = !marks }
                 if (marks) SelectionContainer {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (c in withWords.take(KindleList.MARKS)) {
+                        for ((i, c) in withWords.take(KindleList.MARKS)) {
                             Column {
                                 Text(listOfNotNull(c.colour.ifBlank { null }, c.page.ifBlank { null }?.let { "page $it" }, c.locationText.ifBlank { null }?.let { "location $it" }).joinToString(" · "),
                                     color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                                 Text(c.text, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
                                 if (c.note.isNotBlank()) Text("Note: " + c.note, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                mine[i]?.takeIf { it != c.note }?.let { Text("Your note in eubooks: $it", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
                             }
                         }
                         if (withWords.size > KindleList.MARKS) Text("The first ${KindleList.MARKS} of ${withWords.size}. All of them are kept, and are in the book once it has your copy.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -774,6 +782,17 @@ private fun BookLine(s: KindleTransfer.Status, kindle: KindleIn, isOpen: Boolean
         }
     }
 }
+
+/** "Not my copy": what happens is said before it does, and it can be taken back after. */
+@Composable
+internal fun NotMyCopy(s: KindleTransfer.Status, kindle: KindleIn, onDone: () -> Unit) {
+    val n = kindle.counts(s).let { it.placed + it.check + it.unplaced }
+    com.eumeter.look.EuConfirm(title = "Not your copy?", confirm = "Not my copy", destructive = true,
+        text = (if (n == 1) "The highlight" else "The $n highlights") + " from Kindle will leave “${s.book?.title.orEmpty()}”. They stay on the Bring your Kindle page with the notes you wrote on them, and go into the copy you choose next. What you highlighted yourself stays in the book.",
+        onConfirm = { onDone(); kindle.pair(s, null) }, onDismiss = onDone)
+}
+
+private fun size(n: Long): String = if (n < 1_000_000) "${(n + 500) / 1000} KB" else "%.1f MB".format(java.util.Locale.ROOT, n / 1_000_000.0)
 
 /** What a share brought, said plainly; on the phone, shown over the Kindle app the share came from. */
 @Composable
@@ -786,7 +805,7 @@ fun ArrivedCard(lines: List<String>?, onNext: () -> Unit, onOpen: () -> Unit) {
                 if (lines == null) Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(12.dp))
                     Text("Taking it in…", color = colors.onSurfaceVariant)
-                } else SelectionContainer { Text(lines.joinToString("\n").ifEmpty { "Nothing came with that." }, color = colors.onSurface) }
+                } else SelectionContainer(Modifier.weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState())) { Text(lines.joinToString("\n").ifEmpty { "Nothing came with that." }, color = colors.onSurface) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onOpen, enabled = lines != null) { Text("Open eubooks") }
                     Spacer(Modifier.width(8.dp))

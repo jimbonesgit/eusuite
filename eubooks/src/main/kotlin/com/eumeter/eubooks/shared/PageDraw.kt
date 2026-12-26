@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 
 /** A highlight to draw: a range of the chapter's text in a colour. */
-data class Marked(val start: Int, val end: Int, val color: Color)
+data class Marked(val start: Int, val end: Int, val color: Color, /** It has a note: a small mark stands at its end, in the ink. */ val note: Boolean = false)
 
 /** What a page is drawn with. */
 data class PageLook(val paper: Color, val ink: Color, val muted: Color)
@@ -46,6 +46,11 @@ fun DrawScope.drawPage(page: Page?, look: PageLook, marks: List<Marked>, selecti
                         if (e > s) drawPath(piece.layout.getPathForRange(s, e), selColor)
                     }
                     drawText(piece.layout)
+                    // a highlight with a note says so on the page: a small dot after its last letter, at the letters' top
+                    for (m in marks) if (m.note && m.end > a && m.end <= b) {
+                        val last = (m.end - 1 - piece.blockStart).coerceIn(0, (piece.layout.layoutInput.text.length - 1).coerceAtLeast(0))
+                        if (piece.layout.layoutInput.text.isNotEmpty()) piece.layout.getBoundingBox(last).let { r -> drawCircle(look.ink, NOTE_DOT * density, Offset(if (piece.fromRight) r.left else r.right, r.top + NOTE_DOT * 1.6f * density)) }
+                    }
                     // a list's mark stands before its words: at their right when they are written from the right
                     piece.marker?.let { mk -> drawText(mk, topLeft = Offset(if (piece.fromRight) piece.layout.size.width + 8f * density else -mk.size.width - 8f * density, piece.layout.getLineTop(0))) }
                 }
@@ -88,6 +93,9 @@ fun DrawScope.drawPage(page: Page?, look: PageLook, marks: List<Marked>, selecti
     (if (rtl) headEnd else head)?.let { drawText(it, topLeft = Offset(20f * density, 8f * density)) }
     (if (rtl) head else headEnd)?.let { drawText(it, topLeft = Offset(size.width - it.size.width - 20f * density, 8f * density)) }
 }
+
+/** The mark of a note at its highlight's end: its half width, in dp. */
+internal const val NOTE_DOT = 2.6f
 
 /** What is in a table is drawn through the table's box: a table wider than the page shows only what the box holds. */
 private inline fun DrawScope.inBox(box: TableBox?, draw: DrawScope.() -> Unit) {

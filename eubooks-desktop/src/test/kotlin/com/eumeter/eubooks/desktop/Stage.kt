@@ -39,8 +39,8 @@ import java.nio.file.Files
  * itself is a drawing, so what it shows is read from what the store kept: the place, the highlights.
  */
 @OptIn(InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
-internal class Stage(val w: Int = 720, val h: Int = 1000, val touch: Boolean = false, books: (File) -> Unit) {
-    val root: File = Files.createTempDirectory("eubooks-stage").toFile()
+internal class Stage(val w: Int = 720, val h: Int = 1000, val touch: Boolean = false, /** The folder of a window that was closed ([leave]): this one opens on what it left. */ again: File? = null, books: (File) -> Unit = {}) {
+    val root: File = again ?: Files.createTempDirectory("eubooks-stage").toFile()
     val lib = File(root, "library").apply { mkdirs() }
     val data = File(root, "data").apply { mkdirs() }
     private val shots = System.getenv("EUBOOKS_SHOTS")?.let { File(it).apply { mkdirs() } }
@@ -155,6 +155,8 @@ internal class Stage(val w: Int = 720, val h: Int = 1000, val touch: Boolean = f
     /** Waits (in frames) until [what] holds. */
     fun until(what: String, frames: Int = 400, test: () -> Boolean) { var i = 0; while (!test()) { if (i++ > frames) throw AssertionError("never: $what. On the screen: ${words().map { it.first }}"); pump(1) } }
 
+    /** The window is closed, as Main.kt closes it ([kept]), or eubooks is killed there and then; what it wrote stays for the next one. */
+    fun leave(kept: Boolean = true): File { if (kept) store.keepAll(); runCatching { scene.close() }; return root }
     fun close() { runCatching { scene.close() }; root.deleteRecursively() }
     fun <T> use(body: Stage.() -> T): T = try { body() } finally { close() }
 }

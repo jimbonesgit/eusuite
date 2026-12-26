@@ -17,6 +17,7 @@ import com.eumeter.eubooks.core.KindleParts
 import com.eumeter.eubooks.core.KindleTransfer
 import com.eumeter.eubooks.core.Placement
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -32,7 +33,7 @@ import java.util.Properties
  * happened said in a sentence per book.
  */
 class KindleIn(private val store: Store, private val host: BooksHost) {
-    val transfer = KindleTransfer(File(host.dataDir, "kindle"), store.deviceId)
+    val transfer = KindleTransfer(File(host.dataDir, "kindle"), store.deviceId, store.keeper, store::nowOf)
     private val lock = Mutex()
 
     /** Every Kindle book that came, as it stands. */
@@ -40,6 +41,9 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
         private set
     /** What the last arrivals did, a sentence each, newest first. */
     var said by mutableStateOf<List<String>>(emptyList())
+        private set
+    /** How many pieces of work wait for the one that is being done. */
+    var waitingTurn by mutableStateOf(0)
         private set
     /** Something is being taken in or placed. */
     var busy by mutableStateOf(false)
@@ -100,19 +104,21 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
             if (!words && (BookFiles.named(name) || BookFiles.KNOWN_NOT.any { low.endsWith(".$it") })) {
                 // a book: straight into the library, never held in memory whole. Kindle's own PDF of notes beside its CSV is none
                 if (notesOnly || low.endsWith(".pdf") && BookFiles.plainName(low) + ".csv" in names) continue
-                lines += runCatching { store.add(name, store.sidesOf(name, byName), open) }.getOrElse { "$name couldn't be added: ${it.message}" }
+                lines += runCatching { store.add(name, store.sidesOf(name, byName), open) }.getOrElse { notAdded(name, it) }
                 continue
             }
             val bytes = runCatching { open().use { readCapped(it) } }.getOrElse { lines += "$name couldn't be read: ${it.message}"; null } ?: continue
-            for (p in transfer.receive(name, bytes)) when {
-                p.format == KindleIntake.Format.BOOK -> if (!notesOnly) lines += store.add(p.name) { ByteArrayInputStream(p.bytes) }
+            // what cannot be kept (a full disk) is said not to have come: it can be given again, and a file found by itself is found again
+            val pieces = runCatching { transfer.receive(name, bytes) }.getOrElse { e -> if (quiet) throw e; lines += "$name couldn't be added: ${com.eumeter.eubooks.core.Keeper.why(e)}. Give it again when that is put right."; null } ?: continue
+            for (p in pieces) when {
+                p.format == KindleIntake.Format.BOOK -> if (!notesOnly) lines += runCatching { store.add(p.name) { ByteArrayInputStream(p.bytes) } }.getOrElse { notAdded(p.name, it) }
                 p.isNotes -> notes += p.books
                 // a folder looked through by itself takes only what is Kindle's, and says nothing of the rest
                 quiet -> {}
                 // given as Kindle's and not Kindle's: said why, and nothing is made of it
                 forKindle -> refuse(p.said + (if (p.format == KindleIntake.Format.NOT_READ && BookFiles.named(p.name)) " Nothing was added. If it is a book of your own, add it from the shelf with Add books." else " Nothing was added."))
                 // given as a book: words that aren't Kindle's are a book like any other
-                BookFiles.named(p.name) && p.bytes.isNotEmpty() -> lines += store.add(p.name) { ByteArrayInputStream(p.bytes) }
+                BookFiles.named(p.name) && p.bytes.isNotEmpty() -> lines += runCatching { store.add(p.name) { ByteArrayInputStream(p.bytes) } }.getOrElse { notAdded(p.name, it) }
                 // given as a book and no book: said in words about books (a picture is not "something from Kindle")
                 p.format == KindleIntake.Format.NOT_READ && p.name == name -> refuse(KindleIntake.notABook(name, bytes))
                 else -> refuse(p.said)
@@ -140,7 +146,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
     }
 
     suspend fun receivePasted(text: String): List<String> = work {
-        val p = transfer.receivePasted(text)
+        val p = runCatching { transfer.receivePasted(text) }.getOrElse { e -> return@work listOf("What you pasted couldn't be kept: ${com.eumeter.eubooks.core.Keeper.why(e)}. Paste it again when that is put right.").also { just = it[0]; tell(it); arrived++ } }
         settleNow()
         val lines = if (p.isNotes) p.books.map { describe(it) } else listOf(
             if (text.isBlank()) "There was nothing to paste." else "What you pasted isn't from Kindle's notebook. Copy the notebook page's words (select all, then copy) and paste again.")
@@ -152,6 +158,17 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
     suspend fun refresh() = work { tell(settleNow()) }
 
     fun decide(s: KindleTransfer.Status, bookId: String?) { transfer.decide(s.incoming, bookId) }
+
+    private val own = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+    /** The person's word on which copy it is ([bookId]; null: they have none), done at once, with the way back. */
+    fun pair(s: KindleTransfer.Status, bookId: String?) {
+        val was = transfer.decided(s.incoming); val title = s.incoming.book.title.ifBlank { "The book" }
+        decide(s, bookId); own.launch { refresh() }
+        store.board.offer(Undoable(if (bookId == null) (if (s.state == KindleTransfer.State.IN_BOOK) "“$title” is out of that book" else "“$title” is kept without a copy") else "“$title” goes into that book", 20_000) {
+            transfer.putBack(s.incoming, was); own.launch { refresh() } })
+    }
+    /** The notes the person wrote here on highlights that are in no copy now, by the highlight's place among the Kindle book's. */
+    fun ownNotes(s: KindleTransfer.Status): Map<Int, String> = transfer.own(s.incoming) { store.rowsWithRemoved(it) }.mapValues { it.value.note }
 
     /** The library as it was last read, in the person's order: to pair a Kindle book with one of them by hand. */
     fun books(): List<Shelved> = store.inOrder(shelf, emptyMap())
@@ -175,10 +192,14 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
             more = runCatching { transfer.look(st, library, store.poorlyNamed(shelf), text) }.getOrDefault(false)
             st = transfer.status(library)
         } else more = false
+        // (a book's rows written in one go: thousands of highlights are not flushed to the disk one by one)
+        val rows = ArrayList<com.eumeter.eubooks.core.Annotation>()
+        fun flush() { if (rows.isNotEmpty()) { store.put(rows.toList()); rows.clear() } }
         val settled = transfer.settle(st,
             textOf = { id -> shelf.firstOrNull { it.id == id }?.let { store.ready(it) }?.read?.let { read -> runCatching { Epub.open(read).use { e -> e.bookText() } }.getOrNull() } },
-            rowsOf = { store.rowsWithRemoved(it) },
-            write = { store.write(it) })
+            rowsOf = { flush(); store.rowsWithRemoved(it) },
+            write = { rows += it })
+        flush()
         statuses = st
         return settled.filter { it.written > 0 }.map { d ->
             val c = st.firstOrNull { it.book?.id == d.book.id }?.let { counts(it) }
@@ -228,7 +249,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
     private fun notRead(lines: List<String>) {
         if (lines.isEmpty()) return
         unread = (lines + unread).distinct().take(40)
-        runCatching { notReadFile.parentFile.mkdirs(); SafeFile.writeText(notReadFile, unread.joinToString("\n", postfix = "\n")) }
+        store.keeper.text(notReadFile) { unread.joinToString("\n", postfix = "\n") }
     }
     fun forgetUnread() { unread = emptyList(); runCatching { notReadFile.delete() } }
 
@@ -306,7 +327,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
             receive(group.map { it.first.name to it.first.open }, quiet = true, notesOnly = notesOnly)
             for ((f, _) in group) seen.setProperty(f.key, "1")
         }
-        withContext(Dispatchers.IO) { runCatching { seenFile.parentFile.mkdirs(); SafeFile.writeProperties(seenFile, seen, "eubooks: files already read for Kindle notes") } }
+        withContext(Dispatchers.IO) { store.keeper.properties(seenFile, seen, "eubooks: files already read for Kindle notes") }
     }
 
     private fun wanted(name: String, notesOnly: Boolean): Boolean {
@@ -346,7 +367,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
         val pairs = CopyFinder.find(waiting, found)
         val lines = pairs.map { (_, b) ->
             val f = likely.first { it.key == b.id }
-            store.add(f.name, f.open)
+            runCatching { store.add(f.name, f.open) }.getOrElse { notAdded(f.name, it) }
         }
         val placed = settleNow()
         val out = if (lines.isEmpty()) listOf("No copies of the waiting books were found in ${folder.label}.")
@@ -355,7 +376,9 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
     }
 
     private suspend fun <T> work(block: suspend () -> T): T = withContext(Dispatchers.IO) {
-        lock.withLock { busy = true; try { block() } finally { busy = false } }
+        var waits = lock.isLocked; if (waits) synchronized(this@KindleIn) { waitingTurn++ }
+        fun on() { if (waits) { waits = false; synchronized(this@KindleIn) { waitingTurn-- } } }
+        try { lock.withLock { on(); busy = true; try { block() } finally { busy = false } } } finally { on() }
     }
 
     private fun readCapped(i: InputStream): ByteArray {
