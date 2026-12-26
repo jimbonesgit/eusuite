@@ -672,7 +672,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
             if (s.replaced != between?.replaced.orEmpty()) libraryVersion++
             between = s; away = s.away || gone()
             if (s.left.isNotEmpty()) board.word = (if (s.left.size == 1) "“${s.left[0]}” was" else "${s.left.size} books were") + " taken off on another device, and so here too. " + (if (s.left.size == 1) "Its" else "Their") + " highlights stay."
-            if (s.changed) { states = null; ties = null; tellOlder(); stateVersion++; notesVersion++; libraryVersion++ }
+            if (s.changed) { states = null; ties = null; put(synchronized(notesLock) { fresh().toJoin() }); tellOlder(); stateVersion++; notesVersion++; libraryVersion++ }
         }
     }
     private val settling = Any()
@@ -820,7 +820,9 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
         // (asked for all of them at once: thousands go in one go)
         val now = synchronized(notesLock) { fresh().let { m -> list.mapNotNull { a -> m.state(a.uid)?.let { a to it } } } }
         put(now.map { (a, n) -> n.copy(deleted = true, says = setOf(Fact.GONE), by = "", over = shown(a, n.heads)) })
-        board.offer(Undoable(words, if (list.size > 1) 15_000 else 9_000) { many(uids.size, "Putting them back") { say(uids, Fact.GONE) { it.copy(deleted = false, into = "") } } })
+        board.offer(Undoable(words, if (list.size > 1) 15_000 else 9_000) { many(uids.size, "Putting them back") {
+            // (one that became a part of a longer highlight on another device meanwhile is there, in that one)
+            say(uids, Fact.GONE) { a -> a.takeIf { !(it.into.isNotEmpty() && mark(it.into)?.deleted == false) }?.copy(deleted = false, into = "") } } })
     }
 
     /**
@@ -842,7 +844,12 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
             val typed = mark(a.uid)?.note.orEmpty(); val theirs = com.eumeter.eubooks.core.Merge3.share(notes, merged, typed)
             val rows = from.map { (mark(it.uid) ?: it).copy(deleted = false, into = "", says = setOf(Fact.GONE), over = it.heads, by = "") }
             put(listOfNotNull(mark(a.uid)?.let { it.copy(deleted = true, says = setOf(Fact.GONE), over = it.heads, by = "") }) + rows)
-            if (typed.isNotBlank() && typed.trim() != merged.trim()) for ((i, f) in from.withIndex()) if (theirs[i].trim() != notes[i].trim()) mark(f.uid)?.let { if (it.note.trim() != theirs[i].trim()) note(it, theirs[i]) }
+            // (what another device wrote on one of them is on that one again by itself, and on no other)
+            if (typed.isNotBlank() && typed.trim() != merged.trim()) { val now = from.map { mark(it.uid)?.note.orEmpty() }; val there = now.flatMapTo(HashSet()) { n -> n.lines().map { it.trim() } }
+                for ((i, f) in from.withIndex()) { val was = notes[i].trim(); val got = theirs[i].trim(); if (got == was) continue
+                    val more = got.lines().filter { l -> l.trim() !in there || was.lines().any { it.trim() == l.trim() } }.joinToString("\n").trim()
+                    val text = if (now[i].trim() == was) more else (now[i].trim().lines() + more.lines().filter { l -> now[i].lines().none { it.trim() == l.trim() } }).joinToString("\n").trim()
+                    if (text.isNotEmpty() && text != now[i].trim()) mark(f.uid)?.let { note(it, text) } } }
         })
     }
 

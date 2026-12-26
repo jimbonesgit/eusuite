@@ -34,7 +34,7 @@ class WalkFourCoreTest {
         fun shelf() = files().map { it.readText() }.toSet() - files().filter { f -> last?.replaced?.containsKey(hash(f)) == true && files().any { g -> hash(g) == last!!.replaced[hash(f)] } }.map { it.readText() }.toSet()
         fun put(name: String, text: String) = File(library, name).apply { writeText(text) }
         fun remove(text: String, now: Long) { val f = files().first { it.readText() == text }; val id = hash(f); f.delete(); val ids = it.gone(id, now + ahead); files().filter { hash(it) in ids }.forEach { it.delete() } }
-        fun give(to: Dev) { for ((p, _) in CarryLent.list(carry, lends)) { val b = CarryLent.bytes(carry, p, lends) ?: continue; val t = File(to.carry, p); if (!t.exists() || b.isEmpty()) { t.parentFile.mkdirs(); t.writeBytes(b) } }
+        fun give(to: Dev) { for ((p, _) in CarryLent.list(carry, lends)) { val b = CarryLent.bytes(carry, p, lends) ?: continue; val t = File(to.carry, p); if (!t.exists() || t.length() != b.size.toLong()) { t.parentFile.mkdirs(); t.writeBytes(b) } }
             File(carry, "books/$name.jsonl").takeIf { it.isFile }?.let { f -> File(to.carry, "books/$name.jsonl").apply { parentFile.mkdirs() }.writeBytes(f.readBytes()) } }
     }
     private var t = 1_000_000L

@@ -83,6 +83,35 @@ class Marks {
         return last.values.filter { it.says == null }.map { it.writer }.toSet()
     }
 
+    /**
+     * ONE HIGHLIGHT MADE LONGER ON TWO DEVICES at once became two over the same words, each with the note; and one put back
+     * (Undo) after another device had made it a part of a longer one stood beside that. Both are ONE. What is to be said for
+     * it, and the same on every device: the longest of them stays, over all the words any of them had, and the others become
+     * one with it; what was written on them goes on to it, as with any joining ([goesTo]).
+     */
+    fun toJoin(): List<Annotation> {
+        val out = ArrayList<Annotation>(); val gone = HashSet<String>()
+        // (what it became one with may have become one with another since)
+        fun end(u: String): String { var at = u; val been = hashSetOf(u); while (true) { val s = state(at) ?: return at; if (!s.deleted || s.into.isEmpty() || !been.add(s.into)) return at; at = s.into } }
+        fun up(u: String): Annotation? = state(u)?.takeIf { !it.deleted && u !in gone && it.kind == Kind.HIGHLIGHT && it.anchor != null }
+        fun along(a: Annotation, b: Annotation) = a.book == b.book && a.file == b.file && a.anchor!!.chapter == b.anchor!!.chapter && a.anchor.start < b.anchor.end && b.anchor.start < a.anchor.end
+        fun into(a: Annotation, one: Annotation) { gone += a.uid
+            // (nothing of it is said to have been seen: its notes go on)
+            out += a.copy(deleted = true, into = one.uid, says = setOf(Fact.GONE), by = "", over = emptyList()) }
+        for ((u, o) in of) { val to = o.rows.mapNotNull { it.into.ifEmpty { null } }.map(::end).distinct(); if (to.isEmpty()) continue
+            val twins = to.mapNotNull(::up).sortedWith(compareByDescending<Annotation> { it.anchor!!.end - it.anchor.start }.thenBy { it.uid })
+            val one = twins.firstOrNull() ?: continue
+            for (t in twins.drop(1)) if (along(t, one)) {
+                val a = one.anchor!!; val b = t.anchor!!
+                if (b.start < a.start || b.end > a.end) { val l = if (b.start < a.start) b else a; val r = if (b.end > a.end) b else a
+                    out += one.copy(anchor = Anchor(l.exact + r.exact.drop((l.end - r.start).coerceIn(0, r.exact.length)).let { if (l.end >= r.end) "" else it }, l.prefix, (if (l.end >= r.end) l else r).suffix, l.chapter, l.start, maxOf(l.end, r.end)), says = setOf(Fact.PLACE), by = "", over = one.heads) }
+                into(t, one) }
+            // (it stands again though it is a part of that one)
+            up(u)?.let { h -> if (h.uid != one.uid && h.anchor!!.start >= one.anchor!!.start && h.anchor.end <= one.anchor.end && along(h, one)) into(h, one) }
+        }
+        return out
+    }
+
     // ── one highlight by its own rows ───────────────────────────────────────
 
     private fun sorted(rows: List<Annotation>) = if (rows.size < 2) rows else rows.sortedWith(compareBy({ it.updatedAt }, { it.writer }))
