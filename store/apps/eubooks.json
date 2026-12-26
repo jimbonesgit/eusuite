@@ -189,7 +189,10 @@
   "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
  },
  "notyet": [
-  "A book with a shop's lock cannot be opened here; you need your own copy without one, or keep its highlights with their words, unplaced.", "Kindle's KFX files are read from public descriptions and were proven only on made-up files: a real one may not open yet. It then stays on the shelf and says so.", "Comics packed as RAR (CBR), DjVu, LIT and CHM files are not opened; eubooks says what to do instead.", "An old Word file (.doc) comes in as plain text, without its bold, its pictures or its footnotes.",
+  "A book with a shop's lock cannot be opened here; you need your own copy without one, or keep its highlights with their words, unplaced.",
+  "Kindle's KFX files are read from public descriptions and were proven only on made-up files: a real one may not open yet. It then stays on the shelf and says so.",
+  "Comics packed as RAR (CBR), DjVu, LIT and CHM files are not opened; eubooks says what to do instead.",
+  "An old Word file (.doc) comes in as plain text, without its bold, its pictures or its footnotes.",
   "A scanned PDF is pictures: its words cannot be selected, searched or highlighted. eubooks does not read words out of pictures.",
   "In a PDF, a selection stays within one page, text printed sideways cannot be selected, forms cannot be filled in, and a PDF that asks for a password is not opened.",
   "On the computer a picture stored as JPEG 2000 cannot be drawn: the page says so and leaves that part empty. The phone draws it. Scans stored as JBIG2 are drawn, tried on a made-up page only.",
@@ -256,6 +259,27 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-26",
+   "items": [
+    "When this device is full, or its storage cannot be written to, eubooks says so once and you read on: highlights, notes and your place are held and written as soon as there is room.",
+    "A note on one device and a colour or a removal on another no longer undo each other. Two notes written apart are both kept, and a device whose clock is wrong wins nothing.",
+    "A book whose file was changed (a detail written into it, a newer edition, another name) is still the same book: your place, highlights and notes are found in it by their words. Where eubooks is not sure, it asks.",
+    "Highlights of a book whose file is not on this device stay in All highlights, in the search and in what you export, and say so.",
+    "What a later Kindle file brings never stands over what you said here: a note you emptied stays empty, a place you gave by hand stays, and your own words go along into another copy.",
+    "A note half typed is there again when the window was closed or the phone ended eubooks. The shelf says it is kept.",
+    "Undo for joining highlights, for a place given by hand, for a colour on many and for which copy a Kindle book is. It stays when you leave the book. Not my copy and Not wanted ask first.",
+    "Highlights joined with one from Kindle keep Kindle's date and location. Kindle's own words are shown where the highlight stands on others, and it can be given another place.",
+    "A small dot shows that a highlight has a note, and a press on the highlight reads it.",
+    "A colour, a removal or its Undo on thousands of highlights goes on beside the window, with a word that it works.",
+    "Back from About this book returns to the page you were on. The bar stays while its slider is held or its menu is open.",
+    "Find also finds words that stand in one paragraph but not side by side. A Kindle highlight without a place is looked for on a PDF's pages.",
+    "What is exported names the chapter and the colour, and says when a file could not be saved. Highlights without a place stand in Kindle's order.",
+    "Another device's place is offered while it is news, and once.",
+    "Books you add go in whatever page you open meanwhile; what could not be read stays said until you close it.",
+    "On the phone: a share turned on its side goes on, Open eubooks on its card always opens the Kindle page, and a file being saved or books being chosen survive the phone ending eubooks behind its own window."
+   ]
+  },
   {
    "date": "2026-12-25",
    "items": [

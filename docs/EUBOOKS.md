@@ -107,7 +107,7 @@ As the Kindle phone and desktop apps do it (Jim, 2026-11-27), so a Kindle reader
 "one pipeline"): quote + a few words before and after (W3C TextQuoteSelector, NFC-normalised), plus our own position
 (spine item + character offset in that chapter's text) for speed, plus an EPUB CFI written for export. Opening a book
 re-resolves by the position first, by the quote when the position no longer fits (a replaced edition), and shows
-the ones that cannot be found — never dropped. Raw rows, one per highlight / note / bookmark (family rule), readable
+the ones that cannot be found — never dropped. (How, since 2026-12-26: "Nothing written, marked or placed is lost", Which book.) Raw rows, one per highlight / note / bookmark (family rule), readable
 by eumeter through the seam.
 
 ### 5. The Kindle import, made concrete
@@ -1360,6 +1360,61 @@ line while the way back's chip is under it. In PDFs the same findings (the click
 to, the same words twice, the way back) are the PDF work's, done there with these pieces (`PageTurner(onZone)`,
 `typedAtOnce`, `Highlights.join`, `HandOver`); see the PDF section.
 
+
+### Nothing written, marked or placed is lost (2026-12-26, after the third hostile walk)
+
+The third walk left thirty findings. Eleven of them lost something a person had written, and they were not eleven
+mistakes: a write was taken to always succeed, a row said everything when one thing had changed, a book was its file's
+bytes, and an act had no way back. These are the rules since; `core/Keeper`, `core/Marks`, `core/TextPrint`,
+`shared/Board` and `shared/NoteBox` are where they stand, and there is no second way beside them.
+
+**Writing.** Every write can fail (a full disk, a folder shut). eubooks writes its own files one way, `Keeper`: places,
+highlights and notes, what is said of a book, settings, what Kindle's page keeps, a note half typed. It never throws.
+What the disk refuses is held in its order and tried again before anything newer, every three seconds and at every
+write; the page goes on. The person is told once, over the page they are on (`BoardOver`), why and what to do, and once
+more when everything is kept again. Closing the window while something is still held asks first. A file given to eubooks
+that cannot be kept is said not to have come, and can be given again; nothing half taken stays.
+
+**Who said what.** A row carries its highlight whole, as ever, and since now names the facts it says (`says`: colour,
+note, place, gone), who says them when it is an import (`by`), the notes that stood then (`over`) and, for one that was
+joined, what it became one with (`into`). `Marks` works a highlight out of all its rows, fact by fact:
+- a colour, a place, a removal: the one said last. A device says each later than anything it had seen of that highlight
+  (`Store.put`, the only way a row is written), so a clock ahead wins nothing against what was done knowing it;
+- a note is words and is not outvoted. It takes the place of the notes that stood when its box was opened and of no
+  other. Two written apart are put together by lines where the note both began from is known (`Merge3`); what collides
+  is kept, one under the other, and the list says "Written on two devices at once";
+- a removal takes along the notes it had seen. A note it had not seen keeps its highlight, which says so; where the
+  highlight had become one with another, the note goes on to that one;
+- what an import brings stands only where the person said nothing: an emptied note stays empty, a place given by hand
+  stays, one removed stays removed. When a Kindle book goes into another copy, the person's own words go along.
+
+**An older eubooks beside a newer one.** Its rows are read as they are: which one thing each changed is worked out from
+the row it was copied from, and where that cannot be told, the reading that loses no words is taken. It in turn reads
+only the newest whole row, so where that is not how a highlight stands, the newer one writes a row that says how it
+stands and claims nothing (`Marks.toTell`). What the older one sees: notes put together, highlights that came back. What
+it cannot do: empty a note it had never seen written; the words are kept. A clock ahead still wins on the older one
+itself. Files of the released versions are read as they are, and nothing in them is rewritten.
+
+**Which book.** An id is still the file's bytes. The text is known too, by 64 numbers made of its letters (`TextPrint`,
+made behind the shelf once a book). When a book has something kept and no file here, the file whose text is the same
+(half of the numbers shared or more) is that book: highlights are found in it by their words, then nearly (as Kindle's
+are), the place by the words that stood there, and what was said of it (read, its names, its collections) holds. The two
+are tied by a row eusync carries (`found:`, in the state journal), so every device knows; "It is another book" on the
+book's page undoes it for good. Between an eighth and a half, or where there is no mark of the old text and its name
+alone agrees, the shelf asks: "The same book?". A highlight whose words stand nowhere in the new file is listed as not
+placed. A book whose file is simply not here stands at the end of All highlights with everything in it, searched and
+exported like any, saying so; "It is one of my books" ties it by hand. With both files on another device, both show the
+same highlights; neither file is ever taken away by this.
+
+**The way back.** What takes something away or changes many at once either asks first (Not my copy; Not wanted, which
+takes a book off every device) or has Undo (removing, joining, a place given by hand, a colour on many, which copy a
+Kindle book is), and Undo stands over every page of eubooks, so leaving the book leaves it. A joined highlight keeps
+Kindle's date, location and "from Kindle"; Kindle's own words are shown under a highlight that stands on others, and it
+can be given another place at any time.
+
+**Half typed.** A note is on the disk a moment after each letter (`drafts.json`). Closing the window, the phone ending
+eubooks, a power cut: the shelf says a note is kept, and the book opens with it in its box, with what it would have
+replaced.
 
 ### Open for Jim
 
