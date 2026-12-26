@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eu-run [--heavy] [--mem 7G] [--hours 4] <label> -- <command…>
+# scripts/eu-run [--heavy|--light] [--mem 7G] [--hours 4] <label> -- <command…>
 #
 # Runs a command so that NOTHING it started is left behind (Jim, 2026-12-15: agents keep leaving memory-heavy
 # programs running after they say they are done, "even after log out log in"; that day an idle Gradle daemon from a
@@ -13,13 +13,19 @@
 # --mem is a ceiling for all of it together, with no swap: a runaway is ended alone, and nothing else is touched.
 # --heavy: waits until Jim's own install scripts have finished, then takes the one-build-at-a-time lock.
 #   Waiting jobs go in the order they came; EU_FIRST=1 in the environment goes ahead of them (say so to the others).
+# --light: the second lane (2026-12-26: seven jobs stood behind one build for hours while half the memory lay free). For
+#   SMALL work only: one module's compile or a few test classes, in a git worktree of its own, 5G at most. One light job
+#   at a time, beside the heavy one. It starts only while the computer has its ceiling and 5 GB more to spare, and it is
+#   ended (exit 75, run it again later) if what is free falls under 2.5 GB: it gives way, the heavy job and Jim's own
+#   programs never do. Never an emulator, a package, a release build or a whole family build.
 #
 # For anything that stays or grows: builds, servers, emulators, headless browsers, soffice, Xvfb, test apps.
 # What is left over now, if anything:  scripts/eu-left
 set -u
-HEAVY=0; MEM=7G; HOURS=4
+HEAVY=0; LIGHT=0; MEM=7G; HOURS=4
 while [ $# -gt 0 ]; do case "$1" in
   --heavy) HEAVY=1; shift ;;
+  --light) LIGHT=1; shift ;;
   --mem) MEM="$2"; shift 2 ;;
   --hours) HOURS="$2"; shift 2 ;;
   *) break ;;
@@ -57,6 +63,17 @@ if [ "$HEAVY" = 1 ]; then
   rm -f "$T"; trap - EXIT TERM HUP INT
 fi
 
+free_mb() { awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo; }
+if [ "$LIGHT" = 1 ] && [ "$HEAVY" = 0 ]; then
+  CAP=${MEM%G}; case "$CAP" in ''|*[!0-9]*) echo "eu-run: --light takes --mem in whole G" >&2; exit 2 ;; esac
+  [ "$CAP" -le 5 ] || { echo "eu-run: a light job holds 5G at most; this is a heavy one (--heavy)." >&2; exit 2; }
+  [ -f "$(git rev-parse --show-toplevel 2>/dev/null)/.git" ] || { echo "eu-run: a light job runs in a git worktree of its own, never in the main folder (two builds in one folder spoil each other)." >&2; exit 2; }
+  exec 8>>"${EU_LIGHT_LOCK:-/tmp/eu-light.lock}"; said=0
+  until ! pgrep -f '^bash (\./|/[^ ]*/)?install-(desktop|phone)\.sh' >/dev/null && [ "$(free_mb)" -ge $(( (CAP + 5) * 1024 )) ] && flock -n 8; do
+    [ $said = 0 ] && echo "eu-run: the light lane is taken, or memory is short; waiting." >&2; said=1; sleep 5
+  done
+fi
+
 # the session this belongs to: the nearest Claude above us, if there is one
 SESSION=$PPID
 while [ "${SESSION:-0}" -gt 1 ]; do
@@ -77,8 +94,18 @@ setsid bash -c '
   systemctl --user stop "$3.scope"' eu-run-watch "$$" "${SESSION:-0}" "$UNIT" 9>&- </dev/null >/dev/null 2>&1 &
 
 EU_JOB="$UNIT" systemd-run --user --scope -q --unit="$UNIT" -p MemoryMax="$MEM" -p MemorySwapMax=0 -p RuntimeMaxSec="${HOURS}h" \
-  -p TimeoutStopSec=10 "$@" 9>&- &
-wait $!; code=$?
+  -p TimeoutStopSec=10 "$@" 9>&- 8>&- &
+JOB=$!
+if [ "$LIGHT" = 1 ] && [ "$HEAVY" = 0 ]; then   # it gives way when memory runs short
+  ( while kill -0 "$JOB" 2>/dev/null; do
+      if [ "$(free_mb)" -lt 2560 ]; then echo "eu-run: memory is short; the light job is ended to give way (run it again later)." >&2; : > "/tmp/$UNIT.gaveway"; systemctl --user stop "$UNIT.scope"; break; fi
+      sleep 5
+    done ) 8>&- 9>&- &
+  WATCH=$!
+fi
+wait $JOB; code=$?
+[ -n "${WATCH:-}" ] && kill "$WATCH" 2>/dev/null
+[ -e "/tmp/$UNIT.gaveway" ] && { rm -f "/tmp/$UNIT.gaveway"; code=75; }
 # said aloud, so that it can be mended at its source
 left=$(systemctl --user show -p ControlGroup --value "$UNIT.scope" 2>/dev/null)
 if [ -n "$left" ] && [ -n "$(cat "/sys/fs/cgroup$left/cgroup.procs" 2>/dev/null)" ]; then

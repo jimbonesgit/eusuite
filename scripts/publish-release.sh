@@ -37,7 +37,7 @@ if [ "${1:-}" = build ]; then
   # what is missing is built once more, one thing at a time.
   EU_TMP="$HOME/.cache/eu-build-tmp"; mkdir -p "$EU_TMP"; export TMPDIR="$EU_TMP"
   family_build() { # family_build <workers> <heap>
-    EU_GB_MEM=11G EU_GB_WORKERS="$1" scripts/gb -Djava.io.tmpdir="$EU_TMP" --console=plain --continue \
+    EU_GB_MEM=11G EU_GB_WORKERS="$1" scripts/gb -Djava.io.tmpdir="$EU_TMP" --no-build-cache --console=plain --continue \
       "-Dorg.gradle.jvmargs=-Xmx$2 -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8" "${T[@]}"
   }
   family_build 3 4608m || { echo "Not everything was built. Building what is missing once more, one at a time."; family_build 1 5g; } \

@@ -75,6 +75,8 @@ subprojects {
     val projectName = name
 
     tasks.withType<Test>().configureEach {
+        // a test is run, never taken from the build cache: what it proves depends on more than its inputs
+        outputs.cacheIf("tests are run, never taken from a cache") { false }
         val base = layout.buildDirectory.dir("eu-test/$name").get().asFile
         val home = File(base, "home")
         val run = File(File(runtimeBase, "eu-test"), "$projectName-$name")
