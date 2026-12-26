@@ -252,6 +252,24 @@ class EditorRules(
             "said" to words("${touched.size} citation${if (touched.size == 1) "" else "s"} of ${works.size} preprint${if (works.size == 1) "" else "s"} now cite${if (touched.size == 1) "s" else ""} the published version." + (works.filter { !it.inZotero }.takeIf { it.isNotEmpty() }?.let { l -> " Not in Zotero: " + l.joinToString("; ") { it.to.label() } + ". The document carries the work itself; add it in Zotero to have it linked there." } ?: "")))
     }
 
+    /**
+     * WORDS A PERSON TYPED IN A CITATION ARE THEIRS (the sixth walk, 9: "(Berg, 2021, my own words)" was "(Berg, 2021b)" after the next
+     * citation went in). The field says what a program wrote last; what stands there now is told by the host: "now", one text for
+     * each code (empty where it cannot be read), or the whole document as "md" or "text", in which what was written last is then no longer
+     * found. In a footnote, or where the document was handed over in part ("cut"), not finding it says nothing.
+     */
+    private fun changedByHand(req: Map<String, Any?>, all: List<Pair<String, LiveCitation?>>): Map<Int, String> {
+        fun squash(s: String) = Platform.nfkd(s).filter { !it.isWhitespace() && it != '\u2060' && it != '\u200b' }.lowercase()
+        val out = LinkedHashMap<Int, String>(); val now = Json.list(req["now"]).map { Json.text(it) }
+        if (now.size == all.size) { for ((k, a) in all.withIndex()) { val was = a.second?.plain.orEmpty(); if (was.isNotBlank() && now[k].isNotBlank() && squash(now[k]) != squash(was)) out[k] = now[k] }; return out }
+        val text = squash(req["md"]?.let { Markdown.plain(Json.text(it)).text } ?: Json.text(req["text"])); if (text.isEmpty() || req["cut"] == true) return out
+        for ((was, l) in all.withIndex().filter { (_, a) -> a.second?.let { it.plain.isNotBlank() && it.note == 0 } == true }.groupBy { squash(it.value.second!!.plain) }) {
+            var n = 0; var at = text.indexOf(was); while (at >= 0) { n++; at = text.indexOf(was, at + was.length) }
+            // (some of several that read alike were changed, and which cannot be told: none of them is written over)
+            if (n < l.size) for (x in l) out[x.index] = x.value.second!!.plain }
+        return out
+    }
+
     private fun restyle(req: Map<String, Any?>): Map<String, Any?> {
         val style = styleOf(req) ?: return mapOf("ok" to false, "error" to "Choose a style.")
         val form = Json.text(req["form"])
@@ -259,14 +277,15 @@ class EditorRules(
         val readable = all.withIndex().filter { it.value.second != null }
         // the footnote each citation stands in, as the document counts them now; without them, what each says of itself
         val at = Json.list(req["at"]).map { (it as? Double)?.toInt() ?: 0 }.takeIf { it.size == all.size }
-        val plan = LiveStyle.plan(readable.map { it.value.second!! }, style, numbersOf(req), at?.let { a -> readable.map { a[it.index] } }, library = library(req).first) { i -> if (readable[i].value.second!!.keep) "kept as it was written by hand" else null }
+        val byHand = changedByHand(req, all)
+        val plan = LiveStyle.plan(readable.map { it.value.second!! }, style, numbersOf(req), at?.let { a -> readable.map { a[it.index] } }, library = library(req).first) { i -> if (readable[i].value.second!!.keep) "kept as it was written by hand" else if (readable[i].index in byHand) "changed by hand, left as written" else null }
         val left = ArrayList<String>()
         var changed = 0
         val fields = all.mapIndexed { k, (code, c) ->
             val i = readable.indexOfFirst { it.index == k }
             val o = if (i < 0) null else plan.out[i]
             if (o?.text == null) {
-                left += "\"${c?.plain?.ifBlank { null } ?: "a citation"}\": ${o?.why ?: "another program's field, not read here"}"
+                left += "\"${byHand[k]?.ifBlank { null } ?: c?.plain?.ifBlank { null } ?: "a citation"}\": ${o?.why ?: "another program's field, not read here"}"
                 mapOf("code" to code, "shown" to (c?.plain ?: ""), "html" to esc(c?.plain ?: ""), "same" to true)
             } else {
                 val same = o.text == c!!.plain

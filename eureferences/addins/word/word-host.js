@@ -21,7 +21,7 @@
 
 	function fieldsOf(ctx) {
 		if (!supports('1.4')) return null;
-		var f = ctx.document.body.fields; f.load('items/code'); return f;
+		var f = ctx.document.body.fields; f.load('items/code,items/result/text'); return f;
 	}
 
 	/* Zotero's citation fields in the footnotes (WordApi 1.5), each note with its number; [] where Word gives none */
@@ -29,7 +29,7 @@
 		if (!supports('1.5') || !ctx.document.body.footnotes) return Promise.resolve([]);
 		var notes = ctx.document.body.footnotes; notes.load('items');
 		return ctx.sync().then(function () {
-			var l = notes.items.map(function (n) { var f = n.body.fields; f.load('items/code'); return f; });
+			var l = notes.items.map(function (n) { var f = n.body.fields; f.load('items/code,items/result/text'); return f; });
 			return ctx.sync().then(function () { return l.map(function (f, k) { return { number: k + 1, fields: f.items.filter(function (x) { return ITEM.test(String(x.code || '')); }) }; }); });
 		}).catch(function () { return []; });
 	}
@@ -49,10 +49,11 @@
 			var fields = fieldsOf(ctx);
 			return ctx.sync().then(function () { return noteFields(ctx); }).then(function (notes) {
 				var text = paras.items.map(function (p) { return p.text; }).filter(function (t) { return t.trim() !== ''; }).join('\n');
-				var codes = fields ? fields.items.map(function (f) { return String(f.code || '').trim(); }).filter(function (c) { return ITEM.test(c); }) : [];
-				var at = codes.map(function () { return 0; });
-				notes.forEach(function (n) { n.fields.forEach(function (f) { codes.push(String(f.code).trim()); at.push(n.number); }); });
-				return { text: text, codes: codes, at: at, shown: [] };
+				var items = fields ? fields.items.filter(function (f) { return ITEM.test(String(f.code || '').trim()); }) : [];
+				var at = items.map(function () { return 0; });
+				notes.forEach(function (n) { n.fields.forEach(function (f) { items.push(f); at.push(n.number); }); });
+				/* now: what each citation reads as at this moment. What a person typed in one is theirs, and no restyle writes over it */
+				return { text: text, codes: items.map(function (f) { return String(f.code).trim(); }), at: at, now: items.map(function (f) { try { return String(f.result.text || ''); } catch (e) { return ''; } }), shown: [] };
 			});
 		});
 	}

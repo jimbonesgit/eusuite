@@ -276,6 +276,14 @@
 			return t;
 		});
 	}
+	/* What stands in the document now, for the rules to tell a citation whose words a person changed (it is left as
+	   written): the text, or, of a document too long to be handed over, its file as last saved. */
+	function present(req) {
+		return readDocument().then(function (t) {
+			if (!t.truncated && t.text) req.md = t.text; else if (/\.docx$/i.test(fileName()) && docPath()) req.path = docPath();
+			return req;
+		}, function () { return req; });
+	}
 	function docPath() {
 		var u = map().options && map().options.doc || '';
 		if (u.indexOf('file://') !== 0) return '';
@@ -404,7 +412,7 @@
 	function settle(style, always) {
 		return liveCodes().then(function (codes) {
 			if (!codes.length) return { none: true };
-			return ask({ op: 'restyle', codes: codes, style: style, form: form() }).then(function (a) {
+			return present({ op: 'restyle', codes: codes, style: style, form: form() }).then(ask).then(function (a) {
 				if (!a.ok) throw new Error(a.error);
 				if (always || a.changed > 0) {
 					if (form() === 'field') {
@@ -462,7 +470,7 @@
 			var b = e.target; b.disabled = true; watch();
 			liveCodes().then(function (codes) {
 				if (!codes.length) throw new Error(T.noLive);
-				return ask({ op: 'restyle', codes: codes, style: chosenStyle(), form: form() });
+				return present({ op: 'restyle', codes: codes, style: chosenStyle(), form: form() }).then(ask);
 			}).then(function (a) { if (!a.ok) throw new Error(a.error); writeList(a.list, true); b.textContent = T.done; })
 				.catch(function (err) { b.disabled = false; say(out, err.message, 'bad'); });
 		}));

@@ -93,6 +93,19 @@ for r in re.split(r'<w:fldChar[^>]*w:fldCharType="begin"[^>]*/?>',x)[1:]:
 `, doc], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
 console.log('fields in the file:', fields);
 want('the file holds the citation and the list as Zotero fields Word finds', fields.length === 2 && fields.every((f) => f.startsWith('" ADDIN ZOTERO_')), fields.join(' '));
+
+// Words a person types in a citation are theirs: a restyle leaves it, and says so (eureferences' sixth walk, 9)
+await ev(`window.euReferencesTest.find({pre:'goes in: [',text:'1',post:']'})`); await sleep(1500);
+await ev(`app.socket.sendMessage('uno .uno:InsertText ' + JSON.stringify({Text:{type:'string',value:'1, my own words'}}))`); await sleep(1500);
+text = await body();
+if (want('words typed inside the citation stand in it', text.includes('1, my own words'), text.slice(0, 500)) !== false) {
+	await press(`[...document.querySelectorAll('.eu-ref-tab')].find(b=>b.textContent==='Style')`); await sleep(800);
+	await ev(`(()=>{const s=document.querySelector('.eu-ref-style');s.value='APA7';s.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+	await press(btn('Write the live citations in this style')); await sleep(4000);
+	text = await body();
+	want('the restyle left them', text.includes('1, my own words') && !text.includes('goes in: (Novak, 2016)'), text.slice(0, 500));
+	want('and says so', (await ev(`document.querySelector('.eu-ref-body').innerText`)).includes('changed by hand'));
+}
 console.log(failed ? `${failed} FAILED` : 'References panel: ok');
 done();
 process.exit(failed ? 1 : 0);

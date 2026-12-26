@@ -37,10 +37,16 @@ class EditorDesk(private val dir: File, private val zotero: ZoteroFetch = Zotero
             val f = File(path)
             if (!f.isFile || !f.name.lowercase().endsWith(".docx")) mapOf("ok" to false, "error" to "Only a Word document (.docx) can be read from its file.")
             else rules.answer(req - "path" - "md" + ("text" to WordFile.read(f.readBytes()).text))
+        } else if (Json.text(req["op"]) in setOf("restyle", "publish") && path != null) {
+            // (a document too long to be handed over: what its citations read as is in its file as last saved)
+            val f = File(path); val shown = if (f.isFile && f.name.lowercase().endsWith(".docx")) runCatching { WordFile.read(f.readBytes()).citations.associate { squeezed(it.field.code.toString()) to it.shown } }.getOrNull().orEmpty() else emptyMap()
+            rules.answer(req - "path" - "md" + ("now" to Json.list(req["codes"]).map { shown[squeezed(Json.text(it))].orEmpty() }))
         } else rules.answer(req)
     } catch (e: Exception) {
         mapOf("ok" to false, "error" to "Something went wrong in eureferences itself (${e.javaClass.simpleName}${e.message?.let { ": $it" }.orEmpty()}).")
     }
+
+    private fun squeezed(code: String) = code.trim().removePrefix("ADDIN ").trim()
 
     // ── the library ──────────────────────────────────────────────────────
 
@@ -65,12 +71,11 @@ class EditorDesk(private val dir: File, private val zotero: ZoteroFetch = Zotero
         val key = shelf to z.works()
         merged?.let { if (it.first == key) return it.second to notes }
         val ids = shelf.works().mapNotNull { Json.text(shelf.source(it)?.get("id")).ifEmpty { null } }.toSet()
-        val dois = shelf.works().mapNotNull { if (it.doi.isEmpty()) null else normalDoi(it.doi) }.toSet()
-        val extra = z.works().filter { w -> Json.text(z.source(w)?.get("id")) !in ids && (w.doi.isEmpty() || normalDoi(w.doi) !in dois) }
-        val sources = HashMap<Work, Map<String, Any?>>()
-        for (w in shelf.works()) shelf.source(w)?.let { sources[w] = it }
-        for (w in extra) z.source(w)?.let { sources[w] = it }
-        val lib = ListLibrary(shelf.works() + extra, sources)
+        // (one of Zotero's that is here already, by its address, or certainly the same work under one DOI; a chapter under its book's DOI is not)
+        val dois = shelf.works().filter { it.doi.isNotEmpty() }.groupBy { normalDoi(it.doi) }
+        fun side(l: ReferenceLibrary, w: Work) = Same.Side(l.source(w) ?: CslJson.item(w), w)
+        val extra = z.works().filter { w -> val id = Json.text(z.source(w)?.get("id")); id !in ids && z.addresses(w).none { ZoteroAddress.names(it) && shelf.at(it) != null } && (w.doi.isEmpty() || dois[normalDoi(w.doi)].orEmpty().none { Same.judge(side(shelf, it), side(z, w)) == Same.Is.SAME }) }
+        val lib = shelf.with(extra.map { it to (z.source(it) ?: CslJson.item(it)) })
         merged = key to lib
         return lib to notes
     }

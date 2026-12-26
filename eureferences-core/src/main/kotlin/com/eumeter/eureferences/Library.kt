@@ -44,6 +44,8 @@ class ListLibrary(
         if (known) emptyMap() else Preprints.pairsOf(all) { sources[it] }.associate { (pre, pub) -> pre to Published(pub, Preprints.reason(pre, pub, sources[pre])) }
     }
     override fun published(work: Work): Published? = given[work] ?: stated[work]
+    /** The same library with [more] works beside its own. */
+    fun with(more: List<Pair<Work, Map<String, Any?>>>) = ListLibrary(all + more.map { it.first }, sources + more, given, known, merged)
     private val all = works.toList()
     private val keys = all.filter { it.key.isNotEmpty() }.associateBy { it.key.lowercase() }
     private val dois = all.filter { it.doi.isNotEmpty() }.associateBy { normalDoi(it.doi) }

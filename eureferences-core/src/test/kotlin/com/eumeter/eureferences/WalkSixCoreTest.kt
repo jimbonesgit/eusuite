@@ -247,4 +247,21 @@ class WalkSixCoreTest {
         val l1 = ListLibrary.of("x.bib", bib("berg", "Tidal memory of the made-up coast")); val l2 = ListLibrary.of("y.bib", bib("berg", "Counting gulls by ear"))
         assertEquals(2, LiveStyle.plan(listOf(cited(LiveItem.of(l1.works()[0], l1)), cited(LiveItem.of(l2.works()[0], l2))), Style.APA7).lines.size)
     }
+
+    // ── 9: words typed by hand in a citation are the person's ───────────
+
+    @Test fun wordsTypedInACitationAreKeptThroughEveryRestyle() {
+        val a = cited(item(csl("article-journal", "Mud and memory", "Berg, Ada")), "(Berg, 2019a)"); val b = cited(item(csl("article-journal", "Another shore", "Berg, Ada")), "(Berg, 2019b)"); val codes = listOf(a, b).map { LiveField.code(it).trim() }; val r = EditorRules(styles = { styles }) { ListLibrary(emptyList()) to emptyList() }
+        fun again(vararg more: Pair<String, Any?>) = r.answer(mapOf("op" to "restyle", "style" to "APA7", "codes" to codes) + more).let { x -> assertEquals(x.toString(), true, x["ok"]); (x["fields"] as List<*>).map { (it as Map<*, *>)["same"] to it["shown"] } to (x["left"] as List<*>).map { it.toString() } }
+        val (all, none) = again("now" to listOf("(Berg, 2019a)", "(Berg,\u00a02019b)")); assertEquals(listOf("(Berg, 2019b)", "(Berg, 2019a)"), all.map { it.second }); assertTrue(none.isEmpty())
+        for (how in listOf(arrayOf<Pair<String, Any?>>("now" to listOf("(Berg, 2019a, my own words)", "(Berg, 2019b)")), arrayOf("md" to "Mud stays (Berg, 2019a, my own words)\\. Maps lie (Berg, 2019b)\\."))) { val (f, left) = again(*how); assertEquals(true, f[0].first); assertEquals("(Berg, 2019a)", f[1].second); assertTrue(left.toString(), "changed by hand" in left.single()) }
+        // what cannot be seen is not taken for changed: a part of the document, a citation in a footnote
+        assertTrue(again("md" to "Mud", "cut" to true).second.isEmpty())
+    }
+
+    @Test fun euofficeOffersEveryChapterOfZoterosThoughOneOfThemIsInTheLibrary() {
+        val (a, b) = alike[0].second; val dir = tmp.newFolder(); shelf(dir).bringIn(listOf(a + ("id" to "http://zotero.org/users/1/items/AAAA2222")), now)
+        val answer = listOf("AAAA2222" to a, "BBBB2222" to b).joinToString(",", "[", "]") { (k, c) -> Json.line(mapOf("key" to k, "version" to 3.0, "library" to mapOf("type" to "user", "id" to 1.0), "csljson" to (c + ("id" to "http://zotero.org/users/1/items/$k")))) }
+        val desk = EditorDesk(dir, zotero = { ZoteroAnswer(200, answer, 2) }); val r = desk.answer(mapOf("op" to "search", "zotero" to true, "q" to "")); assertEquals(r.toString(), 2.0, (r["total"] as Number).toDouble(), 0.0)
+    }
 }

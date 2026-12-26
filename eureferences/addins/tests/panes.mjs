@@ -222,6 +222,27 @@ try {
     check('Word: two chapters under one DOI keep their own names, ' + how, JSON.stringify(shown) === '["(Berg, 2019)","(Moreau, 2019)"]', JSON.stringify(shown));
   }
 
+  // words typed by hand in a citation stay when another citation changes it (the sixth walk, 9)
+  {
+    const paper = (id, title) => ({ id, type: 'article-journal', title, author: [{ family: 'Berg', given: 'Ada' }], issued: { 'date-parts': [[2021]] }, 'container-title': 'Made-up Mud' });
+    await ev(`window.euPane.useLibrary('hand.json', ${q(JSON.stringify([paper('a', 'Mud and memory'), paper('b', 'Another shore'), paper('c', 'The third tide')]))}, false); fakeWord.load(${q(['Mud stays. Maps lie. Tides turn.'])}); window.euPane.choose('apa')`);
+    const put = async (word, title, n) => {
+      await ev(`(async () => { await Word.run(async ctx => { ctx.document.body.search(${q(word)}).items[0].select('End'); }); })()`);
+      await press('Cite'); await type('.eu-q', title); await until(`document.querySelectorAll('.eu-list .eu-item').length === 1 && document.querySelector('.eu-list').textContent.includes(${q(title)})`, 'found');
+      await press('Cite at the cursor'); await until(`Object.keys(fakeWord.fields).length === ${n}`, 'cited');
+    };
+    await put('stays', 'Mud and memory', 1); await put('turn', 'The third tide', 2);
+    await until(`Object.keys(fakeWord.fields).some(id => fakeWord.fieldText(+id) === '(Berg, 2021b)')`, 'letters');
+    // the person writes in the first
+    await ev(`(async () => { await Word.run(async ctx => { const f = ctx.document.body.fields.items.find(f => f.code.includes('Mud and memory')); f.result.insertText('(Berg, 2021a, my own words)', 'Replace'); }); })()`);
+    await put('lie', 'Another shore', 3);
+    await until(`Object.keys(fakeWord.fields).some(id => fakeWord.fieldText(+id) === '(Berg, 2021c)')`, 'the others follow');
+    const all = await ev(`Object.keys(fakeWord.fields).map(id => fakeWord.fieldText(+id)).sort()`);
+    check('Word: words typed by hand in a citation are kept through the next one', all.includes('(Berg, 2021a, my own words)'), JSON.stringify(all));
+    await press('Style'); await press('Write the live citations in this style');
+    await until(`document.getElementById('eu-pane').innerText.includes('my own words')`, 'and named as left');
+  }
+
   // forgetting the library
   await ev(`window.scrollTo(0, 0)`);
   await press('Forget');

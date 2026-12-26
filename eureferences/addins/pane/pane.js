@@ -10,7 +10,7 @@
  * Every rule is eureferences' own, compiled to JavaScript (eureferences.js, from eureferences-core): this page asks
  * it in JSON exactly as euoffice asks its helper, and only shows and carries out. What it asks of the document goes
  * through the host's adapter (word-host.js, docs-host.js), window.euHost:
- *   read()                    -> { text, codes, shown, at }  paragraphs joined by "\n"; Zotero's field codes; the text
+ *   read()                    -> { text, codes, shown, at, now }  paragraphs joined by "\n"; Zotero's field codes; the text
  *                                                        of live citations the host keeps otherwise
  *   select(spot)              -> true when found         spot: { parts: [{ text, index }] } (below)
  *   replace(spot, runs)       -> true when done          runs: [{ t, i }] (i: italic)
@@ -355,7 +355,7 @@
 			pr.appendChild(button(T.publish, function (e) {
 				var b = e.target; b.disabled = true; pout.innerHTML = '';
 				Promise.resolve().then(function () { return H.read(); }).then(function (d) {
-					var x = ask({ op: 'publish', codes: d.codes || [], at: d.at || [], style: chosenStyle(), form: 'field' });
+					var x = ask({ op: 'publish', codes: d.codes || [], at: d.at || [], now: d.now || [], style: chosenStyle(), form: 'field' });
 					if (!x.ok) throw new Error(x.error);
 					return Promise.resolve(H.restyle(x, {})).then(function () { say(pout, x.said); state.results = null; });
 				}).catch(function (err) { b.disabled = false; say(pout, failed(err), 'bad'); });
@@ -480,7 +480,7 @@
 	function settle(style, always) {
 		return Promise.resolve().then(function () { return H.read(); }).then(function (d) {
 			if (!(d.codes || []).length) return { none: true };
-			var a = ask({ op: 'restyle', codes: d.codes, at: d.at || [], style: style, form: 'field' });
+			var a = ask({ op: 'restyle', codes: d.codes, at: d.at || [], now: d.now || [], style: style, form: 'field' });
 			if (!a.ok) throw new Error(a.error);
 			if (always && (d.at || []).some(function (n) { return (n > 0) !== a.note; })) throw new Error(T.moveNotes);
 			if (!always && a.changed === 0) return Promise.resolve(H.restyle(a, { listOnly: true })).then(function () { return a; });
@@ -513,7 +513,7 @@
 			Promise.resolve().then(function () { return H.read(); }).then(function (d) {
 				// the live list is written from the live citations, as Zotero writes it
 				if (!(d.codes || []).length) throw new Error(T.noLive);
-				var a = ask({ op: 'restyle', codes: d.codes, at: d.at || [], style: chosenStyle(), form: 'field' });
+				var a = ask({ op: 'restyle', codes: d.codes, at: d.at || [], now: d.now || [], style: chosenStyle(), form: 'field' });
 				if (!a.ok) throw new Error(a.error);
 				return Promise.resolve(H.insertList(a)).then(function (r) { b.textContent = T.done; if (!r.live) say(out, T.notLive); });
 			}).catch(function (err) { b.disabled = false; say(out, failed(err), 'bad'); });
