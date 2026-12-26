@@ -274,6 +274,12 @@ private data class Op(val move: Boolean, val fromUid: String, val entry: InvEntr
 fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened: () -> Unit = {},
                  /** A place handed in while open gets a tab of its own (desktop); false = a step in the pane in view (phone). */
                  openInTab: Boolean = true) {
+    // every list and scrolling page inside gets this device's bar at its edge (EdgeBars.kt): the family's on a computer, none on a phone
+    androidx.compose.runtime.CompositionLocalProvider(LocalEdgeBars provides lib.edgeBars) { FilesManagerBody(lib, start, open, onOpened, openInTab) }
+}
+
+@Composable
+private fun FilesManagerBody(lib: FilesHost, start: Loc?, open: Loc?, onOpened: () -> Unit, openInTab: Boolean) {
     StartMarks.once("manager")
     val prefs = remember(lib) { UiPrefs(lib) }
     // OPENED ON A PLACE (a folder tile on eumeter's home, the bookmarks widget, another app's "open folder"): eufiles'
@@ -804,7 +810,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
             // this device's own tracked folders are in the walk already: the lists add the other devices
             val lists = remember(query, cat, walking) { cat.search(query).filter { !walking || it.source.deviceId != me } }
             val running = walking && !halted && walk?.done != true
-            LazyColumn(Modifier.fillMaxSize()) {
+            BarLazyColumn(Modifier.fillMaxSize()) {
                 if (walking) item {
                     Column {
                         if (running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
@@ -975,6 +981,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
             HomeTiles(cells, homeHeights, homeFace)
             Spacer(Modifier.fillMaxWidth().height(160.dp))
         }
+        EdgeBar(homeScroll)
         // an arranging step can still be taken back after Done (ten seconds, eumeter's chip)
         homeUndo.current?.let { u -> Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)) {
             com.eumeter.ui.grid.UndoChip(u.label, onClick = { homeUndo.take() }, onDismiss = { homeUndo.dismiss() }) } }
@@ -1108,7 +1115,7 @@ private fun FolderScreen(lib: FilesHost, prefs: UiPrefs, s: Screen.Folder, onBac
         // returning to this folder finds it where it was left
         val list = remember { androidx.compose.foundation.lazy.LazyListState(memory[0], memory[1]) }
         androidx.compose.runtime.DisposableEffect(Unit) { onDispose { memory[0] = list.firstVisibleItemIndex; memory[1] = list.firstVisibleItemScrollOffset } }
-        LazyColumn(Modifier.fillMaxSize(), state = list) {
+        BarLazyColumn(Modifier.fillMaxSize(), state = list) {
             if (nodes.isEmpty() && inv.entries.isEmpty() && local != null) item { Quiet("Still reading this folder…") }
             items(nodes, key = { it.entry.path }) { n ->
                 val e = n.entry
@@ -1338,7 +1345,7 @@ private fun InfoDialog(lib: FilesHost, inv: Inventory, e: InvEntry, onDismiss: (
 private fun ReportScreen(lib: FilesHost, deviceId: String, onBack: () -> Unit, onFile: (Inventory, InvEntry) -> Unit) {
     val r = remember(lib.catalog, deviceId) { lib.catalog.report(deviceId) }
     if (r == null) { TopBar("If lost", onBack = onBack); Quiet("Nothing is listed for this device yet."); return }
-    LazyColumn(Modifier.fillMaxSize()) {
+    BarLazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("If ${r.device.name} were lost", "listed ${ago(r.device.lastSeen)}", onBack = onBack) }
         item {
             Card {
@@ -1383,7 +1390,7 @@ private fun PickScreen(lib: FilesHost, s: Screen.Pick, onBack: () -> Unit, onNav
             if (s.uid == null) onBack() else if (s.dir.isEmpty()) onUp(s.copy(uid = null)) else onUp(s.copy(dir = s.dir.substringBeforeLast('/', "")))
         }, up = s.uid != null && s.dir.isNotEmpty())
         if (s.uid == null) {
-            LazyColumn(Modifier.weight(1f)) {
+            BarLazyColumn(Modifier.weight(1f)) {
                 items(lib.folders.mapNotNull { lib.localInventory(it.uid) }, key = { it.source.uid }) { l -> SourceRow(l) { onNavigate(s.copy(uid = l.source.uid, dir = "")) } }
             }
             return@Column
@@ -1392,7 +1399,7 @@ private fun PickScreen(lib: FilesHost, s: Screen.Pick, onBack: () -> Unit, onNav
         val dirs = remember(target, s.dir) { Tree.children(target, s.dir).filter { it.entry.isDir } }
         if (s.dir.isNotEmpty()) Text(s.dir.replace("/", " › "), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
-        LazyColumn(Modifier.weight(1f)) {
+        BarLazyColumn(Modifier.weight(1f)) {
             if (dirs.isEmpty()) item { Quiet("No folders inside: this is the place, or go back.") }
             items(dirs, key = { it.entry.path }) { n -> EntryRow(n.entry, counted(n.here, "item"), onClick = { onNavigate(s.copy(dir = n.entry.path)) }) }
         }
@@ -1629,7 +1636,7 @@ private fun PhoneScreen(lib: FilesHost, onBack: () -> Unit) {
         before[0] = count; before[1] = listed
         if (elsewhere) onBack()
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    BarLazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("Your ${lib.deviceNoun}'s folders", "Link the ones you want eufiles to know about", onBack = onBack) }
         item { Quiet("Each opens the folder picker right on that folder: choose it and allow access. Only what you link is listed; hidden technical files are left out.") }
         items(lib.usualPlaces, key = { it.id }) { p ->
@@ -1668,7 +1675,7 @@ private fun RecoverScreen(lib: FilesHost, s: Screen.Recover, onBack: () -> Unit,
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { lib.removedInBackup(s.deviceId, s.uid) }.getOrDefault(emptyList()) }
     }
     val name = lib.catalog.inventories.firstOrNull { it.source.deviceId == s.deviceId && it.source.uid == s.uid }?.source?.name ?: "this folder"
-    LazyColumn(Modifier.fillMaxSize()) {
+    BarLazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("Deleted from $name", "Their last copies are still in the eumeter backup", onBack = onBack) }
         val list = removed
         if (list == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
@@ -1701,7 +1708,7 @@ private fun MarksScreen(eusync: Boolean, onBack: () -> Unit) {
         Spacer(Modifier.width(14.dp))
         Column { Text(title, style = MaterialTheme.typography.bodyLarge); Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    BarLazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("What the marks mean", onBack = onBack) }
         item { Quiet("Every file and folder shows where it's kept: one mark per place, so a file can have several.") }
         item { line(MarkKind.CLOUD, "Kept by a cloud service", "Dropbox, Google Drive and the like keep it: it survives losing this device, and it's on every device where that app is set up." + (if (eusync) " No eusync backup needed, unless you want it on a device without that app." else "")) }

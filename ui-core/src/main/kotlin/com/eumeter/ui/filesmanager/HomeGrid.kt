@@ -203,7 +203,8 @@ internal fun ArrangeHome(
         val widthDp = (maxWidth - margin * 2).value
         fun remove(id: Long) { val k = keyAt(id); picked = emptySet(); k?.let { change(HomeLayout.removed(cells, parts, it), "Undo remove") } }
         Box(Modifier.fillMaxSize().padding(horizontal = margin)) {
-            Column(Modifier.fillMaxSize().verticalScroll(scroll ?: rememberScrollState())) {
+            val homeScroll = scroll ?: rememberScrollState()
+            Column(Modifier.fillMaxSize().verticalScroll(homeScroll)) {
                 EditTileGrid(
                     items = placed,
                     boxOf = { it.box },
@@ -250,6 +251,7 @@ internal fun ArrangeHome(
                 // below it all, as on eumeter's home: a tap on nothing is the way out
                 Spacer(Modifier.fillMaxWidth().height(160.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = done))
             }
+            EdgeBar(homeScroll)
         }
         val pickedBoxes = placed.map { it.box }.filter { it.id in picked }
         val u = undo.current

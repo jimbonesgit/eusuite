@@ -35,6 +35,11 @@ WHAT IS A FINDING
            when closed, it marks its window not wanted) in a module that has no tray icon to be seen and quit from
            (§22: closing the window closes the app; it goes on only in the tray, by the person's choice). Each such
            line where there is no tray is either a fault or excused with the reason nobody is left hunting
+  scroll   a list or a column that scrolls up and down on a computer with no bar at its edge (eu-look EuScrollbar):
+           a mouse has nothing to take hold of and a long list does not show where in it one stands. Held, so far,
+           for the apps named in SCROLL_HELD (eufiles: Jim, 2026-12-26, "a scrollbar missing"). In screens the phone
+           draws too (ui-core's file manager) a list is a BarLazyColumn and a scrolling column a BarColumn or has an
+           EdgeBar over it (EdgeBars.kt); in a computer's own files the bar is EuScrollbar, in the same file
 
 AN EXCUSE is a line of scripts/family-look-allow.txt:   kind | path (glob) | text on the line, or * | the reason
 A reason is required. An excuse with no reason, or a kind that does not exist, stops the check.
@@ -47,7 +52,16 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOW = os.path.join(ROOT, "scripts", "family-look-allow.txt")
-KINDS = ["corner", "amber", "colour", "topbar", "filled", "emdash", "font", "opening", "unseen"]
+KINDS = ["corner", "amber", "colour", "topbar", "filled", "emdash", "font", "opening", "unseen", "scroll"]
+
+# The folders whose scrolling is held to the family's bar (kind `scroll`), each with how a bar is known to be there:
+# "shared" (screens the phone draws too: only through EdgeBars.kt) or "desk" (a computer's own files: EuScrollbar).
+# Another app is added here when its lists have their bars.
+SCROLL_HELD = [
+    ("ui-core/src/main/kotlin/com/eumeter/ui/filesmanager", "shared"),
+    ("eufiles-desktop/src/main", "desk"),
+]
+RE_SCROLLS = re.compile(r"(?<![\w.])(LazyColumn|LazyVerticalGrid)\s*\(|\.(verticalScroll)\s*\(")
 
 # app -> the folders that are its own. The longest matching folder decides, so ui-core's file manager is eufiles'.
 APPS = [
@@ -240,6 +254,23 @@ def scan_kotlin(rel, text, add, ui=True):
 
 RE_RADIUS = re.compile(r"(?<![\w-])(border(?:-(?:top|bottom|start|end)-(?:left|right|start|end))?-radius)\s*:\s*([^;}]+)")
 RE_HEX = re.compile(r"#([0-9A-Fa-f]{6})\b")
+
+
+def scan_scroll(rel, text, add):
+    how = next((h for r, h in SCROLL_HELD if rel.startswith(r + "/")), None)
+    if how is None or rel.endswith("/filesmanager/EdgeBars.kt") or not ("LazyColumn" in text or "LazyVerticalGrid" in text or "verticalScroll" in text):
+        return
+    code, _ = lex(text)
+    code = re.sub(r"(?m)^import .*$", "", code)
+    for m in RE_SCROLLS.finditer(code):
+        no = code.count("\n", 0, m.start()) + 1
+        if how == "shared":
+            if m.group(1):
+                add("scroll", rel, no, m.group(1), "BarLazyColumn (the list with its bar, EdgeBars.kt)")
+            elif "EdgeBar(" not in code:
+                add("scroll", rel, no, "verticalScroll", "BarColumn, or an EdgeBar over it in a Box (EdgeBars.kt)")
+        elif "EuScrollbar(" not in code and "euScrollbarStyle(" not in code:
+            add("scroll", rel, no, m.group(1) or "verticalScroll", "the family's bar at its edge: EuScrollbar (eu-look/desktop)")
 
 
 def scan_css(rel, text, add, has_vars):
@@ -588,6 +619,7 @@ def main(argv):
                     # a module with no screen (a core, a store, the sync engine) has no words on a screen to judge
                     ui = not re.search(r"(^|/)(core-sync|eu-common|eusync-core|eusafe-core|eubooks-core|eustudio-core|eureferences-core)/", rel)
                     scan_kotlin(rel, text, add, ui)
+                    scan_scroll(rel, text, add)
                 elif ext == ".css":
                     vars_ = {float(v): n for n, v in re.findall(r"(--r-[\w-]+)\s*:\s*([\d.]+)px", text)}
                     scan_css(rel, text, add, vars_)

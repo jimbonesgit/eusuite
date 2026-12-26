@@ -918,6 +918,11 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     override val tabActs = com.eumeter.ui.filesmanager.TabActs()
     /** Set by the window: its own close (Main.kt). */
     override var closeWindow: (() -> Unit)? = null
+    // the family's bar at a list's edge (eu-look EuScrollbar), for every list and scrolling page of eufiles (ui-core EdgeBars.kt)
+    override val edgeBars = com.eumeter.ui.filesmanager.EdgeBars(
+        list = { state, modifier -> com.eumeter.look.desk.EuScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(state), modifier) },
+        column = { state, modifier -> com.eumeter.look.desk.EuScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(state), modifier) },
+    )
     override val widthCursor = androidx.compose.ui.input.pointer.PointerIcon(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.E_RESIZE_CURSOR))
     /**
      * The mouse's own back and forward buttons, by the numbers AWT gives them here (MouseNav). A sideways push, which Compose

@@ -66,7 +66,7 @@ fun Catalog.inventoryOf(link: FolderLink): Inventory? =
 fun FolderLinkPicker(catalog: Catalog, current: FolderLink?, onPick: (FolderLink?) -> Unit, onDismiss: () -> Unit,
                      title: String = "Show a folder's files here") {
     AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = {
-        Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+        BarColumn(Modifier.heightIn(max = 460.dp)) {
             if (catalog.devices.isEmpty()) Text(
                 "No folders yet. Folders appear here once eufiles keeps track of them, on any device, with its eumeter folder connected.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -136,7 +136,7 @@ fun LinkedFolderPanel(catalog: Catalog, link: FolderLink, onOpenFile: (Inventory
                 HorizontalDivider()
                 if (inv == null) { Quiet("This folder isn't listed on this device yet: eusync may still be carrying its list."); return@Column }
                 val nodes = remember(inv, dir) { Tree.children(inv, dir) }
-                LazyColumn(Modifier.fillMaxSize()) {
+                BarLazyColumn(Modifier.fillMaxSize()) {
                     items(nodes, key = { it.entry.path }) { n ->
                         val e = n.entry
                         Row(Modifier.fillMaxWidth().clickable { if (e.isDir) dir = e.path else onOpenFile(inv, e) }

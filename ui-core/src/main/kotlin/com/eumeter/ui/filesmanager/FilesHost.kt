@@ -258,6 +258,8 @@ interface FilesHost {
     val tabActs: TabActs? get() = null
     /** The last tab's ✕: what closing the window does (a computer); null where the last tab stays (the phone). */
     val closeWindow: (() -> Unit)? get() = null
+    /** Who draws the bar at a list's edge ([EdgeBars]): a computer, in the family's style; null where a finger scrolls (the phone). */
+    val edgeBars: EdgeBars? get() = null
     /** The pointer over an edge that drags sideways; null where there is none. */
     val widthCursor: androidx.compose.ui.input.pointer.PointerIcon? get() = null
     /** Which way a mouse press asks a folder to go: -1 back, +1 forward, 0 neither ([MouseNav]: a computer counts the buttons itself). */

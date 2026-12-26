@@ -157,7 +157,7 @@ internal fun ArchiveScreen(lib: FilesHost, archive: Item, onBack: () -> Unit) {
         when {
             r == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
             r.isFailure -> Text(r.exceptionOrNull()?.message ?: "This archive can't be read.", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
-            else -> LazyColumn(Modifier.fillMaxSize()) {
+            else -> BarLazyColumn(Modifier.fillMaxSize()) {
                 val kids = com.eumeter.ui.files.core.Archives.children(r.getOrThrow(), dir)
                 items(kids, key = { it.path }) { e ->
                     val open = { if (e.isDir) dir = e.path else lib.openArchiveEntry(archive, e) }
@@ -213,7 +213,7 @@ internal fun DuplicatesScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit
     }
     val deleter = rememberDeleter(lib, prefs)
     ForGoodDialog(deleter)
-    LazyColumn(Modifier.fillMaxSize()) {
+    BarLazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("Duplicates", groups?.let { g -> if (g.isEmpty()) "in your tracked folders" else "%s could be freed".format(humanSize(g.sumOf { it.spare })) }, onBack = onBack) }
         val g = groups
         if (g == null) { item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }; item { Quiet(progress) } }

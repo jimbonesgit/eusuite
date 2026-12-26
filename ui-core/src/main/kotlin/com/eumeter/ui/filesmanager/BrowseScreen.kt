@@ -1045,7 +1045,7 @@ private fun BrowseAsks(lib: FilesHost, prefs: UiPrefs, loc: Loc, asking: String?
                     runCatching { listAny(lib, tl, false).filter { !it.isDir }.sortedWith(NaturalNames.ITEMS) }.getOrDefault(emptyList()) }
             }
             AlertDialog(onDismissRequest = { setAsking(null) }, title = { Text("New from a template") }, text = {
-                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                BarColumn(Modifier.heightIn(max = 360.dp)) {
                     val l = list
                     when {
                         l == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -1102,7 +1102,7 @@ private fun BrowseAsks(lib: FilesHost, prefs: UiPrefs, loc: Loc, asking: String?
                 }
             }
             AlertDialog(onDismissRequest = { setAsking(null) }, title = { Text(i.name) }, text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                BarColumn {
                 SelectionContainer {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(path ?: lib.crumbs(i.loc).joinToString(" › ") { it.first }.ifEmpty { lib.label(i.loc) })
@@ -1205,7 +1205,7 @@ private fun RenameManyDialog(items: List<Item>, others: List<String>, ignoreCase
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Rename " + counted(items.size, "item")) },
         text = {
             // the names can be many: the dialog's body scrolls
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BarColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = !numbering, onClick = { numbering = false }, label = { EuLabel("Find and replace") })
                     FilterChip(selected = numbering, onClick = { numbering = true }, label = { EuLabel("Name and number") })
@@ -1916,7 +1916,7 @@ private fun BrowseList(lib: FilesHost, prefs: UiPrefs, loc: Loc, acts: RowActs, 
         onSort = onSort, labelOf = { if (Gathered.isOne(loc)) Gathered.label(loc, it) else it.label },
         onLive = { dragged = it }, cursor = lib.widthCursor,
         onWidths = { prefs.chooseColumnWidths(it) })
-    LazyColumn(Modifier.fillMaxSize(), state = listState) {
+    BarLazyColumn(Modifier.fillMaxSize(), state = listState) {
     itemsIndexed(shown, key = { _, i -> keyOf(i) }, contentType = { _, _ -> 0 }) { idx, i ->
         val k = keyOf(i)
         BrowseRow(lib, acts, i, inv, entryOf(i), sel = k in selected, lit = idx == lit, dropLit = dropOver == k, cols = cols,
@@ -2084,6 +2084,8 @@ private class BrowseParts {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BrowseContents(p: BrowseParts) { with(p) {
+    // (the bar at the right edge, where there is one: a press on it scrolls and is no row's and no box's; EdgeBars.kt)
+    val barWide = if (LocalEdgeBars.current != null) with(androidx.compose.ui.platform.LocalDensity.current) { EdgeBarWidth.toPx() } else 0f
     Box(Modifier.fillMaxSize()
         .pointerInput(Unit) {
             // every press: where (for a right-click menu) and with which keys held (Ctrl/Shift-click)
@@ -2144,6 +2146,7 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
                     if (ch.type != androidx.compose.ui.input.pointer.PointerType.Mouse) continue
                     val box = boxRef[0] ?: continue
                     val start = ch.position
+                    if (barWide > 0f && start.x >= box.size.width - barWide) continue
                     val key = measured(box).entries.firstOrNull { it.value.contains(start.x, start.y) }?.key
                     val on = key?.let { k -> shownNow().firstOrNull { keyOf(it) == k } }
                     val beside = on != null && computer && !lib.picking && keyOf(on) !in selected && !acts.onName(on, start) && !acts.onTick(on, start)

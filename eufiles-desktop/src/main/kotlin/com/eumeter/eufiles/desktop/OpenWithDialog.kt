@@ -1,9 +1,11 @@
 package com.eumeter.eufiles.desktop
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -61,13 +63,18 @@ fun OpenWithDialog(lib: DesktopLibrary) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(8.dp),
                 )
-                Column(Modifier.heightIn(max = 330.dp).verticalScroll(rememberScrollState())) {
+                // (the list of apps can be long: the family's bar at its edge, eu-look EuScrollbar)
+                val appsScroll = rememberScrollState()
+                Box(Modifier.heightIn(max = 330.dp)) {
+                Column(Modifier.verticalScroll(appsScroll)) {
                     mine.forEach { a ->
                         FoldRow(a.name, detail = if (a.id == c.default?.id) "Default" else a.comment.orEmpty(),
                             onClick = { lib.openWithApp(a) })
                         // the same app, its tab in this window (docs/SHARED_TABS.md)
                         if (a.id == "euview.desktop" && lib.openInTabHere != null) FoldRow("${a.name}, in a tab here", detail = "", onClick = { lib.openAskedInTabHere() })
                     }
+                }
+                com.eumeter.look.desk.EuScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(appsScroll), Modifier.matchParentSize().wrapContentWidth(androidx.compose.ui.Alignment.End))
                 }
                 if (c.others.isNotEmpty()) FoldedGroups(
                     listOf(FoldGroup("others", "Other apps", rest)), q, itemKey = { it.id },

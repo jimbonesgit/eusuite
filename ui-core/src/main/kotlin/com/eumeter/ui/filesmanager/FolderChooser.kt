@@ -162,7 +162,7 @@ internal fun FolderChooser(lib: FilesHost, prefs: UiPrefs, items: List<Item>, mo
                         l.isFailure -> Text("This folder can't be read: ${l.exceptionOrNull()?.message ?: "the ${lib.deviceNoun} didn't say why"}.",
                             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                         folders.isEmpty() -> Text("No folders in here.", color = muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 12.dp))
-                        else -> LazyColumn(Modifier.fillMaxWidth()) {
+                        else -> BarLazyColumn(Modifier.fillMaxWidth()) {
                             items(folders, key = { it.loc.root + "|" + it.loc.path }) { f ->
                                 // one of the things being put away can't take them: shown, quieter, and said why when entered
                                 val self = items.any { it.isDir && it.loc == f.loc }

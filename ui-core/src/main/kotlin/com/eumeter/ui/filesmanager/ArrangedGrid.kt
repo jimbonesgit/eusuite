@@ -1,5 +1,7 @@
 package com.eumeter.ui.filesmanager
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -64,6 +66,7 @@ internal fun ArrangedGrid(
     }
     fun nameAt(id: Long) = order.getOrNull(id.toInt())
     fun itemAt(id: Long) = items.getOrNull(id.toInt())
+    Box(modifier.fillMaxSize()) {
     PagedTileGrid(
         tiles = tiles,
         currentPage = page,
@@ -98,6 +101,8 @@ internal fun ArrangedGrid(
         lazy = true,
         scrolls = scrolls,
         compactDots = onPhone,
-        modifier = modifier,
     )
+    // (the page in view scrolls by itself: its bar, where a mouse is used)
+    EdgeBar(scrolls.of(page))
+    }
 }

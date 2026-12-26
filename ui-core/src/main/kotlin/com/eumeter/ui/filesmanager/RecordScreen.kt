@@ -353,6 +353,8 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                 // what a row can't — a cabinet's first things, a room's door and what it holds
                 val boxes = remember(shown) { recordGridBoxes(shown) }
                 val tiles = remember(shown, boxes) { boxes.map { b -> com.eumeter.ui.grid.PagedTile(shown[b.id.toInt()], 0, b) } }
+                val gridScrolls = com.eumeter.ui.grid.rememberTileGridScrolls()
+                Box(Modifier.fillMaxSize()) {
                 com.eumeter.ui.grid.PagedTileGrid(
                     tiles = tiles, currentPage = 0, onPageChange = {},
                     editing = false, onEdit = {}, onDone = {},
@@ -361,10 +363,13 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                     onMove = { _, _, _ -> }, onResize = { _, _, _, _ -> }, onSizeAll = { _, _, _ -> }, onMoveToPage = null,
                     lazy = true,
                     compactDots = lib.deviceNoun == "phone",
+                    scrolls = gridScrolls,
                     modifier = Modifier.fillMaxSize(),
                 )
+                EdgeBar(gridScrolls.of(0))
+                }
             }
-            else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
+            else -> BarLazyColumn(Modifier.fillMaxSize(), state = listState) {
                 items(shown, key = { it.key }) { r ->
                     // A LINE ABOUT THE PLACE ITSELF ("No session open now — …"): read, not acted on
                     if (r.kind == RecordNav.RowKind.STATUS) {
@@ -436,7 +441,7 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                     AlertDialog(onDismissRequest = { asking = null },
                         title = { Text("Move " + if (rs.size == 1) "“${rs[0].title}”" else counted(rs.size, "thing")) },
                         text = {
-                            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                            BarColumn(Modifier.heightIn(max = 420.dp)) {
                                 dests.forEach { d ->
                                     Row(Modifier.fillMaxWidth().clickable { asking = null; send(RecordAsk.MOVE, rs, d.to) }
                                         .padding(start = (8 + 20 * d.depth).dp, top = 10.dp, bottom = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {

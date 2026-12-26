@@ -453,10 +453,12 @@ internal fun Sidebar(lib: FilesHost, prefs: UiPrefs, here: Loc?, atHome: Boolean
             }
         }
     }
+    val sideScroll = rememberScrollState()
+    Box {
     Column(Modifier.width(232.dp).fillMaxHeight().background(if (over == "") MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f) else MaterialTheme.colorScheme.surface)
         .then(listDrop)
         .onRightClick { emptyMenu = it }
-        .verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+        .verticalScroll(sideScroll).padding(vertical = 8.dp)) {
         if (arranging) {
             Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { com.eumeter.ui.grid.EditDoneButton(onDone = { arranging = false }) }
             com.eumeter.look.EuDragColumn(ordered, onMove = { from, to -> prefs.orderSide(SideOrder.moved(ordered.map { it.id }, from, to, stored)) }) { e ->
@@ -481,6 +483,8 @@ internal fun Sidebar(lib: FilesHost, prefs: UiPrefs, here: Loc?, atHome: Boolean
                         onHover = { on -> over = if (on) e.id else if (over == e.id) null else over }) { d -> over = null; onDropInto(d, target) })
             }
         }
+    }
+    EdgeBar(sideScroll)
     }
     renaming?.let { b ->
         RenameBookmark(b) { name ->

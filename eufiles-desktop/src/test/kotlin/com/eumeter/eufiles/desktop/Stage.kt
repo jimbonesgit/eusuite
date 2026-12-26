@@ -154,7 +154,8 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
                     try { Stage(scene, seen, IntSize(w, h), lib, home, opened).apply {
                         settle(1_000)
                         // the folder is read on a thread of its own: the play starts once what it holds is there
-                        open?.let { o -> File(home, o).listFiles()?.firstOrNull { !it.name.startsWith(".") }?.let { f -> until("$o is listed") { shows(f.name) } } }
+                        // (any one of them: a folder longer than the window shows only its first rows)
+                        open?.let { o -> File(home, o).listFiles()?.filter { !it.name.startsWith(".") }?.takeIf { it.isNotEmpty() }?.let { fs -> until("$o is listed") { fs.any { shows(it.name) } } } }
                     }.act() } finally { scene.close(); job.cancel() }
                 }
                 cfg.flush()
