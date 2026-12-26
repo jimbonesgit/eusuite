@@ -52,6 +52,11 @@ frequently". Using memory while working is fine. Leaving it used is not.
    `setsid` for something that will outlive the command.
 3. **One heavy job at a time**, and none while Jim runs an install script
    (`--heavy` and `gb` wait for both by themselves). `free -m` first.
+   Small work (one module's compile, a few test classes, in a worktree of its
+   own, 5G at most) goes beside it in the light lane: `scripts/eu-run --light`
+   or `EU_GB_LIGHT=1 scripts/gb …`. It gives way when memory runs short; never
+   judge a speed test there. An emulator walk proves the network gone with
+   `scripts/emu-offline.sh` and nothing of its own.
 4. **Before you say "done", run `scripts/eu-left`.** It must say "nothing left
    running", or name only jobs you say are still working. End what you started,
    by its pid or unit; what you cannot tie to your own work you report, never
