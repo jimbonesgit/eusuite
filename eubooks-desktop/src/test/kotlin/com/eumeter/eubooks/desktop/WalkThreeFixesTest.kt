@@ -252,7 +252,7 @@ class WalkThreeFixesTest {
         fun all() { val m = words().first { it.first == "More for this one" }.second.center; drag(m.x - 300f, m.y, m.x - 300f, m.y, hold = 70, steps = 1); press("More"); press("Select all shown"); until("all picked") { hasPart("$n") } }
         val colours = store.allNotes().filter { it.kind == Kind.HIGHLIGHT }.associate { it.uid to it.colour }
         val disk = Disk(); SafeFile.faults = disk
-        fun held(what: String, act: () -> Unit) { val ms = cost(act); println("eubooks, $what on $n: the window was held $ms ms"); assertTrue("$what held the window $ms ms", ms < 400) }
+        fun held(what: String, act: () -> Unit) { val ms = cost(act); println("eubooks, $what on $n: the window was held $ms ms"); assertTrue("$what held the window $ms ms", ms < 400); assertNotNull("$what goes on beside the window, and it is said", store.board.busy) }
         all(); press("Colour"); val blue = at("Blue", words().count { it.first == "Blue" } - 1); disk.syncs = 0
         held("Colour") { tap(blue.x, blue.y) }; until("coloured, with a way back", 4000) { hasPart("coloured blue") && has("Undo") }
         assertTrue("written in one go, not a flush a row: ${disk.syncs}", disk.syncs <= 3); assertTrue(store.allNotes().filter { it.kind == Kind.HIGHLIGHT }.all { it.colour == "blue" })
