@@ -14,3 +14,55 @@ body.night .pdfViewer .page { box-shadow: none; }
 .textLayer ::selection { background: rgba(212,134,10,.35); }
 /* books */
 body.book foliate-view { position: absolute; inset: 0; }
+
+/* ── SIGNING (sign.mjs): the dialog over the page, in the family's tones. Corners are the family's (4, 8, 12, 20 px);
+   the lines and soft grounds are the ink at a small part over the ground, so they follow dark, light and the tide. ── */
+.sign[hidden], .sign [hidden] { display: none !important; }
+.sign { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: center; justify-content: center;
+  background: rgba(0,0,0,.55); padding: 12px; box-sizing: border-box;
+  --line: rgba(128,128,128,.45); --soft: rgba(128,128,128,.16); }
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .sign { --line: color-mix(in srgb, var(--ink) 28%, var(--ground)); --soft: color-mix(in srgb, var(--ink) 9%, var(--ground)); }
+}
+.sign-card { background: var(--ground); color: var(--ink); border: 1px solid var(--line); border-radius: 20px;
+  width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; box-sizing: border-box; padding: 20px 20px 14px;
+  font: 400 15px/1.4 system-ui, Roboto, sans-serif; user-select: text; -webkit-user-select: text; }
+.sign-card h2 { margin: 0 0 12px; font-size: 20px; font-weight: 500; }
+.sign-card h3 { margin: 0 0 6px; font-size: 13px; font-weight: 500; opacity: .75; }
+.sign-card button { font: inherit; color: var(--ink); background: none; border: 0; border-radius: 20px; min-height: 40px;
+  padding: 0 14px; cursor: pointer; }
+.sign-card button:disabled { opacity: .38; cursor: default; }
+.sign-card button:focus-visible, .sign-card input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.sign-card button.tonal { background: var(--soft); border: 1px solid var(--line); }
+.sign-card button.plain { font-weight: 500; }
+.sign-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.sign-row.end { justify-content: flex-end; }
+.sign-kept { display: flex; flex-direction: column; gap: 6px; max-height: 190px; overflow-y: auto; margin-bottom: 4px; }
+.sign-keptrow { display: flex; align-items: center; gap: 4px; }
+.sign-card button.sign-use { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: start;
+  background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 6px 12px; min-height: 56px; }
+.sign-thumb { width: 96px; height: 40px; flex: none; }
+.sign-name { display: flex; flex-direction: column; min-width: 0; }
+.sign-name b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sign-name small { opacity: .7; font-size: 12px; }
+.sign-undo { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--soft);
+  border-radius: 8px; padding: 0 4px 0 12px; margin-bottom: 4px; }
+.sign-tabs { display: flex; gap: 4px; margin: 10px 0 10px; border-bottom: 1px solid var(--line); }
+.sign-card .sign-tabs button { border-radius: 0; border-bottom: 2px solid transparent; opacity: .7; flex: 1; }
+.sign-card .sign-tabs button.on { border-bottom-color: var(--accent); opacity: 1; font-weight: 500; }
+.sign-padbox { position: relative; }
+.sign-pad { display: block; width: 100%; height: 170px; background: var(--soft); border: 1px solid var(--line);
+  border-radius: 12px; touch-action: none; cursor: crosshair; box-sizing: border-box; }
+.sign-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: .5;
+  pointer-events: none; }
+.sign path.line { fill: none; stroke: var(--ink); stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round;
+  vector-effect: non-scaling-stroke; }
+.sign path.contour { fill: var(--ink); stroke: none; }
+.sign-words { width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 12px; font: inherit; color: var(--ink);
+  background: var(--soft); border: 1px solid var(--line); border-radius: 8px; }
+.sign-view { display: block; width: 100%; height: 110px; margin-top: 8px; }
+.sign-view:empty { height: 0; margin: 0; }
+.sign-note { margin: 10px 0 0; font-size: 12px; opacity: .7; }
+.sign-said { margin: 8px 0 0; font-size: 13px; }
+.sign-keeprow { display: flex; align-items: center; gap: 10px; margin-top: 12px; min-height: 40px; cursor: pointer; }
+.sign-keeprow input { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); flex: none; }

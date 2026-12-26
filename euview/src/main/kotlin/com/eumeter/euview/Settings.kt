@@ -270,8 +270,42 @@ fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modi
                 }
             }
         },
+        com.eumeter.look.EuSettingsGroup(
+            "pdf", "PDFs", "The signatures you kept for signing.", EngineGlyphs.Sign,
+            listOf(com.eumeter.look.EuSetting("Kept signatures", "sign signature pdf delete remove forget")),
+        ) {
+            com.eumeter.look.EuSettingAnchor("Kept signatures") { Section("Kept signatures") { KeptSignatures() } }
+        },
     )
     com.eumeter.look.EuSettingsPages(groups, pages, onBack, modifier)
+}
+
+/**
+ * The signatures kept for signing PDFs ([PdfSignatures]): how many, where they are, and all of them deleted (asked
+ * first: a kept thing going always asks). One alone is removed where it is used, in the Sign dialog.
+ */
+@Composable
+private fun KeptSignatures() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val store = androidx.compose.runtime.remember { PdfSignatures.of(ctx.applicationContext) }
+    var count by androidx.compose.runtime.remember { mutableStateOf(store.count()) }
+    var ask by androidx.compose.runtime.remember { mutableStateOf(false) }
+    Text(
+        when (count) {
+            0 -> "None kept. When you sign a PDF (Annotate, then Sign), \"Keep it on this phone\" keeps the signature here for next time."
+            1 -> "1 signature is kept, in a file of euview's own on this phone. It goes into a PDF only when you place it there."
+            else -> "$count signatures are kept, in a file of euview's own on this phone. They go into a PDF only when you place them there."
+        },
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    androidx.compose.material3.TextButton(onClick = { ask = true }, enabled = count > 0) { EuLabel(if (count == 1) "Delete it…" else "Delete them all…") }
+    if (ask) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { ask = false },
+        title = { Text(if (count == 1) "Delete the kept signature?" else "Delete all $count kept signatures?") },
+        text = { Text("PDFs you have signed keep their signatures. To sign again you draw, type or pick one anew.") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { ask = false; store.deleteAll(); count = store.count() }) { EuLabel("Delete") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { ask = false }) { EuLabel("Cancel") } },
+    )
 }
 
 /** The settings groups' icons that Material's core set lacks (euview carries no icon library, as [PlayerGlyphs]). */

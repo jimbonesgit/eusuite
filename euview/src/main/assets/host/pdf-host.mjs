@@ -1,9 +1,12 @@
 // euview's PDF host: pdf.js's PDFViewer component, driven by euview (PdfEngine.kt).
 //  in:  window.euHost.{find, findClose, goTo, night, zoom, password, thumb}  (zoom('page-width'): back to the fit)
 //         annotating: euHost.{tool, undo, redo, colour, thickness, picked, save, saved}
+//         signing: euHost.{addSignature, signatures, signCancel, remove}  (sign.mjs: the dialog and the kept signatures)
 //  out: post('loaded'|'page'|'find'|'outline'|'thumb'|'password'|'error'|'link', …)
 //         annotating: post('tools'|'modified'|'pickImage'|'pickFailed'|'saveStart'|'saveChunk'|'saveEnd'|'saveFailed', …)
+//         signing: post('sigLoad'|'sigStore'|'signing'|'sigSaid', …)
 import { post, params, setColours } from './bridge.mjs'
+import { signatures } from './sign.mjs'
 import * as pdfjsLib from '../engines/pdfjs/build/pdf.min.mjs'
 
 globalThis.pdfjsLib = pdfjsLib
@@ -24,6 +27,8 @@ linkService.addLinkAttributes = (link, url) => {
   link.onclick = e => { e.preventDefault(); post('link', { url }); return false }
 }
 const findController = new PDFFindController({ eventBus, linkService })
+// SIGNING (sign.mjs): pdf.js's signature editor asks this for the signature; a Cancel there puts the tool down
+const signing = signatures({ pdfjsLib, post, putDown: () => setTool('none') })
 const viewer = new PDFViewer({
   container, eventBus, linkService, findController,
   textLayerMode: 1,                                  // the words are there: select and copy
@@ -32,6 +37,7 @@ const viewer = new PDFViewer({
   // its resting mode (NONE: reading as before); euview's bar picks a tool. Highlight colours are pdf.js's own five.
   annotationEditorMode: pdfjsLib.AnnotationEditorType.NONE,
   annotationEditorHighlightColors: 'yellow=#FFFF98,green=#53FFBC,blue=#80EBFF,pink=#FFCBE6,red=#FF4F5F',
+  signatureManager: signing.manager,
   removePageBorders: true,
   imageResourcesPath: ENGINE + 'web/images/',        // the icons of notes already in the file (a sticky note's speech bubble)
   // no maxCanvasPixels of ours: pdf.js sets its own for Android (5 MP a page canvas, sharp detail drawn on top
@@ -146,7 +152,7 @@ async function thumb(n, width) {
 
 // ── ANNOTATING: pdf.js's own editor, driven from euview's bar ─────────────────────────────────────────────
 const T = pdfjsLib.AnnotationEditorType, P = pdfjsLib.AnnotationEditorParamsType
-const TOOLS = { none: T.NONE, highlight: T.HIGHLIGHT, text: T.FREETEXT, draw: T.INK, picture: T.STAMP }
+const TOOLS = { none: T.NONE, highlight: T.HIGHLIGHT, text: T.FREETEXT, draw: T.INK, picture: T.STAMP, sign: T.SIGNATURE }
 const toolName = mode => Object.keys(TOOLS).find(k => TOOLS[k] === mode) ?? 'none'
 let ui = null                       // pdf.js's AnnotationEditorUIManager, once the document has one
 let mode = T.NONE
@@ -298,6 +304,13 @@ window.euHost = {
   // a picture in the middle of the page in view (pdf.js then asks for it: see pickImage); once the tool is really in hand
   async addPicture() { if (mode !== T.STAMP) return; await modeIs(T.STAMP); if (mode === T.STAMP) ui?.updateParams(P.CREATE, null) },
   picked(url) { picked(url) },
+  // a signature for the middle of the page in view: pdf.js makes its box and asks sign.mjs for the signature
+  async addSignature() { if (mode !== T.SIGNATURE) return; await modeIs(T.SIGNATURE); if (mode === T.SIGNATURE && !signing.open) ui?.updateParams(P.CREATE, {}) },
+  /** The kept signatures' file, as text (null: there is none), in answer to 'sigLoad'. */
+  signatures(text) { signing.stored(text) },
+  signCancel() { signing.cancel() },
+  /** What is selected on the page (a signature, a picture, a text box, a drawing) taken off; Undo brings it back. */
+  remove() { ui?.delete() },
   save(tag) { save(tag) },
   /** euview couldn't keep what was saved (a refused write, a cancelled copy): the changes count as unsaved again. */
   modifiedAgain() { dirty = false; markDirty() },

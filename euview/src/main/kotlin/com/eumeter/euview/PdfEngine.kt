@@ -106,6 +106,14 @@ import org.json.JSONObject
  * the file (Zotero's, Acrobat's) are drawn and kept. Unsaved ones count as
  * unsaved changes: leaving asks first; a theme change or turning the phone
  * never reloads the page.
+ *
+ * SIGNING (Jim, 2026-12-24; docs/EUVIEW.md "PDFs: one reader for the
+ * family", step 1): a fifth tool, Sign. pdf.js's own signature editor places,
+ * moves, sizes and writes it; the signature itself comes from euview's
+ * dialog in the page (assets/host/sign.mjs: drawn, typed or from a picture),
+ * and the ones the person keeps are one plain file of euview's on this phone
+ * ([PdfSignatures]). Saved like every annotation: never over the file
+ * unasked. A drawn mark, not a cryptographic signature.
  */
 @Composable
 fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
@@ -161,6 +169,10 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     var parking by remember(source, gone, retry, restoredFrom) { mutableStateOf(false) }
     val saved = remember(source) { java.io.ByteArrayOutputStream() }
     val picks = remember(source) { PickedPictures(ctx.applicationContext) }
+    // signing: the dialog is up in the page (Back puts it away first); something on the page is selected (Remove)
+    val signatures = remember { PdfSignatures.of(ctx.applicationContext) }
+    var signing by remember(source, gone, retry, restoredFrom) { mutableStateOf(false) }
+    var selected by remember(source, gone, retry, restoredFrom) { mutableStateOf(false) }
     LaunchedEffect(changed) { platform.onUnsavedChange?.invoke(changed) }
     DisposableEffect(source) { onDispose { platform.onUnsavedChange?.invoke(false) } }
 
@@ -247,6 +259,7 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                 if (next == "draw") call("euHost.thickness(${AnnotateColours.thickness(prefs)})")
             }
             "picture" -> call("euHost.addPicture()")
+            "sign" -> call("euHost.addSignature()")
         }
     }
 
@@ -275,7 +288,17 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                 "thumb" -> decodeDataUrl(d.optString("data"))?.let { thumbs[d.optInt("page")] = it }
                 "password" -> askPassword = d.optBoolean("again")
                 "link" -> openLinkElsewhere(ctx, d.optString("url"))
-                "tools" -> { tool = d.optString("tool", "none"); canUndo = d.optBoolean("undo"); canRedo = d.optBoolean("redo") }
+                "tools" -> { tool = d.optString("tool", "none"); canUndo = d.optBoolean("undo"); canRedo = d.optBoolean("redo"); selected = d.optBoolean("selected") }
+                // the kept signatures' file, asked for by the page and handed back whole (PdfSignatures)
+                "sigLoad" -> scope.launch {
+                    val text = withContext(Dispatchers.IO) { signatures.read() }
+                    call("euHost.signatures(${text?.let { Engines.js(it) } ?: "null"})")
+                }
+                "sigStore" -> d.optString("text").let { text ->
+                    scope.launch { if (!withContext(Dispatchers.IO) { signatures.write(text) }) toast("The signature couldn't be kept on this phone. It is on the page all the same.") }
+                }
+                "signing" -> signing = d.optBoolean("on")
+                "sigSaid" -> toast(d.optString("text"))
                 // (while saving, pdf.js marks itself clean before euview has written anything: euview decides then)
                 "modified" -> if (!saving && !parking) {
                     engineDirty = d.optBoolean("on")
@@ -335,6 +358,8 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     platform.backHandler?.invoke(find.open && panel == Panel.NONE) { find.close() }
     // Back puts the tools down first (the annotations stay, unsaved, and leaving then asks)
     platform.backHandler?.invoke(annotating && panel == Panel.NONE && !find.open) { call("euHost.tool('none')"); tool = "none"; annotating = false }
+    // (asked before the one above: Back with the signature dialog up only puts the dialog away)
+    platform.backHandler?.invoke(signing) { call("euHost.signCancel()") }
 
     Column(modifier.fillMaxSize()) {
         // ── the bar: where you are, and the page's tools ──
@@ -369,7 +394,7 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                     entry("Pages", pages > 0) { panel = if (panel == Panel.PAGES) Panel.NONE else Panel.PAGES }
                     entry(if (night) "Night pages: on" else "Night pages: off") { night = !night; prefs.edit().putBoolean("pdf-night", night).apply() }
                     entry("Fit width", pages > 0) { call("euHost.zoom('page-width')") }
-                    entry(if (annotating) "Stop annotating" else "Annotate (highlight, write, draw)", pages > 0 && !saving) { toggleAnnotate() }
+                    entry(if (annotating) "Stop annotating" else "Annotate (highlight, write, draw, sign)", pages > 0 && !saving) { toggleAnnotate() }
                 }
             }
         }
@@ -383,8 +408,8 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
             if (writable) FilledTonalButton(onClick = { save(asCopy = false) }, enabled = changed && !saving && !parking) { EuLabel(if (saving) "Saving…" else "Save") }
         }
         if (annotating) AnnotateBar(
-            tool = tool, canUndo = canUndo, canRedo = canRedo, enabled = !saving, prefs = prefs,
-            onTool = { pickTool(it) },
+            tool = tool, canUndo = canUndo, canRedo = canRedo, selected = selected, enabled = !saving, prefs = prefs,
+            onTool = { pickTool(it) }, onRemove = { call("euHost.remove()") },
             onUndo = { call("euHost.undo()") }, onRedo = { call("euHost.redo()") },
             onColour = { c -> call("euHost.colour(${Engines.js(c)})") },
             onThickness = { w -> call("euHost.thickness($w)") },
@@ -519,27 +544,32 @@ internal object AnnotateColours {
 }
 
 /**
- * The annotating row: the tools (the chosen one again puts it down), Undo, Redo, and for the tool in hand its
- * colours (and a drawing's thickness), remembered per tool.
+ * The annotating row: the tools (the chosen one again puts it down), Remove for what is selected on the page, Undo,
+ * Redo, and for the tool in hand its colours (and a drawing's thickness), remembered per tool. On a narrow phone the
+ * tools scroll; Remove, Undo and Redo always show.
  */
 @Composable
 private fun AnnotateBar(
-    tool: String, canUndo: Boolean, canRedo: Boolean, enabled: Boolean, prefs: android.content.SharedPreferences,
-    onTool: (String) -> Unit, onUndo: () -> Unit, onRedo: () -> Unit, onColour: (String) -> Unit, onThickness: (Int) -> Unit,
+    tool: String, canUndo: Boolean, canRedo: Boolean, selected: Boolean, enabled: Boolean, prefs: android.content.SharedPreferences,
+    onTool: (String) -> Unit, onRemove: () -> Unit, onUndo: () -> Unit, onRedo: () -> Unit, onColour: (String) -> Unit, onThickness: (Int) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf(
-                Triple("highlight", EngineGlyphs.Highlight, "Highlight"),
-                Triple("text", EngineGlyphs.TextBox, "Text"),
-                Triple("draw", EngineGlyphs.Draw, "Draw"),
-                Triple("picture", EngineGlyphs.Picture, "Picture"),
-            ).forEach { (name, icon, label) ->
-                EuIconAction(icon, if (tool == name) "$label (tap again to scroll and read)" else label, onClick = { onTool(name) },
-                    enabled = enabled, tint = if (tool == name) scheme.primary else Color.Unspecified)
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                listOf(
+                    Triple("highlight", EngineGlyphs.Highlight, "Highlight"),
+                    Triple("text", EngineGlyphs.TextBox, "Text"),
+                    Triple("draw", EngineGlyphs.Draw, "Draw"),
+                    Triple("picture", EngineGlyphs.Picture, "Picture"),
+                    Triple("sign", EngineGlyphs.Sign, "Sign"),
+                ).forEach { (name, icon, label) ->
+                    EuIconAction(icon, if (tool == name) "$label (tap again to scroll and read)" else label, onClick = { onTool(name) },
+                        enabled = enabled, tint = if (tool == name) scheme.primary else Color.Unspecified)
+                }
             }
-            Spacer(Modifier.weight(1f))
+            // what is selected on the page (a signature, a picture, a text box, a drawing) taken off; Undo brings it back
+            EuIconAction(EuIcons.Delete, "Remove what is selected", onClick = onRemove, enabled = enabled && selected)
             EuIconAction(EngineGlyphs.Undo, "Undo", onClick = onUndo, enabled = enabled && canUndo)
             EuIconAction(EngineGlyphs.Redo, "Redo", onClick = onRedo, enabled = enabled && canRedo)
         }

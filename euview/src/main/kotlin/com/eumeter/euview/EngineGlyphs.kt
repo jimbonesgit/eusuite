@@ -74,6 +74,18 @@ object EngineGlyphs {
         }
     }
 
+    /** Sign: a signature's loops over the line it is written on. */
+    val Sign: ImageVector by lazy {
+        stroked("Sign") {
+            moveTo(3f, 14f)
+            curveTo(4.5f, 5.5f, 8f, 5.5f, 8f, 10.5f)
+            curveTo(8f, 15.5f, 11f, 15.5f, 12f, 11f)
+            curveTo(12.8f, 8f, 15f, 8f, 15.5f, 11f)
+            curveTo(16f, 13.5f, 18.5f, 13f, 21f, 9.5f)
+            moveTo(4f, 19.5f); lineTo(20f, 19.5f)
+        }
+    }
+
     /** Undo / Redo: Material's AutoMirrored Undo and Redo (the family's table, docs/FAMILY_UI.md), drawn here
      *  because euview carries only Material's core icons. */
     val Undo: ImageVector by lazy {
