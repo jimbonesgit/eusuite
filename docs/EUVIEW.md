@@ -789,24 +789,48 @@ reader eubrowser and eumail already show on the computer, as euview's own PDF
 reader built on it, on the phone and on the computer alike. One reader, one
 behaviour, one set of saved signatures in the family.
 
-**Where it stands (read 2026-12-24, nothing run).**
+**Where it stands (read 2026-12-24; steps 1 and 2 built 2026-12-26).**
 
 | Where | Engine | Missing beside Firefox's reader |
 |---|---|---|
-| euview, phone | pdf.js 6.5.438 in a closed WebView, no internet | signatures, comments |
-| euview, computer | poppler draws, PDFBox writes marks | forms, signing, comments, outline, choosing words on the page |
+| euview, phone | pdf.js 6.5.438 in a closed WebView, no internet | comments; its kept signatures are the phone's own file, not yet one set with the computer's |
+| euview, computer | poppler draws, PDFBox writes marks; "Open in eubrowser's reader" where eubrowser is installed | alone: forms, signing, comments, outline, choosing words on the page |
 | eubrowser, eumail, computer | Firefox's full reader (pdf.js 6.5.273) | nothing; one signature set (`$XDG_DATA_HOME/eu/pdf-signatures.json`) |
 | eubrowser, phone | Mozilla's bare viewer | every editing tool (off on Android by Mozilla's own rule) |
 
 **The steps.**
 
-1. *Agreed, to build after the December fix rounds.* Phone: signatures in
-   euview's own pdf.js host. The page component it ships already takes a
-   `signatureManager`; the dialog and the store of signatures are ours.
-2. *Agreed, to build after the December fix rounds.* Computer: where eubrowser
-   is installed, euview offers "Open in eubrowser's reader", by the hand-over
-   eumail already uses (`EubrowserTabs.sys.mjs` `openSaved`). Offered, never
-   forced; euview alone keeps poppler and PDFBox.
+1. *Built 2026-12-26.* Phone: signatures in euview's own pdf.js host
+   (`assets/host/sign.mjs`, handed to the page component as its
+   `signatureManager`). Annotate › Sign opens a dialog of ours inside the page
+   (dark, the family's tones): draw, type or pick a picture; "Keep it on this
+   phone for next time", ticked as in Firefox's reader; the kept ones listed
+   with Use and Remove (Undo beside it). The signature lands in the middle of
+   what is seen, chosen; pdf.js moves and sizes it; the bar's bin removes what
+   is chosen and Undo brings it back. It is saved by the rules every mark
+   already follows (never over the original unasked). The kept signatures are
+   one file of the app's own, `files/eu/pdf-signatures.json`
+   (`PdfSignatures.kt`), in the shape the computer's readers keep
+   (`{v:1, signatures, gone}`), deleted whole in Settings › PDFs. No
+   permission, no network. Tested in a headless page with made-up PDFs
+   (`euview/tests/pdf_sign_test.py`, 53 checks, through `scripts/eu-run`),
+   by `PdfSignaturesTest`, and walked once on an emulator in airplane mode
+   (drawn, placed, moved, removed and brought back, saved into the file, the
+   kept one used again, Back, the kept one deleted in Settings).
+2. *Built 2026-12-26.* Computer: where eubrowser is installed, a PDF's bar and
+   its More menu offer "Open in eubrowser's reader" (`BrowserReader` in
+   `DeskLogic.kt`). The file goes through eubrowser's family door as
+   `{"op":"pdf","path":…}` (`EubrowserTabs.sys.mjs` `openOwn`, beside
+   `openSaved` and under the same checks: a real PDF by its first bytes, an
+   absolute path, at most 512 MB) and opens where it lies as a tab of the
+   person's own window; unlike `openSaved` nothing is copied into Downloads,
+   since the file is already the person's. With eubrowser not running it is
+   started with the file. Offered, never forced; nothing is offered where
+   eubrowser is absent, and euview alone keeps poppler and PDFBox. Marks made
+   in euview and not yet saved are said, since eubrowser reads the file as it
+   is on disk. Tested with the real engine in a home of its own
+   (`eubrowser/desktop/tests/own_pdf_test.py`) and by `DeskLogicTest` and
+   `ScreensHarnessTest`.
 3. *Deferred: the end goal on the computer, a big job.* euview's PDF tab
    becomes a window on eubrowser's engine showing pdf.js's reader (the way
    eutube's desktop window stands on that engine), with euview's tabs, recent
@@ -817,7 +841,10 @@ A "signature" here is drawn, typed or a picture, placed on the page. It is not
 a cryptographic signature. eubooks keeps its own painter: it is for reading,
 with highlights kept in the family's own rows; euview is for a document.
 
-Not known yet: marking a PDF in euview has never been seen on a real phone and
-has no committed test; form filling on the phone is switched on in the host and
-never tried; whether the phone's signatures can be one set with the computer's
-(it would go through eusync's family door).
+Not known yet: marking and signing a PDF in euview have never been seen on a
+real phone (signing once on an emulator, with strokes sent by adb, never a
+finger); typing a signature and picking a picture of one were tried in the test
+page only; form filling on the phone is switched on in the host and never
+tried; whether the phone's signatures can be one set with the computer's (it
+would go through eusync's family door); "Open in eubrowser's reader" has never
+been pressed in a real session.

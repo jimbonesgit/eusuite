@@ -61,7 +61,7 @@
     },
     {
      "title": "PDFs",
-     "text": "Highlight, write, draw, or add a picture, in the colour and thickness you pick. It is saved in the PDF itself, so others see it."
+     "text": "Highlight, write, draw, or add a picture, in the colour and thickness you pick. On the phone, sign: draw your signature, type it or pick a picture of it, then move and size it on the page. It is saved in the PDF itself, so others see it."
     },
     {
      "title": "Print",
@@ -94,6 +94,10 @@
   {
    "title": "Marks in a PDF",
    "text": "Colour and thickness for highlighting, drawing and writing."
+  },
+  {
+   "title": "Kept signatures",
+   "text": "On the phone, keep a signature for next time or use it once. Remove one where you sign, or all of them in Settings."
   },
   {
    "title": "What it remembers",
@@ -129,6 +133,7 @@
   "HEIC and AVIF pictures do not open on the computer.",
   "On the computer, books are EPUB only.",
   "On the computer, sound and video use VLC's engine and PDFs use the poppler tools; both are common on Linux.",
+  "Signing is on the phone only, and a signature kept on the phone is not carried to the computer. It is a drawn, typed or pictured signature, not a digital (cryptographic) one.",
   "Editing office files here is light. Complicated layouts are better in euoffice."
  ],
  "source": "euview",
@@ -164,6 +169,10 @@
   {
    "date": "2026-12-26",
    "items": [
+    "On the phone, sign a PDF: under Annotate, Sign lets you draw your signature, type it or pick a picture of it. Move it, size it by its corners, remove it and undo. It is saved as your other marks are: in the file when you ask, or as a copy.",
+    "A signature can be kept on the phone for next time. Kept ones are removed one by one where you sign, or all at once in Settings, PDFs.",
+    "Anything you select on a PDF page (a note, a drawing, a signature) can be removed with the new bin button beside Undo.",
+    "On the computer, where eubrowser is installed, a PDF offers \"Open in eubrowser's reader\", which fills forms and signs. Without eubrowser nothing is offered and euview reads the PDF as before.",
     "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it."
    ]
   },
