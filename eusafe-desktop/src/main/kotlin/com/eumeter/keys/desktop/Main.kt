@@ -254,6 +254,8 @@ class DesktopPlatform(
     /** Set by main(): the eubrowser bridge this window controls. */
     var bridge: Bridge? = null
     var quit: () -> Unit = {}
+    /** After an update, once, with the vault open: what was on before it ([BeforeUpdate]; set by main). */
+    var askBefore: () -> Unit = {}
     /** Shows the quick-find window (set by main). */
     var find: () -> Unit = {}
     /** Set by main(): the SSH agent (docs/EUSAFE.md §14.21). */
@@ -733,6 +735,9 @@ fun main(args: Array<String>) {
                 platform.bridge = b
                 platform.find = { findWanted = true }
                 // SSH (§14.21): there only once switched on. Asked while out of sight, the window comes up for the question.
+                // (what an eusafe from before the seal had switched on: set aside by the two looks, asked about once after them)
+                val before = BeforeUpdate(DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe"))
+                b.before = before; platform.seal?.before = before; b.atLogin = { AtLogin.isOn() }
                 val agent = SshAgent(model, raise = askUp, raiseToUnlock = unlockUp, rest = rests, trusted = { b.trusted() && b.settings.sshAgent })
                 platform.ssh = agent
                 if (b.settings.sshAgent && who == null) runCatching { agent.start() }.onFailure { e -> model.fail("The SSH agent couldn't start (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
@@ -744,6 +749,19 @@ fun main(args: Array<String>) {
                 // (or a switch could not be kept, and is off again: what is still on stays)
                 b.onReset = { if (!b.settings.sshAgent) { agent.stop(); runCatching { AtLogin.set(false) } }; if (!b.settings.terminal) door.stop() }
                 platform.door = door
+                platform.askBefore = {
+                    val program = BeforeUpdate.eubrowser()
+                    before.ask(model, program, askUp, leave = { b.update { it.copy(putBack = false) } }, restore = { old ->
+                        val ok = b.restore(old.settings, program)
+                        if (ok) {
+                            if (old.settings.sshAgent) { runCatching { agent.start() }.onFailure { e -> model.fail("The SSH agent couldn't start (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }; if (old.atLogin) runCatching { AtLogin.set(true) } }
+                            if (old.settings.terminal) runCatching { door.start() }.onFailure { e -> model.fail("The terminal command couldn't be switched on (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
+                            if (old.breach) model.setBreachOn(true)
+                            model.notice = "Switched on again, as before the update."
+                        }
+                        ok
+                    })
+                }
                 if (b.settings.terminal && who == null) runCatching { door.start() }.onFailure { e -> model.fail("The terminal command couldn't be switched on (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
                 platform.quit = { platform.clearCopied(); model.closeNow(); b.stop(); agent.stop(); door.stop(); exitApplication() }
             }
@@ -790,7 +808,9 @@ fun main(args: Array<String>) {
         androidx.compose.runtime.DisposableEffect(sleep) { onDispose { sleep.close() } }
         LaunchedEffect(model.keyHeld) {
             val open = model.keyHeld
-            withContext(Dispatchers.IO) { if (open) { sleep.arm(); runCatching { bridge.trusted() }; runCatching { platform.seal?.look(model) } } else sleep.disarm() }
+            withContext(Dispatchers.IO) { if (open) { sleep.arm(); runCatching { bridge.trusted() }; runCatching { platform.seal?.look(model) }
+                // (on a thread of its own: it waits for the person)
+                Thread({ runCatching { platform.askBefore() } }, "eusafe-before").apply { isDaemon = true }.start() } else sleep.disarm() }
         }
         // THE UNLOCK ASKED FOR FROM OUTSIDE THE WINDOW (the tray's Unlock…, the key): the small box, where this computer has
         // a passphrase and the window is not up; else the window's own locked page (one place asks, never two). The box
@@ -889,6 +909,7 @@ fun main(args: Array<String>) {
         val askBox = model.asking && !visible
         Window(
             onCloseRequest = {
+                model.beforeAsk?.let { model.beforeAsk = null; it.answer.complete(null) }     // (not an answer: asked again)
                 model.pairAsk?.let { model.pairAsk = null; it.answer.complete(false) }; model.passkeyAsk?.let { model.passkeyAsk = null; it.answer.complete(false) }
                 model.sshAsk?.let { model.sshAsk = null; it.answer.complete(false) }; model.secretAsk?.let { model.secretAsk = null; it.answer.complete(false) }
                 model.fillAsk?.let { model.fillAsk = null; it.answer.complete(false) }
@@ -989,7 +1010,7 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
     fun change(f: (BridgeSettings) -> BridgeSettings) = bridge.update(f)
     // (a door that cannot ask who connects stays shut, and says why here too: [Peer])
     val who = remember { Peer.cannot() }
-    SwitchRow("Let eubrowser fill and save logins", s.enabled, enabled = who == null || s.enabled) { on -> change { it.copy(enabled = on) } }
+    SwitchRow("Let eubrowser fill and save logins", s.enabled, enabled = who == null || s.enabled) { on -> change { if (on) it.switchedOn() else it.copy(enabled = false, putBack = false) } }
     who?.let { Hint(it) }
     if (s.enabled) {
         if (s.clients.isEmpty()) Hint("One more step: go to eubrowser. It offers to connect, and this window asks you once.")

@@ -152,6 +152,8 @@ tasks.test {
     // The end-to-end tests with eubrowser (EULOCK_E2E=1) work on a copy of the installed engine, which is not under a
     // test's own home: named here, -Peubrowser.engine=<folder> (Engine.kt; docs/TESTS.md).
     (project.findProperty("eubrowser.engine") as String?)?.let { systemProperty("eubrowser.engine", it) }
+    // the released eusafe an update starts from, for the one test that runs it: -Peusafe.released=/opt/eusafe/lib/app (ReleasedEusafe.kt)
+    (project.findProperty("eusafe.released") as String?)?.let { systemProperty("eusafe.released", it) }
     // the doors ask the kernel which process connected, as the packed eusafe does (Who.kt; hardenFlags above)
     jvmArgs("--add-opens=java.base/sun.nio.ch=ALL-UNNAMED")
     // The home, settings, data and socket folder of these tests are their own, as every module's are (the root build

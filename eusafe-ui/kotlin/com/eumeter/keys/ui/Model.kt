@@ -362,9 +362,28 @@ class LockModel(
     /** One line for the person. Set here it is a passing word; [fail] makes one that stays. */
     var notice: String?
         get() = noticeText
-        set(v) { noticeStays = false; noticeText = v }
-    /** Something did not happen: said until the person has seen it. */
-    fun fail(text: String) { noticeStays = true; noticeText = text }   // (the mark first: whoever sees the words sees that they stay)
+        // (a passing word over one that stays: the one that stays comes back after it, [nextNotice])
+        set(v) = synchronized(noticeQueue) { val was = noticeText; if (v != null && noticeStays && was != null && was != v) wait(was, first = true); noticeStays = false; noticeText = v }
+    /**
+     * Something did not happen: said until the person has seen it. NONE TAKES THE PLACE OF ANOTHER (2026-12-26, the
+     * eighth read): two that came at one unlock left only the last on the page, and the first was never said. The one
+     * on the page stays, the next waits its turn ([nextNotice]).
+     */
+    fun fail(text: String) = synchronized(noticeQueue) {
+        val on = noticeText
+        if (noticeStays && on != null && on != text) wait(text, first = false)
+        else { noticeStays = true; noticeText = text }   // (the mark first: whoever sees the words sees that they stay)
+    }
+    private val noticeQueue = java.util.ArrayDeque<String>()
+    /** How many wait their turn (a page looks again when this moves). */
+    var noticesWaiting by mutableStateOf(0); private set
+    private fun wait(text: String, first: Boolean) {
+        if (text in noticeQueue) return
+        if (first) noticeQueue.addFirst(text) else if (noticeQueue.size < MAX_NOTICES) noticeQueue.addLast(text)
+        noticesWaiting = noticeQueue.size
+    }
+    /** Nothing is on the page: the next that waits, if one does. */
+    fun nextNotice() { synchronized(noticeQueue) { if (noticeText == null) noticeQueue.pollFirst()?.let { noticeStays = true; noticeText = it }; noticesWaiting = noticeQueue.size } }
 
     /** The keys a real keyboard gives the page on screen (Esc, Ctrl+F …): see [KeyDoors]. */
     val keys = KeyDoors()
@@ -2475,6 +2494,7 @@ class LockModel(
 
     /** The questions another program waits on: with eusafe locked or going nobody can answer them here, so each is a no, at once. */
     private fun closeAsks() {
+        beforeAsk?.answer?.complete(null); beforeAsk = null   // (not an answer: asked again at the next unlock)
         pairAsk?.answer?.complete(false); passkeyAsk?.answer?.complete(false); fillAsk?.answer?.complete(false); sshAsk?.answer?.complete(false); secretAsk?.answer?.complete(false)
         pairAsk = null; passkeyAsk = null; fillAsk = null; sshAsk = null; secretAsk = null
         locks++
@@ -2656,6 +2676,14 @@ class LockModel(
         @Volatile var switchOff = false
     }
     var secretAsk by mutableStateOf<SecretAsk?>(null)
+
+    /**
+     * After an update, once: the switches that were on before it, from a file that nothing vouches for (2026-12-26,
+     * docs/EUSAFE.md §14.53). [lines]: each in words; [program]: the browser's file they would let fill, where there is one.
+     * The answer: true, switch them on; false, leave them off; null, not answered (locked, or the window closed): asked again.
+     */
+    class BeforeAsk(val lines: List<String>, val program: String?, val answer: kotlinx.coroutines.CompletableDeferred<Boolean?>)
+    var beforeAsk by mutableStateOf<BeforeAsk?>(null)
     /** Counts every lock and close: what was allowed "until eusafe locks" is void once this has moved. */
     @Volatile var locks = 0; private set
 
@@ -3128,6 +3156,8 @@ class LockModel(
         /** How long a fresh proof stands for an export. */
         const val FRESH_MS = 300_000L
         const val FILL_KEEPS_MS = 3_600_000L
+        /** The most notices that wait their turn. */
+        const val MAX_NOTICES = 12
         /** How long before locking by itself it says so. */
         const val SOON_MS = 30_000L
         private const val AWAY = "Locked: eusafe was left for a while."

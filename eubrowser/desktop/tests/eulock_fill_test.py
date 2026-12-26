@@ -357,7 +357,7 @@ def fake_agent(path, seen):
             elif op == "logins" and world["locked"]: a = {"ok": True, "locked": True}
             elif req.get("token") != "test-token" and op not in ("status", "show"):
                 a = {"ok": False, "error": "not-allowed"}
-            elif op == "status": a = {"ok": True, "enabled": world["on"], "locked": world["locked"], "paired": world["on"] and req.get("token") == "test-token", "offerSave": True, "inline": True, "suggest": True, "forms": True}
+            elif op == "status": a = {"ok": True, "enabled": world["on"], "locked": world["locked"], "paired": world["on"] and req.get("token") == "test-token", "offerSave": True, "inline": True, "suggest": True, "forms": True, **({"asks": True} if world.get("asks") and not world["on"] else {})}
             elif op == "logins": a = {"ok": True, "host": "127.0.0.1", "items": [{"id": "e1", "title": "Test site", "user": "me", "totp": False, "matches": True}]}
             elif op == "secret": a = {"ok": True, "user": "me", "password": "pw-123", "totp": ""}
             elif op == "check": a = {"ok": True, "update": "Test site"}
@@ -476,8 +476,10 @@ def main():
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--runtime", help="use the real eusafe listening in RUNTIME/eusafe/agent.sock")
     ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--work", help="the folder to work in, made new by this run (the engine's copy is then WORK/firefox)")
     a = ap.parse_args()
-    work = tempfile.mkdtemp(prefix="eulock-fill-test-")
+    work = a.work or tempfile.mkdtemp(prefix="eulock-fill-test-")
+    if a.work: os.makedirs(work)
     try:
         engine = os.path.join(work, "firefox")
         # a staged engine update is left out of the COPY: applied at its start it replaces the folder, this
@@ -843,6 +845,19 @@ def main():
         check(r.get("bar") == ["Connect", "Not now", "Don't ask again"], "switched on in eusafe first: eubrowser says so as the person comes to it (%s)" % r.get("bar"))
         check(r.get("never") and not r.get("offerAfterNever"), "\"Don't ask again\": neither bar nor offer comes again")
         check(not any(q.get("op") == "pair" for q in seen), "and eusafe was never asked to connect")
+
+        print("eusafe switched it off itself, after an update (docs/EUSAFE.md 14.53):")
+        r, seen = run(engine, work, True, token="test-token", offer="after")
+        if "error" in r: print(r["error"])
+        check("switched that off itself" in (r.get("barText") or "") and r.get("bar") == ["Connect", "Not now", "Don't ask again"], "a browser that was connected says it as the person comes to it (%r, %s)" % (r.get("barText"), r.get("bar")))
+        check(r.get("offerRows") == ["Connect eusafeIt asks you once, in its own window", "Not now", "Don't ask again"], "and at the first login box pressed into (%s)" % r.get("offerRows"))
+        check(r.get("after") == ["Test siteme"], "one press, one yes in eusafe, and the list is there as before (%s)" % r.get("after"))
+        check(sum(1 for q in seen if q.get("op") == "pair") == 1, "eusafe was asked once")
+        check(r.get("byPerson") is False and not r.get("barByPerson"), "switched off in eusafe by the person: neither (%s)" % r.get("byPerson"))
+        w = r.get("words") or {}
+        check("Click a login box to fill it; a new login is offered" in w.get("all", ""), "what it says once connected is what is so (%r)" % w.get("all"))
+        check("Click a login box" not in w.get("noList", "x Click a login box") and "Ctrl+\\" in w.get("noList", ""), "with the list under a box off, not that one comes (%r)" % w.get("noList"))
+        check("Offering to save new logins is switched off" in w.get("noSave", ""), "nor that new logins are offered where they are not (%r)" % w.get("noSave"))
 
         print("switch OFF:")
         r, seen = run(engine, work, False)

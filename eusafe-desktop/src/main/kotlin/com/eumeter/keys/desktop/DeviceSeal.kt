@@ -46,6 +46,9 @@ internal class DeviceSeal(private val dir: File) {
     private val recordFile get() = File(dir, "device.json")
     private val file get() = File(dir, "device-seal.json")
 
+    /** Where what an eusafe from before the seal kept is set aside; the running program sets it. */
+    @Volatile internal var before: BeforeUpdate? = null
+
     /** What eusafe believes of the two, once the open vault was asked in this run; null before. */
     @Volatile var believed: Pair<Int, Boolean>? = null; private set
     /** A change of eusafe's own waits to be sealed. */
@@ -144,7 +147,8 @@ internal class DeviceSeal(private val dir: File) {
                     }
                     // THE VAULT NEVER COUNTED FOR THIS COMPUTER and the check is off: a new eusafe, or one from before the seal
                     // with nothing to believe. (By the vault's count, not by the file being absent: a file can be deleted.)
-                    last == 0L && !raw.breachOn && write(s, raw.lockMinutes to false, last, kept) -> believed = raw.lockMinutes to false
+                    // (the check marked on by an eusafe from before the seal: off, set aside, and asked about once, [BeforeUpdate])
+                    last == 0L && (!raw.breachOn || before?.keepBreach() == true) && write(s, raw.lockMinutes to false, last, kept) -> believed = raw.lockMinutes to false
                     // no seal that fits: the check off, and a lock time no longer than a new device has
                     else -> {
                         val v = minOf(raw.lockMinutes, UNKNOWN_LOCK) to false

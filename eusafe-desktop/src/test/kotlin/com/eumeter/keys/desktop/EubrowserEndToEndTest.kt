@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -62,6 +64,48 @@ class EubrowserEndToEndTest {
         // As if the person had allowed eubrowser once (the harness's profile holds this token).
         val hash = MessageDigest.getInstance("SHA-256").digest("test-token".toByteArray()).joinToString("") { "%02x".format(it) }
         allowTheEngine(bridge, hash)
+        eubrowserFillsAndSaves(model, bridge, runtime, harness, engine)
+    }
+
+    /**
+     * THE UPDATE ITSELF (2026-12-26, docs/EUSAFE.md §14.53): the files are written by the released package of
+     * 2026-12-25, run as it is on a made-up home (its own jars: -Peusafe.released=/opt/eusafe/lib/app), with filling,
+     * the SSH agent, the terminal command and the known-breach check on, a lock time of 15 minutes and eubrowser
+     * connected. This eusafe opens them, asks its one question, gets one yes, and the real engine, with the token it had,
+     * fills, saves and suggests as before.
+     */
+    @Test fun afterTheUpdateOneYesAndTheRealBrowserGoesOnAsBefore() {
+        assumeTrue(System.getenv("EULOCK_E2E") == "1")
+        val released = System.getProperty("eusafe.released"); assumeTrue("the released package was not named: -Peusafe.released=<its lib/app>", released != null)
+        val harness = File("../eubrowser/desktop/tests/eulock_fill_test.py").absoluteFile; val engine = engineArgs()
+        val config = tmp.newFolder("config"); val data = tmp.newFolder("data"); val sync = tmp.newFolder("Sync")
+        val said = ReleasedEusafe.run(released, config, data, sync, tmp.newFolder("home"))
+        assertTrue(said, said.trim().endsWith("DONE"))
+        val old = org.json.JSONObject(File(config, "bridge.json").readText()); assertTrue(old.toString(), old.getBoolean("enabled") && !old.has("seal"))
+
+        val platform = DesktopPlatform(config, data).also { it.seal = DeviceSeal(config) }
+        val model = LockModel(platform, CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
+        waitFor("locked") { model.screen == LockModel.Screen.Locked }
+        val runtime = tmp.newFolder("runtime"); val work = File(tmp.root, "work")
+        val bridge = Bridge(model, config, File(runtime, "eusafe/agent.sock").toPath(), raise = {})
+        val before = BeforeUpdate(config); bridge.before = before; platform.seal!!.before = before
+        model.unlockQuick("computer pass".toCharArray()); waitFor("open") { model.screen == LockModel.Screen.Open && !model.busy }
+        assertFalse(bridge.trusted()); platform.seal!!.look(model) { it() }
+        assertFalse("nothing of it is on before the yes", bridge.settings.enabled || bridge.settings.sshAgent || bridge.settings.terminal || model.record!!.breachOn)
+        assertEquals("nothing else is said", null, model.notice)
+        // (the file eusafe itself finds for the installed engine, at the place the harness puts its copy)
+        val found = File(BeforeUpdate.eubrowser("/nowhere", File(engine.last()).parent)!!); assertEquals(File(engine.last()).canonicalPath, found.parentFile.canonicalPath)
+        val program = File(work, "firefox/" + found.name).path
+        val asking = kotlin.concurrent.thread { before.ask(model, program, {}, leave = {}, restore = { o -> bridge.restore(o.settings, program).also { if (it && o.breach) model.setBreachOn(true) } }) }
+        waitFor("the question") { model.beforeAsk != null }
+        println("ASKED " + model.beforeAsk!!.lines); assertEquals(program, model.beforeAsk!!.program)
+        model.beforeAsk!!.let { model.beforeAsk = null; it.answer.complete(true) }; asking.join(20_000); assertFalse("answered", asking.isAlive)
+        assertTrue(bridge.settings.sshAgent && bridge.settings.terminal && bridge.settings.inline && bridge.settings.offerSave && bridge.settings.suggest && bridge.settings.forms && bridge.settings.passkeys)
+        waitFor("the check") { model.record!!.breachOn }; assertEquals(15, model.record!!.lockMinutes)
+        eubrowserFillsAndSaves(model, bridge, runtime, harness, engine + listOf("--work", work.path))
+    }
+
+    private fun eubrowserFillsAndSaves(model: LockModel, bridge: Bridge, runtime: File, harness: File, engine: List<String>) {
         bridge.start()
 
         // The person at eusafe's own window: a card's security code is asked about there, and only there (docs/EUSAFE.md §14.13).

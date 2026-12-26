@@ -3,7 +3,7 @@
  * COPY of the engine and loads it from that copy's eubrowser.cfg. */
 
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
-import { openMenu, refreshStatus, bringAddresses, standDown, clearCopied, Agent, listener } from "resource://eubrowser-eulock/EulockFill.sys.mjs";
+import { openMenu, refreshStatus, bringAddresses, standDown, clearCopied, Agent, listener, connectedWords } from "resource://eubrowser-eulock/EulockFill.sys.mjs";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function waitFor(what, cond, ms = 15000) {
@@ -51,7 +51,7 @@ async function run(win, url) {
   out.dialogClosed = !win.gDialogBox?.isOpen;
   browser.focus();
   const panel = () => doc.getElementById("eubrowser-eulock-panel");
-  if (["offer", "bar"].includes(Services.env.get("EULOCK_SELFTEST_MODE"))) return offered(win, browser, url, out);
+  if (["offer", "bar", "after"].includes(Services.env.get("EULOCK_SELFTEST_MODE"))) return offered(win, browser, url, out);
 
   // The page focuses its username box: the list should come up under it.
   out.inline = await waitFor("inline", () => panel()?.state === "open", 6000).then(() => true, () => false);
@@ -267,6 +267,31 @@ async function offered(win, browser, url, out) {
     out.never = !Services.prefs.getBoolPref("eubrowser.eulock.offer", true) && !win.gNotificationBox.getNotificationWithValue("eubrowser-eulock-offer");
     await click(); await sleep(1000);
     out.offerAfterNever = open();
+    return out;
+  }
+  if (Services.env.get("EULOCK_SELFTEST_MODE") === "after") {
+    // connected before; eusafe was updated and does not know its own old file: it switched the filling off itself
+    const bar = () => win.gNotificationBox.getNotificationWithValue("eubrowser-eulock-offer");
+    await world({ on: false, asks: true }); await refreshStatus();
+    win.dispatchEvent(new win.Event("activate"));
+    const b = await waitFor("bar", bar, 12000);
+    out.barText = b.messageText?.textContent || b.label || String(b.getAttribute("label") || "");
+    out.bar = barButtons(b).map(x => x.label || x.textContent).filter(t => t && t !== "Close");
+    win.gNotificationBox.removeNotification(b);
+    await fresh(); await click();
+    await waitFor("offer", open);
+    out.offerRows = texts();
+    await sleep(700);
+    rows()[0].click();
+    await waitFor("the list, connected", () => open() && texts()[0]?.startsWith("Test site"));
+    out.after = texts();
+    // and switched off by the person, in eusafe: nothing comes by itself
+    await world({ on: false, asks: false }); await refreshStatus();
+    await sleep(4200);
+    win.dispatchEvent(new win.Event("activate"));
+    await fresh(); await click(); await sleep(1500);
+    out.byPerson = open(); out.barByPerson = !!bar();
+    out.words = { all: connectedWords({ inline: true, offerSave: true }), noList: connectedWords({ inline: false, offerSave: true }), noSave: connectedWords({ inline: true, offerSave: false }) };
     return out;
   }
   await world({ on: false });

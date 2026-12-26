@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Close
@@ -901,6 +902,7 @@ fun Asks(model: LockModel) {
             dismissButton = { TextButton(onClick = { model.pairAsk = null; ask.answer.complete(false) }) { Label("Don't allow") } },
         )
     }
+    model.beforeAsk?.takeIf { it === front }?.let { ask -> BeforeAskDialog(model, ask) }
     model.passkeyAsk?.takeIf { it === front }?.let { ask -> PasskeyAskDialog(model, ask) }
     model.sshAsk?.takeIf { it === front }?.let { ask -> SshAskDialog(model, ask) }
     model.secretAsk?.takeIf { it === front }?.let { ask -> SecretAskDialog(model, ask) }
@@ -908,7 +910,7 @@ fun Asks(model: LockModel) {
 }
 
 /** The one question that is drawn now, of those that wait ([Asks]); null: none. In a fixed order, so that it never changes while it stands. */
-val LockModel.frontAsk: Any? get() = pairAsk ?: passkeyAsk ?: sshAsk ?: secretAsk ?: fillAsk
+val LockModel.frontAsk: Any? get() = beforeAsk ?: pairAsk ?: passkeyAsk ?: sshAsk ?: secretAsk ?: fillAsk
 
 /**
  * Whether the answers of [ask] that GIVE something may be pressed yet ([LockModel.askArmed]): not for a moment after
@@ -924,15 +926,7 @@ internal fun askArmed(model: LockModel, ask: Any): Boolean {
 }
 
 /** One of [Asks] is open and waits for the person. */
-val LockModel.asking: Boolean get() = pairAsk != null || passkeyAsk != null || sshAsk != null || secretAsk != null || fillAsk != null
-
-/**
- * A pointer event the person made: a button, a finger or a wheel in it, or a place other than the last one ([at]; the
- * first place seen says nothing by itself). What Compose sends by itself when a page moves under a pointer that
- * rests has the same place, nothing pressed and nothing turned.
- */
-internal fun byHand(e: androidx.compose.ui.input.pointer.PointerEvent, at: androidx.compose.ui.geometry.Offset?): Boolean =
-    e.changes.any { it.pressed || it.previousPressed || it.scrollDelta != androidx.compose.ui.geometry.Offset.Zero || (at != null && it.position != at) }
+val LockModel.asking: Boolean get() = beforeAsk != null || pairAsk != null || passkeyAsk != null || sshAsk != null || secretAsk != null || fillAsk != null
 
 /**
  * eusafe's root on both platforms: the screen for the model's state, a line
@@ -949,13 +943,7 @@ fun EulockApp(model: LockModel) {
         Box(
             Modifier.fillMaxSize()
                 .pointerInput(Unit) {
-                    // THE PERSON'S HAND, NOT THE PAGE MOVING UNDER A RESTING POINTER (2026-12-25): when a page's layout
-                    // changes, Compose tells the pointer's place again as an event of its own, and that counted as use. A
-                    // notice another program caused, with the pointer left over the window, then started the idle time over.
-                    awaitPointerEventScope {
-                        var at: androidx.compose.ui.geometry.Offset? = null
-                        while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); if (byHand(e, at)) model.touched(); at = e.changes.firstOrNull()?.position ?: at }
-                    }
+                    awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); model.touched() } }
                 }
                 .onPreviewKeyEvent { model.touched(); false },
         ) {
@@ -981,6 +969,8 @@ fun EulockApp(model: LockModel) {
                 text = "eusafe locks in a moment", onDismiss = { model.touched() }, action = "Stay open", onAction = { model.touched() },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
             )
+            // (one notice at a time, and every one of them: what could not be shown yet comes when this one has gone)
+            if (model.screen != LockModel.Screen.Locked && model.notice == null) LaunchedEffect(model.noticesWaiting) { model.nextNotice() }
             if (model.screen != LockModel.Screen.Locked) model.notice?.let { n ->
                 val stays = model.noticeStays
                 if (!stays) LaunchedEffect(n) { delay(8_000); if (model.notice == n && !model.noticeStays) model.notice = null }
@@ -1189,5 +1179,32 @@ fun SshAskDialog(model: LockModel, ask: LockModel.SshAsk) {
         },
         confirmButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { ask.untilLock = keep; model.sshAsk = null; ask.answer.complete(true) } }) { Label("Sign") } },
         dismissButton = { TextButton(onClick = { model.sshAsk = null; ask.answer.complete(false) }) { Label("Don't sign") } },
+    )
+}
+
+/**
+ * AFTER AN UPDATE, ONCE: what was switched on before it ([LockModel.BeforeAsk]). The old file says so, and any program
+ * of the account could have written it; so nothing of it is on, it is shown whole, and the person's press here, with
+ * the vault open, is what switches it on.
+ */
+@Composable
+fun BeforeAskDialog(model: LockModel, ask: LockModel.BeforeAsk) {
+    val armed = askArmed(model, ask)
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Switch these on again?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("eusafe was updated. It now keeps its switches where no other program can change them, so it does not take over the ones from before without your word. These were on:")
+                ask.lines.forEach { Text("\u2022  $it") }
+                ask.program?.let {
+                    Text("Filling is for this program and no other: $it", style = MaterialTheme.typography.bodyMedium)
+                }
+                Text("Nothing in this list is on now. If something in it surprises you, leave them off: you can switch on what you use in Settings.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { model.beforeAsk = null; ask.answer.complete(true) } }) { Label("Switch them on") } },
+        dismissButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { model.beforeAsk = null; ask.answer.complete(false) } }) { Label("Leave them off") } },
     )
 }

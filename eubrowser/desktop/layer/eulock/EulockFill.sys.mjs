@@ -519,6 +519,11 @@ function mayOffer() {
   const p = Services.prefs;
   return !later && !isOn() && !p.getStringPref(PREF_TOKEN, "") && p.getBoolPref(PREF_OFFER, true) && !!Services.env.get("EUBROWSER_LAUNCHER") && Agent.installed();
 }
+/** The filling is on here and was connected, but eusafe does not know this browser just now; the person has not put the offer away. */
+function lostByItself() {
+  const p = Services.prefs;
+  return !later && isOn() && !!p.getStringPref(PREF_TOKEN, "") && !p.getBoolPref(PREF_PAIRED, false) && p.getBoolPref(PREF_OFFER, true) && !!Services.env.get("EUBROWSER_LAUNCHER");
+}
 function noteOffer() {
   const yes = mayOffer();
   if (Services.prefs.getBoolPref(PREF_OFFERING, false) !== yes) Services.prefs.setBoolPref(PREF_OFFERING, yes);
@@ -569,9 +574,18 @@ async function connect() {
     }
     Services.prefs.setBoolPref(PREF_ON, true);
     noteOffer();
-    await refreshStatus();
-    return { ok: true };
+    const now = await Agent.ask({ op: "status" }, 3000);
+    noteStatus(now);
+    return { ok: true, words: connectedWords(now) };
   } finally { connecting = false; }
+}
+
+/** What is true once it is connected, by eusafe's own switches as they stand: never "click a box" where no list comes (2026-12-26). */
+export function connectedWords(status) {
+  const box = status?.inline !== false, save = status?.offerSave !== false;
+  return "eusafe is connected. " +
+    (box ? "Click a login box to fill it" : "Press the eusafe button or Ctrl+\\ on a page to fill it (the list under a login box is switched off in eusafe's Settings)") +
+    (save ? "; a new login is offered to eusafe when you sign in." : ". Offering to save new logins is switched off in eusafe's Settings.");
 }
 
 /** Still the same page in the same tab, in front: what was begun for it may be shown. */
@@ -589,7 +603,7 @@ async function connectHere(win, opts) {
   win.focus();
   if (r.ok && opts && stillThere(win, opts.actor)) { openMenu(win, Object.assign({}, opts, { field: opts.field || null })); return; }
   panel.hidePopup();
-  ask(win.gNotificationBox, "eubrowser-eulock-connected", r.ok ? "eusafe is connected. Click a login box to fill it; a new login is offered to eusafe when you sign in." : r.why,
+  ask(win.gNotificationBox, "eubrowser-eulock-connected", r.ok ? r.words : r.why,
     [{ label: "OK", callback: () => false }]).catch(() => {});
 }
 
@@ -619,13 +633,17 @@ function offerAtBox(win, opts) {
  */
 let looked = 0;
 async function onActivated(win) {
-  if (!win.gBrowser || Date.now() - looked < 4000 || !noteOffer()) return;
+  // (connected once, and eusafe has let go of it by itself: the person did nothing, so it is said here and not only at a box)
+  const again = lostByItself();
+  if (!win.gBrowser || Date.now() - looked < 4000 || !(noteOffer() || again)) return;
   looked = Date.now();
   const s = await Agent.ask({ op: "status" }, 2000);
-  if (!s.ok || !s.enabled || s.paired || !mayOffer() || win.closed) return;
+  if (again) noteStatus(s);
+  if (!s.ok || s.paired || win.closed || !(again ? s.asks && lostByItself() : s.enabled && mayOffer())) return;
   const id = "eubrowser-eulock-offer";
   if (win.gNotificationBox.getNotificationWithValue(id)) return;
-  ask(win.gNotificationBox, id, "eusafe is ready to fill your logins in eubrowser.", [
+  ask(win.gNotificationBox, id, again ? "eusafe no longer fills your logins here: it switched that off itself, because its settings were from before an update or changed from outside. Connect it again?"
+    : "eusafe is ready to fill your logins in eubrowser.", [
     { label: "Connect", callback: () => { connectHere(win, null); return false; } },
     { label: "Not now", callback: () => { notNow(); return false; } },
     { label: "Don't ask again", callback: () => { neverAgain(); return false; } },
@@ -822,7 +840,7 @@ export async function openMenu(win, opts) {
   // Switched on here, but eusafe does not know this browser (it was never connected, or was taken off there), or its
   // own switch is off: one line connects, at the box too. It used to say nothing there at all.
   if (!status.enabled || !status.paired) {
-    if (opts.screen && (later || !Services.prefs.getBoolPref(PREF_OFFER, true) || (!status.enabled && Services.prefs.getStringPref(PREF_TOKEN, "")))) return;   // switched off in eusafe by the person: not asked at every box
+    if (opts.screen && (later || !Services.prefs.getBoolPref(PREF_OFFER, true) || (!status.enabled && !status.asks && Services.prefs.getStringPref(PREF_TOKEN, "")))) return;   // switched off in eusafe by the person: not asked at every box ("asks": eusafe switched it off itself)
     if (opts.screen) return offerAtBox(win, Object.assign({}, opts, { actor }));
     const go = el(doc, "button", "eulock-row", "Connect eusafe");
     go.setAttribute("data-act", "connect");

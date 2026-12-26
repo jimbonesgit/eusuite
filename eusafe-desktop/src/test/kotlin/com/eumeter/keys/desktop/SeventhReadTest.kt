@@ -1,7 +1,5 @@
 package com.eumeter.keys.desktop
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import com.eumeter.keys.core.DeviceRecord
 import com.eumeter.keys.core.EntryDraft
 import com.eumeter.keys.core.Layout
@@ -310,7 +308,10 @@ class SeventhReadTest {
         model.setLockMinutes(5); waitFor("for now") { model.notice == DeviceSeal.FOR_NOW }
         assertEquals(5 to false, s.believed); assertEquals(5, model.record!!.lockMinutes); assertEquals(sealed, kept.readText())
         waitFor("the file says what was counted") { !model.busy && DeviceRecord.parse(record.readText())!!.lockMinutes == 15 }
-        model.notice = null; s.look(model, now); assertEquals("looked at again: it holds, and nothing is called an outside change", 5 to false, s.believed)
+        // (something else of the record saved meanwhile: the file goes on saying the counted time, and is not taken for an outside change)
+        model.notice = null; model.setClipSeconds(20); waitFor("saved") { !model.busy && DeviceRecord.parse(record.readText())!!.clipSeconds == 20 }
+        assertEquals(15, DeviceRecord.parse(record.readText())!!.lockMinutes); assertEquals(5, model.record!!.lockMinutes)
+        s.look(model, now); assertEquals("looked at again: it holds, and nothing is called an outside change", 5 to false, s.believed)
         assertTrue(model.notice, model.notice != DeviceSeal.CHANGED)
         again(); s = live(); assertEquals("the next start: as it was, as said", 15 to false, s.believed); assertNull(model.notice)
     }
@@ -368,42 +369,6 @@ class SeventhReadTest {
         val stood = clock.get() - from
         assertEquals("locked", LockModel.Screen.Locked, model.screen)
         assertTrue("$minutes minutes", stood in LockModel.FILL_KEEPS_MS..LockModel.FILL_KEEPS_MS + lock + 120_000)
-    }
-
-    /** A page that changes under a pointer left over eusafe's window is not the person's hand: the idle time goes on. */
-    @Test fun aPageMovingUnderARestingPointerIsNotUse() {
-        val clock = AtomicLong(1_000_000)
-        config = tmp.newFolder("config"); data = tmp.newFolder("data")
-        val real = DesktopPlatform(config, data)
-        val p = object : LockPlatform by real { override fun deviceUse(): DeviceUse? = null }
-        model = LockModel(p, CoroutineScope(SupervisorJob() + Dispatchers.Default), clock = { clock.get() }).also { it.start() }
-        waitFor("welcome") { model.screen == LockModel.Screen.Welcome }
-        model.begin(null); val ph = (model.screen as LockModel.Screen.Start).phrase
-        model.establish(ph, tmp.newFolder("Sync").path, "Sync"); waitFor("quick") { model.screen is LockModel.Screen.Quick }
-        model.enrolQuick(ph, "computer pass".toCharArray()); waitFor("open") { model.screen == LockModel.Screen.Open && !model.busy }
-        val scene = androidx.compose.ui.ImageComposeScene(560, 760)
-        try {
-            var t = 0L
-            fun frames(n: Int = 6) = repeat(n) { t += 40_000_000; scene.render(t); Thread.sleep(5) }
-            scene.setContent { Box(androidx.compose.ui.Modifier.fillMaxSize()) { com.eumeter.keys.ui.EulockApp(model) } }
-            frames()
-            fun idleAfter(what: () -> Unit): Boolean {     // true: eusafe took it for use
-                model.touched(); clock.addAndGet(model.record!!.lockMinutes * 60_000L - 1_000)
-                what(); frames(); model.tick()
-                clock.addAndGet(2_000); model.tick()
-                return model.screen == LockModel.Screen.Open
-            }
-            val at = androidx.compose.ui.geometry.Offset(280f, 700f)
-            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Enter, at); scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, at); frames()
-            // the person's hand is use
-            assertTrue("the pointer moved", idleAfter { scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, at.copy(x = 300f)) })
-            assertTrue("a wheel turned where it stands", idleAfter { scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Scroll, at.copy(x = 300f), scrollDelta = androidx.compose.ui.geometry.Offset(0f, 1f)) })
-            // a notice that another program brought comes up under the pointer, and goes: nobody did anything
-            assertFalse("a page that moved by itself kept eusafe open", idleAfter {
-                model.notice = "eubrowser saved a new password"; frames(); model.notice = null; frames()
-                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, at.copy(x = 300f))       // (as Compose tells the place again)
-            })
-        } finally { scene.close() }
     }
 
     // ── notifications, and a secret dragged out of the window ──

@@ -5147,7 +5147,7 @@ when it is constructed).
 | verb | from whom | gives | writes | bound | question in eusafe's window | said in eusafe's window |
 |---|---|---|---|---|---|---|
 | `show` | any program of this account | nothing | nothing | none | none: where eusafe's window was out of sight it is locked first, so what comes up is the locked page | none |
-| `status` | any program of this account | whether filling is on, whether eusafe is locked, whether this browser is allowed; to an allowed one its switches and the clipboard time | nothing | none | none | none |
+| `status` | any program of this account | whether filling is on (and whether eusafe itself switched it off, after a file it did not believe), whether eusafe is locked, whether this browser is allowed; to an allowed one its switches and the clipboard time | nothing | none | none | none |
 | `pair` | any program of this account | a token, on a yes, that counts only from the program file that asked | the list of allowed browsers, sealed and counted | asked with the vault open, after an unlock where it was locked; one question at a time; three noes rest it for 10 minutes; a no while filling is off stands 1 minute | always: Let ... fill your logins?, naming the process that made the connection; the yes counts only if that process still runs that file | the question itself; and when a token comes from another program file, which file |
 | `logins` | an allowed browser | names and usernames of the logins saved for the page's own address | nothing | 60 a minute, 600 an hour | the unlock box while locked (three unused rest it) | none |
 | `search` | an allowed browser | names and usernames of at most 8 logins a search | nothing | 2 characters or more; 60 a minute; 40 different logins of other addresses named an hour | the unlock box while locked (three unused rest it) | none |
@@ -7603,11 +7603,9 @@ into the vault under a hidden id; a test reads the sources for a save of the doo
 
 **What keeps eusafe open.** Looked at whole: a fill counts as use for one hour at most after the last touch of eusafe
 itself (`FILL_KEEPS_MS`), and nothing else that can be asked from outside counts at all. A test now asks everything,
-every minute, for as long as it takes: locked after the hour and the lock time. One thing did count that should not
-have: when a page's layout changes, Compose tells the pointer's place once more as an event of its own, and eusafe took
-every pointer event for a hand. A notice another program caused, over a pointer left on eusafe's window, started the
-idle time over. Only a button, a finger, a wheel or a place other than the last one is use now (eusafe-ui `byHand`,
-the phone too). The computer's own idle time counts as before (§14.16): someone at work in another program is there.
+every minute, for as long as it takes: locked after the hour and the lock time. (This section said for a day that a page
+moving under a resting pointer counted as use. It does not: taken out, the mend for it changed nothing, Compose drops such
+an event by itself; the mend is out again.) The computer's own idle time counts as before (§14.16): someone at work in another program is there.
 
 **Read, and nothing found.** *Notifications:* eusafe raises one ("eusafe is waiting for you"), with fixed words that
 name no entry, site or asker. Pressed, or its press made up by another program on the bus, it brings forward a window
@@ -7639,8 +7637,9 @@ door, ssh's, the terminal's, the tray (a stand-in bus) and in eubrowser's engine
 computer that does not allow it says so. Three runs of eubrowser's real engine against a real eusafe pass (filling,
 passkeys, the breach question on a stand-in): they had not been able to since §14.49, their browser being allowed with no
 program file; the test is mended. eubrowser's own test: 156 checks; with its look taken back to the name alone, the program
-under the borrowed name was handed the pairing token. Eighteen fixes taken out and caught so far; ten more, and the
-`closes` play on the packages, were still waiting for their turn when this was committed, and are added here when run.
+under the borrowed name was handed the pairing token. Every fix but one was taken out once and
+caught by a test that names it (thirty in all, the browser layer's three among them); the one that was not caught turned out
+to mend nothing and is out again (above). The `closes` play passes on the packages of eusafe and eumessages, 76 checks.
 Never tried: a real window on Jim's session, the real session bus or tray, an installed eubrowser against an installed
 eusafe, a Flatpak or Snap browser, his devices.
 ### 14.51 The heart and the phone, read a seventh time by somebody hostile: entries hidden and how they are said, rubbish by two more ways, the last way in on a full device, a file from another manager, 2026-12-25
@@ -7782,3 +7781,49 @@ every one in its list", "6 parts other apps can reach, every one in its list, gu
 collection between two real people, a file of a real manager's (the fixtures are set down by hand from what each
 publishes), a memory that really runs out (a stand-in throws it), the cards on a computer's window (the same code as the
 phone's; not looked at there).
+
+### 14.53 The first unlock after the update: one question, and all is as it was, 2026-12-26
+
+An eighth reader took the released package of 2026-12-25 itself through the update. Nothing of a vault is lost or
+hidden. But what the released eusafe kept beside the vault carries nothing that vouches for it, so this eusafe believes
+none of it (§14.35, §14.49; meant), and what followed was not good enough:
+
+- the notice said eubrowser would ask again by itself. It did not: with the filling off and an old token kept, eubrowser
+  took it for the person's own choice and kept still at every box;
+- connected by hand, the browser was allowed and everything under the filling stayed off: no list under a box, no offer
+  to save, while eubrowser said "Click a login box to fill it";
+- of two notices at one unlock the second took the first one's place, unseen.
+
+**Now eusafe asks once, in a window of its own, with the vault open: "Switch these on again?"** (`BeforeUpdate`). What
+the old files say is set aside, off, and shown whole, each switch in Settings' words, with the program that would be let
+fill. "Switch them on" (armed like every question, `ASK_ARM_MS`) brings all of it back: the filling with its choices, the
+browser's permission, the SSH agent with its start at login, the terminal command, the known-breach check, "closing
+locks it". The lock time is simply as it was. "Leave them off" is final. Not answered (locked, the window closed), it is
+asked at the next unlock.
+
+*Why this is safe.* A program of the account could have written that file. It gains what a program gains by asking: a
+question the person reads, with nothing on until they press. The old token is bound to eubrowser's own program file,
+as it runs from where its launcher starts it (`~/.local/share/eubrowser/firefox/firefox-bin`; the `firefox` beside it only
+starts that one), so a token somebody else put into the file
+counts for nobody but eubrowser. The question exists only where the vault has never counted for this device, and the
+vault notes that it was answered (`LocalSeals`, "before-update"): a file put there later proposes nothing. Where no
+eubrowser is found, no permission is given and eubrowser asks to connect itself. A file that is not believed LATER (an
+older copy, a change from outside) is never proposed: all off, and said, as before.
+
+*eubrowser tells the truth in every state.* eusafe says when it switched the filling off itself ("asks" in `status`): the
+browser then says so as the person comes to it, and offers to connect at the first login box; where the PERSON switched it
+off it keeps still, as before. Its Connect waits for eusafe's one question if that stands, so there is one yes and not two.
+What it says once connected goes by eusafe's switches as they stand. A yes to a browser, or the switch in Settings, after
+everything was put off gives a new eusafe's own choices.
+
+*Notices wait their turn* (`LockModel.fail`): the one on the page stays, the next comes when it has gone, and a passing
+word no longer wipes one that stays.
+
+**Proof (2026-12-26).** `:eusafe-desktop:test` 327 tests, 0 failed, 6 skipped (run only when asked for);
+`:eusafe:testDebugUnitTest` 104, 0 failed; `closes` passes on the packages; eubrowser's own test passes with eight new checks.
+And the update itself, `EubrowserEndToEndTest.afterTheUpdateOneYesAndTheRealBrowserGoesOnAsBefore`: the released package's own
+jars, run as they are on a made-up home, write the files; this eusafe opens them, asks, gets one yes; and eubrowser's real
+engine, with the token it had, fills, offers to save, suggests and fills cards. Its first run failed and was right to: the
+yes had bound the permission to the engine's `firefox`, which only starts `firefox-bin`, so eubrowser was given nothing. Taken out
+one by one, the parts of this section are still to be run through the tests; the result is added here. Never tried: a real
+window, or Jim's computer.

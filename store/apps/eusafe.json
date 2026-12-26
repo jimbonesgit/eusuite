@@ -326,7 +326,7 @@
     "The recovery program hides the 24 words as you type them where the terminal can, says so where it cannot, and lists any id found in more than one place.",
     "A release is now also stopped when the built app lets the system back it up, shares its user id, is a test build, or has a part that can hand out files and is not in the written list.",
     "On the computer, when another program asks for eusafe's window while eusafe is put away, it now comes up locked: the quick-find key and the tray's Open pressed by a program included. Opened by you from its tray icon, it comes up as you left it. Quick find's Enter waits a moment after it appears.",
-    "A browser's permission to fill now counts only from the browser program it was given to, and eusafe's question names that one program. Before, a program that read the browser's settings could use it. After this update eubrowser asks to connect once more: one question, and it keeps its place.",
+    "A browser's permission to fill now counts only from the browser program it was given to, and eusafe's question names that one program. Before, a program that read the browser's settings could use it. eubrowser keeps the permission it has with your one yes after the update.",
     "eubrowser on the computer checks that it is eusafe answering before it sends anything. Another program standing in eusafe's place is sent nothing.",
     "eusafe's settings file put back from an older copy is no longer believed: a browser you removed or a switch you turned off does not come back. Everything in such a file goes off, and eusafe tells you.",
     "The known-breach check can be switched on only by you in Settings, never by a changed file, and the lock time is always one of the times Settings offers. A change made from outside eusafe is put back and you are told.",
@@ -338,14 +338,13 @@
     "On the computer, eusafe and eubrowser now know a program by the file it runs. Before, they went by its name, which another program could borrow. A program in a sandbox of its own, such as a browser installed as a Flatpak or a Snap, is not connected and eusafe says why.",
     "If eubrowser is updated while it is open, eusafe says so and asks you to start it again, instead of calling it another program.",
     "If eusafe's own note of your lock time is deleted or an old one is put back, eusafe locks after five minutes at most and tells you. Before, a deleted note could pass for a new eusafe.",
-    "While your vault can only be read, because a newer eusafe wrote it or the disk is full, switching something off in Settings holds until eusafe is quit, and switching something on is refused. eusafe says which.",
-    "A pointer left resting over eusafe's window no longer keeps it open when the page under it changes by itself."
+    "While your vault can only be read, because a newer eusafe wrote it or the disk is full, switching something off in Settings holds until eusafe is quit, and switching something on is refused. eusafe says which."
    ]
   },
   {
    "date": "2026-12-24",
    "items": [
-    "After this update, eusafe on the computer starts once with filling in eubrowser, the SSH agent, the terminal command and the close switch off, and says so. What it keeps about other programs is now sealed with your vault's key. Switch on again what you use; eubrowser asks to be allowed again.",
+    "What eusafe on the computer keeps about other programs (which browser may fill, the SSH agent, the terminal command) is now sealed with your vault's key. The first time you unlock after this update it asks once, listing what was on: Switch them on, and everything is as it was.",
     "A settings file changed from outside eusafe to let a program in is no longer believed: without eusafe's seal, everything in it is switched off and eusafe says so.",
     "eusafe now locks before the computer sleeps, where the system tells it and waits for it, so the vault's key is not in what hibernation writes to the disk. Before, it locked on waking.",
     "A crash of eusafe no longer writes its memory to a file, and Java's own tools cannot take a copy of it.",
