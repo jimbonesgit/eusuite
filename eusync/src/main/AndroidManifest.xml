@@ -24,8 +24,9 @@
     <!-- NEARBY (docs/DEVICE_LINK.md): the Bluetooth link with the person's
          computer. Only eusync holds Bluetooth in the family; eumeter and the
          others reach the link through eusync's door. CONNECT only: no
-         scanning, no location. The connected-device service keeps the link
-         while Nearby is on; boot brings it back. -->
+         scanning, no location. The connected-device service holds the link
+         while there is one; out of range nothing runs, and the computer's
+         knock, a quiet try now and then, or a restart brings it back. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />

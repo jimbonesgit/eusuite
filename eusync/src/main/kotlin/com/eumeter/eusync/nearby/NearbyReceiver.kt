@@ -23,7 +23,8 @@ class NearbyReceiver : BroadcastReceiver() {
                     else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
                 if (d?.address == home.deviceAddr) NearbyLink.knocked(context)
             }
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> { NearbyService.start(context); NearbyLink.poke(context) }
+            // one try; what comes of it raises the broadcast above, and out of range nothing is started or shown
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> NearbyLink.begin(context)
         }
     }
 }

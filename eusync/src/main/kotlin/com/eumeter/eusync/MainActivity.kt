@@ -140,10 +140,7 @@ class MainActivity : ComponentActivity() {
         // Nearby (the link with the computer): a notification may have asked for its screen; opening eusync tries the link
         if (intent?.getBooleanExtra(com.eumeter.eusync.nearby.NearbyLink.EXTRA_OPEN_SCREEN, false) == true) com.eumeter.eusync.nearby.NearbyLink.screenOpen.value = true
         runCatching {
-            if (com.eumeter.eusync.nearby.NearbyLink.home(this).on) {
-                com.eumeter.eusync.nearby.NearbyService.start(this)
-                com.eumeter.eusync.nearby.NearbyLink.poke(this, force = true)
-            }
+            if (com.eumeter.eusync.nearby.NearbyLink.home(this).on) com.eumeter.eusync.nearby.NearbyLink.begin(this)
         }
         if (intent?.getBooleanExtra("eusync_reconfirm_folder", false) == true) {
             // eumeter just moved the record onto the phone — the old folder

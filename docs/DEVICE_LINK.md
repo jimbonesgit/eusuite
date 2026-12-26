@@ -114,7 +114,7 @@ L1 alone is useful: it gives the "send it to my other device" people ask for
 
 | Stage | State | Where |
 |---|---|---|
-| L0 | **Built, tested off the device.** One engine for both ends: `eu-common` `LinkFrames` (words, sizes, line reader), `LinkCrypto` (§6 below), `LinkHome` (what each end keeps), `LinkSession` (hello, pairing, switches, the fair writer, files), `LinkFamily` (the words apps use). eusync owns the link on both devices: phone `eusync/…/nearby/` (Bluetooth client, a foreground service while Nearby is on, the seam), computer `eusync-desktop/…/nearby/` (the BlueZ helper `nearby-link.py`, the family socket). Apps reach it through eu-seam `EuNearby` and eu-desk `DeskNearby`. eumessages rides the `msg` channel whenever eusync's Nearby is on, and uses its own v1 link exactly as before when it isn't. | |
+| L0 | **Built, tested off the device.** One engine for both ends: `eu-common` `LinkFrames` (words, sizes, line reader), `LinkCrypto` (§6 below), `LinkHome` (what each end keeps), `LinkSession` (hello, pairing, switches, the fair writer, files), `LinkFamily` (the words apps use). eusync owns the link on both devices: phone `eusync/…/nearby/` (Bluetooth client, a foreground service while there is a link to hold, the seam), computer `eusync-desktop/…/nearby/` (the BlueZ helper `nearby-link.py`, the family socket). Apps reach it through eu-seam `EuNearby` and eu-desk `DeskNearby`. eumessages rides the `msg` channel whenever eusync's Nearby is on, and uses its own v1 link exactly as before when it isn't. | |
 | L1 `open`, `clip` | **Built.** Phone: share sheet "Send to computer" (a lone link: "Open on …" or "Copy on …"; other text: clipboard), the quick-settings tile "Send clipboard to computer", "On your computer" in a note's *Add a window* (eumeter), "Open on computer" in a place's menu (euweather) and on a place's card (eumaps, Android app). Computer: tray "Send clipboard to phone", the launcher's right-click "Send clipboard to phone" (`eusync --send-clipboard`), "Open on phone" in eubrowser's app menu and Tools. | |
 | L2 `file` | **Built.** Chunked (12 KB parts), SHA-256 checked end to end, resumable across a dropped connection, 50 MB cap (refused with a reason before anything is kept). Phone: share sheet "Send to computer" for files and photos, "Send to computer" in eufiles' menus. Computer: tray "Send a file to phone…", "Send to phone" in eufiles' menus, `eusync --send-file <paths>`. Lands in Downloads › From phone (computer) and Download › From computer (phone), with a notification that opens it. | |
 | L3 `code` | **Built.** eumessages finds a one-time code in a fresh incoming message (`eu-common` `OneTimeCode`: the message must say it is a code) and sends it, only when the channel is on at both ends. On the computer eusync keeps it 5 minutes, in memory only; eubrowser offers "Code from your phone: …" under a code box (with or without eusafe's filling on). | |
@@ -175,6 +175,79 @@ L1 alone is useful: it gives the "send it to my other device" people ask for
   the page; with eusync in front on another page the Nearby page takes its
   place; with eusync not in front the notice is on a channel of its own that
   may come over what is in front ("Pairing code to confirm").
+
+### The changes, not the state (Jim, 2026-12-25)
+
+"When Bluetooth connection out of range don't need permanent notif, once
+that its gone is enough then until reconnected don't need notif, only the
+changes not the state."
+
+**What the phone says.** `NearbyNews` is the rule, plain Kotlin and tested:
+
+| What happens | What is shown |
+|---|---|
+| Linked | the standing notice, as before (see below) |
+| Out of range, or the computer off | after a minute the standing notice goes, and one quiet notice: "<computer> went out of range". It can be swiped away and goes by itself after ten minutes. Then nothing |
+| Back | one quiet notice, "<computer> is connected again", in the same place and with the same end; only if "went out of range" was said |
+| Away for less than a minute | nothing, either way. Within half an hour of a "went out of range" the grace is five minutes, so the edge of the room is no stream |
+| Bluetooth off, its permission taken back, the pairing removed, Nearby off, another computer chosen, the key forgotten | nothing: the person did it |
+| The phone restarted, or eusync updated, while out of range | nothing new; "is connected again" still comes |
+| Restarted or updated while linked, and then out of range | "went out of range" once, at the next try |
+
+The two have a channel of their own, "Computer gone or back". A page, a
+file, a pairing code and copied text are said as before, and the Nearby page
+always shows the true state (while it is looked at it tries the computer
+itself, every half minute).
+
+**How the link comes back with nothing running.** `NearbyService` now runs
+from a connection until its grace has passed, not for as long as Nearby is
+on. Then:
+
+1. *The computer's knock*, every 25 seconds while it waits. Android gives
+   ACL_CONNECTED to a receiver named in the manifest though the app is not
+   running, and lets an app start a foreground service for a moment after it
+   (`PowerExemptionManager.REASON_BLUETOOTH_BROADCAST`), so the service is
+   started before the try and ends with it when nothing came of it.
+2. *The phone's own try* (`NearbyRetry`, WorkManager, every quarter of an
+   hour: the shortest Android allows; put off in deep sleep). A job may not
+   start such a service, but a link it makes raises the same broadcast.
+3. A restart, an update, eusync opened, something sent.
+
+Not covered by any of these, as before: eusync force-stopped, or set to
+"Restricted" in the phone's battery settings.
+
+**While linked the standing notice stays**, for now. Android ties holding a
+link to it:
+- An ordinary service, or none: Android puts a background app to sleep
+  shortly after it leaves the screen (seen on the emulator: frozen within a
+  minute and a half). The link then looks up and nothing is read from it:
+  copied text and files wait, and the drop is not noticed.
+- WorkManager: at most ten minutes at a time.
+- `CompanionDeviceManager` (Android 12 and later) is the way Android offers:
+  the system itself keeps eusync awake while the computer is connected, with
+  no notice. It needs one more permission,
+  REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE, and Android's own question,
+  once, to link eusync with the computer. **(sign-off)** Not built.
+- Without any change: hold the notice and switch its category "Nearby link"
+  off. The link goes on and the notice is gone; the changes have their own
+  category. Seen on the emulator (Android 17): the service still held, the
+  app awake, nothing in the shade.
+
+**Proved on an emulator** (Android 17 image, 2026-12-26, airplane mode), by a
+trial build never committed in which a local socket stood for Bluetooth and a
+broadcast from the shell, with Android's own ten-second exemption, for the
+knock: a knock with the process dead links and the service runs; away 30 s
+nothing, away 80 s the service and its notice gone and one notice said; a
+short break silent; Bluetooth off silent and the notice gone at once; updated
+and restarted while away nothing, and "is connected again" on the next knock;
+a job with the process dead links, is refused the service ("Background
+started FGS: Disallowed"), and the next broadcast starts it. **Not proved:**
+real Bluetooth, the real knock's exemption, and a Samsung's own battery rules.
+
+The computer's side was read for the same fault: it posts a notice for a
+clip, a file and a pairing, never for the link's state; that is in the tray
+menu and on the page. eusync's other standing notice, "carrying your record",
+lasts only as long as the sync it belongs to.
 
 ### The phone's sound and calls stay on the phone (Jim, 2026-12-23)
 

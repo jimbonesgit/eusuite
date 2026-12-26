@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.repeatOnLifecycle
 import com.eumeter.common.LinkFrames
 import com.eumeter.eusync.EuColors
 import com.eumeter.eusync.Hint
@@ -73,7 +74,14 @@ fun NearbyBody() {
         allowed = NearbyLink.allowed(ctx)
         if (allowed) NearbyLink.setOn(ctx, true)
     }
-    LaunchedEffect(Unit) { if (home.on) { NearbyService.start(ctx); NearbyLink.poke(ctx, force = true) } }
+    LaunchedEffect(Unit) { if (home.on) NearbyLink.begin(ctx) }
+    // out of range nothing of Nearby runs, so while the page is looked at it asks for itself: its line is the true state
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(life) {
+        life.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) { kotlinx.coroutines.delay(15_000); if (home.on && NearbyLink.state.value?.linked != true) NearbyLink.poke(ctx) }
+        }
+    }
     // while these cards are on screen the codes of a first link are too: nothing has to bring a page forward
     DisposableEffect(Unit) { NearbyLink.bodyShown.incrementAndGet(); onDispose { NearbyLink.bodyShown.decrementAndGet() } }
     // back from the phone's Bluetooth settings: the list of computers is read again
