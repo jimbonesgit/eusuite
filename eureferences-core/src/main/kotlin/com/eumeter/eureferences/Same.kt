@@ -33,6 +33,9 @@ object Same {
         /** Month and day of the day it came out, as far as they are said. */
         val day: List<Int> by lazy(LazyThreadSafetyMode.NONE) { CslDate.parts(csl["issued"]).firstOrNull()?.drop(1).orEmpty() }
         val preprint: Boolean by lazy(LazyThreadSafetyMode.NONE) { Preprints.sign(csl) != null }
+        /** The signs in the title that mean something and that [title] has not ([signs]), and what is raised or lowered in it. */
+        internal val signs: String by lazy(LazyThreadSafetyMode.NONE) { signs(work.title) }
+        internal val raised: String by lazy(LazyThreadSafetyMode.NONE) { raised(work.title) }
         internal val marks: List<String> by lazy(LazyThreadSafetyMode.NONE) { marks(title) }
         internal val family: String by lazy(LazyThreadSafetyMode.NONE) { first?.let { Names.familyCore(it.family) }.orEmpty() }
         /**
@@ -53,6 +56,24 @@ object Same {
 
     /** Whether so many works share the name [n] that it tells nothing: a beginning or an end of a title that hundreds have. */
     fun crowded(n: String, many: Int): Boolean = many > 200 && (n.startsWith("from ") || n.startsWith("to "))
+
+    private const val UP = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ"; private const val DOWN = "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎"
+    private const val UP1 = "0123456789+-=()ni"; private const val DOWN1 = "0123456789+-=()"
+    private val LIFTED = Regex("<(sup|sub)>(.*?)</\\1>", RegexOption.IGNORE_CASE)
+    private const val SIGNS = "+#%‰‱±×÷=<>≤≥≠≈~°*^@$€£¥§∞√∂∑∫∆∇→←↔⇌′″♯|"
+    /**
+     * WHAT A TITLE SAYS IN SIGNS ("Programming in C", "C++" and "C#"; CD4+ and CD4-; 5% and 5‰): folding a title for a
+     * search takes them out, and for "certainly one work" they may not be (the sixth walk, 5). A minus is a dash that
+     * stands at one side of a word or a number; one between two words joins them and says nothing.
+     */
+    fun signs(title: String): String { val t = LIFTED.replace(title) { it.groupValues[2] }.let { if ('<' in it) TAGS.replace(it, "") else it }; val out = StringBuilder()
+        for ((i, c0) in t.withIndex()) { val c = when (c0) { '＋' -> '+'; '＃', '♯' -> '#'; '％' -> '%'; in UP -> UP1[UP.indexOf(c0)]; in DOWN -> DOWN1[DOWN.indexOf(c0)]; else -> c0 }
+            if (c in SIGNS) out.append(c) else if (c == '-' || c == '−' || c == '–' || c == '‐' || c == '‑') { val l = t.getOrNull(i - 1)?.isLetterOrDigit() == true; val r = t.getOrNull(i + 1)?.isLetterOrDigit() == true; if (l != r) out.append('-') } }
+        return out.toString() }
+    /** What stands raised or lowered in it: "10²" and "102" read alike once folded. */
+    private fun raised(title: String): String { val out = StringBuilder(); for (m in LIFTED.findAll(title)) out.append(if (m.groupValues[1].lowercase() == "sup") '^' else '_').append(m.groupValues[2])
+        var last = ' '; for (c in LIFTED.replace(title, " ")) { val u = UP.indexOf(c); val d = DOWN.indexOf(c); if (u >= 0) { if (last != '^') out.append('^'); out.append(UP1[u]); last = '^' } else if (d >= 0) { if (last != '_') out.append('_'); out.append(DOWN1[d]); last = '_' } else last = ' ' }
+        return out.toString() }
 
     private val TAGS = Regex("</?[A-Za-z][^>]*>")
     private fun isbns(s: String): List<String> = s.split(Regex("""[\s,;]+(?=[\d(])|\s*\(.*?\)\s*""")).map { p -> p.filter { it.isDigit() || it == 'X' || it == 'x' }.uppercase() }.filter { it.length == 10 || it.length == 13 }
@@ -151,7 +172,7 @@ object Same {
     /** Whether [b] may be [a] with its title written anew: more than half of the longer one's words, four at least, begin both, the marks in them agree, and nothing but the title speaks against it. For an entry of one file put right ([Shelf]'s heirs), never for two files. */
     fun reworded(a: Side, b: Side): Boolean {
         val x = a.title.split(' '); val y = b.title.split(' '); val n = x.zip(y).takeWhile { (p, q) -> p == q }.size
-        return n >= 4 && 2 * n > maxOf(x.size, y.size) && a.marks == b.marks && judge(Side(a.csl + ("title" to b.csl["title"])), b, true) == Is.SAME
+        return n >= 4 && 2 * n > maxOf(x.size, y.size) && a.marks == b.marks && a.signs == b.signs && judge(Side(a.csl + ("title" to b.csl["title"])), b, true) == Is.SAME
     }
 
     /** Whether they came out in two places or two forms: another version, and where no identifier says they are one, another publisher or school, another degree, another translator, a page at another address. */
@@ -171,7 +192,7 @@ object Same {
      * [a] and [b]: one work, maybe, or two. [sameKey]: a file gives one of them under a key that the other came under too.
      *
      * THE CERTAIN CASES. Nothing may speak against it: not the year, the volume, the issue, the edition, the kind, the
-     * pages, a report's number, a part's number, a number in the title, the first author's given name, the second author; nor,
+     * pages, a report's number, a part's number, a number or a sign in the title ([signs]), the first author's given name, the second author; nor,
      * where no identifier is the same, the publisher or school, a thesis's degree, the translator, a page's address; nor ever the version.
      * Then it is one work when
      * 1. the DOI (or PubMed's number) and the title are the same;
@@ -186,6 +207,13 @@ object Same {
      *    journal, volume, first page and year all are.
      */
     fun judge(a: Side, b: Side, sameKey: Boolean = false): Is {
+        val j = judged(a, b, sameKey); if (j == Is.TWO) return j
+        // signs that mean something: two unlike ones are two works, one that only one side has is asked about. What is raised or lowered
+        // is often lost by a file: then the DOI tells, and without one the person
+        if (a.signs != b.signs) return if (a.signs.isNotEmpty() && b.signs.isNotEmpty() && both(a.doi, b.doi) <= 0) Is.TWO else Is.MAYBE
+        return if (j == Is.SAME && a.raised != b.raised && both(a.doi, b.doi) <= 0) Is.MAYBE else j
+    }
+    private fun judged(a: Side, b: Side, sameKey: Boolean): Is {
         if (a.preprint != b.preprint) return Is.TWO           // two versions of one work ([Preprints]), never one entry
         val doi = both(a.doi, b.doi); val pmid = both(a.pmid, b.pmid)
         val named = doi > 0 || pmid > 0

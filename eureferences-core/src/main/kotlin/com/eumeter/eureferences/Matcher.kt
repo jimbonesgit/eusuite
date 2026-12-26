@@ -90,6 +90,7 @@ object Works {
         if (!Names.sameFamily(fa, fb)) return false
         val sameYear = a.year == null || b.year == null || a.year == b.year
         if (a.title.isEmpty() || b.title.isEmpty()) return a.year != null && a.year == b.year && a.authors.size == b.authors.size
+        if (Same.signs(a.title) != Same.signs(b.title)) return false
         val sim = Names.titleSimilarity(a.title, b.title)
         // a wrong year is exactly what a list gets wrong: the same first author and the same title are still the same work
         if (!sameYear) return sim >= 0.9

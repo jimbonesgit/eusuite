@@ -54,8 +54,14 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
     /** What one act did; [undo] takes back just that. */
     class Change internal constructor(internal val before: State, internal val after: State) { val nothing: Boolean get() = before === after }
 
-    /** An entry a file brought ([new]) that may be the work [old] put right in the file: what would change on it, line by line. */
-    class Correction(val old: String, val new: String, val title: String, val lines: List<String>)
+    /**
+     * WHAT A FILE RAISED AND ONLY THE PERSON CAN SAY, kept until they do (`brought.json`): an entry that stands here as the work
+     * [new] and may be [old]; or, [new] empty, fields of [old] the file [says] otherwise. [maybe]: it was only alike and is
+     * shown among the works that may be the same; else it came under the very key of [old].
+     */
+    internal data class Question(val old: String, val new: String = "", val says: Map<String, Any?> = emptyMap(), val maybe: Boolean = false)
+    /** A [Question] as it is shown: the work it is about, and what the file says beside what stands, line by line. */
+    class Correction internal constructor(val old: String, val new: String, val title: String, val lines: List<String>, internal val question: Question) { /** The same question asked again is the same one. */ val name: String get() = "$old|$new|" + question.says.keys.joinToString(",") }
     /** What [bringIn] did, for a person. */
     class Brought(val added: Int, val updated: Int, val same: Int, val keptYours: Int, val alreadyHere: Int, val removedBefore: Int, val notWorks: Int, val folders: Int = 0, val rearranged: Int = 0, val left: List<String> = emptyList(), val change: Change? = null, /** Notes that stand alone, added or brought up to date. */ val notes: Int = 0,
         /** Works that were here already and are now known to be Zotero's own (by DOI, ISBN, or title, year and first name): they carry Zotero's key from now on. */ val adopted: Int = 0,
@@ -112,7 +118,8 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
         /** Works that were Zotero's, are no longer there, and that the person keeps as their own: no longer listed as gone. */ val mine: Set<String> = emptySet(),
         /** Whether Zotero's own folder was ever read whole: a reading that found no work at all is still a reading (everything that was Zotero's is then no longer there). */ val read: Boolean = false,
         /** What files said, by the work here ([Came]). */ val came: Came = Came(emptyMap()), /** The same of notes standing alone. */ val looseFiles: Map<String, String> = emptyMap(),
-        /** Zotero was last read by a version that joined its items with one another. */ val old: Boolean = false) {
+        /** Zotero was last read by a version that joined its items with one another. */ val old: Boolean = false,
+        /** What a file raised and nobody has answered yet ([questions]). */ val asked: List<Question> = emptyList()) {
         val wasRead: Boolean get() = read || said.isNotEmpty()
         val files: Map<String, FromFiles> get() = came.map }
     /** What files said, in a file of its own (`came.json`) that is read only when a file is brought in or the works get their identities: a start does not wait for it. */
@@ -157,7 +164,8 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
             fun each(f: File, take: (Map<*, *>) -> Unit) { if (f.exists()) runCatching { f.bufferedReader().use { r -> LibraryStream.items(r) { v -> Json.obj(v)?.let(take) } } } }
             if (form >= 2) each(saidFile) { m -> val id = Json.text(m["id"]); csl(id, m)?.let { said[id] = it } }
             val (zoteros, others) = map(o["notes"]).entries.partition { form >= 2 || it.key.startsWith("zotero/") }
-            heard = AllHeard(works, folders, zoteros.associate { it.key to it.value }, said, Arrangement.texts(o["mine"]).toSet(), o["read"] == true, if (form < 2) Came(files) else Came { LinkedHashMap<String, FromFiles>().also { all -> each(cameFile) { m -> all.putAll(came(mapOf(Json.text(m["id"]) to m))) } } }, map(o["file-notes"]) + others.associate { it.key to it.value }, old = o["old"] == true || form < 2 && (o["read"] == true || said.isNotEmpty()))
+            heard = AllHeard(works, folders, zoteros.associate { it.key to it.value }, said, Arrangement.texts(o["mine"]).toSet(), o["read"] == true, if (form < 2) Came(files) else Came { LinkedHashMap<String, FromFiles>().also { all -> each(cameFile) { m -> all.putAll(came(mapOf(Json.text(m["id"]) to m))) } } }, map(o["file-notes"]) + others.associate { it.key to it.value }, old = o["old"] == true || form < 2 && (o["read"] == true || said.isNotEmpty()),
+                asked = Json.list(o["asked"]).mapNotNull { Json.obj(it) }.map { q -> Question(Json.text(q["old"]), Json.text(q["new"]), Json.obj(q["says"])?.let { LiveField.strings(it) }.orEmpty(), q["maybe"] == true) })
             if (form >= 2) { cameKept = heard.came; saidKept = heard.said }
         }
     }
@@ -189,7 +197,8 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
         val before = state()
         val (oi, oa, ob, or) = listOf(items !== this.items, arranged != this.arranged, bin !== this.bin, removed != this.removed)
         val oh = heard !== this.heard; this.heard = heard
-        if (!oi && !oa && !ob && !or) { if (oh) writeHeard(); return Change(before, before) }
+        val oq = (before.heard as AllHeard).asked != heard.asked
+        if (!oi && !oa && !ob && !or) { if (oh) writeHeard(); return Change(before, if (oq) state() else before) }
         val grows = bin.size > this.bin.size
         // what a document is told to cite follows the preprints that are one work with their article
         if (arranged.versions != this.arranged.versions) held = null
@@ -207,6 +216,12 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
         if (oh) writeHeard()
         return Change(before, state())
     }
+
+    /** How many things the last [undo] left as they are, because they were changed again since: said, never passed over. */
+    var undoLeft: Int = 0; private set
+    /** The work [id] is now: itself, or the one it was made one with; null when it is no longer in the library. */
+    fun standing(id: String): String? = standing(id, items)
+    private fun standing(id: String, works: Map<String, Item>): String? { var x = id; var n = 0; while (x !in works) { x = arranged.same[x] ?: moved[x] ?: return null; if (n++ > 60) return null }; return x }
 
     /** Takes [c] back and nothing else: what was changed since stays as it is now. */
     fun undo(c: Change): Change {
@@ -227,11 +242,23 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
         val about = back(ba.about, aa.about, now.about).let { m -> if (m.values.none { x -> x.folders.any { it !in there } }) m else m.mapValues { (_, x) -> x.copy(folders = x.folders.filter { it in there }) } }
         // a work that was changed since stays, and then so does what is arranged about it
         val works = back(b.items, a.items, items); val stays = a.items.keys.filter { it !in b.items && it in works }
+        // and what the act did to it is taken off it field by field, where nobody has changed that same field since ([Meanwhile])
+        var left = 0
+        val fields = LinkedHashMap<String, Item>(); val abouts = LinkedHashMap<String, About>(); val dropped = stays.toSet()
+        for ((k, x) in a.items) { val v = b.items[k] ?: continue; if (v === x || v == x) continue; val at = standing(k, works); val n = works[at]; if (n == null) { left++; continue }; if (n === v || n == v) continue
+            val f = Meanwhile.fields(x.csl, v.csl, n.csl); left += f.clash.size; if (f.csl != n.csl) fields[at!!] = Item(f.csl) }
+        for (k in ba.about.keys + aa.about.keys) { val v = ba.about[k] ?: About(); val x = aa.about[k] ?: About(); if (v == x || k in dropped || k !in a.items || k !in b.items) continue
+            val at = standing(k, works); if (at == null) { left++; continue }; val n = (if (at == k) about[k] else now.about[at]) ?: About(); if (n == v && at == k) continue
+            val (y, clash) = Meanwhile.about(x, v, n); left += clash; if (y != n) abouts[at] = y.copy(folders = y.folders.filter { it in there }) }
+        left += stays.size; undoLeft = left
+        // (nothing was taken back: nothing is written, and whoever asked is told)
+        fun <V> asIs(x: Map<String, V>, now: Map<String, V>) = if (x !== now && x.size == now.size && x.all { (k, v) -> now[k] === v }) now else x
+        val worksNow = asIs(if (fields.isEmpty()) works else LinkedHashMap(works).also { it.putAll(fields) }, items)
         val loose = (if (ba.loose == aa.loose) now.loose else if (now.loose == aa.loose) ba.loose
             else back(ba.loose.associateBy { it.note.id }, aa.loose.associateBy { it.note.id }, now.loose.associateBy { it.note.id }).values.toList()).map { l -> if (l.folders.all { it in there }) l else l.copy(folders = l.folders.filter { it in there }) }
-        return change(works, Arrangement(folders.map { if (it.parent.isEmpty() || it.parent in there) it else it.copy(parent = "") }, if (stays.isEmpty()) about else about - stays.toSet() + now.about.filterKeys { it in stays }, back(ba.colours, aa.colours, now.colours), back(ba.same, aa.same, now.same), loose, back(ba.names, aa.names, now.names),
+        return change(worksNow, Arrangement(folders.map { if (it.parent.isEmpty() || it.parent in there) it else it.copy(parent = "") }, (if (stays.isEmpty()) about else about - stays.toSet() + now.about.filterKeys { it in stays }).let { if (abouts.isEmpty()) it else (it + abouts).filterValues { x -> !x.isEmpty } }, back(ba.colours, aa.colours, now.colours), back(ba.same, aa.same, now.same), loose, back(ba.names, aa.names, now.names),
                 back(ba.versions, aa.versions, now.versions), now.apart - (aa.apart - ba.apart) + (ba.apart - aa.apart)),
-            back(b.bin, a.bin, bin).let { m -> if (m.keys.none { it in works }) m else m - works.keys }, removed - (a.removed - b.removed) + (b.removed - a.removed),
+            asIs(back(b.bin, a.bin, bin).let { m -> if (m.keys.none { it in works }) m else m - works.keys }, bin), removed - (a.removed - b.removed) + (b.removed - a.removed),
             // what was brought in and taken back was never heard
             if (a.heard !== b.heard && heard === a.heard) b.heard as AllHeard else heard)
     }
@@ -265,12 +292,51 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
         for ((k, v) in moved.entries.toList()) to[v]?.let { moved[k] = it }; moved += to
         val now = turned(state())
         for (w in marks.works.toList()) if (w in to) for ((f, l) in marks.of(w)) { marks.put(to.getValue(w), f, l); marks.put(w, f, emptyList()) }
-        change(now.items, now.arrangement, now.bin, now.removed, heard.copy(said = heard.said.mapKeys { to[it.key] ?: it.key }, mine = heard.mine.mapTo(HashSet()) { to[it] ?: it }, came = Came(heard.files.mapKeys { to[it.key] ?: it.key })))
+        change(now.items, now.arrangement, now.bin, now.removed, heard.copy(said = heard.said.mapKeys { to[it.key] ?: it.key }, mine = heard.mine.mapTo(HashSet()) { to[it] ?: it }, came = Came(heard.files.mapKeys { to[it.key] ?: it.key }), asked = heard.asked.map { q -> q.copy(old = to[q.old] ?: q.old, new = to[q.new] ?: q.new) }))
         return to
     }
 
     /** Folders, tags, notes, files: whatever [with] makes of the arrangement. */
-    fun arrange(with: (Arrangement) -> Arrangement): Change = change(arranged = with(arranged))
+    fun arrange(with: (Arrangement) -> Arrangement): Change {
+        var a = with(arranged)
+        // nothing is put on a work that nobody can see: what was meant for one that was made one with another goes to that one,
+        // and what was meant for a deleted one changes nothing (and is said so, by whoever asked)
+        if (a.about !== arranged.about) for ((k, x) in a.about) { if (k in items || x == arranged.about[k]) continue
+            val at = standing(k); a = a.copy(about = arranged.about[k].let { if (it == null) a.about - k else a.about + (k to it) }); if (at != null) a = a.with(at, Meanwhile.about(arranged.of(k), x, a.of(at)).first) }
+        return change(arranged = a)
+    }
+
+    // ── what was written while something else came ───────────────────────
+
+    /** What came of keeping a form or a note. */
+    sealed class Kept {
+        /** It is kept, on the work [id] (another than was asked for when that one was made one with it meanwhile). */
+        class Done(val id: String, val change: Change) : Kept()
+        /** Both sides changed these fields: nothing was written, and the person chooses. */
+        class Clash(val fields: List<String>) : Kept()
+        /** The note was changed elsewhere to [stands]: nothing was written, and the person chooses. */
+        class Other(val stands: Note) : Kept()
+        /** The work is no longer in the library; [binned]: it can be put back. */
+        class Gone(val binned: Boolean) : Kept()
+    }
+
+    /** A form that began from [began] and says [mine] now, kept on the work [id] as it stands ([Meanwhile]). */
+    fun keepForm(id: String, began: Map<String, Any?>, mine: Map<String, Any?>, now: String): Kept {
+        val at = standing(id) ?: return Kept.Gone(id in bin); val f = Meanwhile.fields(began, mine, items.getValue(at).csl)
+        if (f.clash.isNotEmpty()) return Kept.Clash(f.clash)
+        keepCsl(at, f.csl, now); return Kept.Done(at, keptChange!!)
+    }
+
+    /** A note written on the work [id] ("" for none), begun from [began] (its id empty: a new one). Never put where nobody sees it, and never over words that came meanwhile. */
+    fun keepNote(id: String, began: Note, text: String, now: String): Kept {
+        val t = text.trim(); fun made(taken: (String) -> Boolean) = Note(newId("n-", taken), t, now)
+        if (id.isEmpty()) { val old = began.id.takeIf { it.isNotEmpty() }?.let { arranged.looseNote(it) }
+            if (old != null && old.note.text != began.text && old.note.text != t) return Kept.Other(old.note)
+            return Kept.Done("", change(arranged = if (t.isEmpty()) (if (old == null) arranged else arranged.withLoose(old.note.id, null)) else if (old != null) arranged.withLoose(old.note.id, old.copy(note = old.note.copy(text = t, changed = now, html = ""))) else arranged.withLoose("", Loose(made { i -> arranged.looseNote(i) != null })))) }
+        val at = standing(id) ?: return Kept.Gone(id in bin); val x = arranged.of(at); val old = began.id.takeIf { it.isNotEmpty() }?.let { i -> x.notes.firstOrNull { it.id == i } }
+        if (old != null && old.text != began.text && old.text != t) return Kept.Other(old)
+        return Kept.Done(at, change(arranged = arranged.with(at, x.copy(notes = if (t.isEmpty()) x.notes.filter { old == null || it.id != old.id } else if (old != null) x.notes.map { if (it.id == old.id) Note(old.id, t, now, from = old.from) else it } else x.notes + made { i -> x.notes.any { it.id == i } }))))
+    }
 
     /**
      * A linked file's content has been read: [hash] and [size] are kept with the link, and what was marked in it stands
@@ -337,7 +403,7 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
 
     /** One bringing in, from its first work to its last. */
     private inner class Taking(val from: Gathered, val now: String, val again: Boolean, val into: String) {
-        var added = 0; var updated = 0; var kept = 0; var here = 0; var none = 0; var twice = 0; var beside = 0; var maybe = 0; var adopted = 0; val asked = ArrayList<Pair<String, String>>(); val unlike = HashSet<String>()
+        var added = 0; var updated = 0; var kept = 0; var here = 0; var none = 0; var twice = 0; var beside = 0; var maybe = 0; var adopted = 0; val raised = ArrayList<Question>(); val unlike = HashSet<String>()
         val items = LinkedHashMap(this@Shelf.items); var removed = this@Shelf.removed; val bin = LinkedHashMap(this@Shelf.bin); var changed = false; var arranged = this@Shelf.arranged
         val ours = HashMap<String, String>(); val placed = ArrayList<Pair<String, Gathered.One>>(); val fresh = HashSet<String>(); val sameIds = HashSet<String>(); val yours = ArrayList<String>()
         val besideT = ArrayList<String>(); val maybeT = ArrayList<String>(); val goneT = ArrayList<String>(); val updatedT = ArrayList<String>(); val addedT = ArrayList<String>(); val backT = ArrayList<String>(); val missedT = ArrayList<String>()
@@ -489,26 +555,28 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
                     val told = ThreeWay.told(raw); val x = put(csl + ("id" to id) + ("custom" to custom(raw, now, Json.obj(Json.obj(raw["custom"])?.get(OURS))?.get("edited") == true)))
                     remember(id, key, raw, null, told, seen[n]); added++; fresh += id; taken[id] = one; index(x, me); at(id, one)
                     val heir = heirs[n]?.takeIf { it.id in items }
-                    if (heir != null) { asked += heir.id to id; if (maybes.isEmpty()) unlike += id }
+                    if (heir != null) { raised += Question(heir.id, id); if (maybes.isEmpty()) unlike += id } else maybes.distinct().filter { it.id in items }.forEach { m -> raised += Question(m.id, id, maybe = true) }
                     if (heir != null && maybes.isEmpty()) {} else if (maybes.isNotEmpty()) { maybe++; maybeT += label(w) + "  |  " + maybes.distinct().take(3).joinToString("  |  ") { m -> label(m) } } else if (met) { beside++; besideT += "$key: " + w.label() }
                     continue
                 }
                 val old = i; val base = files[old.id]?.said?.firstOrNull { it.key == key }?.csl ?: old.csl.takeIf { files[old.id] == null && !old.edited && came(old).isNotEmpty() }
-                var m = FileWay.merge(base, emptyList(), raw, old.csl)
+                // (an entry that carries the item's own address is that item, by whoever sends it; any other is only alike or of one key, and what it says otherwise is asked)
+                val ask = address == null || address != old.id && address != ZoteroKnown.address(old) && arranged.same[address] != old.id
+                var m = FileWay.merge(base, emptyList(), raw, old.csl, ask)
                 if ("citation-key" !in old.csl && key.isNotEmpty() && "citation-key" !in m.csl) m = FileWay.Out(m.csl + ("citation-key" to key), m.took, m.kept)
                 val named = "citation-key" !in old.csl && "citation-key" in m.csl
-                if ((m.took.isNotEmpty() || m.kept.isNotEmpty() || named) && old.id in this@Shelf.items) { val e = echoes(old.id); val k = m.csl["citation-key"]; m = FileWay.merge(base, e.map { it.csl }, raw, old.csl).let { if (named) FileWay.Out(it.csl + ("citation-key" to k), it.took, it.kept) else it }
+                if ((m.took.isNotEmpty() || m.kept.isNotEmpty() || named) && old.id in this@Shelf.items) { val e = echoes(old.id); val k = m.csl["citation-key"]; m = FileWay.merge(base, e.map { it.csl }, raw, old.csl, ask).let { if (named) FileWay.Out(it.csl + ("citation-key" to k), it.took, it.kept) else it }
                     // (the key our own file gave it, for want of one, is none of its own; numbered, where it met another there)
                     if (named && e.any { it.key.isNotEmpty() && Json.text(m.csl["citation-key"]).replace(COUNTED, "") == it.key.replace(COUNTED, "") }) m = FileWay.Out(m.csl - "citation-key", m.took, m.kept) }
                 val zotero = address?.takeIf { ZoteroAddress.key(it) != null && it != old.id && ZoteroKnown.address(old) == null }
                 val next = (if (zotero == null) m.csl else ThreeWay.marked(m.csl, zotero)).let { c -> val more = Json.obj(raw["custom"])?.let { x -> LiveField.strings(x) - OURS }.orEmpty(); val have = Json.obj(c["custom"])?.let(LiveField::strings).orEmpty(); if (more.keys.all { it in have }) c else c + ("custom" to (more + have)) }
-                if (m.kept.isNotEmpty()) { kept++; yours += FileWay.words(old.work, old.csl, raw, m.kept) }
+                if (m.kept.isNotEmpty()) { kept++; if (ask) raised += Question(old.id, says = m.kept.associateWith { raw[it] }) else yours += FileWay.words(old.work, old.csl, raw, m.kept) }
                 if (m.took.isNotEmpty() || Same.line(next) != Same.line(old.csl)) { val x = put(next); side[x] = side[old].orEmpty(); if (old.id !in backIds) { if (m.took.isNotEmpty()) { updated++; val type = Json.text(next["type"]); updatedT += label(x) + ": " + m.took.joinToString(", ") { k -> Fields.label(type, k) + (old.csl[k]?.let { v -> " (it was “${Fields.show(k, v).take(60)}”)" } ?: "") } } else if (byName) here++ else sameIds += old.id } }
                 else if (m.kept.isEmpty()) { if (byName) here++ else sameIds += old.id }
-                remember(old.id, key, raw, m.kept, null, seen[n]); taken[old.id] = one; at(old.id, one)
+                remember(old.id, key, raw, m.kept.takeIf { !ask }, null, seen[n]); taken[old.id] = one; at(old.id, one)
             }
             // (the work a second entry of the file is, was not put right into another)
-            asked.removeAll { it.first in taken }; return end(emptyList(), true) { it }
+            raised.removeAll { !it.maybe && it.new.isNotEmpty() && it.old in taken }; return end(emptyList(), true) { h -> if (raised.isEmpty()) h else h.copy(asked = h.asked.filter { q -> raised.none { it.old == q.old && it.new == q.new } } + raised.map { r -> if (r.new.isNotEmpty()) r else r.copy(says = h.asked.firstOrNull { it.old == r.old && it.new.isEmpty() }?.says.orEmpty() + r.says) }) }
         }
         /**
          * ENTRIES THAT MAY HAVE BEEN PUT RIGHT IN THE FILE ITSELF: a letter, a year or a DOI corrected since it was brought
@@ -566,8 +634,7 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
             val c = change(if (changed) items else this@Shelf.items, if (p.arranged == before) before else p.arranged, if (bin.size == this@Shelf.bin.size) this@Shelf.bin else bin, removed, p.heard)
             // (a work that only left Zotero changes nothing that is shown here but the list of those; it is said all the same)
             return Brought(added, updated, same, kept, here, goneT.size, none, p.made, p.moved, from.left, c.takeIf { !it.nothing }, p.notes, adopted, yours,
-                p.renamed, p.reparented, p.goneFolders, p.keptFolders, leftT.size, backT.size, details, twice).also { it.unread = from.unread; it.beside = beside; it.maybe = maybe; it.reworded = asked.count { (_, w) -> w in unlike }; it.asks = asked.map { (o, w) -> Correction(o, w, label(items.getValue(o)), corrected(files, items.getValue(o), items.getValue(w)).let { m -> val type = Json.text(items.getValue(o).csl["type"]); val mine = items.getValue(o).csl; val said = items.getValue(w).csl
-                    m.took.map { k -> "${Fields.label(type, k)}: ${mine[k]?.let { v -> "“${Fields.show(k, v).take(120)}”" } ?: "nothing"}, the file says “${Fields.show(k, said[k]).take(120)}”" } + m.kept.map { k -> "${Fields.label(type, k)}: stays “${Fields.show(k, mine[k]).take(120)}” as you have it, the file says “${Fields.show(k, said[k]).take(120)}”" } }) }; it.missed = missedT.size }
+                p.renamed, p.reparented, p.goneFolders, p.keptFolders, leftT.size, backT.size, details, twice).also { it.unread = from.unread; it.beside = beside; it.maybe = maybe; it.reworded = raised.count { q -> q.new in unlike }; it.asks = raised.filter { !it.maybe }.mapNotNull(::shown); it.missed = missedT.size }
         }
     }
 
@@ -697,6 +764,7 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
         if (cameKept !== heard.came) { cameKept = heard.came; if (heard.files.isNotEmpty() || cameFile.exists()) saveLong(cameFile) { to -> Json.write(heard.files.entries.asSequence().map { (id, h) -> linkedMapOf<String, Any?>("id" to id) + work(h.folders, h.tags, h.notes, h.files, h.related).also { o -> if (h.said.isNotEmpty()) o["said"] = h.said.map { linkedMapOf("key" to it.key, "work" to it.csl, "seen" to it.marks) }; h.zotero?.let { o["zotero"] = it } } }, to) } }
         if (saidKept !== heard.said) { saidKept = heard.said; if (heard.said.isNotEmpty() || saidFile.exists()) saveLong(saidFile) { to -> Json.write(heard.said.entries.asSequence().map { (id, c) -> if (Json.text(c["id"]) == id) c else c + ("id" to id) }, to) } }
         saveLong(heardFile) { Json.write(linkedMapOf("form" to 2, "read" to heard.wasRead, "old" to heard.old, "mine" to heard.mine.toList(), "notes" to heard.loose, "file-notes" to heard.looseFiles, "folders" to heard.folders.mapValues { (_, f) -> linkedMapOf("id" to f.id, "name" to f.name, "in" to f.parent) },
+            "asked" to heard.asked.map { q -> linkedMapOf<String, Any?>("old" to q.old).also { o -> if (q.new.isNotEmpty()) o["new"] = q.new; if (q.says.isNotEmpty()) o["says"] = q.says; if (q.maybe) o["maybe"] = true } },
             "works" to Json.Entries(heard.works.entries.asSequence().map { (k, h) -> k to work(h.folders, h.tags, h.notes, h.files, h.related).also { o -> if (h.gaveFolders.isNotEmpty()) o["gave"] = h.gaveFolders.toList(); if (h.gaveRelated.isNotEmpty()) o["gave-related"] = h.gaveRelated.toList() } })), it) }
     }
 
@@ -786,6 +854,35 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
     /** Out of the bin for good ([ids] null: all of it). They stay out when their library is brought in again. */
     fun empty(ids: Collection<String>? = null): Change = change(bin = if (ids == null) emptyMap() else bin - ids.toSet())
 
+    /** What a file raised and nobody has answered: each as long as both works stand, were not said to be two, and it still makes a difference. */
+    fun questions(): List<Correction> = if (heard.asked.isEmpty()) emptyList() else heard.asked.filter { !it.maybe }.mapNotNull(::shown).distinctBy { it.name }
+    /** The pairs among them that are shown with the works that may be the same ([Doubles.groups]). */
+    fun askedPairs(): List<Pair<String, String>> = heard.asked.filter { it.maybe }.mapNotNull { q -> val a = standing(q.old); val b = standing(q.new); if (a == null || b == null || a == b) null else a to b }
+    private fun shown(q: Question): Correction? {
+        val at = standing(q.old) ?: return null; val was = items.getValue(at); val type = Json.text(was.csl["type"]); fun say(k: String, v: Any?) = Fields.show(k, v).take(120)
+        fun line(k: String, v: Any?) = "${Fields.label(type, k)}: ${was.csl[k]?.let { "“${say(k, it)}”" } ?: "nothing"}, the file says “${say(k, v)}”"
+        if (q.new.isEmpty()) { val l = q.says.filter { (k, v) -> v != null && Same.line(v) != was.csl[k]?.let(Same::line) }; return if (l.isEmpty()) null else Correction(at, "", was.work.label(), l.map { (k, v) -> line(k, v) }, q) }
+        val to = standing(q.new) ?: return null; if (to == at || Version.apart(at, to) in arranged.apart) return null
+        val now = items.getValue(to); val m = corrected(heard.files, was, now)
+        return Correction(at, to, was.work.label(), m.took.map { line(it, now.csl[it]) } + m.kept.map { k -> "${Fields.label(type, k)}: stays “${say(k, was.csl[k])}” as you have it, the file says “${say(k, now.csl[k])}”" }, q)
+    }
+
+    /**
+     * The person has said: [take], and each of [some] is put right as the file says, else all stands as it is. Either way it is
+     * not asked again; as one act, which can be taken back.
+     */
+    fun answer(some: List<Correction>, take: Boolean, now: String = ""): Change {
+        val before = state(); val said = some.map { it.question }.toSet(); val (pairs, fields) = some.partition { it.new.isNotEmpty() }
+        held = null; quiet = true
+        try {
+            if (take) { putRight(pairs.map { it.old to it.new }, now)
+                for (c in fields) { val i = items[c.old] ?: continue; keepCsl(c.old, i.csl + c.question.says.filterValues { it != null }, now) } }
+            else arranged = arranged.copy(apart = arranged.apart + pairs.map { Version.apart(it.old, it.new) })
+        } finally { quiet = false }
+        val after = state(); items = before.items; arranged = before.arrangement; bin = before.bin; removed = before.removed; val h = after.heard as AllHeard; heard = before.heard as AllHeard
+        return change(after.items, after.arrangement, after.bin, after.removed, h.copy(asked = h.asked.filter { it !in said }))
+    }
+
     /** What the entry [now] makes of the work [was], as a file that comes again does: what was changed here stays. */
     private fun corrected(files: Map<String, FromFiles>, was: Item, now: Item): FileWay.Out { val key = files[now.id]?.said?.firstOrNull()?.key
         return FileWay.merge(files[was.id]?.said?.firstOrNull { it.key == key }?.csl ?: was.csl.takeIf { !was.edited }, emptyList(), now.csl, was.csl) }
@@ -794,12 +891,13 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
      * its notes, tags and folders and what was changed on it here, and takes what the file says now; the second goes.
      */
     fun putRight(pairs: List<Pair<String, String>>, now: String = ""): Change {
-        val before = state(); val files = HashMap(heard.files); held = null; quiet = true
+        if (pairs.isEmpty()) return state().let { Change(it, it) }
+        val outer = quiet; val before = state(); val files = HashMap(heard.files); held = null; quiet = true
         try { for ((o, w) in pairs) { val a = items[o] ?: continue; val b = items[w] ?: continue; if (o == w) continue
             val csl = corrected(files, a, b).csl; merge(o, listOf(w), now); items = LinkedHashMap(items).also { it[o] = Item(csl) }; bin = bin - w
             files.remove(w)?.let { x -> val f = files[o] ?: FromFiles(); val keys = x.said.map { it.key }.toSet()
                 files[o] = f.copy(said = (x.said.map { s -> s.copy(marks = (s.marks + f.said.filter { it.key == s.key }.flatMap { it.marks }).distinct().take(6)) } + f.said.filter { it.key !in keys }).take(6)) } } }
-        finally { quiet = false }
+        finally { quiet = outer }
         val after = state(); items = before.items; arranged = before.arrangement; bin = before.bin; removed = before.removed
         return change(after.items, after.arrangement, after.bin, after.removed, heard.copy(came = Came(files)))
     }

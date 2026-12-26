@@ -61,7 +61,7 @@ class FifthWalkTest {
         Screen(st, 1200, 800).use {
             quiet(st); pump(); press("Bring in from Zotero or a file"); snap("brought"); assertTrue("above what was changed", at("See the library").y < words().first { it.first.startsWith("Brought up to date") }.second.top); val all = words().joinToString("\n") { it.first }
             assertTrue(all, "Brought up to date: Berg, 2019, Tidal memory in the made-up estuary: Volume" in all); assertTrue(all, "Counting gulls by ear: DOI" in all)
-            assertTrue(all, "What stands as you have it here:" in all && "My own press" in all && "Quay Books" in all); assertTrue(all, "May be a work you have, kept apart (see Duplicates): Lee, 2019, Counting gulls by eye" in all)
+            assertTrue(all, "A file says something else of this work" in all && "My own press" in all && "Quay Books" in all); assertTrue(all, "May be a work you have, kept apart (see Duplicates): Lee, 2019, Counting gulls by eye" in all)
         }
         assertEquals("My own press", st.row(id)!!.work.publisher); assertEquals("9", st.row(id)!!.work.volume)
     }
@@ -75,7 +75,7 @@ class FifthWalkTest {
             quiet(st); pump(); press("Bring in from Zotero or a file"); assertTrue(has("Put the ticked ones right")); press("Put the ticked ones right"); assertEquals("nothing ticked, nothing done", 4, st.rows.size)
             st.corrections.single { c -> c.it.old == k }.take = true; pump(); snap("corrections"); assertTrue(words().any { "the file says “Tidal memory in the made-up estuary”" in it.first }); press("Put this 1 work right"); pump()
         }
-        assertEquals(3, st.rows.size); assertEquals("Tidal memory in the made-up estuary", st.row(k)!!.work.title); assertEquals("MINE", st.row(k)!!.about.notes.single().text); assertEquals("Counting gulls by eer", st.row(m)!!.work.title); assertTrue(st.corrections.isEmpty())
+        assertEquals(3, st.rows.size); assertEquals("Tidal memory in the made-up estuary", st.row(k)!!.work.title); assertEquals("MINE", st.row(k)!!.about.notes.single().text); assertEquals("Counting gulls by eer", st.row(m)!!.work.title); assertEquals("the one not ticked is asked still", m, st.corrections.single().it.old)
         assertTrue(st.undoLast()); assertEquals(4, st.rows.size); assertEquals("Tidal memory in the made-up estuery", st.row(k)!!.work.title)
     }
 

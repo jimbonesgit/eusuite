@@ -241,16 +241,23 @@ internal fun WorkPane(store: Store, r: Row, modifier: Modifier, onBack: (() -> U
     if (relating) WorkPick(store, "Related to", setOf(r.id) + r.about.related, { relating = false }) { store.relate(r.id, setOf(it)); relating = false }
 }
 
+/** A note being written. What came meanwhile is said here, and nothing is written over it: the note as another device left it, or its work gone. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun NoteAsk(w: Store.Noting, close: () -> Unit, keep: (String) -> Unit) {
-    val n = w.note; val t = w.text; var leave by remember { mutableStateOf(false) }
+internal fun NoteAsk(store: Store, w: Store.Noting, close: () -> Unit) {
+    val n = w.note; val t = w.text; var leave by remember { mutableStateOf(false) }; val other = w.other; val gone = w.gone
     // the caret is in it the moment it opens (a phone's keyboard comes up), and the field is seen before anything is typed
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    Small(if (n.id.isEmpty()) "A note" else "Change the note", "Keep", { keep(t.text) }, { if (t.text != n.text) leave = true else close() }, enabled = t.text != n.text) {
-        EuOutlinedTextField(t, { w.text = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp).focusRequester(focus).testTag("note"), label = { Text("Note") }, placeholder = { Text("What you want to keep about this work") }, minLines = 7, maxLines = 18)
+    Small(if (n.id.isEmpty()) "A note" else "Change the note", if (other == null && gone == null) "Keep" else null, { store.keepNoting() }, { if (t.text != n.text) leave = true else close() }, enabled = t.text != n.text && store.busy == null, dismiss = "Cancel") {
+        if (other != null) { Quiet("This note was changed on another device while you wrote. It says there:"); SelectionContainer { Text(other.text, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(12.dp), style = MaterialTheme.typography.bodyMedium) }; Quiet("And yours:") }
+        if (gone != null) Quiet("The work was deleted while you wrote" + if (gone) ". It is in the bin." else ", and it is not in the bin either.")
+        EuOutlinedTextField(t, { w.text = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp).focusRequester(focus).testTag("note"), label = { Text("Note") }, placeholder = { Text("What you want to keep about this work") }, minLines = if (other == null) 7 else 4, maxLines = 18)
         // (asked here, inside the dialog, once the field is there to take it)
         androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-        if (n.id.isNotEmpty() && t.text.isBlank()) Quiet("Kept empty, the note is deleted.")
+        if (n.id.isNotEmpty() && t.text.isBlank() && other == null) Quiet("Kept empty, the note is deleted.")
+        val free = store.busy == null
+        if (other != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { if (t.text.isNotBlank()) FilledTonalButton({ store.noteBeside() }, enabled = free) { EuLabel("Keep both") }; TextButton({ store.noteOver() }, enabled = free) { EuLabel(if (t.text.isBlank()) "Delete it" else "Only mine") }; TextButton(close, enabled = free) { EuLabel("Only the other") } }
+        if (gone != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { if (gone) FilledTonalButton({ store.noteBack() }, enabled = free) { EuLabel("Put the work back, with it") }; TextButton({ store.noteAlone() }, enabled = free) { EuLabel("Keep it as a note on its own") } }
     }
     if (leave) EuConfirm("Leave without keeping what you typed?", "Leave", { leave = false; close() }, { leave = false }, destructive = true, dismiss = "Stay")
 }
@@ -275,30 +282,58 @@ private fun first(type: String): List<String> { val all = Fields.kind(type).fiel
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EditScreen(store: Store, id: String?, onDirty: (Boolean) -> Unit, back: () -> Unit, saved: (String) -> Unit) {
-    val old = remember(id) { id?.let { store.row(it) }?.item?.csl ?: mapOf("type" to "article-journal") }
-    val was = remember(id) { Json.text(old["type"]) }
-    val start = remember(id) { Fields.of(old).associateWith { Fields.show(it, old[it]) } }; val half = remember(id) { store.editing?.takeIf { it.id == id } }
+    // THE FORM HOLDS WHAT IT BEGAN FROM (docs/EUREFERENCES.md "What is open holds what it began from"): each time the work is changed by
+    // something else, a field not touched here follows it, and one that both changed shows both until the person says
+    val at = id?.let { store.standing(it) }; val stands = at?.let { store.row(it) }?.item?.csl
+    val half = remember(id) { store.editing?.takeIf { it.id == id } }
+    var old by remember(id) { mutableStateOf(stands?.takeIf { half == null || half.was.isEmpty() } ?: mapOf("type" to half?.wasType.orEmpty().ifEmpty { "article-journal" })) }
+    var was by remember(id) { mutableStateOf(half?.wasType?.ifEmpty { null } ?: Json.text(old["type"])) }
+    var start by remember(id) { mutableStateOf(half?.was?.ifEmpty { null } ?: Fields.of(old).associateWith { Fields.show(it, old[it]) }) }
     var type by remember(id) { mutableStateOf(half?.type ?: was) }; var texts by remember(id) { mutableStateOf(start + half?.texts.orEmpty()) }; var all by remember(id) { mutableStateOf(false) }
+    /** What each field says elsewhere now, where it was changed here too. */
+    var clash by remember(id) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    fun follow(now: Map<String, Any?>) {
+        val next = Fields.of(now).associateWith { Fields.show(it, now[it]) }; val t = LinkedHashMap(texts); val c = LinkedHashMap(clash)
+        for (k in start.keys + next.keys + t.keys) { val b = start[k].orEmpty().trim(); val s = next[k].orEmpty().trim(); val m = t[k].orEmpty().trim()
+            if (m == b) { t[k] = next[k].orEmpty(); c.remove(k) } else if (s == m) c.remove(k) else if (s != b) c[k] = next[k].orEmpty() }
+        val kind = Json.text(now["type"]); if (type == was) type = kind else if (kind != was && kind != type) c["type"] = kind
+        old = now; was = kind; start = next; texts = t; clash = c
+    }
+    // (in the same picture, so that nothing old is ever kept by a quick press)
+    if (stands != null && stands !== old) androidx.compose.runtime.SideEffect { follow(stands) }
+    val gone = id != null && at == null && store.ready
     val changed = type != was || texts.any { (k, v) -> v.trim() != start[k].orEmpty().trim() }; val wrong = Fields.wrong(texts)
+    fun touched() = texts.filter { (k, v) -> v.trim() != start[k].orEmpty().trim() }
     onDirty(changed)
-    androidx.compose.runtime.LaunchedEffect(type, texts) { store.editing = if (changed) Store.Editing(id, type, texts.filter { (k, v) -> v != start[k].orEmpty() }) else null }
+    androidx.compose.runtime.LaunchedEffect(type, texts, start) { store.editing = if (changed) Store.Editing(id, type, touched(), start, was) else null }
     Column(Modifier.fillMaxSize()) {
         EuTopBar(if (id == null) "Add a work" else "Edit", back) {
             // only what was touched is read again: the rest stays to the letter
-            FilledTonalButton({ store.keepCsl(id, Fields.keep(old, type, texts.filter { (k, v) -> v.trim() != start[k].orEmpty().trim() }), saved) }, enabled = wrong == null && store.busy == null && changed) { EuLabel("Keep") }
+            FilledTonalButton({
+                if (id == null || gone) store.keepCsl(null, Fields.keep(if (gone) mapOf("type" to was) else old, type, if (gone) texts.filter { it.value.isNotBlank() } else touched()), saved)
+                else store.keepForm(at ?: id, old, Fields.keep(old, type, touched()), clash = {}, done = saved)
+            }, enabled = wrong == null && store.busy == null && changed && clash.isEmpty() && (stands == null || stands === old)) { EuLabel(if (gone) "Keep as a new work" else "Keep") }
             Spacer(Modifier.width(12.dp))
         }
         Sheet(10) {
             Now(store)
             if (changed) wrong?.let { Quiet(it) }
+            if (gone) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 4.dp)) { val binned = store.bin.any { it.item.id == id }
+                Text(if (binned) "This work was deleted while you wrote. It is in the bin, with its notes, tags and folders." else "This work was deleted while you wrote, and it is not in the bin either. Kept, it is a new work, with every field as it stands here.", style = MaterialTheme.typography.bodyMedium)
+                if (binned) TextButton({ store.restore(setOf(id!!)) }, enabled = store.busy == null) { EuLabel("Put it back") } }
+            if (clash.isNotEmpty()) Quiet(if (clash.size == 1) "One field was changed elsewhere while you wrote. Both are below: choose one, then keep." else "${clash.size} fields were changed elsewhere while you wrote. Both are below for each: choose, then keep.")
+            @Composable fun both(k: String, shown: String) = Column(Modifier.fillMaxWidth().padding(start = 12.dp)) { Quiet("It says elsewhere now: ${if (shown.isBlank()) "nothing" else "“$shown”"}")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TextButton({ val v = clash[k].orEmpty(); if (k == "type") type = v else texts = texts + (k to v); clash = clash - k }, Modifier.testTag("theirs-$k")) { EuLabel("Take that") }; TextButton({ clash = clash - k }, Modifier.testTag("mine-$k")) { EuLabel("Keep mine") } } }
+            clash["type"]?.let { both("type", Fields.kind(it).label) }
             Pick("Kind of work", Fields.kinds.map { it.type to it.label }, if (Fields.known(type)) type else "document") { type = it }
-            val own = Fields.kind(type).fields; val shown = (own + start.keys.filter { it !in own && start[it]!!.isNotBlank() }).filter { all || it in first(type) || start[it].orEmpty().isNotBlank() || texts[it].orEmpty().isNotBlank() }
+            val own = Fields.kind(type).fields; val shown = (own + start.keys.filter { it !in own && start[it]!!.isNotBlank() }).filter { all || it in clash || it in first(type) || start[it].orEmpty().isNotBlank() || texts[it].orEmpty().isNotBlank() }
             var namesSaid = false
             for (k in shown) {
                 val f = Fields.field(k); val v = texts[k].orEmpty()
                 EuOutlinedTextField(v, { texts = texts + (k to it) }, Modifier.fillMaxWidth(), label = { Text(Fields.label(type, k) + when (f.kind) { Fields.Is.NAMES -> ", one a line: Family, Given"; else -> "" }, maxLines = 1) },
                     singleLine = f.kind == Fields.Is.TEXT || f.kind == Fields.Is.DATE, minLines = if (f.kind == Fields.Is.NAMES && k in first(type)) 2 else 1, maxLines = if (f.kind == Fields.Is.TEXT || f.kind == Fields.Is.DATE) 1 else 14,
                     placeholder = if (f.kind == Fields.Is.DATE) { { Text("2019, 2019/03/04, spring 2019, 2019 to 2021", maxLines = 1) } } else null)
+                clash[k]?.let { both(k, it) }
                 if (f.kind == Fields.Is.NAMES && !namesSaid) { namesSaid = true; Quiet("An organisation’s name goes as it is, with no comma.") }
                 if (f.kind == Fields.Is.DATE && v.isNotBlank() && Json.obj(Fields.read(k, v, null))?.containsKey("literal") == true) Quiet("Not read as a date; it will be written as you typed it.")
             }

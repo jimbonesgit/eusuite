@@ -78,7 +78,11 @@ object FileWay {
     class Out(val csl: Map<String, Any?>, /** Fields taken from the file. */ val took: List<String>, /** Fields that stand as they are here though the file says something else. */ val kept: List<String>)
     private val NOT = setOf("id", "custom", "citation-key")
 
-    fun merge(base: Map<String, Any?>?, echo: List<Map<String, Any?>>, theirs: Map<String, Any?>, mine: Map<String, Any?>): Out {
+    /**
+     * [ask]: what the file says otherwise than what stands is not taken, it is among [Out.kept] and the person is asked
+     * ([Shelf.questions]); a file is known to be the one that said it before only by its entries' own addresses, never by a key.
+     */
+    fun merge(base: Map<String, Any?>?, echo: List<Map<String, Any?>>, theirs: Map<String, Any?>, mine: Map<String, Any?>, ask: Boolean = false): Out {
         val out = LinkedHashMap(mine); val took = ArrayList<String>(); val kept = ArrayList<String>()
         fun l(v: Any?) = if (v == null) "" else Same.line(v)
         for ((k, t) in theirs) {
@@ -89,8 +93,8 @@ object FileWay {
             when {
                 // never said here, or taken off here since the file said it (then it stays off, unless the file has something new to say)
                 m == null || m == "" -> if (b == null) take() else if (l(b) != l(t)) kept += k
-                base != null && b != null && l(m) == l(b) -> if (!poorer(k, t, m)) take()
                 b != null && l(t) == l(b) -> {}
+                !ask && base != null && b != null && l(m) == l(b) -> if (!poorer(k, t, m)) take()
                 poorer(k, t, m) -> {}
                 poorer(k, m, t) -> take()
                 m is String && t is String && (Names.fold(m) == Names.fold(t) || k == "DOI" && normalDoi(m) == normalDoi(t)) -> {}      // (capitals alone: as they are here)

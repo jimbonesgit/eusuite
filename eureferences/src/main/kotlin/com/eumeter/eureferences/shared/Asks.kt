@@ -287,7 +287,7 @@ private fun SearchAsk(store: Store, ask: Ask.Search, close: () -> Unit) {
     var f by remember { mutableStateOf(ask.find) }
     var from by remember { mutableStateOf(f.from?.toString().orEmpty()) }; var to by remember { mutableStateOf(f.to?.toString().orEmpty()) }
     val found = remember(f, store.rows) { if (f.isEmpty) null else Placed.test(f, store.arrangement).let { t -> store.rows.count { t(it.placed) } } }
-    val keep = { if (name.isNotBlank() && !f.isEmpty) { if (ask.folder == null) store.newFolder(name, "", f) { store.place = Place.In(it) } else store.refind(ask.folder.id, name, f); close() } }
+    val keep = { if (name.isNotBlank() && !f.isEmpty) { if (ask.folder == null) store.newFolder(name, "", f) { store.place = Place.In(it) } else store.refind(ask.folder, name, f); close() } }
     Small(if (ask.folder == null) "New saved search" else "Change the search", "Keep", keep, close, enabled = name.isNotBlank() && !f.isEmpty) {
         Line(name, { name = it }, "Name", keep)
         // (a second one of a name that stands there: allowed, and said, as for a folder)

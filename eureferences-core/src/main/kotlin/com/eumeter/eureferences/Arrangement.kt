@@ -307,7 +307,8 @@ object Doubles {
     class Group(val works: List<Placed>, val sure: Boolean)
 
     /** Every group of two or more, the sure ones first, each in the order given. [apart]: pairs the person said are two works ([Version.apart]), never shown again. */
-    fun groups(works: List<Placed>, apart: Set<String> = emptySet()): List<Group> {
+    /** [asked]: pairs a file was asked about ([Shelf.questions]), which stand here whatever their names are shared by. */
+    fun groups(works: List<Placed>, apart: Set<String> = emptySet(), asked: Collection<Pair<String, String>> = emptyList()): List<Group> {
         val by = HashMap<String, ArrayList<Int>>(works.size * 4); val side = arrayOfNulls<Same.Side>(works.size)
         for ((i, p) in works.withIndex()) { val s = Same.Side(p.csl, p.work); side[i] = s; for (n in s.names()) by.getOrPut(n) { ArrayList(1) } += i }
         val said = HashMap<Long, Same.Is>()
@@ -321,11 +322,16 @@ object Doubles {
         val home = HashMap<Int, ArrayList<Int>>()
         for (e in same.sortedWith(compareBy({ it[0] }, { it[1] }))) { val a = home[e[0]] ?: arrayListOf(e[0]); val b = home[e[1]] ?: arrayListOf(e[1]); if (a === b) continue
             if (a.all { i -> b.all { j -> judged(i, j) == Same.Is.SAME } }) { a += b; for (i in a) home[i] = a } else maybe += e }
-        val parent = HashMap<Int, Int>(); fun root(i: Int): Int { var x = i; while (true) { val p = parent[x] ?: return x; x = p } }
-        for (e in maybe) { if (home[e[0]] != null && home[e[0]] === home[e[1]]) continue; val a = root(e[0]); val b = root(e[1]); if (a != b) parent[maxOf(a, b)] = minOf(a, b) }
-        val open = LinkedHashMap<Int, MutableSet<Int>>()
-        for (e in maybe) { if (home[e[0]] != null && home[e[0]] === home[e[1]]) continue; open.getOrPut(root(e[0])) { LinkedHashSet() }.also { it += e[0]; it += e[1] } }
-        return home.values.distinctBy { it[0] }.map { it.sorted() }.sortedBy { it[0] }.map { g -> Group(g.map { works[it] }, true) } + open.values.sortedBy { it.min() }.map { g -> Group(g.sorted().map { works[it] }, false) }
+        if (asked.isNotEmpty()) { val at = works.withIndex().associate { it.value.id to it.index }; for ((x, y) in asked) { val i = at[x] ?: continue; val j = at[y] ?: continue; if (i != j && Version.apart(x, y) !in apart && judged(i, j) == Same.Is.TWO) { said[minOf(i, j).toLong() * works.size + maxOf(i, j)] = Same.Is.MAYBE; maybe += intArrayOf(i, j) } else if (i != j && judged(i, j) == Same.Is.MAYBE && seen.add(minOf(i, j).toLong() * works.size + maxOf(i, j))) maybe += intArrayOf(i, j) } }
+        // A likely group holds only works each of which may be EVERY other in it (the sixth walk, 6: a record without its volume had
+        // volumes 1, 2 and 3 in one group, and "Keep this one" put two of them in the bin). So a work may stand in several.
+        val near = HashMap<Int, LinkedHashSet<Int>>(); for (e in maybe) { near.getOrPut(e[0]) { LinkedHashSet() } += e[1]; near.getOrPut(e[1]) { LinkedHashSet() } += e[0] }
+        for (g in home.values) for (i in g) near[i]?.let { l -> l += g.filter { it != i && near[it] != null } }
+        val open = ArrayList<List<Int>>(); val shown = HashSet<Long>(); fun pair(i: Int, j: Int) = minOf(i, j).toLong() * works.size + maxOf(i, j)
+        for (e in maybe.sortedWith(compareBy({ minOf(it[0], it[1]) }, { maxOf(it[0], it[1]) }))) { if (home[e[0]] != null && home[e[0]] === home[e[1]] || !shown.add(pair(e[0], e[1]))) continue
+            val g = arrayListOf(e[0], e[1]); for (k in near.getValue(e[0])) if (k !in g && g.all { k in near[it].orEmpty() && judged(it, k) != Same.Is.TWO }) g += k
+            for (x in g) for (y in g) if (x < y) shown += pair(x, y); open += g.sorted() }
+        return home.values.distinctBy { it[0] }.map { it.sorted() }.sortedBy { it[0] }.map { g -> Group(g.map { works[it] }, true) } + open.distinct().sortedWith(compareBy({ it[0] }, { it[1] })).map { g -> Group(g.map { works[it] }, false) }
     }
     /** The works of every group, sure or not. */
     fun of(works: List<Placed>): List<List<Placed>> = groups(works).map { it.works }

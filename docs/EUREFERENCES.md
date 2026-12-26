@@ -979,7 +979,8 @@ computer Zotero's own changes still come and theirs stand.
 
 **One work, or two** (`Same.judge`, the only place it is decided: files, devices, Zotero, Duplicates, "Merge all").
 Zotero's own items are never joined with each other, whatever they share. For the rest nothing may speak against it: not
-the year, volume, issue, edition, kind, pages, a report's or a part's number, a number in the title, the first author's
+the year, volume, issue, edition, kind, pages, a report's or a part's number, a number in the title, a sign in it that means
+something, the first author's
 given name, the second author, the version; nor, where no identifier is the same, the publisher or school, a thesis's
 degree, a translator, a web page's address. (Two DOIs, or an article and a chapter, are two works; where all else
 agrees they are asked about, for one of them may be a slip.) Then it is one work when
@@ -1002,10 +1003,9 @@ own, counted and named when it is brought in, and shown in Duplicates under "May
 **An entry put right in a newer export of one's own file is asked about, never decided** (`Taking.heirs`, `Shelf.putRight`):
 a title, a year or a DOI changed under one key. For a day it was decided by the file (three of its entries known under their
 keys); a colleague's file from Google Scholar passes that as well, its keys being author, year and first word for everybody,
-and their other paper took the place of the person's. Now both are kept, and where the old entry is nowhere in the file any
-more, Bring in lists what the file says against what is here, each to be ticked. What is ticked stays the work it was, with
-its notes, tags, folders and what was changed here, and takes the rest from the file; the second goes, as one act with Undo.
-"Keep all as they are" settles them as two. Left unanswered both stay, in Duplicates where they are alike enough.
+and their other paper took the place of the person's. Both are kept, and the file's entry is listed against what is here, to
+be ticked. What is ticked stays the work it was, with its notes, tags, folders and what was changed here, and takes the rest
+from the file; the second goes, as one act with Undo. "Keep all as they are" settles them as two.
 
 **A work whose title was edited in the released version**, which kept nothing of what its file had called it, is asked about
 in the same way when that file comes again: the key and all but the title agree.
@@ -1014,10 +1014,42 @@ in the same way when that file comes again: the key and all but the title agree.
 have now (`Shelf.turned`). A work that was changed since (here, or by another device having it too) stays when its deletion
 is done again, and keeps what is arranged about it.
 
-**A file brings a work up to date** field by field (`FileWay`): what it does not say it does not take away; what it says
-more poorly ("Okafor, J." for "Okafor, Jane A.", 2019 for 2019/03/04, a cut abstract) changes nothing; what it knows
-more is added; a field changed here stays, and is said with both values, and the rest still comes. Each work brought up to
-date is named with its fields and what they were.
+**Signs that carry meaning are never folded away for "certainly"** (`Same.signs`; the sixth walk, 5). A search folds a title to
+plain words, and then "Programming in C", "C++" and "C#", CD4+ and CD4-, 5% and 5‰ are one. For "certainly one work" the
+signs are compared as well: two unlike ones are two works, one that only one side has is asked about. A raised or lowered
+figure (10², H₂O) is often lost by a file, so where only that differs the same DOI tells, and without a DOI the person.
+Dashes between words, quotation marks and "&" say nothing.
+
+**A likely group holds only works each of which may be every other in it** (`Doubles.groups`; 6). A record without its volume may
+be volume 1, 2 or 3, and they are not one another: that is three groups of two, not one of four, so no press can put works
+known to differ into the bin. A work may stand in several groups.
+
+**A file brings a work up to date** field by field (`FileWay`): what it knows more is added (a field that was empty, a whole
+name for "Okafor, J.", a day for a year, a cut abstract whole); what it does not say, or says more poorly or in other
+capitals, changes nothing; **what it says otherwise is not taken, it is asked** (8). A key does not say whose file it is: a
+colleague's file under the same key had put its publisher and its authors in the place of the person's. Only an entry that
+carries the item's own address (Zotero's, ours) is that item by whoever sends it, and there an untouched field follows.
+
+**Every question is kept until it is answered** (`Shelf.questions`, `Shelf.answer`; 7), in `brought.json`: an entry under a work's key
+that may be it put right, and fields a file says otherwise. They stand on Bring in and under Duplicates alike, with one count, also after a
+restart; what was only alike, with no key, stands among the works that may be the same, whatever else shares its title.
+"Put right" and "Keep as they are" are each one act with Undo. The same file brought in again asks nothing twice.
+A question stays on the device where the file was brought in.
+
+**What is open holds what it began from** (`Meanwhile`; 2, 3, 4, 11, 12). A form, a note, a comment on a mark, a saved search, an act that is
+taken back: each began from something, and another device, Zotero or a file may have changed the same work since. So
+three things are compared, field by field: what it began from, what is written here, what stands now.
+
+- A field not touched here is as it stands. One only changed here is taken. One both changed is shown with both, and nothing is
+  written until the person chooses. The open form follows the work while it is open; what is half written is kept with what it
+  began from (`half.json`), so it is held against the library in the same way when it comes back.
+- A note is never put under a work nobody can see (`Shelf.keepNote`, `Shelf.arrange`): it goes to the work that one was made one
+  with, or the person puts the deleted work back with it, or keeps it as a note on its own. It never takes the place of newer words: "Keep both", "Only mine",
+  "Only the other". A form whose work was deleted says so, and "Put it back" brings the work with all that was on it.
+- Undo takes back its own fields though others were changed since, and leaves the one that was changed again. What it could
+  not take back it says, and when that is all of it, it says "Nothing was taken back". No act that changed nothing says that it did.
+- A paste of a megabyte is not written down, and no longer takes the half note with it; a library that cannot be read leaves
+  `half.json` as it is.
 
 **What earlier versions lost.**
 
@@ -1045,6 +1077,12 @@ two in one document, as they are for Zotero: shown twice, never one under the ot
 - *What the fault had changed*: the text of the citation and the list, never the work the field carries (its address and its
   data, `citationItems`). Writing the citations again puts the names back. Where the text named another author of the
   document, that is said (`LiveStyle.misread`): in the check, and after a restyle.
+- *Words typed by hand in a citation stay* (`EditorRules.restyle`; 9). The host says what each citation reads as now (Word: the
+  field's own text; euoffice: the document's text, or its .docx as last saved when it is too long to be handed over), and one
+  that no longer reads as a program last wrote it is left as it is and named. Google Docs has no live citations to write over. In a euoffice document cut
+  short and never saved as .docx, and in its footnotes, this cannot be seen.
+- *One work cited before and after its title was corrected is one* (10): by its lasting address; from a plain .bib, which has
+  none, by its key where all but a letter or two of the title agrees.
 - *Likeness is left for typed text alone* (`Works.same`, `Works.known`): a typed entry has no address, and what it is taken for is
   a proposal the person sees. It is asked for a typed entry against the library, for `@key` against the typed list, and for an
   entry listed twice. One DOI is no longer enough for it. Before a typed list is made live, which writes over it, every
@@ -1081,6 +1119,9 @@ What was lost, mixed or doubled is the section above. The rest, each as its clas
   narrow draws another page for the same work, and the note went with the first; and when Android ends the app, or the
   window is closed, the words were gone. Now they stand at the next start where they were. Left on purpose or kept, they are gone
   from the file. Not among them: one-line names (a folder, a tag, a saved search), places in a citation.
+- **Lists in French, German and Japanese** (`RefList`, `Names.ROLES`; the sixth walk, 13): "(dir.)", "(Hrsg.):", "(Hg.)", 編 are what a person
+  did and no part of a name or a title; "(s. d.)" and "(o. J.)" are no date; "u." joins names, a stroke parts them; 森 彩 is family 森;
+  第5巻第2号 and "Jg. 12, H. 3" are a journal's numbers, and 海岸研究 or 学会誌 by its name a journal.
 - **The phone** takes what a file manager calls "some bytes" by Share, and several files at once (SEND_MULTIPLE). Not
   tried on a phone.
 

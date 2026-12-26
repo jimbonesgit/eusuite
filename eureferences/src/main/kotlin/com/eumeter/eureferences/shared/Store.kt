@@ -393,7 +393,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         val s = shelf ?: return
         // what was just changed is written for the other devices at once, with the time it was changed
         if (carrying) runCatching { val y = syncOf(s); if (y.note() > 0 && pokeAt == 0L) pokeAt = System.currentTimeMillis() + 8000 }
-        val a = s.arrangement
+        val a = s.arrangement; val asked = s.questions(); val pairs = s.askedPairs(); val entries = asked.filter { it.new.isNotEmpty() }.map { Version.apart(it.old, it.new) }.toSet()
         val now = s.all().map { i -> last[i.id]?.takeIf { it.item === i && it.about == a.of(i.id) } ?: Row(i, a.of(i.id)) }
         // a link made or split changes no row, and what is asked about changes with it
         val fresh = now.size != last.size || now.any { last[it.id] !== it } || a.versions != lastVersions || a.apart != lastApart
@@ -408,7 +408,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         for (r in now) { for (t in r.about.tags) used[t.name] = (used[t.name] ?: 0) + 1; for (f in r.about.folders) by[f] = (by[f] ?: 0) + 1 }
         for (f in a.folders) if (f.find != null) { val t = Placed.test(f, a, false); by[f.id] = now.count { t(it.placed) } }
         ui.execute {
-            rows = now; arrangement = a; bin = b; counts = by; uses = used; if (folded != inside) folded = inside; ready = true
+            rows = now; arrangement = a; corrected(asked); bin = b; counts = by; uses = used; if (folded != inside) folded = inside; ready = true
             if (gone != goneNow) gone = goneNow; if (groups != groupsNow) groups = groupsNow; if (zoteroHere != hereNow) zoteroHere = hereNow; byId = now.associateBy { it.id }
             (place as? Place.In)?.let { p -> if (a.folder(p.folder) == null) place = Place.All }
             if (tags.any { it !in used }) tags = tags.filter { it in used }.toSet()
@@ -423,7 +423,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 now.forEach { it.placed.words; it.who; it.titled; it.where; it.kind }
                 // (the same works as before: the groups stand, each row as it is now)
                 if (!doublesDue) { val by = now.associateBy { it.id }; ui.execute { doubles = doubles.map { g -> Twice(g.rows.mapNotNull { by[it.id] }, g.sure) }.filter { it.rows.size > 1 } } }
-                else { val row = now.associateBy { it.placed }; val d = Doubles.groups(now.map { it.placed }, a.apart).map { g -> Twice(g.works.map { row.getValue(it) }.sortedByDescending { it.item.csl.size }, g.sure) }
+                else { val row = now.associateBy { it.placed }; val d = Doubles.groups(now.map { it.placed }, a.apart + entries, pairs).map { g -> Twice(g.works.map { row.getValue(it) }.sortedByDescending { it.item.csl.size }, g.sure) }
                     // (set whatever was shown since: a later change of where works are filed gives each group its rows as they are then)
                     doublesDue = false; ui.execute { doubles = d } }
                 // a preprint and the article it became: what the works themselves state is made one at once, said, and taken back by the chip;
@@ -705,6 +705,11 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     internal fun marks(id: String, key: String, then: (List<Mark>) -> Unit) = work.execute { val l = shelf?.marks?.of(id, key).orEmpty(); ui.execute { then(l) } }
     internal fun marksNow(id: String, key: String): List<Mark> = shelf?.marks?.of(id, key).orEmpty()
     internal fun keepMark(id: String, key: String, m: Mark) = work.execute { runCatching { shelf?.marks?.keep(id, key, m) } }
+    /** What was written about a mark, kept over [began] as it stands: [then] gets the mark as another device left it when both wrote (nothing is kept then), else null. */
+    internal fun keepComment(id: String, key: String, began: Mark, mine: Mark, then: (Mark?) -> Unit) = work.execute { runCatching { val marks = shelf?.marks ?: return@runCatching
+        val now = marks.of(id, key).firstOrNull { it.id == began.id }; val other = now != null && now.comment != began.comment && now.comment != mine.comment && mine.comment != began.comment
+        if (!other) marks.keep(id, key, if (now == null) mine else now.copy(comment = if (mine.comment != began.comment) mine.comment else now.comment, colour = if (mine.colour != began.colour) mine.colour else now.colour, changed = mine.changed))
+        ui.execute { then(now.takeIf { other }) } } }
     internal fun dropMark(id: String, key: String, mark: String) = work.execute { runCatching { shelf?.marks?.remove(id, key, mark) } }
     /** Small things remembered between one time and the next (the page a file was left at). */
     internal fun kept(k: String): String = Json.text(kept[k])
@@ -764,7 +769,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     fun acceptOnline(id: String, c: FieldCorrection) {
         val record = checked[id]?.record ?: return; val r = row(id) ?: return
         val was = r.item.csl
-        run("Keeping it…") { s -> s.keep(id, Compare.take(r.work, record, listOf(c)), now()); show { chips.offer("${OnlineCheck.label(c.field)} taken from the record") { run("Putting back…") { it.keepCsl(id, was, now()); show() } } } }
+        run("Keeping it…") { s -> val k = s.keepForm(id, was, com.eumeter.eureferences.CslJson.changed(was, Compare.take(r.work, record, listOf(c))), now()); val done = (k as? Shelf.Kept.Done)?.change
+            show { if (done == null || done.nothing) chips.say("Nothing was changed: the work was changed elsewhere meanwhile. Look at it again.") else chips.offer("${OnlineCheck.label(c.field)} taken from the record") { putBack(done) } } }
     }
 
     private fun now() = Instant.now().toString().substringBefore('.').removeSuffix("Z") + "Z"
@@ -781,7 +787,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         // (held only while it may be asked again: a whole library is not kept a second time for nothing)
         lastBrought = if (b.removedBefore > 0) from else Gathered(emptyList())
         val c = b.change
-        show { brought = b; corrections = b.asks.map(::CorrectionLine); val w = b.words().removeSuffix(".")
+        show { brought = b; val w = b.words().removeSuffix(".")
             if (here) { if (c != null) chips.offer(w, "Take it back") { unbring(c) } else chips.say(w) }
             // (on the page "Bring in" the words stand on the page with "Take all of it back"; the keyboard's Undo takes it back all the same)
             else if (c != null) chips.keep("Brought in: $w") { unbring(c) } }
@@ -790,16 +796,23 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     // Held here and not on the page: a phone turned draws another page for the same work, and half a note was gone with the first
     // (the walk after the fifth, P1). And written down as it is typed (`half.json`), on the computer too: Android takes the
     // app's memory back, a window is closed, a computer stops, and the words are there at the next start ([half], [halfBack]).
-    /** A note being written on [work] ("" for one that stands on its own); the one ask for it is the window's. */
-    class Noting(val work: String, val note: com.eumeter.eureferences.Note, text: String = note.text) { var text by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))) }
+    /** A note being written on [work] ("" for one that stands on its own); the one ask for it is the window's. [note]: what it began from. */
+    class Noting(val work: String, note: com.eumeter.eureferences.Note, text: String = note.text) {
+        var note by mutableStateOf(note)
+        /** The same note as another device wrote it meanwhile: shown beside this one, and the person chooses. */
+        var other by mutableStateOf<com.eumeter.eureferences.Note?>(null)
+        /** The work is no longer in the library: true when it can be put back out of the bin. */
+        var gone by mutableStateOf<Boolean?>(null)
+        var text by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)))
+    }
     var noting by mutableStateOf<Noting?>(null)
     /** A work's form with something typed in it that is not kept: its kind, and the fields that were touched. */
-    data class Editing(val id: String?, val type: String, val texts: Map<String, String>)
+    data class Editing(val id: String?, val type: String, val texts: Map<String, String>, /** Every field as it was when the form was begun, and its kind: what came meanwhile is told by it. */ val was: Map<String, String> = emptyMap(), val wasType: String = "")
     var editing by mutableStateOf<Editing?>(null)
     /** What was pasted under "From text" and not brought in. */
     var pasted by mutableStateOf("")
     /** What is being written about a mark in a file. */
-    data class Commenting(val work: String, val path: String, val mark: String, val text: String)
+    data class Commenting(val work: String, val path: String, val mark: String, val text: String, /** What stood there when it was begun. */ val was: String = "")
     var commenting by mutableStateOf<Commenting?>(null)
     /** A style being changed: its name and its text as they stand. */
     data class Styling(val id: String, val own: Boolean, val title: String, val text: String)
@@ -810,36 +823,37 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** All of it as text, "{}" when nothing is half written. */
     fun half(): String { val o = LinkedHashMap<String, Any?>()
         noting?.takeIf { it.text.text != it.note.text }?.let { n -> o["note"] = mapOf("work" to n.work, "id" to n.note.id, "was" to n.note.text, "from" to n.note.from, "text" to n.text.text) }
-        editing?.let { e -> o["edit"] = mapOf("id" to (e.id ?: ""), "type" to e.type, "texts" to e.texts) }
-        if (pasted.isNotBlank()) o["paste"] = pasted
-        commenting?.let { c -> o["comment"] = mapOf("work" to c.work, "path" to c.path, "mark" to c.mark, "text" to c.text) }
+        editing?.let { e -> o["edit"] = mapOf("id" to (e.id ?: ""), "type" to e.type, "texts" to e.texts, "was" to e.was, "was-type" to e.wasType) }
+        // (nothing big: a list of a megabyte is still where it was copied from; the rest is kept whatever stands beside it)
+        if (pasted.isNotBlank() && pasted.length < 500_000) o["paste"] = pasted
+        commenting?.let { c -> o["comment"] = mapOf("work" to c.work, "path" to c.path, "mark" to c.mark, "text" to c.text, "was" to c.was) }
         styling?.let { c -> o["style"] = mapOf("id" to c.id, "own" to c.own, "title" to c.title, "text" to c.text) }
-        guess?.takeIf { g -> g.lines.any { it.touched } }?.let { g -> o["guess"] = g.lines.map { l -> mapOf("said" to l.said, "csl" to l.csl, "take" to l.take) } }
+        guess?.takeIf { g -> g.lines.any { it.touched } }?.let { g -> if (g.lines.size < 3000) o["guess"] = g.lines.map { l -> mapOf("said" to l.said, "csl" to l.csl, "take" to l.take) } }
         return Json.line(o) }
     /** Written down after what was done before it (one thread), so a note that was kept is in the library before its half goes. */
     fun halfKeep(t: String) { synchronized(halfFile) { halfNext = t; if (halfDue) return; halfDue = true }
         work.execute { val now = synchronized(halfFile) { halfDue = false; halfNext }
-            // (nothing big: a list of a megabyte is still where it was copied from)
-            runCatching { if (now == "{}" || now.length > 1_000_000) halfFile.delete() else SafeFile.writeText(halfFile, now) } } }
+            runCatching { if (now == "{}") halfFile.delete() else SafeFile.writeText(halfFile, now) } } }
     private fun halfBack(t: String) { val o = Json.obj(runCatching { Json.parse(t) }.getOrNull()) ?: return
         fun m(k: String) = Json.obj(o[k])
         fun x(m: Map<*, *>, k: String) = Json.text(m[k])
+        fun texts(v: Any?) = Json.obj(v)?.entries?.associate { it.key.toString() to Json.text(it.value) }.orEmpty()
         m("note")?.let { n -> noting = Noting(x(n, "work"), com.eumeter.eureferences.Note(x(n, "id"), x(n, "was"), from = x(n, "from")), x(n, "text")) }
-        m("edit")?.let { e -> editing = Editing(x(e, "id").ifEmpty { null }, x(e, "type"), Json.obj(e["texts"])?.entries?.associate { it.key.toString() to Json.text(it.value) }.orEmpty()) }
+        m("edit")?.let { e -> editing = Editing(x(e, "id").ifEmpty { null }, x(e, "type"), texts(e["texts"]), texts(e["was"]), x(e, "was-type")) }
         pasted = Json.text(o["paste"])
-        m("comment")?.let { c -> commenting = Commenting(x(c, "work"), x(c, "path"), x(c, "mark"), x(c, "text")) }
+        m("comment")?.let { c -> commenting = Commenting(x(c, "work"), x(c, "path"), x(c, "mark"), x(c, "text"), x(c, "was")) }
         m("style")?.let { c -> styling = Styling(x(c, "id"), c["own"] == true, x(c, "title"), x(c, "text")) }
         Json.list(o["guess"]).mapNotNull { Json.obj(it) }.takeIf { it.isNotEmpty() }?.let { l -> guess = Guess(Gathered(l.map { g -> Gathered.One(Json.obj(g["csl"])?.entries?.associate { it.key.toString() to it.value }.orEmpty()) }, guessed = true, lines = l.map { g -> x(g, "said") })).also { g -> for ((a, b) in g.lines.zip(l)) { a.take = b["take"] != false; a.touched = true } } }
         halfAsked = true }
-    /** An entry of the last file that may be a work here, put right in the file since: both are kept until the person says. */
+    /** What a file raised and only the person can say ([Shelf.questions]): there until it is answered, on Bring in and under Duplicates. */
     class CorrectionLine internal constructor(val it: Shelf.Correction) { var take by mutableStateOf(false) }
     var corrections by mutableStateOf<List<CorrectionLine>>(emptyList()); private set
-    /** The ticked ones are the works that were here, put right; the others stay as they are, beside them. */
-    fun putRight() { val l = corrections.filter { it.take }.map { it.it.old to it.it.new }; if (l.isEmpty()) return
-        act("Putting them right…", "${n(l.map { it.first })} put right as the file says", then = { corrections = emptyList(); brought = null }) { it.putRight(l, now()) } }
-    /** All of them are works of their own: kept, and not asked about in Duplicates either. */
-    fun keepBoth() { val l = corrections.map { it.it.old to it.it.new }
-        act("Keeping both…", "Both kept", then = { corrections = emptyList(); brought = null }) { s -> s.arrange { a -> a.copy(apart = a.apart + l.map { (x, y) -> com.eumeter.eureferences.Version.apart(x, y) }) } } }
+    private fun corrected(l: List<Shelf.Correction>) { if (l.isEmpty() && corrections.isEmpty()) return; val had = corrections.associateBy { it.it.name }; corrections = l.map { c -> CorrectionLine(c).also { n -> n.take = had[c.name]?.take == true } } }
+    /** The ticked ones are put right as the file says; the others stay asked. */
+    fun putRight() { val l = corrections.filter { it.take }.map { it.it }; if (l.isEmpty()) return
+        act("Putting them right…", "${n(l.map { it.name })} put right as the file says") { it.answer(l, true, now()) } }
+    /** All of them stand as they are, the works as works of their own: not asked again. */
+    fun keepBoth() { val l = corrections.map { it.it }; act("Keeping them…", if (l.size == 1) "Kept as it is" else "All ${l.size} kept as they are") { it.answer(l, false, now()) } }
     /** One line that was read by guess: the words it was read from ([said]), and the work made of them, which the person can put right or leave out. */
     class GuessLine internal constructor(val said: String, internal val one: Gathered.One) {
         var csl by mutableStateOf(one.csl); private set
@@ -863,12 +877,16 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         // (asked for by its button, the taking back is an act of the person's and has its own way back in the row of them;
         // run by the keyboard's Undo it has not, or the next Ctrl+Z would bring back what this one took: Redo does)
         val stacked = !chips.taking; val name = byKey
-        run("Taking it back…") { s -> val back = s.undo(c); show { again(name, listOf(back)); chips.offer("Taken back. The library is as it was.", "Bring it back", stacked = stacked) { putBack(back) } } } }
+        run("Taking it back…") { s -> val back = s.undo(c); val left = s.undoLeft; show { again(name, listOf(back)); if (!tookBack(listOf(back), left)) chips.offer(if (left > 0) "Taken back, but for ${left(left)}" else "Taken back. The library is as it was.", "Bring it back", stacked = stacked) { putBack(back) } } } }
     /** [changes], made one after another, are taken back as one act. Run by the keyboard's Undo, what it takes back can be done again ([redoLast]). */
     private fun putBack(vararg changes: Shelf.Change, then: () -> Unit = {}) { val name = byKey
-        run("Putting back…") { s -> val back = turn(s, changes.toList()); show { again(name, back); lookFiles(); then() } } }
+        run("Putting back…") { s -> val (back, left) = turn(s, changes.toList()); show { again(name, back); lookFiles(); then(); if (!tookBack(back, left) && left > 0) chips.say("Taken back, but for ${left(left)}") } } }
+    private fun left(n: Int) = if (n == 1) "1 thing that was changed again since" else "$n things that were changed again since"
+    /** Nothing could be taken back, because all of it was changed since: that is said, and nothing else is ([undoLast] would say it was). */
+    private fun tookBack(back: List<Shelf.Change>, left: Int): Boolean { val none = back.all { it.nothing }; notBack = if (none) "Nothing was taken back: ${if (left > 0) "it was changed again since" else "it is so already"}" else if (left > 0) "but for ${left(left)}" else null; if (none && !quietBack) chips.say(notBack!!); return none }
+    private var notBack: String? = null; private var quietBack = false
     /** Each of [changes] undone, the last first; what undoes that, in the order it was done. */
-    private fun turn(s: Shelf, changes: List<Shelf.Change>): List<Shelf.Change> = changes.asReversed().map { s.undo(it) }
+    private fun turn(s: Shelf, changes: List<Shelf.Change>): Pair<List<Shelf.Change>, Int> { var left = 0; return changes.asReversed().map { c -> s.undo(c).also { left += s.undoLeft } } to left }
     /** What the keyboard's Undo is taking back just now, by its word; null while it is not. */
     private var byKey: String? = null
     /** The first reading of Zotero: the keyboard's Undo stops before it. */
@@ -886,8 +904,10 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         if (chips.last !== redoAt) redo.clear()
         if (floor != null && chips.last === floor) { chips.say("There is nothing to take back."); return true }
         byKey = chips.last?.text?.removeSuffix(".")
+        notBack = null
         val n = try { chips.takeBack() } finally { byKey = null }
-        chips.say(if (n == null) "There is nothing to take back." else "Taken back: " + n.text.removeSuffix("."))
+        // (said once it has been done, and what it came to: an act that could take nothing back never says it did)
+        if (n == null) chips.say("There is nothing to take back.") else work.execute { ui.execute { val b = notBack; notBack = null; chips.say(if (b == null) "Taken back: " + n.text.removeSuffix(".") else if (b.startsWith("but")) "Taken back: ${n.text.removeSuffix(".")}, $b" else "$b: ${n.text.removeSuffix(".")}") } }
         return true
     }
     /** The keyboard's Redo (Ctrl+Shift+Z, Ctrl+Y): what Ctrl+Z took back last is done again and said, act by act, until something else was done. */
@@ -895,7 +915,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         if (busy != null) return false
         if (chips.last !== redoAt) redo.clear()
         val r = redo.removeLastOrNull(); if (r == null) { chips.say("There is nothing to do again."); return true }
-        run("Doing it again…") { s -> val back = turn(s, r.changes); show { chips.keep(r.name) { putBack(*back.toTypedArray()) }; redoAt = chips.last; lookFiles(); chips.say("Done again: " + r.name) } }
+        run("Doing it again…") { s -> val (back, left) = turn(s, r.changes); show { if (back.all { it.nothing }) { chips.say("Not done again: " + (if (left > 0) "it was changed again since: " else "it is so already: ") + r.name); return@show }; chips.keep(r.name) { putBack(*back.toTypedArray()) }; redoAt = chips.last; lookFiles(); chips.say("Done again: " + r.name + if (left > 0) ", but for ${left(left)}" else "") } }
         return true
     }
     /** The keyboard asks for the chip's way back (F6): counted, and the window puts the keyboard there. */
@@ -957,6 +977,12 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 if (id == null && here != null) arrangement.folder(here)?.let { f -> chips.offer("Added, and filed in “${f.name}”, the folder that is open", "Not in this folder") { unfile(setOf(i.id), here) } } } }
     }
 
+    /** "Keep" on the form of the work [id], begun from [began]: [done] gets the work's id, or [clash] the fields that were changed on both sides (null: the work is gone). */
+    fun keepForm(id: String, began: Map<String, Any?>, mine: Map<String, Any?>, clash: (List<String>?) -> Unit, done: (String) -> Unit) = run("Keeping it…") { s -> val k = s.keepForm(id, began, mine, now())
+        show { when (k) { is Shelf.Kept.Done -> { done(k.id); if (!k.change.nothing) chips.offer("Changes kept") { putBack(k.change) } }; is Shelf.Kept.Clash -> clash(k.fields); else -> clash(null) } } }
+    /** The work [id] is now, by what is shown: itself, or the one it was made one with; null when neither is here. */
+    fun standing(id: String): String? { var x = id; var n = 0; while (row(x) == null) { x = arrangement.same[x] ?: return null; if (n++ > 60) return null }; return x }
+
     /**
      * What eubrowser's catch saves while this window is open (docs/EUREFERENCES_CONNECTOR.md): [act] on the library's own
      * thread, so the file has one writer, then the list shown anew. Waits for it; null when no library is open.
@@ -970,7 +996,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** [act] on the library, shown, with a chip that says [said] and takes it back. */
     private fun act(busy: String, said: String?, then: () -> Unit = {}, /** What the keyboard's Undo says it took back, for a change that has no word on screen. */ unsaid: String = "The last change", act: (Shelf) -> Shelf.Change) { val stacked = !chips.taking; run(busy) { s ->
         val c = act(s)
-        show { then(); if (!c.nothing) { val back = { putBack(c) }; if (said != null) chips.offer(said, stacked = stacked, undo = back) else if (stacked) chips.keep(unsaid, back) } }
+        show { then(); if (!c.nothing) { val back = { putBack(c) }; if (said != null) chips.offer(said, stacked = stacked, undo = back) else if (stacked) chips.keep(unsaid, back) } else if (said != null) chips.say("Nothing was changed: it is so already, or what it was meant for is no longer here") }
     } }
     private fun n(ids: Collection<String>) = if (ids.size == 1) "1 work" else "${ids.size} works"
 
@@ -1080,7 +1106,10 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         val twin = arrangement.inside(parent).firstOrNull { it.id != except && Names.fold(it.name) == n } ?: return null
         return "There is ${if (twin.find != null) "a saved search" else "a folder"} called “${twin.name}” ${if (parent.isEmpty()) "at the top" else "in “${arrangement.folder(parent)?.name}”"} already. Two of one name are allowed, and hard to tell apart." }
     fun rename(folder: String, name: String) = arrange("Folder renamed") { a -> a.copy(folders = a.folders.map { if (it.id == folder) it.copy(name = name.trim()) else it }) }
-    fun refind(folder: String, name: String, find: Find) = arrange("Search changed") { a -> a.copy(folders = a.folders.map { if (it.id == folder) it.copy(name = name.trim(), find = find) else it }) }
+    /** A saved search kept from [began]: only what was changed in the form is changed in it. One that was deleted meanwhile is a new one. */
+    fun refind(began: com.eumeter.eureferences.Folder, name: String, find: Find) { if (arrangement.folder(began.id) == null) { newFolder(name, "", find); return }
+        val b = began.find ?: Find(); fun <T> one(was: T, mine: T, stands: T) = if (mine == was) stands else mine
+        arrange("Search changed") { a -> a.copy(folders = a.folders.map { f -> val s = f.find; if (f.id != began.id || s == null) f else f.copy(name = one(began.name, name.trim(), f.name), find = Find(one(b.words, find.words, s.words), one(b.tags, find.tags, s.tags), one(b.types, find.types, s.types), one(b.from, find.from, s.from), one(b.to, find.to, s.to), one(b.folder, find.folder, s.folder), one(b.withFile, find.withFile, s.withFile), one(b.withNote, find.withNote, s.withNote))) }) } }
     fun moveFolder(folder: String, parent: String, before: String? = null) = arrange("“${arrangement.folder(folder)?.name}” moved") { it.move(folder, parent, before) }
     /** One step up or down among the folders beside it. */
     fun nudge(folder: String, down: Boolean) = arrange(if (down) "Folder moved down" else "Folder moved up") { a ->
@@ -1107,17 +1136,25 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     var autoTags by mutableStateOf(Json.text(kept["auto-tags"]) != "false"); private set
     fun showAutoTags(on: Boolean) { autoTags = on; keepPref("auto-tags", on.toString()) }
     fun colour(tag: String, colour: String?) = arrange(if (colour == null) "Colour taken off “$tag”" else "Colour of “$tag” changed") { a -> a.copy(colours = if (colour == null) a.colours - tag else a.colours + (tag to colour)) }
-    fun note(id: String, note: String?, text: String) = act("Keeping it…", if (text.isBlank() && note != null) "Note deleted" else if (note != null) "Note changed" else "Note kept") { s -> s.arrange { a ->
-        val x = a.of(id); val n = Note(note ?: s.newId("n-") { i -> x.notes.any { it.id == i } }, text.trim(), now(), from = x.notes.firstOrNull { it.id == note }?.from.orEmpty())
-        a.with(id, x.copy(notes = if (text.isBlank()) x.notes.filter { it.id != note } else if (x.notes.any { it.id == note }) x.notes.map { if (it.id == note) n else it } else x.notes + n)) } }
+    fun note(id: String, note: String?, text: String) = noted(id, note?.let { n -> row(id)?.about?.notes?.firstOrNull { it.id == n } } ?: com.eumeter.eureferences.Note("", ""), text)
+    /** A note kept from [began], or why it is not yet ([then] gets that, on the window's thread, before anything is shown). */
+    private fun noted(id: String, began: com.eumeter.eureferences.Note, text: String, then: (Shelf.Kept) -> Unit = {}) { val stacked = !chips.taking; run("Keeping it…") { s ->
+        val k = s.keepNote(id, began, text, now()); val c = (k as? Shelf.Kept.Done)?.change
+        show { then(k); if (k is Shelf.Kept.Done && c != null && !c.nothing) { val to = if (k.id != id) row(k.id)?.work?.title.orEmpty() else ""
+            chips.offer(if (text.isBlank()) "Note deleted" else if (began.id.isNotEmpty()) "Note changed" else if (to.isNotEmpty()) "Note kept on “${to.take(60)}”, which its work was made one with" else "Note kept", stacked = stacked) { putBack(c) } } } } }
+    /** "Keep" on the note that is being written: it closes once the note is there. Where its work went, or the note was written on elsewhere meanwhile, it stays open and says so. */
+    fun keepNoting() { val n = noting ?: return; noted(n.work, n.note, n.text.text) { k -> if (noting === n) when (k) { is Shelf.Kept.Other -> n.other = k.stands; is Shelf.Kept.Gone -> n.gone = k.binned; else -> noting = null } } }
+    /** Both notes stand, or only this one ([mine]). */
+    fun noteBeside() { val n = noting ?: return; n.note = com.eumeter.eureferences.Note("", ""); n.other = null; keepNoting() }
+    fun noteOver() { val n = noting ?: return; n.note = n.other ?: return; n.other = null; keepNoting() }
+    /** The work was deleted while the note was written: put back with it, or the note stands on its own. */
+    fun noteAlone() { val n = noting ?: return; noted("", com.eumeter.eureferences.Note("", ""), n.text.text) { if (noting === n) noting = null } }
+    fun noteBack() { val n = noting ?: return; run("Putting back…") { s -> val a = s.restore(listOf(n.work)); val k = s.keepNote(n.work, com.eumeter.eureferences.Note("", "").let { e -> s.arrangement.of(n.work).notes.firstOrNull { it.id == n.note.id && it.text == n.note.text } ?: e }, n.text.text, now()); val c = (k as? Shelf.Kept.Done)?.change
+        show { if (c == null) { n.gone = (k as? Shelf.Kept.Gone)?.binned } else { if (noting === n) noting = null; chips.offer("The work is back, with your note") { putBack(a, c) } } } } }
+    /** A note of no work: a new one ([note] null), changed, or deleted by keeping it empty. */
+    fun looseNote(note: String?, text: String) = noted("", note?.let { arrangement.looseNote(it)?.note } ?: com.eumeter.eureferences.Note("", ""), text)
     /** Notes that stand alone, the newest first, with every word of [q]. */
     fun notes(q: String): List<Loose> { val w = Placed.split(q); return arrangement.loose.reversed().let { l -> if (w.isEmpty()) l else l.filter { it.says(w) } } }
-    /** A note of no work: a new one ([note] null), changed, or deleted by keeping it empty. */
-    fun looseNote(note: String?, text: String) = act("Keeping it…", if (text.isBlank() && note != null) "Note deleted" else if (note != null) "Note changed" else "Note kept") { s -> s.arrange { a ->
-        val old = note?.let { a.looseNote(it) }
-        if (text.isBlank()) (if (note == null) a else a.withLoose(note, null))
-        else if (old != null) a.withLoose(old.note.id, old.copy(note = old.note.copy(text = text.trim(), changed = now(), html = "")))
-        else a.withLoose("", Loose(Note(s.newId("n-") { i -> a.looseNote(i) != null }, text.trim(), now()))) } }
     /** The note of no work becomes a note of the work [id]. */
     fun attachNote(note: String, id: String) = arrange("Now a note of that work") { a -> val l = a.looseNote(note) ?: return@arrange a
         val x = a.of(id); a.withLoose(note, null).with(id, x.copy(notes = x.notes + l.note.copy(id = generateSequence(l.note.id) { it + "x" }.first { i -> x.notes.none { it.id == i } }))) }

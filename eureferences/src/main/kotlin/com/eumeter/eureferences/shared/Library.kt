@@ -390,7 +390,7 @@ private fun Places(store: Store, current: Place?, go: (Place) -> Unit, ask: (Ask
     val loose = remember(store.rows) { store.rows.count { it.about.folders.isEmpty() } }
     val views: List<Triple<Place, ImageVector, Int?>> = buildList {
         add(Triple(Place.All, Icons.Outlined.AutoStories, store.rows.size)); add(Triple(Place.Recent, Icons.Outlined.Schedule, null)); add(Triple(Place.Loose, Icons.Outlined.FolderOff, loose))
-        add(Triple(Place.Notes, Icons.Outlined.StickyNote2, a.loose.size)); add(Triple(Place.Doubles, Icons.Outlined.FilterNone, store.doubles.size))
+        add(Triple(Place.Notes, Icons.Outlined.StickyNote2, a.loose.size)); add(Triple(Place.Doubles, Icons.Outlined.FilterNone, store.doubles.size + store.corrections.size))
         // (nothing to ask about and nothing made one: not shown, as "No longer in Zotero" is not while it is empty)
         if (store.versionPairs.isNotEmpty() || store.folded.isNotEmpty() || store.preprintsHere || current == Place.Versions) add(Triple(Place.Versions, Icons.Outlined.Layers, store.versionPairs.size))
         if (store.gone.isNotEmpty() || current == Place.Gone) add(Triple(Place.Gone, Icons.Outlined.LinkOff, store.gone.size))
@@ -948,12 +948,14 @@ private fun BinList(store: Store) {
 private fun DoublesList(store: Store, open: (Page) -> Unit) {
     val groups = store.doubles; val sure = groups.count { it.sure }; val state = store.listState("doubles"); var all by remember { mutableStateOf(false) }
     LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Quiet(if (groups.isEmpty()) "No work is here twice, as far as DOI, ISBN, title, name and year can tell." else "Merging keeps the one you choose and gives it what only the others know: fields, folders, tags, notes. The others go to the bin.", Modifier.weight(1f))
+        if (groups.isEmpty() && store.corrections.isNotEmpty()) Spacer(Modifier.weight(1f)) else Quiet(if (groups.isEmpty()) "No work is here twice, as far as DOI, ISBN, title, name and year can tell." else "Merging keeps the one you choose and gives it what only the others know: fields, folders, tags, notes. The others go to the bin.", Modifier.weight(1f))
         if (sure > 1) TextButton({ all = true }, enabled = store.busy == null) { EuLabel("Merge all $sure…") }
     }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state) {
-            itemsIndexed(groups, key = { _, g -> (if (g.sure) "sure " else "maybe ") + g.rows[0].id }) { i, g ->
+            // (what a file raised stands here until it is answered, whichever page it was first asked on)
+            if (store.corrections.isNotEmpty()) item("asked") { Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Corrections(store); if (groups.isNotEmpty()) HorizontalDivider() } }
+            itemsIndexed(groups, key = { _, g -> (if (g.sure) "sure " else "maybe ") + g.rows.joinToString(" ") { it.id } }) { i, g ->
                 if (!g.sure && (i == 0 || groups[i - 1].sure)) Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
                     Text("May be the same work", style = MaterialTheme.typography.titleSmall)
                     Quiet("They are alike, and something is missing or differs: a letter in the title, the year, a volume only one of them names. Only you can say.")

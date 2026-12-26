@@ -56,7 +56,7 @@ class WalkSixCoreTest {
         // under a DOI's page, or what this program once made up for a work without one, only what agrees is one
         fun two(uri: String, a: Map<String, Any?>, b: Map<String, Any?>) = LiveStyle.plan(listOf(cited(item(a, uri)), cited(item(b, uri))), Style.APA7).lines.size
         for (uri in listOf("https://doi.org/10.5555/shore", "http://eureferences.invalid/items/ABCD2345")) {
-            for ((what, pair) in alike.dropLast(2)) assertEquals("$what $uri", 2, two(uri, pair.first, pair.second))
+            for ((what, pair) in alike.dropLast(1)) assertEquals("$what $uri", 2, two(uri, pair.first, pair.second))
             assertEquals(1, two(uri, was, was)); assertEquals("a letter put right", 1, two(uri, was, was + ("title" to "Tidal memory")))
         }
     }
@@ -108,6 +108,10 @@ class WalkSixCoreTest {
         val s = shelf(); s.bringIn(listOf(pre, pub), now); s.linkVersions("http://zotero.org/users/1/items/PREP2222", "http://zotero.org/users/1/items/PUBL2222", "hand", now); val index = PublishedCites(s.library())
         assertTrue(index.any); assertEquals(1, index.cited(cited(item(pre, "http://zotero.org/users/1/items/PREP2222"))).size)
         assertTrue("a colleague's own item, however alike", index.cited(cited(item(pre, "http://zotero.org/users/9/items/CCCC2222"))).isEmpty()); assertNull(index.of(cited(item(pre + ("title" to "Drift in made-up rivers: a reply"), "http://zotero.org/users/9/items/CCCC2223"))))
+        // under the DOI's page alone: that preprint where all agrees, and no other
+        val f = shelf(); f.g("p.bib", "@misc{p, title={Drift in made-up rivers}, author={Berg, Ada}, year=2019, publisher={bioRxiv}, doi={10.1101/2019.01.01.1}}\n" + bib("q", "Drift in made-up rivers", year = 2020, more = ", journal={J of Mud}, doi={10.5555/drift}")); val (x, y) = f.all().sortedBy { it.work.year }; f.linkVersions(x.id, y.id, "hand", now)
+        val by = PublishedCites(f.library()); val own = LiveItem.of(f.library().works().first { it.year == 2019 }, f.library()); val page = own.json + ("uris" to listOf("https://doi.org/10.1101/2019.01.01.1"))
+        assertEquals(1, by.cited(cited(LiveItem(page))).size); assertTrue(by.cited(cited(LiveItem(page + ("itemData" to own.csl!! + ("title" to "Something else altogether, by its side"))))).isEmpty())
     }
 
     @Test fun aTypedEntryIsNotTakenForAnotherChapterOfItsBook() {
@@ -119,5 +123,128 @@ class WalkSixCoreTest {
         assertTrue(Matcher.check(text + "\nBerg, A. (2019). Mud and its keepers. In The made-up shore. Quay. https://doi.org/10.5555/shore\n", both).issues(IssueKind.DUPLICATE_ENTRY).isEmpty())
         // a typed list is not made live over an entry that only looks like a cited work
         val reply = alike[1].second; assertFalse(Works.surely(CslJson.sourced(listOf(reply.second)).first().first, CslJson.sourced(listOf(reply.first)).first().first))
+    }
+
+    // ── 2, 4: a note never goes where nobody sees it, and never over a newer one ──
+
+    private fun two(): Pair<Shelf, List<String>> { val s = shelf(); s.g("a.bib", bib("a", "Tidal memory in the made-up estuary") + bib("b", "Counting gulls by ear", "Lee, Bo")); return s to listOf("a", "b").map { k -> s.all().single { it.work.key == k }.id } }
+    private fun Shelf.about(id: String) = arrangement.of(id)
+    private val Shelf.texts get() = arrangement.about.filterKeys { item(it) != null }.values.flatMap { it.notes }.map { it.text } + arrangement.loose.map { it.note.text }
+
+    @Test fun aNoteWrittenWhileItsWorkWentIsNeverPutUnderIt() {
+        val (s, w) = two(); val (a, b) = w
+        s.merge(a, listOf(b), now); val r = s.keepNote(b, Note("", ""), "MINE", now) as Shelf.Kept.Done; assertEquals("the work it was made one with", a, r.id); assertEquals(listOf("MINE"), s.about(a).notes.map { it.text }); s.undo(r.change); assertTrue(s.texts.isEmpty())
+        val gone = s.remove(listOf(a), now); assertTrue((s.keepNote(a, Note("", ""), "MINE", now) as Shelf.Kept.Gone).binned); assertTrue(s.arrangement.about.isEmpty())
+        // nor by any other act on a work that is no longer there: it changes nothing, and says so
+        assertTrue(s.arrange { it.with(a, About(notes = listOf(Note("x", "lost")), tags = listOf(Tag("lost")))) }.nothing); assertTrue(s.arrangement.about.isEmpty())
+        s.undo(gone); assertTrue(s.keepNote(a, Note("", ""), "MINE", now) is Shelf.Kept.Done); assertEquals(listOf("MINE"), s.texts); s.remove(listOf(a), now); s.empty(); assertFalse((s.keepNote(a, Note("", ""), "MINE", now) as Shelf.Kept.Gone).binned)
+    }
+
+    @Test fun aNoteBegunFromOlderWordsNeverTakesThePlaceOfNewerOnes() {
+        val (s, w) = two(); val a = w[0]; s.keepNote(a, Note("", ""), "FIRST", now); val began = s.about(a).notes.single(); s.keepNote("", Note("", ""), "ALONE", now); val loose = s.arrangement.loose.single().note
+        // the laptop wrote on
+        s.keepNote(a, began, "FIRST and what the laptop wrote", now); s.keepNote("", loose, "ALONE and more", now)
+        val o = s.keepNote(a, began, "FIRST and half a word", now) as Shelf.Kept.Other; assertEquals("FIRST and what the laptop wrote", o.stands.text); assertTrue(s.keepNote("", loose, "ALONE, half", now) is Shelf.Kept.Other); assertTrue("nor deleted by an empty one", s.keepNote(a, began, "", now) is Shelf.Kept.Other)
+        assertEquals(setOf("FIRST and what the laptop wrote", "ALONE and more"), s.texts.toSet())
+        // both kept, or mine: the person's word
+        s.keepNote(a, Note("", ""), "FIRST and half a word", now); assertEquals(2, s.about(a).notes.size); s.keepNote(a, o.stands, "FIRST and half a word", now); assertEquals(listOf("FIRST and half a word", "FIRST and half a word"), s.about(a).notes.map { it.text })
+        // deleted elsewhere meanwhile: what was written is a note all the same
+        s.arrange { it.with(a, About()) }; s.keepNote(a, began, "STILL HERE", now); assertEquals(listOf("STILL HERE"), s.about(a).notes.map { it.text })
+    }
+
+    // ── 3: a form holds what it began from ───────────────────────────────
+
+    @Test fun aFormThatIsKeptLeavesWhatCameMeanwhile() {
+        val (s, w) = two(); val (a, b) = w; val began = s.item(a)!!.csl
+        s.keepCsl(a, began + mapOf("DOI" to "10.5555/t", "volume" to "12", "abstract" to "From the laptop"), now)
+        val r = s.keepForm(a, began, began + ("title" to "MY TITLE"), now) as Shelf.Kept.Done; val csl = s.item(a)!!.csl; assertEquals(listOf("MY TITLE", "10.5555/t", "12", "From the laptop"), listOf("title", "DOI", "volume", "abstract").map { csl[it] })
+        s.undo(r.change); assertEquals("Tidal memory in the made-up estuary", s.item(a)!!.work.title); assertEquals("12", s.item(a)!!.work.volume)
+        // the same field on both sides: nothing is written, and it is named
+        val c = s.keepForm(a, began, began + mapOf("volume" to "99", "title" to "MY TITLE"), now) as Shelf.Kept.Clash; assertEquals(listOf("volume"), c.fields); assertEquals("12", s.item(a)!!.work.volume); assertEquals("Tidal memory in the made-up estuary", s.item(a)!!.work.title)
+        // a field emptied here, and one both changed to the same
+        s.keepForm(a, s.item(a)!!.csl, s.item(a)!!.csl - "abstract", now); assertNull(s.item(a)!!.csl["abstract"]); assertTrue(s.keepForm(a, began, began + ("volume" to "12"), now) is Shelf.Kept.Done)
+        // made one with another, or deleted, meanwhile
+        s.merge(b, listOf(a), now); assertEquals(b, (s.keepForm(a, began, began + ("publisher" to "Quay"), now) as Shelf.Kept.Done).id); assertEquals("Quay", s.item(b)!!.work.publisher); s.remove(listOf(b), now); val n = s.size; assertTrue((s.keepForm(b, began, began, now) as Shelf.Kept.Gone).binned); assertEquals(n, s.size)
+    }
+
+    // ── 11: taking back takes back what it can, and says what it cannot ──
+
+    @Test fun undoTakesBackItsOwnFieldsThoughOthersWereChangedSince() {
+        val (s, w) = two(); val a = w[0]; s.keep(a, s.item(a)!!.work.copy(title = "MINE"), now); val c = s.keptChange!!; s.keepCsl(a, s.item(a)!!.csl + ("volume" to "12"), now)
+        val again = s.undo(c); assertEquals(0, s.undoLeft); assertEquals("Tidal memory in the made-up estuary", s.item(a)!!.work.title); assertEquals("12", s.item(a)!!.work.volume); s.undo(again); assertEquals("MINE", s.item(a)!!.work.title); assertEquals("12", s.item(a)!!.work.volume)
+        // the very field: it stays, and it is said
+        s.keepCsl(a, s.item(a)!!.csl + ("title" to "THE LAPTOP'S"), now); assertTrue(s.undo(c).nothing); assertEquals(1, s.undoLeft); assertEquals("THE LAPTOP'S", s.item(a)!!.work.title)
+        // what is arranged about it: the tag goes, the note that came since stays
+        val t = s.arrange { x -> x.with(a, x.of(a).copy(tags = listOf(Tag("wet")))) }; s.keepNote(a, Note("", ""), "SINCE", now); s.undo(t); assertEquals(0, s.undoLeft); assertTrue(s.about(a).tags.isEmpty()); assertEquals(listOf("SINCE"), s.about(a).notes.map { it.text })
+        // and on the work it was made one with since
+        val u = s.arrange { x -> x.with(w[1], x.of(w[1]).copy(tags = listOf(Tag("dry")))) }; s.merge(a, listOf(w[1]), now); assertTrue(s.about(a).tagged("dry")); s.undo(u); assertFalse(s.about(a).tagged("dry"))
+    }
+
+    // ── 8: a key says nothing of whose file it is ────────────────────────
+
+    @Test fun aFileThatSaysOtherwiseUnderMyKeyIsAskedAndTakesNoPlace() {
+        val s = shelf(); val mine = bib("okafor2019", "Tidal memory in estuarine sediments", "Okafor, Jane A. and Berg, Ada and Lee, Bo", more = ", publisher={Hull Press}, address={Hull}, journal={J of Mud}, volume={3}"); s.g("mine.bib", mine); val id = s.all().single().id; val was = s.item(id)!!.csl
+        val b = s.g("theirs.bib", bib("okafor2019", "TIDAL MEMORY IN ESTUARINE SEDIMENTS", "Okafor, Jane A. and Berg, A. and Moreau, I.", more = ", publisher={Quay Books}, address={Leeds}, journal={J of Mud}, volume={3}, doi={10.5555/t}"))
+        assertEquals(b.words(), 1, s.size); assertEquals("what it adds is added, and nothing is replaced", was + ("DOI" to "10.5555/t"), s.item(id)!!.csl); assertFalse(b.asks.single().lines.any { "TIDAL" in it }); assertTrue(b.asks.single().lines.toString(), b.asks.single().lines.any { "Hull Press" in it && "Quay Books" in it })
+        // the same file again asks nothing more; after a restart the question is there still, once
+        assertNull(s.g("theirs.bib", bib("okafor2019", "TIDAL MEMORY IN ESTUARINE SEDIMENTS", "Okafor, Jane A. and Berg, A. and Moreau, I.", more = ", publisher={Quay Books}, address={Leeds}, journal={J of Mud}, volume={3}, doi={10.5555/t}")).change); assertEquals(1, s.questions().size)
+        val yes = s.answer(s.questions(), true, now); assertEquals("Quay Books", s.item(id)!!.work.publisher); assertTrue(s.questions().isEmpty()); s.undo(yes); assertEquals("Hull Press", s.item(id)!!.work.publisher); assertEquals(1, s.questions().size)
+        val no = s.answer(s.questions(), false, now); assertTrue(s.questions().isEmpty()); assertFalse(no.nothing); s.undo(no); assertEquals(1, s.questions().size)
+        // an entry with the item's own address is that item, by whoever sends it
+        val z = shelf(); val item = mapOf<String, Any?>("id" to "http://zotero.org/users/1/items/AAAA2222", "type" to "book", "title" to "Ledgers", "publisher" to "Hull Press"); z.bringIn(listOf(item), now); z.bringIn(listOf(item + ("publisher" to "Quay Books")), now); assertEquals("Quay Books", z.all().single().work.publisher)
+    }
+
+    // ── 5: signs that mean something ─────────────────────────────────────
+
+    @Test fun titlesThatDifferByASignAreNeverCertainlyOne() {
+        val pairs = listOf("Programming in C" to "Programming in C++", "Programming in C++" to "Programming in C#", "Counting CD4+ cells" to "Counting CD4- cells", "A loss of 5% a year" to "A loss of 5‰ a year", "Drift at −5 degrees" to "Drift at 5 degrees", "Counting to 10² gulls" to "Counting to 102 gulls", "On x<sub>1</sub> and mud" to "On x<sup>1</sup> and mud", "Report 3 of the shore" to "Report 4 of the shore")
+        for ((x, y) in pairs) { fun one(t: String, id: String) = csl("article-journal", t, "Berg, Ada") + ("id" to id)
+            val s = shelf(); s.bringIn(listOf(one(x, "a")), now); val was = s.all().single().csl; s.bringIn(listOf(one(y, "a")), now); assertEquals("$x, $y: two files, one key", 2, s.size); assertEquals(was, s.item(s.all().first { it.csl["title"] == x }.id)!!.csl)
+            val g = Doubles.groups(listOf(one(x, "a"), one(y, "b")).map { Placed(it, CslJson.sourced(listOf(it)).first().first, About()) }); assertTrue("$x, $y: never by Merge all", g.none { it.sure })
+            assertFalse(Works.same(CslJson.sourced(listOf(one(x, "a"))).first().first, CslJson.sourced(listOf(one(y, "a"))).first().first) && Same.signs(x) != Same.signs(y)) }
+        // what is only written otherwise is one still
+        for ((x, y) in listOf("The made-up shore: a pre- and post-war history" to "The Made-Up Shore – a pre- and post-war history", "Mud, salt & gulls" to "Mud, Salt, and Gulls", "C++ for shores" to "C＋＋ for shores", "Tides (1990-2000)" to "Tides (1990–2000)", "“Mud” – a study" to "\"Mud\": a study"))
+            if (Names.fold(x) == Names.fold(y)) assertEquals("$x | $y", Same.Is.SAME, Same.judge(Same.Side(csl("article-journal", x, "Berg, Ada")), Same.Side(csl("article-journal", y, "Berg, Ada"))))
+        // a chemist's title that lost its lowered figure on the way is one where the DOI says so, and is asked about where nothing does
+        fun h2o(t: String, doi: String) = Same.Side(csl("article-journal", t, "Berg, Ada", if (doi.isEmpty()) emptyMap() else mapOf("DOI" to doi)))
+        assertEquals(Same.Is.SAME, Same.judge(h2o("H<sub>2</sub>O and mud", "10.5555/h"), h2o("H2O and mud", "10.5555/h"))); assertEquals(Same.Is.MAYBE, Same.judge(h2o("H<sub>2</sub>O and mud", ""), h2o("H2O and mud", "")))
+    }
+
+    // ── 6: a group holds only what may be every other in it ──────────────
+
+    @Test fun volumesKnownToDifferNeverStandInOneGroup() {
+        val s = shelf(); s.bringIn((1..3).map { csl("book", "History of the made-up coast", "Berg, Ada", mapOf("volume" to "$it", "id" to "v$it")) } + (csl("book", "History of the made-up coast", "Berg, Ada") + ("id" to "all")), now); assertEquals(4, s.size)
+        val g = Doubles.groups(s.placed(), s.arrangement.apart, s.askedPairs()); assertEquals("the one without a volume with each of the others", 3, g.size)
+        for (x in g) { assertFalse(x.sure); assertEquals(2, x.works.size); assertTrue(x.works.map { it.work.volume }.filter { it.isNotEmpty() }.distinct().size == 1) }
+        for (seed in 1..40) { val r = java.util.Random(seed.toLong()); val l = (0 until 12).map { n -> csl("book", listOf("History of the made-up coast", "History of the made-up coasts")[r.nextInt(2)], listOf("Berg, Ada", "Berg, A.", "Berg, Bo")[r.nextInt(3)], listOfNotNull(if (r.nextBoolean()) "volume" to "${r.nextInt(3)}" else null, if (r.nextBoolean()) "edition" to "${r.nextInt(2)}" else null).toMap(), 2018 + r.nextInt(2)) + ("id" to "w$n") }.map { Placed(it, CslJson.sourced(listOf(it)).first().first, About()) }
+            val sides = l.associate { it.id to Same.Side(it.csl, it.work) }; val shown = HashSet<Set<String>>()
+            for (x in Doubles.groups(l)) for (p in x.works) for (q in x.works) if (p.id < q.id) { shown += setOf(p.id, q.id); val j = Same.judge(sides.getValue(p.id), sides.getValue(q.id)); assertTrue("seed $seed", j != Same.Is.TWO && (!x.sure || j == Same.Is.SAME)) }
+            for (p in l) for (q in l) if (p.id < q.id && Same.judge(sides.getValue(p.id), sides.getValue(q.id)) != Same.Is.TWO) assertTrue("seed $seed: every likely pair is shown", setOf(p.id, q.id) in shown) }
+    }
+
+    // ── 7: every question is there until it is answered ──────────────────
+
+    @Test fun everyQuestionIsStillThereAfterARestartWithTheSameCount() {
+        val dir = tmp.newFolder(); val s = shelf(dir); fun file(y: Int) = (1..300).joinToString("") { bib("k$it", "On the made-up drift of shore number $it", "Author$it, Ada", year = y) }
+        s.g("a.bib", file(2009)); val b = s.g("a.bib", file(2019)); assertEquals(600, s.size); assertEquals(b.words(), 300, b.asks.size)
+        for (x in listOf(s, shelf(dir))) assertEquals(300, x.questions().size)
+        // likely ones without a key, each in a group, also where hundreds share a beginning
+        val t = shelf(); t.g("a.ris", (1..260).joinToString("") { "TY  - JOUR\nAU  - Berg, Ada\nTI  - The made-up drift of the long shore, station ${"abcdefghijklmnopqrstuvwxyz"[it % 26]}${"abcdefghijklmnopqrstuvwxyz"[it / 26]}\nPY  - 2019\nVL  - 3\nER  - \n" }); val n = t.size
+        val c = t.g("b.ris", "TY  - JOUR\nAU  - Berg, Ada\nTI  - The made-up drift of the long shore, station bb\nPY  - 2019\nVL  - 4\nER  - \n"); if (c.maybe > 0) { assertEquals(n + 1, t.size); val fresh = t.all().maxByOrNull { it.work.volume }!!.id; assertTrue(Doubles.groups(t.placed(), t.arrangement.apart, t.askedPairs()).any { g -> g.works.any { it.id == fresh } }) }
+        // answered, it is gone for good
+        val u = shelf(dir); u.answer(u.questions().take(100), false, now); u.answer(u.questions().take(100), true, now); assertEquals(100, shelf(dir).questions().size); assertEquals(500, u.size)
+    }
+
+    // ── 10: one work cited before and after its title was corrected ──────
+
+    @Test fun aCorrectedTitleIsNoSecondWork() {
+        for (plain in listOf(false, true)) { val s = shelf(); s.g("a.bib", bib("berg", "Tidal memry of the made-up coast")); val id = s.all().single().id
+            fun lib(): ReferenceLibrary = if (plain) ListLibrary.of("x.bib", bib("berg", s.item(id)!!.work.title)) else s.library()
+            fun cite() = lib().let { l -> LiveItem.of(l.works().single(), l) }
+            val a = cite(); s.keep(id, s.item(id)!!.work.copy(title = "Tidal memory of the made-up coast"), now); val b = cite()
+            for (h in hands) { val p = LiveStyle.plan(listOf(cited(a), cited(b)), h, library = lib()); assertEquals("${h.label} $plain", 1, p.lines.size); assertEquals(p.out[0].text, p.out[1].text); assertFalse(p.out[0].text!!, "a)" in p.out[0].text!!) } }
+        // two people's files that share a key and nothing else are two
+        val l1 = ListLibrary.of("x.bib", bib("berg", "Tidal memory of the made-up coast")); val l2 = ListLibrary.of("y.bib", bib("berg", "Counting gulls by ear"))
+        assertEquals(2, LiveStyle.plan(listOf(cited(LiveItem.of(l1.works()[0], l1)), cited(LiveItem.of(l2.works()[0], l2))), Style.APA7).lines.size)
     }
 }

@@ -270,7 +270,10 @@ class Reading internal constructor(private val store: Store, val id: String, val
     fun area(p: Int, x: Float, y: Float, w: Float, h: Float) { tool = Tool.SELECT; if (w < 6 || h < 6) return; val m = fresh("area", p, listOf(listOf(x, y, w, h)), "", lastColour); put(m); editing = m; store.chips.keep("The area marked on page ${label(m)}") { gone(m) } }
     fun noteAt(p: Int, x: Float, y: Float) { tool = Tool.SELECT; val m = fresh("note", p, listOf(listOf(x - 7, y - 7, 14f, 14f)), "", lastColour); put(m); editing = m; store.chips.keep("The note put on page ${label(m)}") { gone(m) } }
     fun change(m: Mark, comment: String, colour: String) { if (m.theirs) return; if (colour != m.colour) lastColour = colour; if (comment.trim() == m.comment && colour == m.colour) return
-        put(m.copy(comment = comment.trim(), colour = colour, changed = store.stamp())); store.chips.keep("The change to the mark on page ${label(m)}") { put(m) } }
+        val next = m.copy(comment = comment.trim(), colour = colour, changed = store.stamp())
+        store.keepComment(id, key, m, next) { other -> store.marks(id, key) { marks = it }; if (other != null) { editing = other; store.commenting = Store.Commenting(id, linked.path, m.id, next.comment, m.comment); clash = other } else store.chips.keep("The change to the mark on page ${label(m)}") { put(m) } } }
+    /** The mark as another device wrote on it while something was being written here: both are shown. */
+    var clash by mutableStateOf<Mark?>(null)
     fun delete(m: Mark) {
         if (m.theirs) return
         marks = marks.filter { it.id != m.id }; store.dropMark(id, key, m.id)
@@ -512,13 +515,17 @@ private fun Below(store: Store, r: Reading) {
 @Composable
 private fun MarkAsk(store: Store, r: Reading, m: Mark) {
     var text by remember(m.id) { mutableStateOf(store.commenting?.takeIf { it.mark == m.id }?.text ?: m.comment) }; var leave by remember { mutableStateOf(false) }; var c by remember(m.id) { mutableStateOf(m.colour) }
-    val close = { r.editing = null; store.commenting = null }
+    // half written before, and the mark was written on since: that is the same as when it happens while it is open
+    val since = r.clash?.takeIf { it.id == m.id } ?: store.commenting?.takeIf { it.mark == m.id && it.was != m.comment && it.text != m.comment }?.let { m }
+    val close = { r.editing = null; r.clash = null; store.commenting = null }
     val what = when (m.kind) { "area" -> "Area"; "note" -> "Note"; "underline" -> "Underlined"; else -> "Highlight" } + ", page ${r.label(m).ifEmpty { "${m.page + 1}" }}"
-    Small(what, if (m.theirs) null else "Keep", { r.change(m, text, c); close() }, { if (text != m.comment && !m.theirs) leave = true else close() }, dismiss = if (m.theirs) "Close" else "Cancel") {
+    Small(what, if (m.theirs) null else "Keep", { close(); r.change(m, text, c) }, { if (text != m.comment && !m.theirs) leave = true else close() }, dismiss = if (m.theirs) "Close" else "Cancel") {
         if (m.text.isNotBlank()) SelectionContainer { Text("“${m.text}”", style = MaterialTheme.typography.bodyMedium) }
         if (m.theirs) { if (m.comment.isNotBlank()) SelectionContainer { Text(m.comment, style = MaterialTheme.typography.bodyMedium) }; Quiet("Marked in Zotero. It is shown here and changed there.") }
         else {
-            EuOutlinedTextField(text, { text = it; store.commenting = if (it == m.comment) null else Store.Commenting(r.id, r.linked.path, m.id, it) }, Modifier.fillMaxWidth().heightIn(min = 96.dp).testTag("comment"), minLines = 3, maxLines = 12, label = { Text("What you think of it") })
+            EuOutlinedTextField(text, { text = it; store.commenting = if (it == m.comment) null else Store.Commenting(r.id, r.linked.path, m.id, it, m.comment) }, Modifier.fillMaxWidth().heightIn(min = 96.dp).testTag("comment"), minLines = 3, maxLines = 12, label = { Text("What you think of it") })
+            if (since != null) { Quiet("It was changed on another device while you wrote. It says there:"); SelectionContainer { Text(m.comment.ifEmpty { "(nothing)" }, style = MaterialTheme.typography.bodyMedium) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) { TextButton({ text = (m.comment + "\n\n" + text).trim(); r.clash = null; store.commenting = Store.Commenting(r.id, r.linked.path, m.id, text, m.comment) }) { EuLabel("Put both together") }; TextButton({ close() }) { EuLabel("Leave that one") }; Quiet("Keep writes yours in its place.") } }
             LayoutRow(verticalAlignment = Alignment.CenterVertically) { for (x in Mark.COLOURS) Box(Modifier.size(if (store.side.phone) 44.dp else 34.dp).clickable(onClickLabel = "Colour") { c = x }, contentAlignment = Alignment.Center) { Box(Modifier.size(if (x == c) 22.dp else 16.dp).background(colour(x)!!, CircleShape)) } }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

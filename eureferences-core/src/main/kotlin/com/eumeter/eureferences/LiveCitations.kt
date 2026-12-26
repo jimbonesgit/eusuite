@@ -202,7 +202,7 @@ object ZoteroAddress {
         return if (work.doi.isNotEmpty()) "https://doi.org/${work.doi}" else "http://eureferences.invalid/items/${made(work)}"
     }
 
-    private const val OURS = "http://eureferences.invalid/works/"
+    private const val OURS = "http://eureferences.invalid/works/"; private const val KEYS = "http://eureferences.invalid/keys/"
     private val lasting = Regex("""^eureferences/([a-zA-Z0-9]{16})$""")
     /** The sixteen letters a work of our own library has for good, made by chance when it came ([Shelf]). */
     internal fun lasting(id: String): String? = lasting.find(id)?.groupValues?.get(1)
@@ -212,10 +212,12 @@ object ZoteroAddress {
      * whatever is corrected in it. Behind that, what citations written before it had one carry ([of]), so they are found.
      */
     fun all(work: Work, source: Map<String, Any?>?): List<String> { val a = of(work, source); val mine = lasting(Json.text(source?.get("id")))
-        return if (names(a) || mine == null) listOf(a) else listOf(OURS + mine, a) }
+        if (names(a)) return listOf(a); if (mine != null) return listOf(OURS + mine, a)
+        // (from a plain file: the key it is cited by there says which it is, as far as the rest agrees; a title put right in the file is that work still)
+        return if (work.key.isBlank() || work.doi.isNotEmpty()) listOf(a) else listOf(a, KEYS + work.key.map { if (it.isLetterOrDigit() && it.code < 128 || it in "-_.:") it.toString() else "%" + it.code.toString(16) }.joinToString("")) }
 
     /** Whether [uri] names one item, for good. A DOI's page is shared by all that carry the DOI, and `…invalid/items/` was made of what the work said. */
-    fun names(uri: String): Boolean = uri.isNotBlank() && !page.containsMatchIn(uri) && !uri.startsWith("http://eureferences.invalid/items/")
+    fun names(uri: String): Boolean = uri.isNotBlank() && !page.containsMatchIn(uri) && !uri.startsWith("http://eureferences.invalid/items/") && !uri.startsWith(KEYS)
     private val page = Regex("""^(?:https?://(?:dx\.)?doi\.org/|doi:|urn:doi:)""", RegexOption.IGNORE_CASE)
     /** One writing of an address of Zotero's, however a program spelled it. */
     fun plain(uri: String): String = whole.find(uri)?.let { "http://zotero.org/${it.groupValues[1]}/items/${it.groupValues[2]}" } ?: uri
@@ -224,7 +226,7 @@ object ZoteroAddress {
     internal fun agree(a: LiveItem, b: LiveItem): Boolean {
         if (a.csl == b.csl) return true
         val x = Same.Side(a.csl ?: return false); val y = Same.Side(b.csl ?: return false)
-        return when (Same.judge(x, y)) { Same.Is.SAME -> true; Same.Is.TWO -> false; Same.Is.MAYBE -> Same.entry(x.csl - "title") == Same.entry(y.csl - "title") && !x.title.startsWith(y.title) && !y.title.startsWith(x.title) }
+        return when (Same.judge(x, y, a.uris.any { it.startsWith(KEYS) && it in b.uris })) { Same.Is.SAME -> true; Same.Is.TWO -> false; Same.Is.MAYBE -> Same.entry(x.csl - "title") == Same.entry(y.csl - "title") && !x.title.startsWith(y.title) && !y.title.startsWith(x.title) && x.title.length < 400 && y.title.length < 400 && Names.distance(x.title, y.title) <= maxOf(2, minOf(x.title.length, y.title.length) / 6) }
     }
 
     /** Eight letters for a work that has none, always the same for the same work. */

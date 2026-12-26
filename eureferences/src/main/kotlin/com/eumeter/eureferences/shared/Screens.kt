@@ -153,14 +153,15 @@ private fun ReferencesWindow(store: Store, backs: Backs) {
     LaunchedEffect(store.importAsked) { if (store.importAsked > 0 && stack.lastOrNull() != Page.BringIn) { if (stack.lastOrNull().let { it is Page.Edit || it is Page.OwnStyle }) stack.add(stack.lastIndex, Page.BringIn) else stack.add(Page.BringIn) } }
 
     // what is being written is written down, and what was half written when the program ended is there again, where it was
-    LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { if (store.ready && !store.halfAsked) store.half() else null }.collect { if (it != null) store.halfKeep(it) } }
-    LaunchedEffect(store.ready, store.halfAsked) { if (store.ready && store.halfAsked) {
+    LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { if (store.ready && store.damaged == null && !store.halfAsked) store.half() else null }.collect { if (it != null) store.halfKeep(it) } }
+    // (not over a library that could not be read: what was half written keeps its place in its file until it can)
+    LaunchedEffect(store.ready, store.halfAsked) { if (store.ready && store.damaged == null && store.halfAsked) {
         if (store.guess != null) stack.add(Page.BringIn)
         store.commenting?.let { c -> val f = store.row(c.work)?.about?.files?.firstOrNull { it.path == c.path }
             if (f != null && store.readsHere(f)) { store.read(c.work, f); stack.add(Page.Read(c.work, c.path)) } else { store.commenting = null; if (store.noting == null) store.noting = Store.Noting(if (store.row(c.work) != null) c.work else "", com.eumeter.eureferences.Note("", ""), c.text) } }
         store.styling?.let { stack.add(Page.OwnStyle(it.id, it.own)) }
-        store.editing?.let { e -> if (e.id != null && store.row(e.id) == null) store.editing = e.copy(id = null); stack.add(Page.Edit(store.editing?.id)) }
-        store.noting?.let { n -> if (n.work.isNotEmpty() && store.row(n.work) == null) store.noting = Store.Noting("", com.eumeter.eureferences.Note("", ""), n.text.text) }
+        // (a work deleted meanwhile is said on its form, and on the ask for the note)
+        store.editing?.let { e -> stack.add(Page.Edit(e.id)) }
         store.halfAsked = false } }
     LaunchedEffect(store.stylesAsked) { if (store.stylesAsked > 0 && stack.lastOrNull() != Page.Styles) { if (stack.lastOrNull().let { it is Page.Edit || it is Page.OwnStyle }) stack.add(stack.lastIndex, Page.Styles) else stack.add(Page.Styles) } }
 
@@ -207,7 +208,7 @@ private fun ReferencesWindow(store: Store, backs: Backs) {
         EuChipHost(store.chips, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), toAction = chipFocus)
     } }
     // (the one ask for a note, whatever page it was begun on: turning a phone or making the window narrow draws other pages)
-    store.noting?.let { n -> val close = { store.noting = null }; NoteAsk(n, close) { t -> val id = n.note.id.ifEmpty { null }; if (n.work.isEmpty()) store.looseNote(id, t) else store.note(n.work, id, t); close() } }
+    store.noting?.let { n -> NoteAsk(store, n) { store.noting = null } }
     leave?.let { go -> EuConfirm(if (stack.lastOrNull() is Page.OwnStyle) "Leave without saving this style?" else "Leave without keeping what you typed?", "Leave", onConfirm = { leave = null; go() }, onDismiss = { leave = null }, destructive = true, dismiss = "Stay") }
 }
 
@@ -367,9 +368,10 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
 /** Entries that may be works here, put right in the file since: ticked, the work takes what the file says; else both stay. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Corrections(store: Store) {
+internal fun Corrections(store: Store) {
     val l = store.corrections; val n = l.count { it.take }; var most by remember(l) { mutableStateOf(40) }
-    SelectionContainer { Text("${if (l.size == 1) "This entry has" else "These ${l.size} entries have"} the key of a work you have, and may be that work put right in the file. Both are kept for now. Tick what is the same work: it takes what the file says and keeps your notes, tags and folders.", style = MaterialTheme.typography.bodyLarge) }
+    SelectionContainer { Text(if (l.size == 1) "A file says something else of this work than what is here, or has an entry under its key that may be this work put right. Nothing was replaced. Tick it to take what the file says; your notes, tags and folders stay." else
+        "A file says something else of these ${l.size} works than what is here, or has entries under their keys that may be these works put right. Nothing was replaced. Tick those that are to take what the file says; your notes, tags and folders stay.", style = MaterialTheme.typography.bodyLarge) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { for (c in l.take(most)) LayoutRow(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, com.eumeter.look.EuShapes.Card).padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.material3.Checkbox(c.take, { c.take = it }, Modifier.testTag("correct-${c.it.old}")); Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) { SelectionContainer { Text(c.it.title, style = MaterialTheme.typography.bodyMedium) }; for (x in c.it.lines) Quiet(x) }
