@@ -260,13 +260,13 @@ object Preprints {
      * [skip]: pairs not to be given (already linked, or said to be two works).
      */
     fun pairs(works: List<Placed>, skip: (String, String) -> Boolean = { _, _ -> false }): List<VersionPair> {
-        val signs = works.map { sign(it.csl) }
+        val signs = works.map { it.sign }
         val byFirst = HashMap<String, ArrayList<Int>>(); val byDoi = HashMap<String, ArrayList<Int>>(); val byArxiv = HashMap<String, ArrayList<Int>>(); val saying = ArrayList<Int>()
         for ((i, p) in works.withIndex()) {
             if (signs[i] != null) continue
             p.work.authors.firstOrNull()?.let { byFirst.getOrPut(Names.familyCore(it.family)) { ArrayList() } += i }
             if (p.work.doi.isNotEmpty()) byDoi.getOrPut(normalDoi(p.work.doi)) { ArrayList() } += i
-            arxiv(p.csl)?.let { byArxiv.getOrPut(it.first) { ArrayList() } += i }
+            p.arxiv?.let { byArxiv.getOrPut(it.first) { ArrayList() } += i }
             if ("relation" in p.csl || saysPreprint.containsMatchIn(Json.text(p.csl["note"]))) saying += i
         }
         val out = ArrayList<VersionPair>()

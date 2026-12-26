@@ -108,6 +108,10 @@ class SyncFold {
 
     /** Who wrote the first line of the row. */
     fun maker(row: String): String = rows[row]?.values?.flatten()?.minWithOrNull(compareBy<Reg> { it.at }.thenBy { it.by })?.by.orEmpty()
+    /** Whether nothing was said of the row since it was first held ([begun]): an undo that brings it back is such a word. */
+    fun untouched(row: String): Boolean = rows[row]?.values?.flatten()?.maxOfOrNull { it.at }?.let { it < FLOOR } ?: false
+    /** Whether the row is something a device held when it began ([began]), not something made since. */
+    fun begun(row: String): Boolean = rows[row]?.values?.flatten()?.minOfOrNull { it.at }?.let { it < FLOOR } ?: false
     /** The change that took [key] away, and the latest value it had before that; null while it stands or never had one. */
     fun taken(row: String, key: String): Pair<Reg, Any>? { val l = rows[row]?.get(key) ?: return null; val x = top(l); if (x.value != null) return null
         var b: Reg? = null; for (r in l) if (r.value != null && x.after(r) && (b == null || r.after(b))) b = r; return b?.let { x to it.value!! } }

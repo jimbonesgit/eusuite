@@ -227,6 +227,11 @@ class Placed(val csl: Map<String, Any?>, val work: Work, val about: About) {
     val id: String = Json.text(csl["id"])
     /** Every word there is about it, folded: names, every field, tags and notes. */
     val words: String by lazy(LazyThreadSafetyMode.PUBLICATION) { " " + Names.fold(text()) }
+    // What it is held against others by, and whether it is a preprint: found once for as long as the work stands as it is. Looked for again
+    // after every answer, they were most of the seconds an answer took among five thousand works (the seventh walk, 6).
+    internal val side: Same.Side by lazy(LazyThreadSafetyMode.PUBLICATION) { Same.Side(csl, work) }
+    val sign: PreprintSign? by lazy(LazyThreadSafetyMode.PUBLICATION) { Preprints.sign(csl) }
+    internal val arxiv: Pair<String, String>? by lazy(LazyThreadSafetyMode.PUBLICATION) { Preprints.arxiv(csl) }
     private fun text(): String {
         val sb = StringBuilder()
         fun put(v: Any?) { when (v) { is String -> sb.append(v).append(' '); is Map<*, *> -> for ((k, x) in v) if (k != "custom") put(x); is List<*> -> v.forEach(::put); is Number -> sb.append(Json.text(v)).append(' '); else -> {} } }
@@ -310,7 +315,7 @@ object Doubles {
     /** [asked]: pairs a file was asked about ([Shelf.questions]), which stand here whatever their names are shared by. */
     fun groups(works: List<Placed>, apart: Set<String> = emptySet(), asked: Collection<Pair<String, String>> = emptyList()): List<Group> {
         val by = HashMap<String, ArrayList<Int>>(works.size * 4); val side = arrayOfNulls<Same.Side>(works.size)
-        for ((i, p) in works.withIndex()) { val s = Same.Side(p.csl, p.work); side[i] = s; for (n in s.names()) by.getOrPut(n) { ArrayList(1) } += i }
+        for ((i, p) in works.withIndex()) { val s = p.side; side[i] = s; for (n in s.names()) by.getOrPut(n) { ArrayList(1) } += i }
         val said = HashMap<Long, Same.Is>()
         fun judged(i: Int, j: Int): Same.Is { val a = minOf(i, j); val b = maxOf(i, j); return said.getOrPut(a.toLong() * works.size + b) {
             if (apart.isNotEmpty() && Version.apart(works[a].id, works[b].id) in apart) Same.Is.TWO else Same.judge(side[a]!!, side[b]!!).let { j -> if (j != Same.Is.SAME && side[a]!!.title == side[b]!!.title && Same.entry(works[a].csl) == Same.entry(works[b].csl)) Same.Is.SAME else j } } }

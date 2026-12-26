@@ -70,6 +70,8 @@ class LibrarySync(
     var news: News? = null; private set
 
     init {
+        shelf.elsewhere = { row, key -> loaded && joined && (if (key.isEmpty()) fold.gone(row) else fold.taken(row, key) != null && !fold.gone(row)) }
+        shelf.goneThere = { if (loaded && joined) goneThere() else emptyMap() }
         var o = runCatching { Json.obj(Json.parse(stateFile.readText())) }.getOrNull()
         // the folder was copied to another computer (a backup put back there, a home moved): this is a new device, which
         // joins. Two devices writing one device's files would each be missing the other's lines for good.
@@ -293,9 +295,44 @@ class LibrarySync(
         nameTags()
         val restored = ArrayList<String>(); val l = edits(local(), restored)
         if (!fold.has("dev/$me")) write(listOf(SyncLine("dev/$me", next(), me, mapOf("name" to deviceName))))
+        claim()
         write(l)
         if (restored.isNotEmpty()) apply(restored, local(), base, false)
         return l.size
+    }
+
+    /**
+     * WHICH FOLDER EACH COLLECTION OF ZOTERO'S IS HERE, said on this device's own row (`zf/<Zotero's key>`), which older
+     * versions pass over. Two devices that read one Zotero before 2026-12-27 each made folders of their own of it; from
+     * what each says, every device finds the same pairs and keeps the same one of the two ([onlyOne]).
+     */
+    private fun claim() {
+        val row = "dev/$me"; val mine = shelf.zoteroHeard(); val set = LinkedHashMap<String, Any?>()
+        for ((k, id) in mine) if (fold.top(row, "$CLAIM$k")?.value != id) set["$CLAIM$k"] = id
+        // what was deleted for good, or made one with another, before anything was carried: no line says so, and another device that
+        // reads the same Zotero would bring it all back (the seventh walk, 4)
+        val v = shelf.syncView(); val buried = (v.removed + v.arranged.same.keys).filter { it !in v.items && it !in v.bin && !fold.has("w/$it") }.toSet()
+        for (id in buried) if (fold.top(row, "$BURIED$id")?.value == null) set["$BURIED$id"] = shelf.saidOf(id).firstOrNull().orEmpty().filterKeys { it in KNOWN_BY }
+        for (k in fold.keys(row)) if (k.startsWith(BURIED) && k.substring(BURIED.length).let { it in v.items || it in v.bin } && fold.top(row, k)?.value != null) set[k] = null
+        for (k in fold.keys(row)) if (k.startsWith(CLAIM) && k.substring(CLAIM.length) !in mine && fold.top(row, k)?.value != null) set[k] = null
+        if (set.isNotEmpty()) write(asLines(row, set) { next() })
+    }
+    /** Works another device deleted, or made one with another, that are not here, with what each was ([Shelf.goneThere]). */
+    private fun goneThere(): Map<String, Map<String, Any?>> {
+        val v = shelf.syncView(); val out = HashMap<String, Map<String, Any?>>(); val none = TagNames(emptyMap())
+        for ((row, t) in base) if (row.startsWith("w/") && SyncFold.GONE in t) row.substring(2).let { id -> if (id !in v.items && id !in v.bin) out[id] = SyncShape.work(id, t, null, null, emptySet(), none).first.csl }
+        for (d in fold.rows()) if (d.startsWith("dev/") && d != "dev/$me") for (k in fold.keys(d)) if (k.startsWith(BURIED)) k.substring(BURIED.length).let { id -> if (id !in v.items && id !in v.bin && id !in out && (!fold.has("w/$id") || fold.gone("w/$id"))) Json.obj(fold.top(d, k)?.value)?.let { m -> out[id] = m.entries.associate { it.key.toString() to it.value } } }
+        return out
+    }
+    /** Folders and notes that two devices each made of one thing of Zotero's, one again ([Shelf.oneOfEach]). How many of each went. */
+    private fun onlyOne(): Pair<Int, Int> {
+        val by = HashMap<String, HashSet<String>>(); val live = shelf.arrangement.folders.map { it.id }.toSet()
+        for (d in fold.rows()) if (d.startsWith("dev/")) for (k in fold.keys(d)) if (k.startsWith(CLAIM)) (fold.top(d, k)?.value as? String)?.takeIf { it in live }?.let { by.getOrPut(k.substring(CLAIM.length)) { HashSet() } += it }
+        val into = HashMap<String, String>()
+        for ((k, ids) in by) { if (ids.size < 2) continue; val stay = shelf.zoteroId("f-", k).takeIf { it in ids } ?: ids.min(); for (i in ids) if (i != stay) into[i] = stay }
+        // (a folder that is two collections' at once, adopted by its name, is left as it is)
+        for (k in into.keys.toList()) { var x = into.getValue(k); var n = 0; while (x in into && n++ < 40) x = into.getValue(x); if (n >= 40 || x == k) into.remove(k) else into[k] = x }
+        return shelf.oneOfEach(into)
     }
 
     // ── putting it into the library ──────────────────────────────────────
@@ -397,8 +434,18 @@ class LibrarySync(
         val v = shelf.syncView(); if (v.items.isEmpty()) return 0
         val by = HashMap<String, ArrayList<Shelf.Item>>(); for (i in v.items.values) for (n in names.getOrPut(i) { Same.Side(i.csl, i.work).names() }) by.getOrPut(n) { ArrayList(1) } += i
         if (names.size > v.items.size * 2 + 64) names.keys.retainAll(v.items.values.toSet())
+        var first = 0
+        // WHAT THIS DEVICE DID TO A WORK BEFORE THE LIBRARIES MET holds when the other brings the same work of the same file (the seventh walk, 8).
+        // Deleted here: the other's copy, held since before and with nothing written on it, goes to the bin as well, where it can be put
+        // back. Changed here: it is known by what the file had said of it, and is one work with what was changed here on it.
+        fun met(csl: Map<String, Any?>) = Same.Side(csl).let { x -> x.names().flatMap { by[it].orEmpty().let { l -> if (l.size > 200) emptyList() else l } }.distinct().filter { "w/${it.id}" in touched && fold.maker("w/${it.id}") != me && fold.begun("w/${it.id}") && Same.judge(x, Same.Side(it.csl, it.work)) == Same.Is.SAME } }
+        val bye = v.bin.values.filter { ZoteroKnown.address(it.item) == null && it.item.id !in v.arranged.same }.flatMap { met(it.item.csl) }.filter { fold.untouched("w/${it.id}") && v.arranged.of(it.id).let { a -> a.notes.isEmpty() && a.files.isEmpty() } }.map { it.id }.distinct()
+        if (bye.isNotEmpty()) shelf.remove(bye, stamp())
+        for (i in v.items.values) { if (!i.edited || ZoteroKnown.address(i) != null || i.id in bye) continue
+            for (said in shelf.saidOf(i.id)) { val o = met(said).singleOrNull { it.id != i.id && it.id !in bye } ?: continue; val f = Meanwhile.fields(said, i.csl, o.csl); if (f.clash.isNotEmpty() || Same.judge(Same.Side(i.csl, i.work), Same.Side(o.csl, o.work)) == Same.Is.SAME) continue
+                shelf.keepCsl(o.id, f.csl, stamp()); shelf.merge(minOf(o.id, i.id), listOf(maxOf(o.id, i.id)), stamp()); shelf.item(minOf(o.id, i.id))?.let { x -> shelf.keepCsl(x.id, f.csl + ("id" to x.id), stamp()) }; first++; break } }
         val near = LinkedHashSet<Shelf.Item>(); for ((n, l) in by) if (l.size > 1 && !Same.crowded(n, l.size) && l.any { "w/${it.id}" in touched }) near += l
-        if (near.isEmpty()) return 0
+        if (near.isEmpty()) return first
         var n = 0
         for (g in Doubles.groups(near.sortedBy { it.id }.map { Placed(it.csl, it.work, About()) }, v.arranged.apart)) {
             if (!g.sure) continue
@@ -414,7 +461,7 @@ class LibrarySync(
             }
             shelf.merge(into, here - into, stamp()); n += here.size - 1
         }
-        return n
+        return n + first
     }
     private val names = java.util.IdentityHashMap<Shelf.Item, List<String>>()
 
@@ -441,10 +488,10 @@ class LibrarySync(
         pending = upTo; persist()
         val seen = apply(rows, before, base, false)
         val kept = copies(touched); if (kept > 0) apply(touched + base.keys.filter { it.startsWith("l/") }, local(), base, false)
-        val one = twins(touched)
+        val one = twins(touched); val (folders, notes) = onlyOne()
         applied.putAll(upTo); pending = null
         noted(); acks(fresh)
-        return said(seen, kept, one, returned(off))
+        return said(seen, kept, one, returned(off), folders, notes)
     }
 
     private fun acks(fresh: List<SyncLine>) {
@@ -452,7 +499,7 @@ class LibrarySync(
         write(listOf(SyncLine("dev/$me", next(), me, linkedMapOf<String, Any?>("name" to deviceName).also { m -> for (d in from) m["saw/$d"] = (heardAt[d] ?: 0).toDouble() })))
     }
 
-    private fun said(seen: Seen, kept: Int, one: Int, back: String? = null): News? {
+    private fun said(seen: Seen, kept: Int, one: Int, back: String? = null, folders: Int = 0, notes: Int = 0): News? {
         val lines = ArrayList<String>()
         if (back != null) lines += back
         fun n(k: Int, a: String, b: String) = if (k == 1) "1 $a" else "$k $b"
@@ -469,6 +516,8 @@ class LibrarySync(
         }
         if (kept > 0) lines += if (kept == 1) "A note was changed on two devices at once: both are kept." else "$kept notes were changed on two devices at once: both are kept."
         if (one > 0) lines += if (one == 1) "A work that two devices each had is one now." else "$one works that two devices each had are one now."
+        if (folders > 0) lines += if (folders == 1) "A folder of Zotero's that two devices each had is one now." else "$folders folders of Zotero's that two devices each had are one each now."
+        if (notes > 0) lines += if (notes == 1) "A note of Zotero's that was here twice is here once now." else "$notes notes of Zotero's that were here twice are here once now."
         if (both.isNotEmpty()) lines += n(both.size, "field was changed on two devices at once: the later is kept, the other is shown", "fields were changed on two devices at once: the later is kept, the others are shown") + "."
         val out = if (lines.isEmpty()) null else News(stamp(), lines)
         if (out != null) news = out
@@ -530,7 +579,7 @@ class LibrarySync(
         write(out); persist()
         if (!alone) apply(base.keys + mine.keys, mine, base, true)
         // a library this device had made for itself (a file opened here before): the works both have are one, not two
-        val one = if (alone) 0 else twins(base.keys + mine.keys)
+        val one = if (alone) 0 else twins(base.keys + mine.keys); claim(); onlyOne()
         applied.putAll(upTo); pending = null
         noted(); acks(fresh)
         val back = returned(off)
@@ -651,6 +700,11 @@ class LibrarySync(
 
     companion object {
         const val DIR = "log"
+        /** On a device's row: a work deleted for good, or made one with another, before the lines knew it ([claim]), with what it is known by. */
+        const val BURIED = "gz/"
+        private val KNOWN_BY = setOf("type", "title", "author", "issued", "DOI", "ISBN", "PMID", "container-title", "volume", "issue", "page", "publisher", "URL", "citation-key", "edition")
+        /** On a device's row: which folder a collection of Zotero's is on it ([claim]). */
+        const val CLAIM = "zf/"
         /** On a device's row: it was taken out of the list ([forget]). It stands while it is later than all the device has said. */
         const val FORGOT = "forgot"
         /** A file of lines is closed at this size: under the 512 KB one file may have on its way through the phone's door. */

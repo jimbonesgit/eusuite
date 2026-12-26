@@ -214,7 +214,10 @@ object Same {
         return if (j == Is.SAME && a.raised != b.raised && both(a.doi, b.doi) <= 0) Is.MAYBE else j
     }
     private fun judged(a: Side, b: Side, sameKey: Boolean): Is {
-        if (a.preprint != b.preprint) return Is.TWO           // two versions of one work ([Preprints]), never one entry
+        // two versions of one work ([Preprints]), never one entry; but where the other says nothing of where it appeared, it may be that same
+        // preprint, from a file or a server that is not known here
+        if (a.preprint != b.preprint) { val o = if (a.preprint) b else a
+            return if (title(a, b) == Title.EQUAL && a.title.isNotEmpty() && !bare(a) && years(a, b) >= 0 && o.kind != "book" && o.kind != "chapter" && o.work.container.isBlank() && o.work.volume.isBlank() && a.first?.let { p -> b.first?.let { person(p, it) } } != false && both(a.doi, b.doi) >= 0) Is.MAYBE else Is.TWO }
         val doi = both(a.doi, b.doi); val pmid = both(a.pmid, b.pmid)
         val named = doi > 0 || pmid > 0
         val t = title(a, b)
