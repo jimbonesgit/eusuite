@@ -360,6 +360,22 @@ def main(src):
     ours(f"leanbackassistant/src/{FLAVOUR}/res/drawable/generic_channels.png", "icon", "generic_channels")
     # The adaptive icon's foreground: the mark's vector as it is (108 units, sized to the family standard).
     must("smarttubetv/src/main/AndroidManifest.xml", "the app's icon is still @mipmap/app_icon", 'android:icon="@mipmap/app_icon"')
+
+    # ── NOTHING LEAVES BY ANDROID'S BACKUP (Jim, 2026-12-25: "eutube out of Android backup") ───────────────────
+    # SmartTube says allowBackup="true": Android's backup, and its transfer to a new device, would carry the sign-in,
+    # the history kept on the device, the person's sources and the keys of paired TVs to an account or a computer.
+    # Off, for Android 11 and earlier (fullBackupContent) and for 12 and later (dataExtractionRules, which also
+    # closes the device-to-device transfer that allowBackup="false" alone leaves open there; the rules are ours,
+    # layer/smarttubetv/…/res/xml/eutube_no_backup.xml: every domain excluded). SmartTube's own "Backup and restore"
+    # in its settings is another thing (a folder the person chooses to write) and stays. Their manifest already
+    # says tools:replace="android:allowBackup", so this value wins over their modules'.
+    edit("smarttubetv/src/main/AndroidManifest.xml", "nothing leaves by Android's backup",
+         '        android:allowBackup="true"\n        android:allowAudioPlaybackCapture="true"\n',
+         '        android:allowBackup="false"\n        android:fullBackupContent="false"\n'
+         '        android:dataExtractionRules="@xml/eutube_no_backup"\n        android:allowAudioPlaybackCapture="true"\n')
+    must("smarttubetv/src/main/AndroidManifest.xml", "their manifest still lets the app's allowBackup win", 'tools:replace="android:theme,android:allowBackup"')
+    if not os.path.isfile(os.path.join(src, "smarttubetv/src/main/res/xml/eutube_no_backup.xml")):
+        stop("the layer's backup rules (res/xml/eutube_no_backup.xml) were not laid.")
     if not os.path.isfile(os.path.join(src, "smarttubetv/src/main/res/mipmap-anydpi-v26/app_icon.xml")):
         stop("the layer's adaptive icon (mipmap-anydpi-v26/app_icon.xml) was not laid.")
     mark = os.path.join(src, "smarttubetv/src/main/res/mipmap-anydpi-v26/eutube_mark.xml")

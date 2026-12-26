@@ -16,6 +16,15 @@
                                                    judged with no list: exits 1 if any says something not safe by itself.
                                                    Judges nothing at a release: an app with no list is told, not stopped
    check-apk-permissions.py --list <apk>…          only prints what each APK lists (changes and judges nothing)
+   check-apk-permissions.py --lists                the written lists themselves, with no APK: every phone app has one, each
+                                                   line says why, and none of the apps that never have internet names it
+
+EVERY PHONE APP HAS A LIST (2026-12-26; Jim, 2026-12-25: "written permissions list for every phone app"; the table made
+from them is docs/PERMISSIONS.md). eumeter's is app/permissions.allow; a layer app's stands beside its layer
+(eubrowser/permissions.allow). At a release, eusafe (the app with a list of what is open too) must be there, as before;
+any other app may be left out of a release, but EVERY .apk in the folder must be one that was judged: a file that
+belongs to no list, or carries another name than <app>-<date>.apk, stops the release. The apps of NO_INTERNET fail
+with an internet permission whatever their list says.
 
 Why (2026-12-24, docs/EUSAFE.md §14.43): eusafe, the vault with no internet, had carried four permissions since
 2026-11-18 that nobody had asked for; a library (WorkManager) merged them into the built app, and the source's own
@@ -88,10 +97,57 @@ def allowed(path):
     return out
 
 
+# In the family's order (CLAUDE.md), by the name a person knows; FOLDER is where an app's list stands when not <app>/.
+PHONE_APPS = ("eumeter", "eusync", "euhome", "eumaps", "euweather", "euview", "eufiles", "eumessages", "eusafe", "eutime",
+              "eubooks", "eucalendar", "eustudio", "eureferences", "eumusic", "euinstaller", "eubrowser", "eumail",
+              "euoffice", "eutube", "eukeyboard")
+FOLDER = {"eumeter": "app"}
+# These never hold it, whatever a list says (CLAUDE.md; a list that names it is itself refused by --lists).
+NO_INTERNET = {"eumeter", "eusafe", "eubooks", "eukeyboard", "eumusic", "eutime", "eucalendar", "euhome", "euview", "eufiles",
+               "eustudio", "eureferences"}
+INTERNET = "android.permission.INTERNET"
+
+
+def list_of(app):
+    return os.path.join(ROOT, FOLDER.get(app, app), "permissions.allow")
+
+
+def app_of_list(allow_file):
+    folder = os.path.basename(os.path.dirname(os.path.abspath(allow_file)))
+    return {v: k for k, v in FOLDER.items()}.get(folder, folder)
+
+
+def check_lists():
+    """The lists themselves, with no APK: every phone app has one, every line says why, no internet where never."""
+    good = True
+    for app in PHONE_APPS:
+        path = list_of(app)
+        if not os.path.isfile(path):
+            print(f"NO LIST: {app} has no {os.path.relpath(path, ROOT)}.")
+            good = False
+            continue
+        allow = allowed(path)
+        for name, why in allow.items():
+            if not why:
+                print(f"NO REASON: {os.path.relpath(path, ROOT)} names {name} and does not say why.")
+                good = False
+        if app in NO_INTERNET and INTERNET in allow:
+            print(f"NOT ALLOWED: {os.path.relpath(path, ROOT)} names {INTERNET}: {app} never has internet.")
+            good = False
+    for app in sorted(set(with_lists()) - set(PHONE_APPS)):
+        print(f"NOT KNOWN: {os.path.relpath(with_lists()[app], ROOT)} is the list of no phone app named here (PHONE_APPS).")
+        good = False
+    if good:
+        print(f"{len(PHONE_APPS)} phone apps, each with a written list; none of the {len(NO_INTERNET)} that never have internet names it.")
+    return good
+
+
 def check(apk, allow_file):
     uses, made = listed(apk)
     allow = allowed(allow_file)
     over = sorted((uses | made) - set(allow))
+    if app_of_list(allow_file) in NO_INTERNET and INTERNET in uses | made and INTERNET not in over:
+        over.append(INTERNET)   # (named in the list or not: this app never has it)
     spare = sorted(set(allow) - uses - made)
     name = os.path.basename(apk)
     for p in over:
@@ -388,7 +444,7 @@ def check_exported(apk, allow_file):
 
 def with_lists():
     """Every app of the repo that has a written list: {app: its allow file}."""
-    return {os.path.basename(os.path.dirname(p)): p for p in sorted(glob.glob(os.path.join(ROOT, "*", "permissions.allow")))}
+    return {app_of_list(p): p for p in sorted(glob.glob(os.path.join(ROOT, "*", "permissions.allow")))}
 
 
 def app_of(file):
@@ -409,13 +465,19 @@ def main(argv):
             print("NOT JUDGED: no app of this repo has a written list (<app>/permissions.allow); eusafe's is gone.")
             return 1
         # (only the dated file is an app's release: euinstaller.apk beside euinstaller-<date>.apk is a copy of it)
-        dated = [a for a in sorted(glob.glob(os.path.join(argv[1], "*.apk"))) if re.search(r"-\d{4}-\d{2}-\d{2}\.apk$", a)]
+        every = sorted(glob.glob(os.path.join(argv[1], "*.apk")))
+        dated = [a for a in every if re.search(r"-\d{4}-\d{2}-\d{2}\.apk$", a)]
+        judged = set()
         for app, allow in lists.items():
             mine = [a for a in dated if app_of(a) == app]
-            if not mine:
+            # (the app with a list of what is open too, eusafe, MUST be there; another may be left out of a release)
+            if not mine and os.path.isfile(os.path.join(os.path.dirname(allow), "exported.allow")):
                 print(f"NOT JUDGED: {app} has a written list ({os.path.relpath(allow, ROOT)}) and no {app}-<date>.apk is in {argv[1]}.")
                 good = False
+            elif not mine:
+                print(f"({app} is not in this release)")
             for apk in mine:
+                judged.add(apk)
                 good = check(apk, allow) and good
                 parts = os.path.join(os.path.dirname(allow), "exported.allow")
                 if os.path.isfile(parts):
@@ -423,7 +485,16 @@ def main(argv):
                 if debuggable(apk):
                     print(f"DEBUGGABLE: {os.path.basename(apk)} is a debug build; what it keeps can be read over USB.")
                     good = False
+        # EVERY .apk THAT GOES OUT WAS JUDGED: one of no list, or under another name, would otherwise pass unread.
+        # (<app>.apk beside <app>-<date>.apk, byte for byte the same, is the copy a guide names: euinstaller.apk)
+        for apk in [a for a in every if a not in judged]:
+            twin = [j for j in judged if app_of(j) == app_of(apk) and open(j, "rb").read() == open(apk, "rb").read()]
+            if not twin:
+                print(f"NOT JUDGED: {os.path.basename(apk)} is in {argv[1]} and is no app's <app>-<date>.apk with a written list: it would go out unread.")
+                good = False
         return 0 if good else 1
+    if argv == ["--lists"]:
+        return 0 if check_lists() else 1
     if len(argv) >= 2 and argv[0] == "--attributes":
         good = True
         for apk in argv[1:]:

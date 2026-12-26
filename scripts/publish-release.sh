@@ -67,7 +67,8 @@ SHARED=(ui-core eu-look eu-common eu-desk eu-seam eu-widget-kit core-sync eusync
 # (euinstaller's computer package is made of more: the phone's store screens, the update helper, the list's public key)
 more_of() { case "$1" in euinstaller-desktop) echo euinstaller/src/main/kotlin/com/eumeter/euinstaller/core euinstaller/src/main/kotlin/com/eumeter/euinstaller/shared scripts/desktop-updates scripts/release/eu-index-public.pem ;; esac; }
 # shellcheck disable=SC2046
-stale() { local last; last=$(git log -1 --format=%ct main -- "$2" $(more_of "$2") "${SHARED[@]}"); [ "$(date -r "$1" +%s)" -lt "${last:-0}" ]; }
+# (a written list, <app>/permissions.allow or exported.allow, is read against the built app and is never part of it)
+stale() { local last; last=$(git log -1 --format=%ct main -- "$2" $(more_of "$2") "${SHARED[@]}" ':(exclude)*.allow'); [ "$(date -r "$1" +%s)" -lt "${last:-0}" ]; }
 
 # Always as $OWNER by name, whichever account gh has active: other folders may use another account.
 if [ "$GO" = 1 ]; then
@@ -111,7 +112,7 @@ carries_own_client() {
 for a in "${LAYER_APKS[@]}"; do
   n=$(basename "${a%%/*}")
   if [ ! -f "$a" ]; then LEFT+=("$n phone: not built")
-  elif [ "$(date -r "$a" +%s)" -lt "$(git log -1 --format=%ct main -- "$n" ":(exclude)$n/desktop" ":(exclude)$n/docs" ':(exclude)*.md' ':(exclude)*/tests/*')" ]; then LEFT+=("$n phone: built $(date -r "$a" +%F), before its last change (${a%%/*}/android/build.sh --release)")
+  elif [ "$(date -r "$a" +%s)" -lt "$(git log -1 --format=%ct main -- "$n" ":(exclude)$n/desktop" ":(exclude)$n/docs" ':(exclude)*.md' ':(exclude)*/tests/*' ':(exclude)*.allow')" ]; then LEFT+=("$n phone: built $(date -r "$a" +%F), before its last change (${a%%/*}/android/build.sh --release)")
   elif [ "$(signer "$a")" != "$WANT" ]; then LEFT+=("$n phone: built with the debug key; rebuild with ${a%%/*}/android/build.sh --release")
   elif [ "$n" = eumail ] && carries_own_client "$a"; then LEFT+=("eumail phone: carries eusuite's own sign-in client (capped, given only by permission); build it again: eumail/android/build.sh --release")
   else take_phone "$a" "$n-$DAY.apk"; fi
@@ -125,7 +126,7 @@ done
 # What the computer's build never reads does not make its package old: the phone's side, the notes, the tests, and
 # layer_comments.py (only euoffice/android/apply.py takes it; euoffice/desktop/apply.py names what it takes).
 EUOFFICE_PHONE_ONLY=(':(exclude)euoffice/android' ':(exclude)euoffice/branding/android' ':(exclude)euoffice/docs'
-                     ':(exclude)euoffice/layer_comments.py' ':(exclude)*.md' ':(exclude)*/tests/*')
+                     ':(exclude)euoffice/layer_comments.py' ':(exclude)*.md' ':(exclude)*/tests/*' ':(exclude)*.allow')
 d=$(ls -t euoffice/desktop/out/*.deb 2>/dev/null | head -1)
 if [ -z "$d" ]; then LEFT+=("euoffice computer: not built (euoffice/desktop/build.sh)")
 elif [ "$(date -r "$d" +%s)" -lt "$(git log -1 --format=%ct main -- euoffice "${EUOFFICE_PHONE_ONLY[@]}")" ]; then LEFT+=("euoffice computer: built $(date -r "$d" +%F), before its last change (euoffice/desktop/build.sh)")
@@ -186,11 +187,14 @@ echo "In all $(du -sh "$OUT" | cut -f1)."
 # (scripts/release/check-artifacts.py); one hit and nothing is published.
 if nm=$(python3 -I scripts/release/check-artifacts.py "$OUT" 2>&1); then echo "No name in any file gathered."
 else echo "$nm" | tail -40; echo "NOT PUBLISHED: a name is in the files above. Take it out of the source, build again."; exit 1; fi
-# NO PERMISSION NOBODY ASKED FOR (2026-12-24): an app with a written list (<app>/permissions.allow; eusafe first) goes
+# NO PERMISSION NOBODY ASKED FOR (2026-12-24): an app with a written list (<app>/permissions.allow; eusafe first, every phone app since 2026-12-26) goes
 # out only if its APK lists nothing outside it (scripts/release/check-apk-permissions.py). A library had put four
 # into eusafe unseen.
+# Every phone app has such a list since 2026-12-26, and docs/PERMISSIONS.md is made from them: a list with a line that
+# gives no reason, an app that never has internet naming it, or a page that says other than the lists, stops here too.
+if ! pd=$(python3 -I scripts/release/permissions-doc.py --check 2>&1); then echo "$pd"; echo "NOT PUBLISHED (above): the written lists of permissions and docs/PERMISSIONS.md are not in order. Mend the list, run scripts/release/permissions-doc.py, commit."; exit 1; fi
 if pm=$(python3 -I scripts/release/check-apk-permissions.py --release "$OUT" 2>&1); then echo "$pm" | grep -v '^(' || true
-else echo "$pm"; echo "NOT PUBLISHED (above): an APK lists a permission its list does not allow (take it out at the app's manifest or ask Jim), an app with a written list is not in this release, or it is a debug build. Build again."; exit 1; fi
+else echo "$pm"; echo "NOT PUBLISHED (above): an APK lists a permission its list does not allow (take it out at the app's manifest or ask Jim), eusafe is not in this release, an .apk here is no app's with a list, or one is a debug build. Build again."; exit 1; fi
 if [ "$GO" = 0 ]; then echo "Nothing was published (this gathered only). To publish: scripts/publish-release.sh --go"; exit 0; fi
 
 if gh release create "$TAG" "$OUT"/* --repo "$OWNER/$REPO" --target main --latest --title "eusuite $TAG" --notes-file "$OUT/NOTES.md"; then

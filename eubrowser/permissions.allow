@@ -1,0 +1,47 @@
+# EVERY PERMISSION eubrowser's phone APK may list, and nothing else (docs/PERMISSIONS.md; Jim, 2026-12-25: "written
+# permissions list for every phone app"). scripts/release/check-apk-permissions.py reads this file against the BUILT
+# app: an APK of eubrowser that lists a permission that is not here is not installed (install-phone.sh) and not
+# published (scripts/publish-release.sh), and the check says which. A line is a permission's full name; what
+# follows is why eubrowser holds it. To add one is Jim's decision, never a library's: a library that brings a
+# permission of its own is answered in the app's manifest (tools:node="remove") or put to him.
+# After a change here: python3 scripts/release/permissions-doc.py (docs/PERMISSIONS.md is made from these lists).
+# Firefox's code is not ours to change: what it asks is written here as the built app lists it, and a line that says
+# IN QUESTION is one of theirs that Jim has not yet said to keep or take out (taking one out is done in android/apply.py).
+
+android.permission.INTERNET                                              a web browser
+android.permission.ACCESS_NETWORK_STATE                                  whether there is a connection, and whether it is metered (downloads, sync)
+android.permission.ACCESS_LOCAL_NETWORK                                  pages on the person's own network (Android 16 asks leave for that by name)
+android.permission.ACCESS_COARSE_LOCATION                                a site that asks where you are, only after you say yes to that site
+android.permission.ACCESS_FINE_LOCATION                                  the same, exactly
+android.permission.CAMERA                                                a site that asks for the camera after you say yes, and scanning a QR code
+android.permission.RECORD_AUDIO                                          a site that asks for the microphone after you say yes, and voice search
+android.permission.MODIFY_AUDIO_SETTINGS                                 calls in a page (routing sound to the earpiece or speaker)
+android.permission.POST_NOTIFICATIONS                                    downloads, media controls, and sites you allowed to notify
+android.permission.FOREGROUND_SERVICE                                    downloads, playing media and private tabs each keep a service that shows itself
+android.permission.FOREGROUND_SERVICE_DATA_SYNC                          the kind of that service for a download
+android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK                     the kind of that service while a page plays sound or video
+android.permission.FOREGROUND_SERVICE_SPECIAL_USE                        the kind of that service for the private-tabs notice and the profiler
+android.permission.WAKE_LOCK                                             sound keeps playing with the screen off; background work is finished
+android.permission.VIBRATE                                               a page that vibrates, and touch feedback
+android.permission.RECEIVE_BOOT_COMPLETED                                background work (WorkManager) is put back after the phone restarts
+android.permission.DOWNLOAD_WITHOUT_NOTIFICATION                         a download handed to Android's own download manager without a second notice
+android.permission.READ_EXTERNAL_STORAGE                                 choosing a file to upload, on Android 12 and earlier
+android.permission.WRITE_EXTERNAL_STORAGE                                saving a download, on Android 9 and earlier
+android.permission.READ_MEDIA_AUDIO                                      choosing a sound file to upload, Android 13 on
+android.permission.READ_MEDIA_VISUAL_USER_SELECTED                       choosing only the pictures you pick to upload, Android 14 on
+android.permission.USE_BIOMETRIC                                         the fingerprint before saved logins and cards are shown
+android.permission.USE_FINGERPRINT                                       the same on Android 9 and earlier
+android.permission.CREDENTIAL_MANAGER_SET_ORIGIN                         passkeys: tells the phone's password manager which site is asking
+android.permission.CREDENTIAL_MANAGER_QUERY_CANDIDATE_CREDENTIALS        passkeys: asks the phone's password manager which it has for the site
+android.permission.QUERY_ALL_PACKAGES                                    a link opened in the app that handles it ("Open in app")
+android.permission.REQUEST_INSTALL_PACKAGES                              opening a downloaded .apk hands it to Android's installer
+android.permission.REQUEST_DELETE_PACKAGES                               IN QUESTION, Firefox's: asks to uninstall the app itself, for an "uninstall survey" experiment of Mozilla's
+com.android.launcher.permission.INSTALL_SHORTCUT                         "Add to home screen"
+com.google.android.c2dm.permission.RECEIVE                               IN QUESTION, Firefox's: push messages through Google's service (web push, Firefox sync's "send tab")
+com.google.android.gms.permission.AD_ID                                  IN QUESTION, Firefox's: the phone's advertising id, read by Firefox's install-attribution library (Adjust); telemetry is off in eubrowser
+com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE   IN QUESTION, Firefox's: asks Google Play which advert an install came from; eubrowser does not come from Play
+com.adjust.preinstall.READ_PERMISSION                                    IN QUESTION, Firefox's: reads whether a phone maker pre-installed the app (Adjust)
+com.eumeter.permission.FAMILY_SEAM                                       the family's own, held only by apps signed as the family: the door the family apps ask each other through; reaches nothing of Android's
+com.eumeter.eubrowser.permission.PROFILER_INTERNAL                       Firefox's own (signature), made here: its profiler's commands come only from eubrowser itself
+com.eumeter.eubrowser.permission.RECEIVE_DOWNLOAD_BROADCAST              Firefox's own (signature), made here: its download notices are heard only by eubrowser itself
+com.eumeter.eubrowser.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION           Android's own library adds it to every app: it keeps eubrowser's own in-app listeners closed to other apps; made by eubrowser, held by eubrowser alone

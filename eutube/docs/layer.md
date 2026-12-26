@@ -105,6 +105,22 @@ manifest, `#131313`), the first frame before the scheme is applied, the
 search orbs' grey, text colours and fonts, the settings dialog's panel. The
 player's own background stays black, as it should under video.
 
+## Out of Android's backup (2026-12-26)
+
+Jim, 2026-12-25: "eutube out of Android backup". SmartTube's manifest says `allowBackup="true"`, so Android's
+backup to the person's Google account, and its transfer to a new phone or TV, carried eutube's files: the sign-in,
+what was watched, the person's sources, the keys of paired TVs. `apply.py` now sets `allowBackup="false"`,
+`fullBackupContent="false"` (Android 11 and earlier) and `dataExtractionRules` (Android 12 and later, where
+`allowBackup="false"` alone still lets a device-to-device transfer through), the rules being a file of ours that
+excludes every domain (`layer/smarttubetv/src/main/res/xml/eutube_no_backup.xml`). SmartTube's own "Backup and
+restore" (a folder the person chooses to write) is untouched. **Not built yet**: the next `android/build.sh` will
+show it; `scripts/release/check-apk-permissions.py --attributes eutube/android/out/eutube-universal.apk` must then
+print `allowBackup=false, fullBackupContent=false, dataExtractionRules=set` (it still fails that APK for
+`usesCleartextTraffic=true`, which is SmartTube's and is needed for a TV on the local network).
+
+Every permission the built eutube may list, and why, is `eutube/permissions.allow` (docs/PERMISSIONS.md); the
+install and the release refuse a build that lists one more.
+
 ## No self-update
 
 How SmartTube updates itself: `AppUpdatePresenter` (common) hands the

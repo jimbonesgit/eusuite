@@ -1,0 +1,12 @@
+# EVERY PERMISSION eubooks's phone APK may list, and nothing else (docs/PERMISSIONS.md; Jim, 2026-12-25: "written
+# permissions list for every phone app"). scripts/release/check-apk-permissions.py reads this file against the BUILT
+# app: an APK of eubooks that lists a permission that is not here is not installed (install-phone.sh) and not
+# published (scripts/publish-release.sh), and the check says which. A line is a permission's full name; what
+# follows is why eubooks holds it. To add one is Jim's decision, never a library's: a library that brings a
+# permission of its own is answered in the app's manifest (tools:node="remove") or put to him.
+# After a change here: python3 scripts/release/permissions-doc.py (docs/PERMISSIONS.md is made from these lists).
+# NO INTERNET permission may ever be written here.
+# eubooks asks Android for nothing: a book comes in through the system's file chooser.
+
+com.eumeter.permission.FAMILY_SEAM                             the family's own, held only by apps signed as the family: the door the family apps ask each other through; reaches nothing of Android's (eu-seam)
+com.eumeter.eubooks.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   Android's own library adds it to every app: it keeps eubooks's own in-app listeners closed to other apps; made by eubooks, held by eubooks alone

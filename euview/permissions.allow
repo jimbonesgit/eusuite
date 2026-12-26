@@ -1,0 +1,15 @@
+# EVERY PERMISSION euview's phone APK may list, and nothing else (docs/PERMISSIONS.md; Jim, 2026-12-25: "written
+# permissions list for every phone app"). scripts/release/check-apk-permissions.py reads this file against the BUILT
+# app: an APK of euview that lists a permission that is not here is not installed (install-phone.sh) and not
+# published (scripts/publish-release.sh), and the check says which. A line is a permission's full name; what
+# follows is why euview holds it. To add one is Jim's decision, never a library's: a library that brings a
+# permission of its own is answered in the app's manifest (tools:node="remove") or put to him.
+# After a change here: python3 scripts/release/permissions-doc.py (docs/PERMISSIONS.md is made from these lists).
+# NO INTERNET permission may ever be written here.
+# The player library (Media3) asks for INTERNET, ACCESS_NETWORK_STATE, WAKE_LOCK and POST_NOTIFICATIONS: all four are
+# taken out in euview/src/main/AndroidManifest.xml.
+
+android.permission.FOREGROUND_SERVICE                         "Keep playing in the background": Android's media-playback service, only after the person said yes to it
+android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK          the kind of that service (Android 14 asks for the kind by name)
+com.eumeter.permission.FAMILY_SEAM                            the family's own, held only by apps signed as the family: the door the family apps ask each other through; reaches nothing of Android's (eu-seam)
+com.eumeter.euview.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   Android's own library adds it to every app: it keeps euview's own in-app listeners closed to other apps; made by euview, held by euview alone

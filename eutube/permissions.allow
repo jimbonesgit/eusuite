@@ -1,0 +1,31 @@
+# EVERY PERMISSION eutube's phone APK may list, and nothing else (docs/PERMISSIONS.md; Jim, 2026-12-25: "written
+# permissions list for every phone app"). scripts/release/check-apk-permissions.py reads this file against the BUILT
+# app: an APK of eutube that lists a permission that is not here is not installed (install-phone.sh) and not
+# published (scripts/publish-release.sh), and the check says which. A line is a permission's full name; what
+# follows is why eutube holds it. To add one is Jim's decision, never a library's: a library that brings a
+# permission of its own is answered in the app's manifest (tools:node="remove") or put to him.
+# After a change here: python3 scripts/release/permissions-doc.py (docs/PERMISSIONS.md is made from these lists).
+# SmartTube's code is not ours to change: what it asks is written here as the built app lists it, and a line that says
+# IN QUESTION is one of theirs that Jim has not yet said to keep or take out (taking one out is done in android/apply.py).
+
+android.permission.INTERNET                                   it plays YouTube; SponsorBlock, the person's own sources, a TV on the local network
+android.permission.ACCESS_NETWORK_STATE                       the player (ExoPlayer) reads whether there is a connection, and which kind
+android.permission.CHANGE_WIFI_MULTICAST_STATE                finding and being found by a TV on the same Wi-Fi (DIAL)
+android.permission.FOREGROUND_SERVICE                         sound goes on when the app is left: a media-playback service that shows itself
+android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK          the kind of that service
+android.permission.POST_NOTIFICATIONS                         the controls while something plays
+android.permission.WAKE_LOCK                                  brought by SmartTube's background work (WorkManager): work that shows itself is finished with the screen off
+android.permission.RECORD_AUDIO                               search by voice, on the TV; asked when the microphone is first pressed
+android.permission.BLUETOOTH                                  SmartTube's shared code asks it: the name of a connected Bluetooth remote or headset (Android 11 and earlier's name for it)
+android.permission.RECEIVE_BOOT_COMPLETED                     on a TV: the home screen's channels are filled again after a restart
+android.permission.QUICKBOOT_POWERON                          the same on TVs that start by "quick boot"
+com.android.providers.tv.permission.READ_EPG_DATA             on a TV: reads its own rows on the TV's home screen
+com.android.providers.tv.permission.WRITE_EPG_DATA            on a TV: writes its rows (Subscriptions, History, Recommended) on the TV's home screen
+android.permission.SYSTEM_ALERT_WINDOW                        the small window over other apps on devices without Android's own, and starting from the background on a TV; off until the person allows it
+android.permission.ACTION_MANAGE_OVERLAY_PERMISSION           SmartTube lists it beside the one above; it is the name of a settings screen, and Android grants nothing by it
+android.permission.READ_EXTERNAL_STORAGE                      SmartTube's own backup and restore of its settings to a folder (Android 12 and earlier)
+android.permission.WRITE_EXTERNAL_STORAGE                     the same, writing (Android 9 and earlier)
+android.permission.REQUEST_INSTALL_PACKAGES                   IN QUESTION, SmartTube's: its own updater, which eutube never uses (eutube/docs/layer.md, "No self-update"; euinstaller updates eutube)
+android.permission.REQUEST_DELETE_PACKAGES                    IN QUESTION, SmartTube's: offers to remove an older SmartTube on some TVs
+com.eumeter.eutube.ACCESS_VIDEO_DATA                          SmartTube's own (signature), made here: the rows it gives the TV's home screen are read only by eutube itself
+com.eumeter.eutube.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   Android's own library adds it to every app: it keeps eutube's own in-app listeners closed to other apps; made by eutube, held by eutube alone

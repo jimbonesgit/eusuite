@@ -1,0 +1,17 @@
+# EVERY PERMISSION euweather's phone APK may list, and nothing else (docs/PERMISSIONS.md; Jim, 2026-12-25: "written
+# permissions list for every phone app"). scripts/release/check-apk-permissions.py reads this file against the BUILT
+# app: an APK of euweather that lists a permission that is not here is not installed (install-phone.sh) and not
+# published (scripts/publish-release.sh), and the check says which. A line is a permission's full name; what
+# follows is why euweather holds it. To add one is Jim's decision, never a library's: a library that brings a
+# permission of its own is answered in the app's manifest (tools:node="remove") or put to him.
+# After a change here: python3 scripts/release/permissions-doc.py (docs/PERMISSIONS.md is made from these lists).
+
+android.permission.INTERNET                                      the forecast (Open-Meteo), and nothing else
+android.permission.ACCESS_COARSE_LOCATION                        "Use my location": asked the moment it is tapped; rounded before it leaves the phone
+android.permission.ACCESS_BACKGROUND_LOCATION                    Weather history, "Follow the phone in the background": asked only when that is switched on
+android.permission.POST_NOTIFICATIONS                            More, Tell me: asked the moment something is first asked to be told
+android.permission.RECEIVE_BOOT_COMPLETED                        the background refresh (the telling, the widget, the history) survives a restart
+android.permission.ACCESS_NETWORK_STATE                          that refresh waits for a connection, and Android requires this of any job that does (2026-11-14); says whether there is a network, nothing about it
+com.eumeter.permission.FAMILY_SEAM                               the family's own, held only by apps signed as the family: the door the family apps ask each other through; reaches nothing of Android's (eu-seam)
+com.eumeter.permission.COLOUR_SEAM                               the family's own (signature): the home-screen widgets share eumeter's favourite colours over it; reaches nothing of Android's (eu-widget-kit)
+com.eumeter.euweather.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   Android's own library adds it to every app: it keeps euweather's own in-app listeners closed to other apps; made by euweather, held by euweather alone

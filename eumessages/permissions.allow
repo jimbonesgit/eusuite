@@ -1,0 +1,26 @@
+# EVERY PERMISSION eumessages's phone APK may list, and nothing else (docs/PERMISSIONS.md; Jim, 2026-12-25: "written
+# permissions list for every phone app"). scripts/release/check-apk-permissions.py reads this file against the BUILT
+# app: an APK of eumessages that lists a permission that is not here is not installed (install-phone.sh) and not
+# published (scripts/publish-release.sh), and the check says which. A line is a permission's full name; what
+# follows is why eumessages holds it. To add one is Jim's decision, never a library's: a library that brings a
+# permission of its own is answered in the app's manifest (tools:node="remove") or put to him.
+# After a change here: python3 scripts/release/permissions-doc.py (docs/PERMISSIONS.md is made from these lists).
+# WorkManager also brings FOREGROUND_SERVICE and WAKE_LOCK: both are taken out in eumessages/src/main/AndroidManifest.xml
+# (2026-12-26; they were in every built eumessages until then), since eumessages has no work that shows itself.
+
+android.permission.POST_NOTIFICATIONS                             only for "eumessages delivers the notifications": its own notice of a message; asked when that is switched on
+android.permission.READ_CONTACTS                                  names instead of numbers, a person's chat or call opened through the address book; asked when contacts are switched on
+android.permission.BLUETOOTH_CONNECT                              the link with eumessages on the person's own computer: one paired computer they choose; asked when it is switched on
+android.permission.BLUETOOTH                                      the same on Android 11 and earlier
+android.permission.INTERNET                                       an account linked to eumessages itself (Signal as a linked device; Jim, 2026-11-20). Nothing taken from notifications goes online
+android.permission.ACCESS_NETWORK_STATE                           the work that fetches and sends for a linked account waits for a connection, and Android requires this of any job that does
+android.permission.READ_SMS                                       texts: only when the person makes eumessages the phone's SMS app, or asks to bring in the texts already on the phone
+android.permission.SEND_SMS                                       texts: sending, as the phone's SMS app
+android.permission.RECEIVE_SMS                                    texts: receiving, as the phone's SMS app
+android.permission.RECEIVE_MMS                                    picture messages: receiving, as the phone's SMS app
+android.permission.RECEIVE_WAP_PUSH                               the signal a picture message arrives by (Android requires it of an SMS app)
+android.permission.RECEIVE_BOOT_COMPLETED                         STAYS, brought by WorkManager and not asked in eumessages' own manifest: the timetable that fetches a linked account's messages (every 15 minutes) is put back after the phone restarts without eumessages being opened
+com.eumeter.permission.FAMILY_SEAM                                the family's own, held only by apps signed as the family: the door the family apps ask each other through; reaches nothing of Android's (eu-seam)
+com.eumeter.permission.MESSAGES_SEAM                              the family's own (signature): eumessages and eumeter, as the home app, speak over it; reaches nothing of Android's
+com.eumeter.permission.COLOUR_SEAM                                the family's own (signature): the home-screen widgets share eumeter's favourite colours over it; reaches nothing of Android's (eu-widget-kit)
+com.eumeter.eumessages.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   Android's own library adds it to every app: it keeps eumessages's own in-app listeners closed to other apps; made by eumessages, held by eumessages alone

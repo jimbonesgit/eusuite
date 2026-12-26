@@ -1,0 +1,16 @@
+# EVERY PERMISSION eukeyboard's phone APK may list, and nothing else (docs/PERMISSIONS.md; Jim, 2026-12-25: "written
+# permissions list for every phone app"). scripts/release/check-apk-permissions.py reads this file against the BUILT
+# app: an APK of eukeyboard that lists a permission that is not here is not installed (install-phone.sh) and not
+# published (scripts/publish-release.sh), and the check says which. A line is a permission's full name; what
+# follows is why eukeyboard holds it. To add one is Jim's decision, never a library's: a library that brings a
+# permission of its own is answered in the app's manifest (tools:node="remove") or put to him.
+# After a change here: python3 scripts/release/permissions-doc.py (docs/PERMISSIONS.md is made from these lists).
+# NO INTERNET permission, and none that reaches a network, may ever be written here (eukeyboard/CLAUDE.md;
+# eukeyboard/android/tests/apk_test.py holds the same short list and fails a build outside it).
+
+android.permission.VIBRATE                                        a key press that vibrates, when that is switched on
+android.permission.READ_USER_DICTIONARY                           HeliBoard's: reads Android's shared personal dictionary, so words kept there are suggested
+android.permission.WRITE_USER_DICTIONARY                          HeliBoard's: its own "add to dictionary". Nothing of eukeyboard's own learnt words is written there
+android.permission.RECEIVE_BOOT_COMPLETED                         HeliBoard's: the keyboard is ready, with its dictionaries, straight after the phone restarts
+com.eumeter.permission.FAMILY_SEAM                                the family's own, held only by apps signed as the family: eusync may carry the person's words through this door, only while "Carry with eusync" is on
+com.eumeter.eukeyboard.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   Android's own library adds it to every app: it keeps eukeyboard's own in-app listeners closed to other apps; made by eukeyboard, held by eukeyboard alone

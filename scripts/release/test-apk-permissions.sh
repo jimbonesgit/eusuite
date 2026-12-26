@@ -46,7 +46,7 @@ cp "$T/good.apk" "$T/other/eumeter-2026-12-24.apk"
 o=$("${C[@]}" --release "$T/other"); is "a release without eusafe fails" "$?" "1"; has "  and says so" "$o" "NOT JUDGED: eusafe"
 cp "$T/over.apk" "$T/misnamed/eusafe.apk"; cp "$T/over.apk" "$T/misnamed/eusafe-release.apk"
 o=$("${C[@]}" --release "$T/misnamed"); is "eusafe under another name is not eusafe judged" "$?" "1"; has "  and says so" "$o" "NOT JUDGED: eusafe"
-cp "$T/good.apk" "$T/right/eusafe-2026-12-24.apk"; cp "$T/over.apk" "$T/right/eumeter-2026-12-24.apk"   # (eumeter has no list: not judged, by design)
+cp "$T/good.apk" "$T/right/eusafe-2026-12-24.apk"   # (the other apps may be left out of a release; what is in it is judged: below)
 o=$("${C[@]}" --release "$T/right"); is "eusafe there and within its list passes" "$?" "0"; has "  and says it judged it" "$o" "eusafe-2026-12-24.apk: .* every one in its list"
 cp "$T/over.apk" "$T/wrong/eusafe-2026-12-24.apk"
 "${C[@]}" --release "$T/wrong" >/dev/null; is "eusafe there with INTERNET fails" "$?" "1"
@@ -150,6 +150,62 @@ APP='android:allowBackup="false"' GRANTS="" PARTS="" apk "$T/plain.apk" false
 o=$("${C[@]}" --attributes "$T/plain.apk"); is "with no list, an app that says only allowBackup=false passes" "$?" "0"; has "  and it is printed" "$o" "plain.apk: allowBackup=false"
 mkdir "$T/whole"; cp "$T/backup.apk" "$T/whole/eusafe-2026-12-25.apk"
 o=$("${C[@]}" --release "$T/whole"); is "a release whose eusafe allows backups fails" "$?" "1"; has "  and is said" "$o" "allowBackup=true"
+
+# EVERY PHONE APP HAS A LIST (2026-12-26, docs/PERMISSIONS.md): each judged against its own, and every .apk that goes out judged
+"${C[@]}" --lists >/dev/null; is "every phone app has a list, each line with its reason" "$?" "0"
+python3 -I scripts/release/permissions-doc.py --check >/dev/null; is "docs/PERMISSIONS.md says what the lists say" "$?" "0"
+# (the lists as a whole, in a copy: one of the never-internet apps' made to name it, one gone, one line with no reason)
+lists() { # lists <what to do in the copy>: what --lists then says, and its exit
+  rm -rf "$T/copy"; mkdir -p "$T/copy/scripts/release"; cp scripts/release/check-apk-permissions.py "$T/copy/scripts/release/"
+  for l in */permissions.allow; do mkdir -p "$T/copy/$(dirname "$l")"; cp "$l" "$T/copy/$l"; done
+  ( cd "$T/copy" && eval "$1" && python3 -I scripts/release/check-apk-permissions.py --lists )
+}
+lists true >/dev/null; is "the lists pass in a copy as they stand" "$?" "0"
+o=$(lists 'echo "android.permission.INTERNET  made up" >> eubooks/permissions.allow'); is "a never-internet app's list that names INTERNET fails" "$?" "1"; has "  and is named" "$o" "NOT ALLOWED: eubooks/permissions.allow names android.permission.INTERNET"
+o=$(lists 'rm eumusic/permissions.allow'); is "a phone app with no list fails" "$?" "1"; has "  and is named" "$o" "NO LIST: eumusic"
+o=$(lists 'echo "android.permission.CAMERA" >> euview/permissions.allow'); is "a line with no reason fails" "$?" "1"; has "  and is named" "$o" "NO REASON: euview/permissions.allow names android.permission.CAMERA"
+o=$(lists 'mkdir eunothing && echo "android.permission.CAMERA  made up" > eunothing/permissions.allow'); is "a list of no phone app fails" "$?" "1"; has "  and is named" "$o" "NOT KNOWN: eunothing/permissions.allow"
+# made <file> <list> <extra permission…>: a made-up app that lists exactly what <list> names, and what is named beside it
+made() {
+  local out="$1" list="$2"; shift 2
+  { echo '<?xml version="1.0" encoding="utf-8"?>'
+    echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.madeup.app" android:versionCode="1">'
+    echo '<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>'
+    for p in $(sed -n 's/^\([A-Za-z][A-Za-z0-9_.]*\).*/\1/p' "$list") "$@"; do echo "<uses-permission android:name=\"$p\"/>"; done
+    echo '<application android:label="made up" android:allowBackup="false"/></manifest>'; } > "$T/m.xml"
+  "$AAPT2" link -o "$out" --manifest "$T/m.xml" -I "$JAR" >"$T/link.log" 2>&1 || { echo "NOT RUN: aapt2 could not make $out"; cat "$T/link.log"; exit 2; }
+}
+NEVER="eumeter eusafe eubooks eukeyboard eumusic eutime eucalendar euhome euview eufiles eustudio eureferences"
+n=0
+for list in */permissions.allow; do
+  app=$(dirname "$list"); [ "$app" = app ] && app=eumeter; n=$((n+1))
+  made "$T/own.apk" "$list"; "${C[@]}" "$T/own.apk" "$list" >/dev/null; is "$app: what its list names passes" "$?" "0"
+  made "$T/more.apk" "$list" com.madeup.permission.NOBODY_ASKED
+  o=$("${C[@]}" "$T/more.apk" "$list"); is "$app: one permission more fails" "$?" "1"; has "  and is named" "$o" "NOT ALLOWED.*com.madeup.permission.NOBODY_ASKED"
+  case " $NEVER " in *" $app "*)
+    made "$T/net.apk" "$list" android.permission.INTERNET
+    o=$("${C[@]}" "$T/net.apk" "$list"); is "$app: INTERNET fails" "$?" "1"; has "  and is named" "$o" "NOT ALLOWED.*android.permission.INTERNET"
+    # ... and a list that was made to name it does not let it through, nor pass as a list
+    mkdir -p "$T/lists/$(dirname "$list")"; { cat "$list"; echo "android.permission.INTERNET  made up: somebody wrote it in"; } > "$T/lists/$list"
+    o=$("${C[@]}" "$T/net.apk" "$T/lists/$list"); is "$app: INTERNET fails though the list names it" "$?" "1"; has "  and is named" "$o" "NOT ALLOWED.*android.permission.INTERNET" ;;
+  esac
+done
+is "the lists found are the family's twenty-one" "$n" "21"
+# a gathered release: eusafe must be there; another app may be left out; what IS there is judged, and nothing else is there
+mkdir "$T/r1" "$T/r2" "$T/r3" "$T/r4" "$T/r5" "$T/r6"
+made "$T/meter.apk" app/permissions.allow; made "$T/metermore.apk" app/permissions.allow android.permission.CAMERA
+cp "$T/good.apk" "$T/r1/eusafe-2026-12-26.apk"; cp "$T/meter.apk" "$T/r1/eumeter-2026-12-26.apk"
+o=$("${C[@]}" --release "$T/r1"); is "eusafe and eumeter, each within its list, pass" "$?" "0"; has "  eumeter was judged by app/permissions.allow" "$o" "eumeter-2026-12-26.apk: .* every one in its list"; has "  an app left out is said" "$o" "(eumessages is not in this release)"
+cp "$T/good.apk" "$T/r2/eusafe-2026-12-26.apk"; cp "$T/metermore.apk" "$T/r2/eumeter-2026-12-26.apk"
+o=$("${C[@]}" --release "$T/r2"); is "eumeter with the camera beside its list fails the release" "$?" "1"; has "  and is named" "$o" "NOT ALLOWED: eumeter-2026-12-26.apk lists android.permission.CAMERA, which app/permissions.allow"
+cp "$T/good.apk" "$T/r3/eusafe-2026-12-26.apk"; cp "$T/meter.apk" "$T/r3/eunothing-2026-12-26.apk"
+o=$("${C[@]}" --release "$T/r3"); is "an .apk of no app with a list fails the release" "$?" "1"; has "  and is named" "$o" "NOT JUDGED: eunothing-2026-12-26.apk"
+cp "$T/good.apk" "$T/r4/eusafe-2026-12-26.apk"; cp "$T/meter.apk" "$T/r4/eumeter-2026-12-26.apk"; cp "$T/metermore.apk" "$T/r4/eumeter-release.apk"
+o=$("${C[@]}" --release "$T/r4"); is "an app's .apk under another name beside the judged one fails" "$?" "1"; has "  and is named" "$o" "NOT JUDGED: eumeter-release.apk"
+cp "$T/good.apk" "$T/r5/eusafe-2026-12-26.apk"; cp "$T/meter.apk" "$T/r5/eumeter-2026-12-26.apk"; cp "$T/meter.apk" "$T/r5/eumeter.apk"
+"${C[@]}" --release "$T/r5" >/dev/null; is "the same file again under the app's plain name (euinstaller.apk) passes" "$?" "0"
+cp "$T/good.apk" "$T/r6/eusafe-2026-12-26.apk"; cp "$T/meter.apk" "$T/r6/eumeter-2026-12-26.apk"; cp "$T/metermore.apk" "$T/r6/eumeter.apk"
+o=$("${C[@]}" --release "$T/r6"); is "another file under the app's plain name fails" "$?" "1"; has "  and is named" "$o" "NOT JUDGED: eumeter.apk"
 
 echo "check-apk-permissions: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

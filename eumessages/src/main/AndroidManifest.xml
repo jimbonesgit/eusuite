@@ -7,7 +7,8 @@
      Signal account's internet): messages are otherwise read from, and
      replies sent through, the notifications the messaging apps post. Everything it keeps stays in its private
      database (allowBackup off). -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Only for "eumessages delivers the notifications" (off unless the
          person switches it on, and asked for then): showing its OWN
@@ -49,6 +50,19 @@
     <uses-permission android:name="android.permission.RECEIVE_MMS" />
     <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
+    <!-- PERMISSIONS NOBODY ASKED FOR (2026-12-26, docs/PERMISSIONS.md; every permission the built app may list is
+         written in eumessages/permissions.allow, and the install and the release read the built file against it).
+         WorkManager, which runs the work for a linked account, brings four of its own. Two are taken out here; they
+         were in every built eumessages until now:
+         FOREGROUND_SERVICE  only for work shown as a standing notice. eumessages has none: its one "at once" job
+                             (WaWeb.send) is expedited only from Android 12, where no such notice is used.
+         WAKE_LOCK           taken only for that same kind of work, and on Android before 6.
+         With them goes the part of the library that would have used them (below, in <application>).
+         The other two stay: ACCESS_NETWORK_STATE is asked above (work that waits for a connection), and
+         RECEIVE_BOOT_COMPLETED puts the timetable for a linked account's messages back after a restart. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
 
     <queries>
         <!-- eumeter, for that seam -->
@@ -199,5 +213,8 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_info" />
         </receiver>
+        <!-- WorkManager's service for work shown as a standing notice: eumessages never has such work (see
+             "PERMISSIONS NOBODY ASKED FOR" at the top), and its two permissions are taken out with it. -->
+        <service android:name="androidx.work.impl.foreground.SystemForegroundService" tools:node="remove" />
     </application>
 </manifest>

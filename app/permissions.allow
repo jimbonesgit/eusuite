@@ -1,0 +1,28 @@
+# EVERY PERMISSION eumeter's phone APK may list, and nothing else (docs/PERMISSIONS.md; Jim, 2026-12-25: "written
+# permissions list for every phone app"). scripts/release/check-apk-permissions.py reads this file against the BUILT
+# app: an APK of eumeter that lists a permission that is not here is not installed (install-phone.sh) and not
+# published (scripts/publish-release.sh), and the check says which. A line is a permission's full name; what
+# follows is why eumeter holds it. To add one is Jim's decision, never a library's: a library that brings a
+# permission of its own is answered in the app's manifest (tools:node="remove") or put to him.
+# After a change here: python3 scripts/release/permissions-doc.py (docs/PERMISSIONS.md is made from these lists).
+# NO INTERNET permission may ever be written here.
+
+android.permission.RECORD_AUDIO                            voice notes and recordings; asked when a recording is first started
+android.permission.FOREGROUND_SERVICE                      a recording, and a ringing alarm, each run in a service that shows itself, so Android does not cut them when the screen locks
+android.permission.FOREGROUND_SERVICE_MICROPHONE           the kind of that service while recording (Android 14 asks for the kind by name)
+android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK       the kind of that service while an alarm rings (AlarmRingService)
+android.permission.POST_NOTIFICATIONS                      alarms, timers and reminders are told as notifications
+android.permission.USE_FULL_SCREEN_INTENT                  a ringing alarm shows over the lock screen
+android.permission.VIBRATE                                 an alarm or timer that vibrates
+android.permission.RECEIVE_BOOT_COMPLETED                  alarms, timers and reminders are put back after the phone restarts
+android.permission.SCHEDULE_EXACT_ALARM                    an alarm at its exact minute on Android 12; asked when something exact is armed
+android.permission.USE_EXACT_ALARM                         eumeter is an alarm clock (Jim, 2026-10-27, after the silent alarm): Android 13 on grants exact alarms to one outright
+android.permission.WAKE_LOCK                               STAYS, brought by WorkManager and not asked in eumeter's own manifest: on Android 8 to 11 the job that keeps a backup run from being frozen halfway (BackupRunner, RunKeepAliveWorker) runs as foreground work, which holds the processor awake; taken out, that run would fail there
+android.permission.ACCESS_NETWORK_STATE                    STAYS, brought by WorkManager and not asked in eumeter's own manifest: the Wi-Fi level in eumeter's own top bar is read with it (eu-seam PhoneBar.wifi; without it the bar shows none). It says whether and how the phone is connected and reaches nothing: eumeter has no internet
+com.eumeter.permission.FAMILY_SEAM                         the family's own, held only by apps signed as the family: the door the family apps ask each other through; reaches nothing of Android's (eu-seam)
+com.eumeter.permission.SYNC_SEAM                           the family's own (signature): eumeter and eusync speak to each other over it; reaches nothing of Android's
+com.eumeter.permission.HOME_SEAM                           the family's own (signature): eumeter and euhome speak over it (screen lock, the bell, phone use); reaches nothing of Android's
+com.eumeter.permission.MESSAGES_SEAM                       the family's own (signature), made here and not held: it guards what eumeter, as the home app, passes to eumessages
+com.eumeter.permission.COLOUR_SEAM                         the family's own (signature), made here and not held: it guards the favourite colours the family's widgets ask eumeter for
+com.eumeter.permission.FOLDER_SEAM                         the family's own (signature): eufiles asks where the eumeter folder is over it, and eumeter opens a cabinet's linked folder in eufiles; hands out a place, never access
+com.eumeter.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   Android's own library adds it to every app: it keeps eumeter's own in-app listeners closed to other apps; made by eumeter, held by eumeter alone

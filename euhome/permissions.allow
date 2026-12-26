@@ -1,0 +1,23 @@
+# EVERY PERMISSION euhome's phone APK may list, and nothing else (docs/PERMISSIONS.md; Jim, 2026-12-25: "written
+# permissions list for every phone app"). scripts/release/check-apk-permissions.py reads this file against the BUILT
+# app: an APK of euhome that lists a permission that is not here is not installed (install-phone.sh) and not
+# published (scripts/publish-release.sh), and the check says which. A line is a permission's full name; what
+# follows is why euhome holds it. To add one is Jim's decision, never a library's: a library that brings a
+# permission of its own is answered in the app's manifest (tools:node="remove") or put to him.
+# After a change here: python3 scripts/release/permissions-doc.py (docs/PERMISSIONS.md is made from these lists).
+# NO INTERNET permission may ever be written here.
+
+android.permission.PACKAGE_USAGE_STATS                        phone use (Jim, 2026-10-29): usage access lives here, never in eumeter; a special access the person gives in Android's settings, never asked at install
+android.permission.ACCESS_WIFI_STATE                          the quick-settings tiles (Jim, 2026-11-03): whether Wi-Fi is on. Read only; granted at install
+android.permission.ACCESS_NETWORK_STATE                       the same tiles: whether mobile data is on. Read only; says how the phone is connected and reaches nothing
+android.permission.NFC                                        the same tiles: whether NFC is on. Read only
+android.permission.BLUETOOTH                                  the same tiles on Android 11 and earlier: whether Bluetooth is on
+android.permission.BLUETOOTH_CONNECT                          the Bluetooth switch itself (Jim, 2026-11-07: "tap to turn on off"): Android's one-tap dialog needs it from Android 12; asked on euhome's screen
+android.permission.ACCESS_NOTIFICATION_POLICY                 the Do not disturb switch, and quiet during a block; given by the person on euhome's screen
+android.permission.WRITE_SETTINGS                             the brightness slider; a special access the person gives on euhome's screen
+android.permission.RECEIVE_BOOT_COMPLETED                     a running app block outlives a restart: at boot its book is settled and its notice put back (docs/ROUTINES.md §8)
+android.permission.READ_CONTACTS                              let through during a block (docs/ROUTINES.md §8.6): whose call or message it is, and the person's own groups; asked only once "let through" is turned on
+android.permission.SCHEDULE_EXACT_ALARM                       a block's end wakes euhome to lift the quiet on time
+com.eumeter.permission.FAMILY_SEAM                            the family's own, held only by apps signed as the family: the door the family apps ask each other through; reaches nothing of Android's (eu-seam)
+com.eumeter.permission.HOME_SEAM                              the family's own (signature): eumeter and euhome speak over it; reaches nothing of Android's
+com.eumeter.eulock.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   Android's own library adds it to every app: it keeps euhome's own in-app listeners closed to other apps; made by euhome, held by euhome alone (euhome's app id is still com.eumeter.eulock)

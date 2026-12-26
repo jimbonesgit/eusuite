@@ -1,0 +1,27 @@
+# EVERY PERMISSION eumail's phone APK may list, and nothing else (docs/PERMISSIONS.md; Jim, 2026-12-25: "written
+# permissions list for every phone app"). scripts/release/check-apk-permissions.py reads this file against the BUILT
+# app: an APK of eumail that lists a permission that is not here is not installed (install-phone.sh) and not
+# published (scripts/publish-release.sh), and the check says which. A line is a permission's full name; what
+# follows is why eumail holds it. To add one is Jim's decision, never a library's: a library that brings a
+# permission of its own is answered in the app's manifest (tools:node="remove") or put to him.
+# After a change here: python3 scripts/release/permissions-doc.py (docs/PERMISSIONS.md is made from these lists).
+# Thunderbird's code is not ours to change: what it asks is written here as the built app lists it, and a line that says
+# IN QUESTION is one of theirs that Jim has not yet said to keep or take out (taking one out is done in android/apply.py).
+
+android.permission.INTERNET                                   mail: the person's own mail servers
+android.permission.ACCESS_NETWORK_STATE                       whether there is a connection, before mail is fetched or sent
+android.permission.POST_NOTIFICATIONS                         new mail
+android.permission.FOREGROUND_SERVICE                         push mail keeps a connection to the server in a service that shows itself
+android.permission.FOREGROUND_SERVICE_DATA_SYNC               the kind of that service while mail is fetched
+android.permission.FOREGROUND_SERVICE_SPECIAL_USE             the kind of that service for push mail
+android.permission.WAKE_LOCK                                  a fetch or a send is finished with the screen off
+android.permission.RECEIVE_BOOT_COMPLETED                     mail is checked again after the phone restarts
+android.permission.SCHEDULE_EXACT_ALARM                       push mail renews its connection on time
+android.permission.READ_SYNC_SETTINGS                         follows Android's own "sync automatically" switch
+android.permission.READ_CONTACTS                              names and addresses offered while writing; asked when first used
+android.permission.CAMERA                                     scanning the QR code that brings accounts over from another phone
+android.permission.VIBRATE                                    a new-mail notice that vibrates
+android.permission.USE_BIOMETRIC                              the fingerprint before a saved password is shown or accounts are moved
+android.permission.USE_FINGERPRINT                            the same on Android 9 and earlier
+com.eumeter.permission.FAMILY_SEAM                            the family's own, held only by apps signed as the family: the door the family apps ask each other through; reaches nothing of Android's
+com.eumeter.eumail.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   Android's own library adds it to every app: it keeps eumail's own in-app listeners closed to other apps; made by eumail, held by eumail alone

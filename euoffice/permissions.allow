@@ -1,0 +1,15 @@
+# EVERY PERMISSION euoffice's phone APK may list, and nothing else (docs/PERMISSIONS.md; Jim, 2026-12-25: "written
+# permissions list for every phone app"). scripts/release/check-apk-permissions.py reads this file against the BUILT
+# app: an APK of euoffice that lists a permission that is not here is not installed (install-phone.sh) and not
+# published (scripts/publish-release.sh), and the check says which. A line is a permission's full name; what
+# follows is why euoffice holds it. To add one is Jim's decision, never a library's: a library that brings a
+# permission of its own is answered in the app's manifest (tools:node="remove") or put to him.
+# After a change here: python3 scripts/release/permissions-doc.py (docs/PERMISSIONS.md is made from these lists).
+# Collabora Office's code is not ours to change: what it asks is written here as the built app lists it, and a line that says
+# IN QUESTION is one of theirs that Jim has not yet said to keep or take out (taking one out is done in android/apply.py).
+
+android.permission.INTERNET                                     allowed, never required: only what the person sets up (a Collabora Online server, Zotero's web library); the editor itself talks to its own engine inside the app
+android.permission.MANAGE_EXTERNAL_STORAGE                      IN QUESTION, Collabora's: all-files access for its own file browser. euoffice opens what another app or the system's chooser hands it and asks no storage permission for that
+android.permission.WRITE_EXTERNAL_STORAGE                       Collabora's: saving beside the document on Android 9 and earlier; not asked for a document another app handed over
+com.eumeter.permission.FAMILY_SEAM                              the family's own, held only by apps signed as the family: the door the family apps ask each other through; reaches nothing of Android's
+com.eumeter.euoffice.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   Android's own library adds it to every app: it keeps euoffice's own in-app listeners closed to other apps; made by euoffice, held by euoffice alone

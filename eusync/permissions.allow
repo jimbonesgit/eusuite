@@ -1,0 +1,22 @@
+# EVERY PERMISSION eusync's phone APK may list, and nothing else (docs/PERMISSIONS.md; Jim, 2026-12-25: "written
+# permissions list for every phone app"). scripts/release/check-apk-permissions.py reads this file against the BUILT
+# app: an APK of eusync that lists a permission that is not here is not installed (install-phone.sh) and not
+# published (scripts/publish-release.sh), and the check says which. A line is a permission's full name; what
+# follows is why eusync holds it. To add one is Jim's decision, never a library's: a library that brings a
+# permission of its own is answered in the app's manifest (tools:node="remove") or put to him.
+# After a change here: python3 scripts/release/permissions-doc.py (docs/PERMISSIONS.md is made from these lists).
+
+android.permission.INTERNET                                   the reason eusync is a separate app: it carries the record to the person's own cloud folder and devices, so that eumeter never holds this
+android.permission.ACCESS_NETWORK_STATE                       picks a network that really reaches the internet, and names the real blocker (Data Saver, dead Wi-Fi) instead of a raw error; WorkManager needs it too for work that waits for a connection
+android.permission.FOREGROUND_SERVICE                         a sync asked for by hand must not die when the screen goes off: before Android 12 it runs as a short service that shows itself (WorkManager's)
+android.permission.FOREGROUND_SERVICE_DATA_SYNC               the kind of that service (Android 14 asks for the kind by name)
+android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE        the kind of the service that keeps the Nearby link with the person's computer while Nearby is on (docs/DEVICE_LINK.md)
+android.permission.POST_NOTIFICATIONS                         the short "carrying" line while a sync runs, and a change in Nearby said once; without it the line is only hidden
+android.permission.BLUETOOTH_CONNECT                          Nearby: the Bluetooth link with one computer the person paired; connect only, no scanning, no location. Asked when Nearby is switched on
+android.permission.BLUETOOTH                                  the same on Android 11 and earlier (not asked from Android 12 on)
+android.permission.RECEIVE_BOOT_COMPLETED                     the timetable of syncs and the Nearby link are put back after the phone restarts
+android.permission.WAKE_LOCK                                  STAYS, brought by WorkManager and not asked in eusync's own manifest: a carry that runs as foreground work (EusyncWorker.setForeground) holds the processor awake until it is done
+com.eumeter.permission.FAMILY_SEAM                            the family's own, held only by apps signed as the family: the door the family apps ask each other through; reaches nothing of Android's (eu-seam)
+com.eumeter.permission.SYNC_SEAM                              the family's own (signature): eumeter and eusync speak to each other over it; reaches nothing of Android's
+com.eumeter.permission.COLOUR_SEAM                            the family's own (signature): the home-screen widgets share eumeter's favourite colours over it; reaches nothing of Android's (eu-widget-kit)
+com.eumeter.eusync.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION   Android's own library adds it to every app: it keeps eusync's own in-app listeners closed to other apps; made by eusync, held by eusync alone

@@ -207,6 +207,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-26",
+   "items": [
+    "Nothing of eutube goes into Android's backup or into Android's copy to a new phone or TV: your sign-in, what you watched and your sources stay on the device. Backup and restore in the app's own settings is as before."
+   ]
+  },
+  {
    "date": "2026-12-23",
    "items": [
     "The subtitles button goes round three places: top, bottom, where you set them. The button beside it, Move subtitle position, lets you move them and see them move; where you leave them is the third place, kept for next time."
