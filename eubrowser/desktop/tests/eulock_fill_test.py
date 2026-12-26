@@ -107,6 +107,17 @@ document.title = "ready";
 setTimeout(() => n.focus(), 600);
 </script>"""
 
+# WHAT EUSAFE GAVE, SENT AS IT IS (2026-12-26): the second page of a sign-in in two steps, which has no user name; and a page
+# that writes the user name its own way.
+STEP2 = b"""<!doctype html><title>loading</title>
+<form method="get" action="/done"><input id="pass" name="password" type="password" autocomplete="current-password"><button>Sign in</button></form>
+<script>const p = document.getElementById("pass"); document.title = "ready";
+p.addEventListener("input", () => { document.title = "filled:" + p.value; setTimeout(() => document.forms[0].requestSubmit(), 600); });</script>"""
+SHOUT = b"""<!doctype html><title>loading</title>
+<form method="get" action="/done"><input id="user" name="username" autocomplete="username"><input id="pass" name="password" type="password" autocomplete="current-password"><button>Sign in</button></form>
+<script>const u = document.getElementById("user"), p = document.getElementById("pass"); document.title = "ready";
+p.addEventListener("input", () => { u.value = " " + u.value.toUpperCase(); document.title = "filled:" + u.value + "|" + p.value; setTimeout(() => document.forms[0].requestSubmit(), 600); });</script>"""
+
 SYMBOLS = "!#$%&*+-=?@^_~"
 
 # An address form as shops write them: no autocomplete attributes on what shows (Firefox's own recognition has to
@@ -245,7 +256,7 @@ p.addEventListener("input", () => { parent.postMessage(u.value + "|" + p.value, 
 class Page(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0]
-        body = (EXTRA[path] if path in EXTRA else OUTER if path == "/outer" else INNER if path == "/inner" else PAGE if path.startswith("/login") else SIGNUP if path.startswith("/signup") else ADDRESS if path == "/address" else
+        body = (EXTRA[path] if path in EXTRA else OUTER if path == "/outer" else INNER if path == "/inner" else STEP2 if path == "/step2" else SHOUT if path == "/shout" else PAGE if path.startswith("/login") else SIGNUP if path.startswith("/signup") else ADDRESS if path == "/address" else
                 CARDFORM if path == "/card" else CARDTEXT if path == "/cardtext" else (CHECKOUT % PAY["url"]).encode() if path == "/checkout" else
                 b"<title>done</title>signed in")
         self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(body)
@@ -581,6 +592,14 @@ def main():
             check(g and v(g, "addresses") is True and not s(g, "addresses") and v(g, "cards") is True, "address and card filling too, the card filling as the person set it")
             check(c and v(c, "addresses") is True and not s(c, "addresses"), "(no longer paired: address filling was back as well)")
 
+        def check_own(r):
+            if r.get("ownFillError"): print(r["ownFillError"])
+            o = r.get("ownFill") or {}
+            check((o.get("step2") or {}).get("title") == "filled:pw-123" and (o.get("step2") or {}).get("bar") is False, "a saved login filled on the second page of a sign-in and sent: nothing asks to save it (%s)" % o.get("step2"))
+            check((o.get("shout") or {}).get("title") == "filled: ME|pw-123" and (o.get("shout") or {}).get("bar") is False, "nor on a page that writes the user name its own way (%s)" % o.get("shout"))
+            check(o.get("apart") == ["", "", "eusafe was updated while eubrowser was open. Close eubrowser and open it again to fill.", ""], "an eusafe that needs a newer eubrowser: one line that says what to do; today's and an older one work (%s)" % o.get("apart"))
+            check(o.get("startedOnce") is True, "eusafe asked to start twice in a row is started once")
+
         def check_early(r):
             e = r.get("earlyLogin") or {}
             check(e.get("open") and str(e.get("title")).startswith("ready"), "a login row takes no click in the list's first half second (%s)" % e)
@@ -757,6 +776,8 @@ def main():
               "Save hands eusafe the new login (%s)" % saves)
         check(all(q.get("token") == "test-token" for q in seen if q.get("op") not in ("status",)), "every request carries the pairing token")
         check_early(r)
+        check_own(r)
+        check(not any(q.get("op") == "check" and q.get("password") == "pw-123" for q in seen), "and eusafe is not even asked about it")
         print("    requests:", ops)
         st = r.get("stranger") or {}
         print("who listens at eusafe's place is looked at before anything is sent (docs/EUSAFE.md 14.49):")

@@ -24,6 +24,7 @@ internal class Quitting(private val finish: () -> Unit, private val steps: List<
     /** From any thread; holds none up. A second press while the first is at work does nothing. */
     fun now() {
         if (!begun.compareAndSet(false, true)) return
+        going = true
         leave(finishMs + stepsMs + LEAVE_MS)
         thread("eusafe-quit") {
             within(finishMs) { finish() }
@@ -35,10 +36,16 @@ internal class Quitting(private val finish: () -> Unit, private val steps: List<
     private fun within(ms: Long, run: () -> Unit) { runCatching { thread("eusafe-quit-step", run).join(ms) } }
 
     companion object {
+        /** eusafe is on its way out: nothing new is begun in it, and a start that comes now is the next eusafe's ([OneEusafe]). */
+        @Volatile var going = false; internal set
+
         const val WRITE_MS = 10_000L
         const val OPENING_MS = 1_500L
         const val STEPS_MS = 2_500L
         const val LEAVE_MS = 3_000L
+
+        /** Something short that must stand before the lock, never waited for longer than [ms]. */
+        fun first(ms: Long = 1_000, run: () -> Unit) { runCatching { Thread({ runCatching(run) }, "eusafe-quit-first").apply { isDaemon = true; start(); join(ms) } } }
 
         /** Locks, and waits for what was being written; an editor's text is sealed by the lock. */
         fun finish(model: LockModel) {

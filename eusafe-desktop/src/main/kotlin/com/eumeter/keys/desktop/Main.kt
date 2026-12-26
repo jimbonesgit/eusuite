@@ -592,36 +592,30 @@ internal fun wantedOf(link: String?): String? =
         ?.let { "item:" + it.id }
 
 fun main(args: Array<String>) {
-    // FIRST, before anything is read or made: eusafe was eulock until 2026-11-22. What that kept on this
-    // computer (~/.config/eulock: how it opens here; ~/.local/share/eulock: the vault's private copy, the
-    // backups it carries) is renamed to eusafe's folders: a rename, never a copy or a delete (eu-desk
-    // OldHome). Folders under both names are left exactly as they are, and said in the window.
     // the command line's part of the SSH agent (docs/EUSAFE.md §14.21): words on the terminal, no window, no vault, nothing changed
     SshAgent.commandLine(args)?.let { kotlin.system.exitProcess(it) }
     // a secret for a command (§14.27): asked of the running eusafe, which asks the person in its window every time
     SecretDoor.commandLine(args)?.let { kotlin.system.exitProcess(it) }
+    // ONE EUSAFE FOR A HOME ([OneEusafe]): claimed before anything is read or made. Another has it: what this start was for
+    // (its window, a link, quick find, the lock key, a login box in eubrowser) is that one's to do, and this one ends.
+    // (started with the computer for the SSH agent, docs/EUSAFE.md §14.26: ends as well where the agent was switched off
+    // since; the login entry goes with the switch, and one left behind by hand starts nothing)
+    val hidden = AtLogin.ARG in args
+    if (hidden && !AtLogin.wanted(BridgeSettings.kept())) return
+    OneEusafe.run(OneEusafe.wish(args)) ?: kotlin.system.exitProcess(0)
+    // then, before anything is read or made: eusafe was eulock until 2026-11-22. What that kept on this
+    // computer (~/.config/eulock: how it opens here; ~/.local/share/eulock: the vault's private copy, the
+    // backups it carries) is renamed to eusafe's folders: a rename, never a copy or a delete (eu-desk
+    // OldHome). Folders under both names are left exactly as they are, and said in the window.
     val adopted = com.eumeter.desk.OldHome.adoptFor(com.eumeter.common.EuApps.EUSAFE)
     // BEFORE A VAULT CAN BE OPENED HERE: a crash writes nothing of this program's memory to a file (Harden). Not for the
     // short commands above, which hold no key and end at once.
     Harden.now()
-    // One eusafe per person: opening it again brings the running one forward.
-    // A link to an entry while eusafe runs: that window shows it (after its unlock) and comes forward; never a second window.
     val startWanted = wantedOf(com.eumeter.desk.FamilyOpen.linkArg(args))
-    if (startWanted != null && com.eumeter.desk.FamilySocket.isRunning("eusafe") && com.eumeter.desk.FamilyOpen.handOver("eusafe", args)) return
-    // quick find (docs/EUSAFE.md §14.20): the key's command. A running eusafe shows its small window; else this one starts with it.
+    // quick find (docs/EUSAFE.md §14.20): the key's command
     val forFind = "--find" in args
-    if (forFind && com.eumeter.desk.FamilySocket.ask("eusafe", "find")?.optBoolean("ok") == true) return
-    // started with the computer for the SSH agent (docs/EUSAFE.md §14.26): no window. It ends at once where an eusafe
-    // already runs, or where the agent was switched off since (the login entry is taken away with the switch; one left
-    // behind by hand starts nothing)
-    // the lock and unlock key (docs/EUSAFE.md §14.35): one word to the running eusafe, which locks, or asks for the passphrase
-    // in its own box. Nothing is sent with it and nothing comes back but what it did. None running: this one starts, in
-    // the tray and locked, with the box.
+    // the lock and unlock key (docs/EUSAFE.md §14.35): with none running this one starts, in the tray and locked, with the box
     val forToggle = SafeTray.ARG in args
-    if (forToggle) com.eumeter.desk.FamilySocket.ask("eusafe", SafeTray.OP)?.takeIf { it.optBoolean("ok") }?.let { println("eusafe: " + it.optString("did")); return }
-    val hidden = AtLogin.ARG in args
-    if (hidden && (com.eumeter.desk.FamilySocket.isRunning("eusafe") || !AtLogin.wanted(BridgeSettings.kept()))) return
-    if (!forFind && Bridge.showRunning()) return
     // eubrowser started it for a login box (EulockFill.sys.mjs "Open eusafe to fill"): out of the way again once unlocked
     val forFill = "--fill" in args
     // had this person an eusafe here before today's? Looked at before this start writes anything (TrayTold)
@@ -678,7 +672,9 @@ fun main(args: Array<String>) {
         // switches for eumeter's "What is recorded" (ProtectSwitches) — nothing
         // of the vault; eubrowser's filling keeps its own paired bridge.
         remember {
-            com.eumeter.desk.FamilySocket("eusafe", offers = com.eumeter.desk.DeskSwitches.OPS + "open" + "find" + SafeTray.OP + com.eumeter.common.SealedCarry.ASK) { op, req ->
+            val listens = com.eumeter.desk.FamilySocket("eusafe", offers = com.eumeter.desk.DeskSwitches.OPS + "open" + "find" + OneEusafe.FILL + SafeTray.OP + com.eumeter.common.SealedCarry.ASK) { op, req ->
+                // (on its way out: whoever wants something of it is told so, and starts the next one once this has ended, [OneEusafe])
+                if (Quitting.going) return@FamilySocket com.eumeter.desk.FamilySocket.err("ending")
                 val runner = model.protect?.runner
                 if (runner != null) {
                     // (a backup's switch turned over the socket is carried out, as eumeter's "What is recorded" asks it, and
@@ -715,8 +711,14 @@ fun main(args: Array<String>) {
                 // the lock and unlock key's command: it can lock, or make eusafe ask in its own box, and nothing else (SafeTray.asked)
                 if (op == SafeTray.OP) return@FamilySocket SafeTray.asked(model,
                     lock = { model.lock() }, ask = { javax.swing.SwingUtilities.invokeLater { unlockWanted = true } })
+                // a login box in eubrowser wants eusafe unlocked (a second press on "Open eusafe to fill" is a second start): the
+                // unlock box or its page comes up where it is locked, and an open eusafe stays as it is
+                if (op == OneEusafe.FILL) { if (model.openState() == null) javax.swing.SwingUtilities.invokeLater { unlockUp() }; return@FamilySocket com.eumeter.desk.FamilySocket.ok() }
                 if (op == "show") { SafeStay.askedFor(model, showing = visible && !minimized); awayAfter = false; visible = true; raised++; com.eumeter.desk.FamilySocket.ok() } else null
             }.start()
+            // (another answers there all the same: one from before the claim, too slow to say so when it was asked. This one ends
+            // before a vault can be opened in it, and that one comes forward)
+            if (!listens) { com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUSAFE, OneEusafe.wish(args).op); kotlin.system.exitProcess(0) }
         }
         val bridge = remember {
             Bridge(model, DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe"), Bridge.defaultSocket(),
@@ -766,7 +768,9 @@ fun main(args: Array<String>) {
                 }
                 if (b.settings.terminal && who == null) runCatching { door.start() }.onFailure { e -> model.fail("The terminal command couldn't be switched on (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
                 // (one Quit for every way there is, held up by nothing: Quitting)
-                val quitting = Quitting(finish = { Quitting.finish(model) }, listOf({ model.closeNow() }, { b.stop() }, { agent.stop() }, { door.stop() }),
+                // (a switch turned a moment before is sealed first, a second at most: quit without, the next start would take it for a
+                // change from outside and put every switch off)
+                val quitting = Quitting(finish = { Quitting.first { b.trusted() }; Quitting.finish(model) }, listOf({ model.closeNow() }, { b.stop() }, { agent.stop() }, { door.stop() }),
                     exit = { javax.swing.SwingUtilities.invokeLater { exitApplication() } })
                 platform.quit = { quitting.now() }
             }

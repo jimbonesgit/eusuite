@@ -148,7 +148,7 @@ internal class DeviceSeal(private val dir: File) {
                     // THE VAULT NEVER COUNTED FOR THIS COMPUTER and the check is off: a new eusafe, or one from before the seal
                     // with nothing to believe. (By the vault's count, not by the file being absent: a file can be deleted.)
                     // (the check marked on by an eusafe from before the seal: off, set aside, and asked about once, [BeforeUpdate])
-                    last == 0L && (!raw.breachOn || before?.keepBreach() == true) && write(s, raw.lockMinutes to false, last, kept) -> believed = raw.lockMinutes to false
+                    last == 0L && (!raw.breachOn || before?.keepBreach(s) == true) && write(s, raw.lockMinutes to false, last, kept) -> believed = raw.lockMinutes to false
                     // no seal that fits: the check off, and a lock time no longer than a new device has
                     else -> {
                         val v = minOf(raw.lockMinutes, UNKNOWN_LOCK) to false

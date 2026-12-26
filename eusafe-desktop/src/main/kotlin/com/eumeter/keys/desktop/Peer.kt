@@ -1,5 +1,6 @@
 package com.eumeter.keys.desktop
 
+import java.io.File
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
 import java.nio.channels.ServerSocketChannel
@@ -80,12 +81,29 @@ internal object Peer {
         dir.mkdirs()
         runCatching { Files.setPosixFilePermissions(dir.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")) }
         com.eumeter.desk.FamilyPeer.closed(dir)?.let { why -> throw IllegalStateException("$why: $what stays off") }
+        mine(socketPath, what)
         Files.deleteIfExists(socketPath)
         val s = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
         try { s.bind(UnixDomainSocketAddress.of(socketPath)) } catch (e: Throwable) { runCatching { s.close() }; throw e }
+        synchronized(doors) { doors[socketPath.toAbsolutePath().normalize().toString()] = s }
         runCatching { Files.setPosixFilePermissions(socketPath, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")) }
         return s
     }
+
+    /**
+     * A DOOR IN USE IS NEVER TAKEN AWAY (2026-12-26, the ninth read's finding 1). A second eusafe's start deleted the first
+     * one's socket and listened there itself: the first stayed open and could be reached by nobody. One eusafe runs ([OneEusafe]);
+     * and whoever listens here holds a lock beside the socket first, for as long as the process lives (the kernel's, so
+     * a dead one holds nothing). It is that lock that says whether the socket is a dead one's leftover, and nothing else does:
+     * a program that merely answers there is not asked, and is put aside.
+     */
+    private fun mine(at: java.nio.file.Path, what: String) = synchronized(doors) {
+        val key = at.toAbsolutePath().normalize().toString()
+        check(doors[key]?.isOpen != true) { "$what is open here already" }
+        if (key !in held) held[key] = com.eumeter.desk.OneCopy.claim("eusafe", File(key + ".lock")) ?: throw IllegalStateException("another eusafe has it: $what stays as it is there")
+    }
+    private val doors = HashMap<String, ServerSocketChannel>()
+    private val held = HashMap<String, com.eumeter.desk.OneCopy.Claim>()
 
     const val MISSING = "This eusafe was put together without the part that asks the computer who is connecting to it. " +
         "Filling in eubrowser, the SSH agent and the terminal command stay off, so that nothing is let in unchecked. Install eusafe again to put this right."

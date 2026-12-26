@@ -102,6 +102,8 @@ class FamilyPeerTest {
         try {
             val key = JSONObject().put("op", "carry.key").put("key", "a made-up key")
             assertEquals("this account's answerer is read", "locked", FamilySocket.ask(f, key)!!.getString("did"))
+            // (it answers before it reads: on a busy machine the asker is back first)
+            for (i in 1..200) { if (got.size == 1) break; Thread.sleep(10) }
             assertEquals(1, got.size)
             for (who in listOf<(SocketChannel) -> String>({ "somebody-else" }, { throw UnsupportedOperationException() }, { throw NoClassDefFoundError() })) {
                 FamilyPeer.ask = who

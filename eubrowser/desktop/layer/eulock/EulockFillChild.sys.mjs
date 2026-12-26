@@ -277,7 +277,12 @@ export class EulockFillChild extends JSWindowActorChild {
     const userBox = usernameFor(pw);
     const user = userBox ? userBox.value : "";
     const password = pw.value;
-    if (this.#filled && this.#filled.user === user && this.#filled.password === password) return;
+    // WHAT EUSAFE ITSELF GAVE IS NEVER OFFERED FOR SAVING (2026-12-26; Jim: "after filling in a saved record from eusafe it
+    // prompted asking if i want to save it"): the same password, and the same user name but for how the page wrote it
+    // (letters' size, blanks), or none on a page that shows none (the second page of a sign-in in two steps). It
+    // asked whenever the two were not letter for letter what was filled. Another user name is another login.
+    const f = this.#filled, plain = s => String(s || "").trim().toLowerCase();
+    if (f && f.password === password && (!plain(user) || !plain(f.user) || plain(user) === plain(f.user))) return;
     this.#sent = true;
     this.sendAsyncMessage("EulockFill:Submitted", { user, password });
   }

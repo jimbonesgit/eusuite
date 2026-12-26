@@ -46,7 +46,8 @@ class AskRestTest {
         assertTrue(rest.unlockAsked("ssh")); assertTrue(rest.unlockAsked("ssh")); assertTrue(rest.unlockAsked("ssh"))
         assertFalse("no fourth box", rest.unlockAsked("ssh"))
         assertTrue("another asker's box still comes", rest.unlockAsked("browser:1"))
-        // the person unlocks: boxes not used are forgotten (the rest that began stands its time)
+        // the person unlocks: boxes not used are forgotten, and the rest that began for them ends (their own next press must bring one up)
+        rest.unlocked(); assertTrue(rest.unlockAsked("ssh")); assertFalse(rest.resting("ssh"))
         val r = AskRest { now }
         assertTrue(r.unlockAsked("ssh")); assertTrue(r.unlockAsked("ssh")); r.unlocked()
         assertTrue(r.unlockAsked("ssh")); assertTrue(r.unlockAsked("ssh")); assertTrue(r.unlockAsked("ssh")); assertFalse(r.unlockAsked("ssh"))

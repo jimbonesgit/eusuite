@@ -387,7 +387,7 @@ class Bridge(
                     // (where even that cannot be counted the file is left as it lies: it is not believed at the next start either)
                     // (and where this device never counted, the file may be an older eusafe's honest one: set aside, to be asked about)
                     else -> {
-                        val aside = last == 0L && !s.readOnly && BeforeUpdate.lines(BeforeUpdate.Old(now, false, false)).isNotEmpty() && before?.keep(now, runCatching(atLogin).getOrDefault(false)) == true
+                        val aside = last == 0L && !s.readOnly && BeforeUpdate.lines(BeforeUpdate.Old(now, false, false)).isNotEmpty() && before?.keep(s, now, runCatching(atLogin).getOrDefault(false)) == true
                         if (aside) before?.standing = true
                         sealed(s, BridgeSettings.OFF, last); settings = BridgeSettings.OFF; own = true; ownText = null
                         if (fileSeal == null) fileSeal = ""; if (counted == null) counted = Counted(BridgeSettings.OFF, null, 0); if (aside) SET_ASIDE else PUT_BACK }
@@ -555,6 +555,8 @@ class Bridge(
         if (verb == null) return err("unknown")
         // what this computer keeps about other programs must be eusafe's own writing before any of it counts ([trusted])
         if (!trusted()) return err("off")
+        // (a layer from before what this eusafe can work with: no half fill, and the one line it can show says what to do)
+        if (req.optInt("door", 0) < NEEDS) return err(TOO_OLD)
         // (looking may have undone a change that could not be kept: a browser of that change is not allowed after all)
         if (!settings.enabled || !known(req)) return err("off")
         val url = (req.opt("url") as? String).orEmpty()
@@ -624,6 +626,8 @@ class Bridge(
         return ok().put("enabled", s.enabled).put("locked", model.openState() == null)
             // (switched off by eusafe itself, not by the person: the browser says so and offers to connect)
             .also { if (s.putBack && !s.enabled) it.put("asks", true) }
+            // (which door this is: what a browser's layer must know to work with it, [DOOR])
+            .put("door", DOOR).put("needs", NEEDS)
             .put("paired", allowed).put("offerSave", s.offerSave).put("inline", s.inline).put("suggest", s.suggest).put("forms", s.forms)
             // (whether the known-breach check is on is said only to a browser the person allowed: to anyone else the word is not there at all)
             // (and so with passkeys)
@@ -1606,7 +1610,8 @@ class Bridge(
         // THE UNLOCK BOX IS NOT BROUGHT UP WITHOUT END (2026-12-24): it comes to the front with the keyboard each time,
         // and a browser could ask for it in a loop. Three boxes of one browser that nobody unlocked rest it, as three
         // noes do ([AskRest]); the browser is still told "locked".
-        if (why != null) { if (rest.unlockAsked(whoOf(req))) { model.attention = why; raiseToUnlock() } else rest.say(model) }
+        // (and where it rests the browser is told so, "resting": it says where to unlock instead of waiting for a box that does not come)
+        if (why != null) { if (rest.unlockAsked(whoOf(req))) { model.attention = why; raiseToUnlock() } else { rest.say(model); return ok().put("locked", true).put("resting", true) } }
         return ok().put("locked", true)
     }
 
@@ -1634,6 +1639,16 @@ class Bridge(
         const val MAX_CONNECTIONS = 32
         const val REQUEST_MS = 10_000L
         private val TOO_LONG = String(charArrayOf('t', 'o', 'o'))
+        /**
+         * THE DOOR'S NUMBER (2026-12-26, docs/EUSAFE.md §14.55): goes up when a browser's layer from before it could no longer
+         * work with this eusafe, or this layer with an eusafe from before it. Each side says its own (`status`, both ways); an
+         * eubrowser that was running through an update carries the layer from before, until it is closed and opened again.
+         */
+        const val DOOR = 1
+        /** The oldest layer this eusafe can work with. 0: one that says no number, as every eubrowser before 2026-12-26 (tried with the one of 23 December). */
+        const val NEEDS = 0
+        /** What such a layer shows as eusafe's word ("eusafe said: …"). */
+        const val TOO_OLD = "eubrowser was updated while it was open. Close it and open it again to fill."
         /** The clock the bounds count by. (A test puts another here to let an hour pass; nothing else does.) */
         @Volatile internal var clock: () -> Long = System::currentTimeMillis
         const val HOUR_MS = 60 * 60_000L
@@ -1736,14 +1751,5 @@ class Bridge(
             val base = runtime?.let { File(it) } ?: File(System.getProperty("user.home"), ".cache")
             return File(base, "eusafe/agent.sock").toPath()
         }
-
-        /** Ask a running eusafe to come forward; true if one answered. */
-        fun showRunning(path: Path = defaultSocket()): Boolean = runCatching {
-            if (!Files.exists(path)) return false
-            SocketChannel.open(UnixDomainSocketAddress.of(path)).use { c ->
-                c.write(ByteBuffer.wrap("{\"op\":\"show\"}\n".toByteArray()))
-                val b = ByteBuffer.allocate(256); c.read(b) > 0
-            }
-        }.getOrDefault(false)
     }
 }

@@ -115,7 +115,9 @@ export const Agent = {
       }
     }
     const token = Services.prefs.getStringPref(PREF_TOKEN, "");
-    return askSocket(path, Object.assign({ token }, request), timeoutMs);
+    // (it answered: started, and once quit it may be started again at once, [launch])
+    return askSocket(path, Object.assign({ token, door: DOOR }, request), timeoutMs)
+      .then(r => { if (r.error !== "unreachable" && r.error !== "timeout") this.launchedAt = 0; return r; });
   },
 
   /** The programs that may listen at eusafe's place; null: none can be named on this computer, and nothing is checked. */
@@ -146,8 +148,13 @@ export const Agent = {
     });
   },
 
-  /** Start eusafe if it isn't running (its installed launcher). "--fill": it was asked for from here, and goes out of the way once unlocked. */
+  /**
+   * Start eusafe if it isn't running (its installed launcher). "--fill": it was asked for from here, and goes out of the way once unlocked.
+   * STARTED ONCE FOR ALL WHO ASK (2026-12-26): a second press, another window's list or a double click while it is on its
+   * way starts no second one; on Jim's computer two ran side by side. (eusafe itself lets only one stay; an older one did not.)
+   */
   launch() {
+    if (Date.now() - (this.launchedAt || 0) < LAUNCH_MS) return true;
     for (const path of this.places()) {
       try {
         const f = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
@@ -156,6 +163,7 @@ export const Agent = {
         const p = Cc["@mozilla.org/process/util;1"].createInstance(Ci.nsIProcess);
         p.init(f);
         p.run(false, ["--fill"], 1);
+        this.launchedAt = Date.now();
         return true;
       } catch (e) {}
     }
@@ -167,6 +175,17 @@ export const Agent = {
 // ── Who listens on a Unix socket ───────────────────────────────────────────
 
 const PACKAGED = "/opt/eusafe/bin/eusafe";
+/** How long a started eusafe may take to answer before it is started again. */
+const LAUNCH_MS = 20000;
+/** This layer's door, and the oldest eusafe's it can work with (eusafe's own word is Bridge.DOOR; one that says none is from before the number: 0). */
+export const DOOR = 1, NEEDS = 0;
+/** One line where the fill would be, when the two cannot work together; "" where they can. */
+export function mismatch(status) {
+  if (!status?.ok) return "";
+  if ((Number.isInteger(status.door) ? status.door : 0) < NEEDS) return "eusafe on this computer is older than eubrowser. Update eusafe, then fill again.";
+  if (Number.isInteger(status.needs) && status.needs > DOOR) return "eusafe was updated while eubrowser was open. Close eubrowser and open it again to fill.";
+  return "";
+}
 let libc = null;
 function c() {
   if (libc) return libc;
@@ -655,16 +674,18 @@ async function onActivated(win) {
  * wherever the focus is (two minutes), then come forward with the list that was wanted.
  * (Until 2026-12-20 this stopped as soon as the list closed, which was always: nothing came after an unlock.)
  */
-const waiting = new WeakSet();
+// (THE LATEST THAT WAS WANTED, 2026-12-26: asked for once, put away, and asked for again on another page, the first one's page
+// was still what was waited for, and after the unlock nothing came up on the page the person was at)
+const waiting = new WeakMap();
 async function goOnOnceOpen(win, opts, then = () => openMenu(win, opts)) {
-  if (waiting.has(win)) return;
-  waiting.add(win);
-  try {
-    const s = await statusUntil(x => x.ok && x.locked === false, 120000, () => !win.closed && isOn());
-    if (!s.ok || s.locked !== false || !stillThere(win, opts.actor)) return;
-    win.focus();
-    then(s);
-  } finally { waiting.delete(win); }
+  const mine = {}, last = () => waiting.get(win) === mine;
+  waiting.set(win, mine);
+  const s = await statusUntil(x => x.ok && x.locked === false, 120000, () => !win.closed && isOn() && last());
+  if (!last()) return;
+  waiting.delete(win);
+  if (!s.ok || s.locked !== false || !stillThere(win, opts.actor)) return;
+  win.focus();
+  then(s);
 }
 
 /** ↓ in a login box with its list open goes into the list, ↑ ↓ walk it, Enter picks, Esc closes: never a key the page sees. */
@@ -836,6 +857,9 @@ export async function openMenu(win, opts) {
     render(...(opts.screen ? [] : [el(doc, "p", "eulock-note", "eusafe isn't running.")]), open);
     return show();
   }
+  // (the two cannot work together: said where the fill would be, with what to do, never half a fill)
+  const apart = mismatch(status);
+  if (apart) { render(el(doc, "p", "eulock-note", apart)); return show(); }
   if (opts.screen && status.enabled && !status.inline) return;
   // Switched on here, but eusafe does not know this browser (it was never connected, or was taken off there), or its
   // own switch is off: one line connects, at the box too. It used to say nothing there at all.
@@ -860,7 +884,9 @@ export async function openMenu(win, opts) {
   const r = await Agent.ask({ op: "logins", url });
   if (!current()) return;
   if (r.locked) {
-    render(el(doc, "p", "eulock-note", "Unlock eusafe to fill " + (host || "this page") + "…"));
+    // ("resting": eusafe was asked for its unlock box several times and it was not used, so it brings none up for a while)
+    render(el(doc, "p", "eulock-note", r.resting ? "eusafe is locked. Unlock it from its icon in the tray; the logins for " + (host || "this page") + " come up here then."
+      : "Unlock eusafe to fill " + (host || "this page") + "…"));
     show();
     goOnOnceOpen(win, Object.assign({}, opts, { actor }));   // carries on by itself once the person has unlocked
     return;
@@ -1821,7 +1847,8 @@ export async function onSubmitted(actor, data) {
   const c = await Agent.ask({ op: "check", url, user: data.user, password: data.password });
   // A password eusafe made, already said yes to before the username was typed: it takes the username now, unasked.
   if (c.complete) { Agent.ask({ op: "save", url, user: data.user, password: data.password, title: host }); return; }
-  if (c.known || !browser || !win?.gBrowser) return;
+  // (an answer that is none, "slow-down" say, is no reason to ask the person anything)
+  if (c.known || !c.ok || !browser || !win?.gBrowser) return;
   const box = win.gBrowser.getNotificationBox(browser);
   // This bar asks the same of the same password, now with the username: it takes the place of the one shown at the fill.
   const earlier = box.getNotificationWithValue(KEEP_BAR);

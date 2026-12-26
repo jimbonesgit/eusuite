@@ -100,12 +100,25 @@ class BeforeUpdateTest {
         looks().ended(); assertNull("a file put there later proposes nothing", model.beforeAsk); assertFalse(bridge.settings.terminal); assertEquals(Bridge.NOT_OWN, model.notice)
     }
 
+    /** A file a program put there before this eusafe's first unlock adds nothing to the honest question, and alone asks none (the ninth read's finding 5). */
+    @Test fun whatAnotherProgramPutBesideItIsNotAsked() {
+        val planted = JSONObject().put("bridge", JSONObject(old { put("terminal", true) })).put("breach", true)
+        vault(); updated { File(config, "before-update.json").writeText(planted.toString()); File(config, "bridge.json").writeText(old()) }
+        val t = looks(); waitFor("the question") { model.beforeAsk != null }
+        assertEquals(model.beforeAsk!!.lines.toString(), 2, model.beforeAsk!!.lines.size); assertFalse(model.beforeAsk!!.lines.any { "terminal" in it || "breach" in it })
+        // not answered; the kept file changed meanwhile: it is not eusafe's any more
+        answer(null); t.ended(); val kept = File(config, "before-update.json"); assertTrue(JSONObject(kept.readText()).has("seal"))
+        updated { kept.writeText(JSONObject(kept.readText()).put("said", planted.toString()).toString()) }
+        looks().ended(); assertNull(model.beforeAsk); assertFalse(bridge.settings.enabled)
+    }
+
     @Test fun leftOffStaysOffAndUnansweredIsAskedAgain() {
         vault(); updated { File(config, "bridge.json").writeText(old()) }
         val t = looks(); waitFor("the question") { model.beforeAsk != null }
         model.lock(); t.ended(); waitFor("locked") { model.screen == LockModel.Screen.Locked && !model.busy }; assertNull(model.beforeAsk)
         unlock(); val t2 = looks(); answer(null); t2.ended(); assertEquals("a window closed is no answer", BridgeSettings.OFF, bridge.settings)
         updated {}; val t3 = looks(); answer(false); t3.ended()
+        Quitting.first(20_000) { bridge.trusted() }   // (as a quit does: what was written last is sealed before the vault locks)
         assertFalse(bridge.settings.enabled); assertFalse("the person's own choice now: eubrowser keeps still", bridge.handle(JSONObject().put("op", "status")).has("asks"))
         updated {}; looks().ended(); assertNull("and for good", model.beforeAsk); assertNull(model.notice)
     }

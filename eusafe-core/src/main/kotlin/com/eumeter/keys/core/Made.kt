@@ -347,10 +347,15 @@ object Made {
         val logins = if (exact) near.filter { Matching.exact(it.current, webDomain) } else near
         val shared = all.filter { it.share != null && it.current.user == user }
         val held = held(state, webDomain, packageName).firstOrNull { h -> h.versions.any { !it.deleted && it.password == password } }
+        // THE VERY PASSWORD OF A LOGIN THIS PAGE MAY BE FILLED WITH, on a form that shows no user name (the second page of a
+        // sign-in in two steps): nothing new was typed, and nothing is offered (2026-12-26: eusafe's own fill of a saved
+        // login was offered to be saved, as a second login with no name)
+        if (user.isBlank() && password.isNotEmpty() && all.any { it.current.password == password }) return Submit.Known
         val same = logins.firstOrNull { it.current.user == user }
         if (same != null) return if (same.current.password == password) Submit.Known else Submit.Update(same, held)
         // (the very login, kept for the site's parent or a subdomain: known, and nothing is written)
-        if (near.any { it.current.user == user && it.current.password == password }) return Submit.Known
+        // (and the very login where the page wrote its user name its own way, in capitals say: nothing new was typed)
+        if (near.any { it.current.user.trim().equals(user.trim(), ignoreCase = true) && it.current.password == password }) return Submit.Known
         if (shared.any { it.current.password == password }) return Submit.Known
         if (held != null) {
             // a change-password form has no username box: the one login this site has is the one being changed

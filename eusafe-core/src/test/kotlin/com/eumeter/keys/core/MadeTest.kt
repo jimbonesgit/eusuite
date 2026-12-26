@@ -261,6 +261,10 @@ class MadeTest {
             assertEquals(uid, (Made.onSubmit(s.state, at, null, "me", "changed", exact = true) as Made.Submit.Update).login.uid)
         // the same login typed at a subdomain is known: nothing to ask, nothing written
         assertEquals(Made.Submit.Known, Made.onSubmit(s.state, "https://login.example.com", null, "me", "real-pw", exact = true))
+        // (the second page of a sign-in in two steps shows no user name: the same password is the same login; 2026-12-26)
+        assertEquals(Made.Submit.Known, Made.onSubmit(s.state, "https://login.example.com", null, "", "real-pw", exact = true))
+        assertEquals("the page wrote the name in capitals", Made.Submit.Known, Made.onSubmit(s.state, "https://login.example.com", null, " ME", "real-pw", exact = true))
+        assertNotEquals("another password there is another matter", Made.Submit.Known, Made.onSubmit(s.state, "https://login.example.com", null, "", "typed-new", exact = true))
         // a change-password form with no username box: only the exact host's one login is "the one being changed"
         Made.hold(s, "https://evil.example.com", null, "made-9999")
         assertTrue(Made.onSubmit(s.state, "https://evil.example.com", null, "", "made-9999", exact = true) is Made.Submit.FromHeld)

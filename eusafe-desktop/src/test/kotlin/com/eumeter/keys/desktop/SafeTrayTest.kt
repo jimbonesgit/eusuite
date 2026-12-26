@@ -725,6 +725,26 @@ class SafeTrayTest {
         File(home, ".local/share/eusafe/opened").deleteRecursively()
     }
 
+    /**
+     * The made-up home for the walk with the real browser (eushell/tests/fillwalk.py): one login for a page on this
+     * computer, the filling on and eubrowser allowed, sealed by eusafe itself. build/eu-play/fill-home, [PLAY_PASS].
+     */
+    @Test fun aMadeUpVaultForTheFillWalk() {
+        val home = File("build/eu-play/fill-home").apply { deleteRecursively(); mkdirs() }; val config = File(home, ".config/eusafe").apply { mkdirs() }
+        val m = LockModel(DesktopPlatform(config, File(home, ".local/share/eusafe").apply { mkdirs() }).also { it.seal = DeviceSeal(config) }, scope()).also { it.start() }
+        waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+        m.begin(null); val ph = (m.screen as LockModel.Screen.Start).phrase
+        m.establish(ph, "", ""); waitFor("quick") { m.screen is LockModel.Screen.Quick }
+        m.enrolQuick(ph, PLAY_PASS.toCharArray()); waitFor("open") { m.screen == LockModel.Screen.Open }
+        waitFor("saved") { runBlocking { m.saveNow(null, EntryDraft(title = "Made-up Shop", user = "me", password = "pw-123", urls = listOf("http://127.0.0.1"))) } != null }
+        val b = Bridge(m, config, File(home, "run/agent.sock").toPath(), raise = {})
+        assertTrue(b.trusted())
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest("made-up-token".toByteArray()).joinToString("") { "%02x".format(it) }
+        b.update { it.switchedOn().copy(clients = listOf(BridgeSettings.Client("eubrowser", hash, 1, "/tmp/out/eb/firefox/firefox-bin"))) }
+        waitFor("sealed, the filling on") { runCatching { org.json.JSONObject(File(config, "bridge.json").readText()).let { it.optString("seal").isNotEmpty() && it.optBoolean("enabled") } }.getOrDefault(false) }
+        DeviceSeal(config).look(m) { it() }; locked(m); m.closeNow(); File(home, ".local/share/eusafe/opened").deleteRecursively()
+    }
+
     /** A question waiting on the person is one fact, whichever question it is; and the notice of last resort says nothing of what is asked. */
     @Test fun aQuestionWaitingIsOneFactAndItsNoticeSaysNothingOfIt() {
         val home = java.nio.file.Files.createTempDirectory("eusafe-asking").toFile()

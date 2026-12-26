@@ -56,8 +56,12 @@ class AskRest(private val clock: () -> Long = System::currentTimeMillis) {
     /** The person answered [who] yes: its count starts again. */
     @Synchronized fun yes(who: String) { nos.remove(who); trim(clock()) }
 
-    /** The person unlocked eusafe: the unlock boxes nobody used are forgotten (a rest that began stands). */
-    @Synchronized fun unlocked() { nos.keys.removeAll { it.startsWith(UNLOCK) }; trim(clock()) }
+    /**
+     * The person unlocked eusafe: the unlock boxes nobody used are forgotten, and a rest that began for them ends (2026-12-26:
+     * it stood on, so that the next "Unlock to fill" the person pressed themselves did nothing for ten minutes, with
+     * no word). A rest for questions the person said no to stands.
+     */
+    @Synchronized fun unlocked() { nos.keys.removeAll { it.startsWith(UNLOCK) }; until.keys.removeAll { it.startsWith(UNLOCK) }; trim(clock()) }
 
     /**
      * [who] wants the unlock box brought up. False: it rests, and nothing is brought up. Otherwise this box counts

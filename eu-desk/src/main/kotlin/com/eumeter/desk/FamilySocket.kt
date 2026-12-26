@@ -65,31 +65,41 @@ class FamilySocket(
         // another account's folder, or one that would not close, nothing listens and nothing there is asked (whoever
         // answers in it is not this app). The app runs; its door is shut, and it says so.
         FamilyPeer.closed(file.parentFile)?.let { FamilyPeer.say(app, it); return true }
-        if (file.exists()) {
-            if (ask(file, JSONObject().put("op", "hello"), 800) != null) return false
-            Files.deleteIfExists(file.toPath())   // a dead copy's leftover
-        }
-        val s = runCatching {
-            ServerSocketChannel.open(StandardProtocolFamily.UNIX).bind(UnixDomainSocketAddress.of(file.toPath()))
-        }.getOrElse {
-            // Lost a race with another copy starting at the same moment (it
-            // answers: step aside), or the socket can't be made (nobody
-            // answers: run anyway — the app works, only its door is shut).
-            return ask(file, JSONObject().put("op", "hello"), 800) == null
-        }
-        runCatching { Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString("rw-------")) }
-        server = s
+        // (looking and taking are one step, [OneCopy.starting]: of two copies starting together the second took the first
+        // one's fresh socket for a dead copy's, and both ran; 2026-12-26)
+        if (!OneCopy.starting(app) { take() }) return false
         // a copy from before, frozen in its exit (it answers nobody): out of the way, or its update waits for ever
         if (file == XdgPaths.socket(app)) Thread({ runCatching { EndSure.clearLeftovers(app) } }, "eu-leftovers").apply { isDaemon = true }.start()
-        Thread({
-            while (s.isOpen) {
-                val c = runCatching { s.accept() }.getOrNull() ?: break
-                // only this account, as the kernel says; where it cannot be asked, nobody ([FamilyPeer])
-                if (!FamilyPeer.own(c)) { runCatching { c.close() }; continue }
-                runCatching { clients.execute { serve(c) } }.onFailure { runCatching { c.close() } }
-            }
-        }, "eu-$app-socket").apply { isDaemon = true }.start()
         return true
+    }
+
+    /** Nobody answers on the socket: it is ours, and answers from here on. False: another live copy does. (True too where it cannot be made: the app works, only its door is shut.) */
+    private fun take(): Boolean {
+        // (somebody took the connection and said nothing in time: asked once more with longer to answer. On a busy machine a
+        // copy that was only slow lost its socket to the next one; the ninth read's finding 1, 2026-12-26)
+        fun answered(): Boolean {
+            val at = System.nanoTime()
+            if (ask(file, JSONObject().put("op", "hello"), 800) != null) return true
+            return System.nanoTime() - at > 700_000_000 && ask(file, JSONObject().put("op", "hello"), 4_000) != null
+        }
+        if (file.exists()) {
+            if (answered()) return false
+            Files.deleteIfExists(file.toPath())   // a dead copy's leftover
+        }
+        val s = runCatching { ServerSocketChannel.open(StandardProtocolFamily.UNIX).bind(UnixDomainSocketAddress.of(file.toPath())) }.getOrElse { return !answered() }
+        runCatching { Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString("rw-------")) }
+        server = s
+        Thread({ accept(s) }, "eu-$app-socket").apply { isDaemon = true }.start()   // (it answers before the next one looks)
+        return true
+    }
+
+    private fun accept(s: ServerSocketChannel) {
+        while (s.isOpen) {
+            val c = runCatching { s.accept() }.getOrNull() ?: break
+            // only this account, as the kernel says; where it cannot be asked, nobody ([FamilyPeer])
+            if (!FamilyPeer.own(c)) { runCatching { c.close() }; continue }
+            runCatching { clients.execute { serve(c) } }.onFailure { runCatching { c.close() } }
+        }
     }
 
     @Synchronized

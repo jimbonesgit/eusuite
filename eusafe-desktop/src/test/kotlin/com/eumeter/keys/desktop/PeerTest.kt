@@ -150,7 +150,11 @@ class PeerTest {
             val e = runCatching { Peer.listen(at, "a door") }.exceptionOrNull()
             assertTrue(e?.message, e?.message!!.endsWith("is open to other accounts: a door stays off")); assertFalse(Files.exists(at))
             com.eumeter.desk.FamilyPeer.looks = was
-            Peer.listen(at, "a door").close()
+            val one = Peer.listen(at, "a door")
+            // a door in use is never taken away, and closed it opens again (the ninth read's finding 1)
+            val ino = Files.getAttribute(at, "unix:ino")
+            assertEquals("a door is open here already", runCatching { Peer.listen(at, "a door") }.exceptionOrNull()?.message); assertEquals(ino, Files.getAttribute(at, "unix:ino")); assertTrue(one.isOpen)
+            one.close(); Peer.listen(at, "a door").close()
             assertEquals("rwx------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(at.parent)))
         } finally { com.eumeter.desk.FamilyPeer.looks = was }
     }

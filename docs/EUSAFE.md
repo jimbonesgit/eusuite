@@ -5263,7 +5263,7 @@ and while eusafe is locked nothing can be checked; nothing of the vault is given
 time in front with the keyboard. The bridge, the SSH agent and the terminal command now count in one place
 (`AskRest`): three questions of one asker refused, closed or left unanswered within ten minutes rest that asker
 for ten minutes, six of all askers together rest every door; an unlock box brought up for a program and not used
-counts as one, and is forgotten at an unlock. While a door rests it brings nothing to the front and takes no
+counts as one, and is forgotten at an unlock (which also ends a rest such boxes began, §14.55). While a door rests it brings nothing to the front and takes no
 keyboard: the asker is refused at once, and eusafe's window and the tray's menu say until when. A yes starts
 an asker's count again. A question left unanswered counts: it stood in front for its whole time. The passing
 word of a rest never takes the place of words that stay in the window (a save that did not happen). A passkey's rest
@@ -7624,9 +7624,12 @@ the library this is built with; a test holds both), so there is no copy in anoth
   only thing vouched for. The same for whatever else a person allows from there;
 - eubrowser's look at who listens and its sending are two connections (§14.49): a socket that changes hands in between
   is not seen;
+- THE REAL EUSAFE, STARTED WITH ANOTHER HOME (the ninth read's finding 4, 2026-12-26; read, not tried): a program of the account can
+  take eusafe's socket away and start eusafe's own program with folders of its own, on a vault it knows. The file is the right
+  one and lives here, so eubrowser asks it, and the token and the next password a person says yes to saving go into that vault;
 - a program in a sandbox the person does want connected cannot be.
 A proof only eusafe could give was thought through for the browser's side (the open vault signs what the browser makes
-up; the browser holds the public half from the pairing). It would close the last but one, and only while the vault is
+up; the browser holds the public half from the pairing). It would close these two, and only while the vault is
 open. It was not built: whoever can stand between the two can as well change the browser's own settings or start it with
 something loaded into it, so the person would gain a promise and little else.
 
@@ -7861,3 +7864,70 @@ engine, with the token it had, fills, offers to save, suggests and fills cards. 
 yes had bound the permission to the engine's `firefox`, which only starts `firefox-bin`, so eubrowser was given nothing. Taken out one by one,
 each of the ten parts of this section is caught by a test that fails. Never tried: a real
 window, or Jim's computer.
+
+### 14.55 One eusafe, one unlock, and nothing asked about what eusafe itself filled, 2026-12-26
+
+Jim, after the early version was installed: "the unlock eusafe button didnt bring eusafe up properly, i ahd to enter my
+vault local password multiple times ... after filling in a saved record from eusafe it prompted asking if i want to save it
+(wasnt changed , just used an existing), and now im seeing TWO tray icons, clearly running multiple times???" Two eusafes
+ran, both started by eubrowser with `--fill`, one second apart.
+
+**1. Why two, and why never again.** eubrowser started one for every press of "Open eusafe to fill", and a started eusafe
+looked whether another answered at its socket BEFORE it listened there itself: two started within a second both found
+nobody, and both stayed. Each then took the other's place at eubrowser's socket, so one was unlocked and the other asked.
+
+- **A start claims the home before it reads or makes anything** (eu-desk `OneCopy`, eusafe `OneEusafe`): a lock the kernel
+  holds for as long as the process lives (`~/.config/eu/eusafe.one`), so a crash or a kill leaves no claim. One start gets
+  it. Every other hands over what it was started for (the window, a link, quick find, the lock key, a login box) and ends.
+- It waits for the winner to answer, since that one may be starting itself; takes its place where it ends meanwhile;
+  clears away one that froze in its own exit (`EndSure`); and after half a minute with no answer says so on the screen.
+  An eusafe that is on its way out says "ending" and takes no request with it.
+- An eusafe from before the claim holds none: it is asked first, and left to it.
+- **A door in use is never taken away** (`Peer.listen`; the ninth read's finding 1). A second eusafe deleted the first one's
+  socket and listened there itself, and the first stayed open, reached by nobody. Whoever listens now holds a lock beside the
+  socket first; only that lock says whether a socket there is a dead one's leftover. A start whose family socket another holds ends.
+- An eusafe that is stopped, not dead (SIGSTOP), keeps its place: a second start waits, deletes nothing, says so, ends.
+- eubrowser starts eusafe once, and not again within 20 seconds unless it had answered.
+- **The same gap was in all the family's programs**: `FamilySocket` now looks and takes its place in one step. Nothing else of it is changed.
+
+**2. What two eusafes could do to a vault.** `TwoProcessesTest`: three processes, 150 saves each, on one made-up vault. No
+entry and no edit was lost in one run; in the next, 3 of 450 entries and one edit were, with no word: one process reads the
+device's file, joins the folder's and writes the whole of it back, and what another added in between is gone. With one eusafe there is no
+second writer; and the vault itself now lets one at a time write (§14.54).
+
+**3. "Unlock to fill" that did nothing.** Three unlock boxes brought up for eubrowser and not used rest that door for ten
+minutes (§14.35, 9), and an unlock did not end the rest: the next press brought nothing, with no word. An unlock now ends
+it, and while it rests eubrowser says where to unlock instead. A second press while eusafe was open and out of sight LOCKED it
+(it was taken for "show", §14.35): a start for a login box is now a word of its own, `fill`, which unlocks where it is locked and
+otherwise does nothing. And in eubrowser: asked for on one page, put away, and asked for again on another, the list was still waited for on
+the first, so after the unlock nothing came up where the person was. The latest page asked on is the one that gets it.
+
+**4. The offer to save what eusafe filled.** It was held back only where the user name AND the password were sent letter for
+letter as filled. The second page of a sign-in in two steps has no user name, and some pages rewrite it. Now the filled
+password with no name, or with the same name in other letters, is nothing new: in eubrowser, and in eusafe itself
+(`Made.onSubmit`, the phone's too), so an eubrowser from before this gains it as well. An answer from eusafe that is none (it is
+locked, or asks for a pause) no longer brings the bar. Another password is still offered.
+
+**5. An eubrowser left open over an update.** It keeps the layer it started with. Both sides now carry a number (`door`) and the
+oldest they can work with (`needs`), and where they cannot, one line stands where the fill would be: "eusafe was updated
+while eubrowser was open. Close eubrowser and open it again to fill." or that eusafe is the older. Today both work with each other
+back to the first, so neither line shows yet.
+
+**A switch turned right before quitting** is sealed before eusafe locks (a second at most). Quit in the same moment, the next
+start took it for a change from outside and put every switch off.
+
+**6. The question after the update** (`BeforeUpdate`, §14.53; the ninth read's finding 5). What already stood in `before-update.json` was
+kept beside what eusafe added, so a program could have put a switch of its own under "Switch these on again?". The file now carries the
+open vault's mark over the words in it; one without it proposes nothing.
+
+**Proof (2026-12-26).** `fillwalk` (`EUT_PLAY=fillwalk eushell/tests/run.sh`): the packaged eusafe and eubrowser's real engine on a stand-in
+desktop, a made-up vault and page, a real mouse and real keys, nothing brought forward or clicked before typing. Three runs:
+- the early version Jim had (37869a54) with the eubrowser of 23 December: TWO eusafes, two tray icons, one locked and one unlocked, the
+  passphrase asked again, no fill. His day, as he told it;
+- today's eusafe with that same eubrowser: 43 checks pass. That eubrowser started eusafe three times and one stayed; it keeps one fault
+  of its own until it is started again (point 3, the page asked on last);
+- today's with today's: 44 of 44, among them twenty starts at once in three mixtures: one process, one icon, one window, one passphrase.
+`OneCopyTest`, `OneEusafeTest` (real processes, together and with the first stopped by SIGSTOP), `PeerTest`, `BeforeUpdateTest`, `MadeTest`;
+eubrowser's own fill test passes with six new checks. Parts taken out one at a time are caught by tests that fail. The whole desktop suite: 343
+tests; three failed on a busy machine, one of them right (the list of what a stranger learns has two numbers more) and two by their own clocks, all three
+mended. Never tried: Jim's own desktop.

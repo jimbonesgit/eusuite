@@ -128,7 +128,8 @@ class BridgeHostileTest {
         }
         // what an unallowed program does learn: that eusafe runs, whether filling is on, whether it is locked
         val status = ask(JSONObject().put("op", "status"))
-        assertEquals(setOf("ok", "enabled", "locked", "paired", "offerSave", "inline", "suggest", "forms"), status.keySet())
+        // ("door" and "needs": which eubrowser this eusafe can work with, a number each and the same on every computer; 2026-12-26)
+        assertEquals(setOf("ok", "enabled", "locked", "paired", "offerSave", "inline", "suggest", "forms", "door", "needs"), status.keySet())
         assertFalse(status.getBoolean("paired"))
         // switched off: not even that it is locked matters; nothing but "off", to the allowed browser too
         assertEquals("nothing was written by any of it ($asked requests)", before, tree(sync) to tree(data))

@@ -32,17 +32,26 @@ internal class BeforeUpdate(private val dir: File) {
     class Old(val settings: BridgeSettings, val breach: Boolean, val atLogin: Boolean)
 
     private val file get() = File(dir, "before-update.json")
-    private fun json(): JSONObject? = runCatching { JSONObject(file.takeIf { it.isFile && it.length() < 256 * 1024 }?.readText() ?: return null) }.getOrNull()
-    private fun put(f: (JSONObject) -> Unit) = runCatching {
-        dir.mkdirs(); com.eumeter.common.SafeFile.writeText(file, (json() ?: JSONObject()).also(f).toString(2) + "\n", ownerOnly = true)
+    // ONLY WHAT EUSAFE ITSELF SET ASIDE IS ASKED ABOUT (2026-12-26, the ninth read's finding 5): the file carries the open
+    // vault's mark over the very words in it, and one without it counts for nothing. Until then what already stood in the file was
+    // kept beside what eusafe added, so a program could put a switch of its own into the honest question, under "again".
+    private fun mark(s: com.eumeter.keys.core.VaultSession, words: String) = s.localMac("eusafe-desktop/before-update", "${s.deviceId}|$words".toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    private fun json(s: com.eumeter.keys.core.VaultSession): JSONObject? = runCatching {
+        val o = JSONObject(file.takeIf { it.isFile && it.length() < 256 * 1024 }?.readText() ?: return null)
+        val words = o.getString("said")
+        JSONObject(words).takeIf { java.security.MessageDigest.isEqual(o.getString("seal").toByteArray(), mark(s, words).toByteArray()) }
+    }.getOrNull()
+    private fun put(s: com.eumeter.keys.core.VaultSession, f: (JSONObject) -> Unit) = runCatching {
+        val words = (json(s) ?: JSONObject()).also(f).toString()
+        dir.mkdirs(); com.eumeter.common.SafeFile.writeText(file, JSONObject().put("said", words).put("seal", mark(s, words)).toString(2) + "\n", ownerOnly = true)
     }.isSuccess
 
     /** What a bridge.json that is not believed said, set aside. False: it could not be. */
-    fun keep(s: BridgeSettings, atLogin: Boolean): Boolean = put { it.put("bridge", JSONObject(s.toJson())).put("atLogin", atLogin) }
+    fun keep(v: com.eumeter.keys.core.VaultSession, s: BridgeSettings, atLogin: Boolean): Boolean = put(v) { it.put("bridge", JSONObject(s.toJson())).put("atLogin", atLogin) }
     /** The record had the known-breach check on. */
-    fun keepBreach(): Boolean = put { it.put("breach", true) }
+    fun keepBreach(v: com.eumeter.keys.core.VaultSession): Boolean = put(v) { it.put("breach", true) }
 
-    fun read(): Old? = json()?.let { o -> Old(chosen(BridgeSettings.parse(o.optJSONObject("bridge")?.toString())), o.opt("breach") == true, o.opt("atLogin") == true).takeIf { lines(it).isNotEmpty() } }
+    fun read(v: com.eumeter.keys.core.VaultSession): Old? = json(v)?.let { o -> Old(chosen(BridgeSettings.parse(o.optJSONObject("bridge")?.toString())), o.opt("breach") == true, o.opt("atLogin") == true).takeIf { lines(it).isNotEmpty() } }
     fun drop() { runCatching { file.delete() } }
 
     /** The question stands, or will in a moment: whoever wants something of the switches waits for it ([Bridge.pair]). */
@@ -56,7 +65,7 @@ internal class BeforeUpdate(private val dir: File) {
         // (nothing can be noted while the vault is only read: it waits, unasked)
         if (model.readOnly) { standing = false; return }
         val old = runCatching { runBlocking { model.changeNow { s ->
-            val o = if (LocalSeals.last(s.state, s.deviceId, ASKED) > 0) null else read()
+            val o = if (LocalSeals.last(s.state, s.deviceId, ASKED) > 0) null else read(s)
             if (o == null) LocalSeals.reached(s, ASKED, 1)
             listOf(o)
         } } }.getOrNull() ?: return                      // locked again: at the next unlock

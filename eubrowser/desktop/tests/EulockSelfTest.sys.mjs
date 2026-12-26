@@ -90,6 +90,7 @@ async function run(win, url) {
   await sleep(1500);
   save?.click();
   await sleep(1500);
+  try { await ownFill(win, url, out); } catch (e) { out.ownFillError = String(e) + "\n" + (e.stack || ""); }
   try { await frames(win, url.replace(/login$/, "outer"), out); } catch (e) { out.framesError = String(e) + "\n" + (e.stack || ""); }
   try { await suggested(win, url.replace(/login$/, "signup"), out); } catch (e) { out.suggestError = String(e) + "\n" + (e.stack || ""); }
   if (Services.env.get("EULOCK_SELFTEST_FORMS")) {
@@ -215,6 +216,34 @@ async function frames(win, url, out) {
     o.said = panel()?.querySelector(".eulock-note")?.textContent || "";
     win.gBrowser.removeTab(tab);
   }
+}
+
+/** A login eusafe gave, sent as it was given: never offered for saving (2026-12-26). And eusafe is started once however often it is asked for. */
+async function ownFill(win, url, out) {
+  const doc = win.document, panel = () => doc.getElementById("eubrowser-eulock-panel");
+  out.ownFill = {};
+  for (const key of ["step2", "shout"]) {
+    panel()?.hidePopup();
+    const tab = win.gBrowser.addTab(url.replace(/login$/, key), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+    win.gBrowser.selectedTab = tab;
+    const browser = tab.linkedBrowser;
+    await waitFor(key, () => browser.contentTitle === "ready");
+    await openMenu(win, {});
+    await waitFor("the list", () => panel()?.state === "open" && [...panel().querySelectorAll(".eulock-row")].some(b => /Test site/.test(b.textContent)));
+    await sleep(700);
+    [...panel().querySelectorAll(".eulock-row")].find(b => /Test site/.test(b.textContent)).click();
+    const title = await waitFor("filled", () => browser.contentTitle.startsWith("filled") && browser.contentTitle);
+    await waitFor("sent", () => browser.contentTitle === "done");
+    await sleep(2500);
+    out.ownFill[key] = { title, bar: !!win.gBrowser.getNotificationBox(browser).getNotificationWithValue("eubrowser-eulock-save") };
+    win.gBrowser.removeTab(tab);
+  }
+  const { mismatch } = ChromeUtils.importESModule("resource://eubrowser-eulock/EulockFill.sys.mjs");
+  out.ownFill.apart = [{ ok: true, door: 1, needs: 0 }, { ok: true }, { ok: true, door: 9, needs: 2 }, { ok: false }].map(mismatch);
+  const places = Agent.places, before = Agent.launchedAt;
+  Agent.places = () => ["/bin/true"];
+  try { Agent.launchedAt = 0; Agent.launch(); const at = Agent.launchedAt; await sleep(50); Agent.launch(); out.ownFill.startedOnce = at > 0 && Agent.launchedAt === at; }
+  finally { Agent.places = places; Agent.launchedAt = before; }
 }
 
 /** What the clipboard holds as text; "" when nothing. */

@@ -168,8 +168,11 @@ class DoorTest {
             assertNotNull(m.openState())
         }
         // one millisecond more, and nobody looking: the timer locks by itself
+        // (its first look held until the clock has moved: on a busy machine it came before that, and slept half a real minute)
+        gate.settle(); gate.held = true
         m.hidden()
         now.addAndGet(LockModel.HIDDEN_GRACE_MS)
+        gate.release()
         Thread.sleep(50)
         assertEquals(LockModel.Screen.Open, m.screen)
         now.addAndGet(1)
