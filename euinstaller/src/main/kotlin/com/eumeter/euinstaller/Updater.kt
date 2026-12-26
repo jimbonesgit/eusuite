@@ -235,7 +235,7 @@ object Updater {
                 ?.let { everyTimeWhy(Build.VERSION.SDK_INT, it, name) }.orEmpty()
             // (a file that is also the public list's own is no early build any more)
             val onEarly = have?.sha256 != null && have.sha256 in Store(ctx).earlyFiles(b.pkg) && !(b.early == null && b.sha256 == have.sha256)
-            Row(b, kind, have, name, app?.what ?: if (b.pkg == OnTv.EUTUBE) OnTv.EUTUBE_WHAT else "", front(ctx, b.pkg) != null, why, onEarly)
+            Row(b, kind, have, name, app?.what ?: "", front(ctx, b.pkg) != null, why, onEarly)
         }.sortedBy { r -> order.indexOf(r.build.pkg).let { if (it < 0) Int.MAX_VALUE else it } }   // the family's own order, never alphabetical
     }
 

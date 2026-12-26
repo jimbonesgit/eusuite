@@ -416,7 +416,9 @@
    "items": [
     "On the computer, an app you close is gone. One close in some hundred left the program running with no window, and its update then waited for ever for it to be closed. Now it always ends, once what it had to save is saved.",
     "On the phone, a backup takes sound only from where eumeter keeps your recordings, whatever a row that came with your record says. Your recordings, the old ones too, are copied as before.",
-    "Two rooms beside each other can no longer be given one name: the name field says which room has it. A room from a file, or a deleted room brought back, gets a number after its name when that is taken."
+    "Two rooms beside each other can no longer be given one name: the name field says which room has it. A room from a file, or a deleted room brought back, gets a number after its name when that is taken.",
+    "A tile for one of the family's apps wears that app's own mark and name on every device, also where the app is not installed: there it is faded, and a press says so. With euinstaller on the device, its page of the app is one press further. Put the app on later and the tile works by itself.",
+    "eutube's tile has its mark, and on a computer set up with euinstaller the tiles of eubrowser, eumail, eutube and euoffice find their app wherever it was put, also tiles made before it moved."
    ]
   },
   {

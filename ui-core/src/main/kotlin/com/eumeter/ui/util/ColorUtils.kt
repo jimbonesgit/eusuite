@@ -115,7 +115,11 @@ fun PanelMetric.label(): String {
     val custom = try {
         JSONObject(config ?: "{}").optString("displayName", "").takeIf { it.isNotBlank() }
     } catch (_: Exception) { null }
-    return custom ?: name.stripDedupeSuffix(id)
+    if (custom != null) return custom
+    val own = name.stripDedupeSuffix(id)
+    // a family app's tile that nobody named is called what the app is called (FamilyTiles.label)
+    if (inputType != com.eumeter.ui.model.PanelInputType.WIDGET) return own
+    return com.eumeter.ui.widget.WidgetSpec.parse(config)?.let { com.eumeter.ui.widget.FamilyTiles.label(own, it) } ?: own
 }
 
 /**

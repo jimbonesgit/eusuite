@@ -1170,7 +1170,7 @@ fun LayoutGridScreen(
     // and at once when eumeter's window comes back to the front.
     val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(widgetHost, windowFocused) {
-        while (true) { widgetHost.refreshSwitches(); kotlinx.coroutines.delay(if (windowFocused) 5_000L else 20_000L) }
+        while (true) { widgetHost.refreshSwitches(); widgetHost.refreshFamily(); kotlinx.coroutines.delay(if (windowFocused) 5_000L else 20_000L) }
     }
     DesktopWidgetDialogs(widgetHost)
     val widgetRev by store.revision.collectAsState()
@@ -2767,7 +2767,7 @@ fun LayoutGridScreen(
             onApply = { d, ins, outs -> ops.apply(d, ins, outs) },
             onDismiss = { organiseOpen = false },
             // a program's own icon, from its menu entry
-            appIcon = { exec -> remember(exec) { DesktopApps.byExec(exec).let { p -> FamilyMarks.appOf(p)?.let { FamilyMarks.of(it) } ?: p?.icon?.let { DesktopIcons.load(it) } } } },
+            appIcon = { exec -> remember(exec) { DesktopApps.byExec(exec).let { p -> (com.eumeter.common.EuApps.forTarget(exec) ?: FamilyMarks.appOf(p))?.let { FamilyMarks.of(it) } ?: p?.icon?.let { DesktopIcons.load(it) } } } },
         )
     }
 
@@ -4015,7 +4015,7 @@ private fun desktopFileCatalog(): com.eumeter.ui.files.core.Catalog {
 
 /** A linked folder's file goes to eufiles (it opens it here, offers the backup copy, or says which device has it). */
 private fun openInEufilesDesktop(deviceId: String, folderUid: String, path: String) {
-    val bin = java.io.File("/opt/eufiles/bin/eufiles")
-    if (!bin.canExecute()) { java.awt.Toolkit.getDefaultToolkit().beep(); return }
+    val bin = com.eumeter.desk.FamilyOpen.program("eufiles")
+    if (bin == null) { java.awt.Toolkit.getDefaultToolkit().beep(); return }
     runCatching { ProcessBuilder(bin.absolutePath, "--place=$deviceId:$folderUid:$path").start() }
 }

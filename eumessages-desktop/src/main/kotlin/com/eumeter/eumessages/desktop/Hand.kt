@@ -88,9 +88,9 @@ object Hand {
 
     /** How a program is started so that it joins its running self: by its launcher, not its inner executable. */
     internal fun command(exe: String): List<String> {
-        val home = System.getProperty("user.home")
+        val eubrowser = com.eumeter.desk.FamilyOpen.program("eubrowser")
         return when {
-            "/eubrowser/" in exe && File("$home/.local/bin/eubrowser").canExecute() -> listOf("$home/.local/bin/eubrowser")
+            "/eubrowser/" in exe && eubrowser != null -> listOf(eubrowser.path)
             exe.startsWith("/snap/") -> listOf(exe.removePrefix("/snap/").substringBefore('/'))
             else -> listOf(exe)
         }

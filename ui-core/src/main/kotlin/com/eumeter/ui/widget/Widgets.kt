@@ -261,7 +261,35 @@ data class WidgetSpec(
     /** One of the eu family (eumeter, eusync, euhome, eusafe, eumaps) — already drawn in
      *  eumeter's tones, so the eumeter-tone mode leaves its icon alone
      *  (Jim, 2026-10-29). */
-    val euFamily: Boolean get() = isEuFamily(packageName) || isEuFamily(desktopTarget)
+    val euFamily: Boolean get() = isEuFamily(packageName) || isEuFamily(desktopTarget) || familyOn(true) != null || familyOn(false) != null
+
+    /**
+     * THE FAMILY APP THIS TILE IS, for its face, its name and what a press says, whether or not the app is on this
+     * device (Jim, 2026-12-25: "even when a eusuite product isnt on it, it should know the icon and fill in the tiles
+     * for it properly not just the unknown app thing"). The ONE rule; both devices draw and open by it.
+     *
+     * By whatever the tile holds: a phone's package, a computer's program wherever it was laid when the tile was made,
+     * a name from before a rename, a live widget's provider, an eu:// link. The device's own choice comes first: a tile
+     * whose person chose another app HERE is that app here, whatever the other device opens. A basic (Email, Files) is
+     * itself, never the app it opens ([keepsOwnFace]); a website and everything else is nobody's of the family.
+     */
+    fun familyOn(phone: Boolean): com.eumeter.common.EuApps.App? {
+        if (kind == WidgetKind.LINK) return link?.target
+        if (kind != WidgetKind.APP && kind != WidgetKind.PROGRAM && kind != WidgetKind.SHORTCUT && kind != WidgetKind.HOSTED) return null
+        val onPhone = packageName.ifBlank { hostedProvider.substringBefore('/') }
+        val own = if (phone) onPhone else desktopTarget
+        fun of(target: String) = com.eumeter.common.EuApps.forTarget(target) ?: com.eumeter.common.EuLink.parse(target.trim())?.target
+        if (own.isNotBlank()) return of(own)
+        return of(if (phone) desktopTarget else onPhone) ?: of(url)
+    }
+
+    /** The eu:// link an app tile holds in place of an app, on this device; null when it holds none. */
+    fun linkOn(phone: Boolean): com.eumeter.common.EuLink? = when {
+        kind == WidgetKind.LINK -> link
+        kind != WidgetKind.APP && kind != WidgetKind.PROGRAM -> null
+        phone && packageName.isNotBlank() -> null
+        else -> com.eumeter.common.EuLink.parse(desktopTarget.trim()) ?: if (desktopTarget.isBlank() || phone) com.eumeter.common.EuLink.parse(url.trim()) else null
+    }
 
     /**
      * THE FAMILY APP THIS TILE OPENS, on either device (eu-common EuApps.forTarget): a phone's
@@ -376,6 +404,12 @@ fun normalisedUrl(raw: String): String {
  * and a tap opens its settings to link it. Nothing is activated for you.
  */
 interface WidgetHost {
+    /** This device is a phone (a computer otherwise). */
+    val onPhone: Boolean get() = false
+    /** The family app [spec] is on this device, here or not ([WidgetSpec.familyOn]). */
+    fun familyApp(spec: WidgetSpec): com.eumeter.common.EuApps.App? = spec.familyOn(onPhone)
+    /** Moves when an app came or went on this device, so a tile already drawn looks for its icon again (snapshot state behind it). */
+    val appsRev: Int get() = 0
     /** Can this device act on [spec] right now? False = ghosted. */
     fun available(spec: WidgetSpec): Boolean
     /** The panel was tapped. */

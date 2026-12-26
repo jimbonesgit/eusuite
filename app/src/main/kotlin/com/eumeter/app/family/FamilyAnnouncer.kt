@@ -110,7 +110,7 @@ class FamilyAnnouncer @Inject constructor(
 
     private fun announce(now: FamilyContext) {
         val json = now.toJson().toString()
-        for (app in EuApps.ALL) {
+        for (app in EuApps.WITH_DOOR) {
             val pkg = app.androidPackage ?: continue
             if (pkg == context.packageName) continue
             runCatching {

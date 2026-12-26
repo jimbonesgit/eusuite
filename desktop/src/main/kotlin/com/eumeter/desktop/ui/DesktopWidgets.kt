@@ -24,6 +24,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import com.eumeter.common.EuApps
 import com.eumeter.ui.panel.widgetKindIcon
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,6 +74,10 @@ class DesktopWidgetHost(
     private val store: DesktopStore,
     /** Opens one of eumeter's own links in the tab the tile is in. */
     private val openHere: () -> ((com.eumeter.common.EuLink) -> Boolean)? = { com.eumeter.desktop.FamilyDoor.onOpen },
+    /** Is this family app on this computer: laid where the family lays programs, or running. */
+    internal val isHere: (EuApps.App) -> Boolean = { app ->
+        app == EuApps.EUMETER || com.eumeter.desk.FamilyOpen.program(app.program) != null || com.eumeter.desk.XdgPaths.socket(app.name).exists()
+    },
 ) : WidgetHost {
     /** A website tile can count visits here: this computer reads eubrowser's rows (BrowserUseFiles). */
     override val browserCounts: Boolean get() = com.eumeter.desktop.store.BrowserUseFiles.available()
@@ -88,6 +93,8 @@ class DesktopWidgetHost(
     var powerConfirm by mutableStateOf<Triple<Long, String, WidgetSpec>?>(null)
     var flashlight by mutableStateOf(false)
     var problem by mutableStateOf<String?>(null)
+    /** A press on a tile whose family app is not on this computer: which one ([com.eumeter.ui.widget.FamilyAbsentDialog]). */
+    var absent by mutableStateOf<EuApps.App?>(null)
 
     init {
         // Finding the counterparts means reading the menu and asking the
@@ -101,39 +108,56 @@ class DesktopWidgetHost(
         kind == WidgetKind.INFO
 
     override fun available(spec: WidgetSpec): Boolean = when (spec.kind) {
-        // A family link works where its app is on this computer; elsewhere ghosted, by its label.
-        WidgetKind.LINK -> spec.link?.let { familyAppHere(it.app) } == true
+        // A family link works where its app is on this computer; elsewhere it wears that app's mark, faded.
+        WidgetKind.LINK -> familyApp(spec)?.let(::here) == true
         // A phone's pinned shortcut belongs to that phone.
         WidgetKind.SHORTCUT -> false
         // A routine's tile works while its routine is here (record data: every device has it).
         WidgetKind.ROUTINE -> com.eumeter.ui.routine.RoutineTiles.runs(spec.routineUid)
-        else -> native(spec.kind) || spec.desktopTarget.isNotBlank() || familyHere(spec) != null || spec.url.isNotBlank() ||
-            DesktopCounterparts.of(spec.kind) != null
+        else -> when (val app = familyApp(spec)) {
+            null -> native(spec.kind) || spec.desktopTarget.isNotBlank() || opens(spec)?.let(::here) == true || spec.url.isNotBlank() ||
+                DesktopCounterparts.of(spec.kind) != null
+            // a command of a family app that is not here any more is no way in: the app itself is, wherever it is laid now
+            else -> here(app) || runs(spec.desktopTarget) || spec.url.isNotBlank()
+        }
     }
 
     /**
-     * A FAMILY APP'S TILE MADE ON THE PHONE (its Android package, WidgetSpec.familyApp) opens that
-     * app's program on this computer, with nothing linked by hand: the app, when this tile has no
-     * program of its own here and the app is installed or running. Null otherwise.
+     * THE FAMILY APP A PRESS OPENS here: the tile's own ([familyApp]), whichever device made it and whatever its old
+     * command; or the one a basic was pointed at (its command here, else the phone's choice). Null: nobody's of the family.
      */
-    private fun familyHere(spec: WidgetSpec): com.eumeter.common.EuApps.App? {
-        if (spec.desktopTarget.isNotBlank()) return null
-        val app = spec.familyApp ?: return null
-        if (app == com.eumeter.common.EuApps.EUMETER) return app
-        // cheap file checks only: this is asked while tiles are drawn
-        return app.takeIf { familyProgram(it.desktopProgram ?: it.name) != null || com.eumeter.desk.XdgPaths.socket(it.name).exists() }
+    private fun opens(spec: WidgetSpec): EuApps.App? =
+        if (!spec.kind.basic) familyApp(spec)
+        else if (spec.desktopTarget.isNotBlank()) EuApps.forTarget(spec.desktopTarget) else spec.familyApp
+
+    /** Installed or running on this computer (eumeter always is); a tile asks this while it is drawn, so files only. */
+    private fun here(app: EuApps.App): Boolean { appsRev; return isHere(app) }
+
+    /** The very command [target] can be run as it stands: its program is there. */
+    private fun runs(target: String): Boolean {
+        val word = EuApps.programOf(expand(target))
+        return when {
+            word.isBlank() || isAddress(target) -> false
+            word.contains('/') -> java.io.File(word).let { it.isFile && it.canExecute() }
+            else -> DesktopCounterparts.onPath(word)
+        }
     }
 
-    /** True when the family app [name] is installed or running on this computer (eumeter always is). */
-    private fun familyAppHere(name: String): Boolean {
-        if (name == com.eumeter.common.EuApps.EUMETER.name) return true
-        val program = com.eumeter.common.EuApps.byName(name)?.desktopProgram ?: return false
-        // cheap file checks only: this is asked while tiles are drawn
-        return familyProgram(program) != null || com.eumeter.desk.XdgPaths.socket(name).exists()
+    override var appsRev by mutableStateOf(0)
+        private set
+    @Volatile private var familyWas: List<Boolean>? = null
+    private val familyLooking = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Looks which family apps are here, off the UI thread; the tiles already drawn follow when one came or went. */
+    fun refreshFamily() {
+        if (!familyLooking.compareAndSet(false, true)) return
+        kotlin.concurrent.thread(isDaemon = true, name = "widget-family-here") {
+            try {
+                val now = EuApps.ALL.map(isHere)
+                if (familyWas != null && familyWas != now) appsRev++
+                familyWas = now
+            } finally { familyLooking.set(false) }
+        }
     }
-
-    /** The installed program of a family app: the .deb's launcher, or eubrowser's own. */
-    private fun familyProgram(program: String): java.io.File? = com.eumeter.desk.FamilyOpen.program(program)
 
     override fun torchOn(): Boolean = flashlight
 
@@ -189,17 +213,9 @@ class DesktopWidgetHost(
 
     /** The linked program's own icon, once one is picked (DesktopIcons); a family app's, as the phone draws it (FamilyMarks). */
     override fun iconFor(spec: WidgetSpec): androidx.compose.ui.graphics.ImageBitmap? =
-        familyMark(spec) ?: (spec.desktopTarget.takeIf { it.isNotBlank() }?.let { DesktopApps.byExec(it)?.icon }
-            // a family app's tile from the phone wears its program's own icon here (its menu entry's)
-            ?: familyHere(spec)?.let { app -> DesktopApps.cachedList().firstOrNull { it.id == (app.desktopProgram ?: app.name) }?.icon })
-            ?.let { DesktopIcons.load(it) }
+        familyApp(spec)?.let(FamilyMarks::of) ?: spec.desktopTarget.takeIf { it.isNotBlank() }?.let { DesktopApps.byExec(it)?.icon }?.let { DesktopIcons.load(it) }
 
-    private fun familyMark(spec: WidgetSpec): androidx.compose.ui.graphics.ImageBitmap? {
-        val app = spec.desktopTarget.takeIf { it.isNotBlank() }?.let { FamilyMarks.appOf(DesktopApps.byExec(it)) }
-            ?: familyHere(spec)
-            ?: return null
-        return FamilyMarks.of(app)
-    }
+    override fun cachedIconFor(spec: WidgetSpec): androidx.compose.ui.graphics.ImageBitmap? = familyApp(spec)?.let(FamilyMarks::read)
 
     // The panels render under the uid-derived id (Rows.renderId), not the
     // row's numeric id — matching the latter found nothing, so a click on a
@@ -211,11 +227,12 @@ class DesktopWidgetHost(
     override fun configure(metricId: Long, name: String, spec: WidgetSpec) {
         // A routine tile whose routine is gone has nothing to link (its gear removes it).
         if (spec.kind == WidgetKind.ROUTINE) { java.awt.Toolkit.getDefaultToolkit().beep(); return }
-        // A family app's tile whose app isn't on this computer: said plainly (its gear can still link something else).
-        val family = spec.familyApp
-        if (family != null && spec.kind == WidgetKind.APP && spec.desktopTarget.isBlank() && familyHere(spec) == null) {
-            problem = "${family.name} isn't installed on this computer"
-            return
+        val app = familyApp(spec)
+        if (app != null) {
+            // not on this computer: said plainly, with euinstaller's page of it one press further (its gear can still link something else)
+            if (!isHere(app)) { absent = app; return }
+            // it came since the tile was drawn
+            if (spec.kind != WidgetKind.SHORTCUT) { refreshFamily(); run(metricId, name, spec); return }
         }
         linkAskPicking = false
         // Named for the app it is, even when the panel is only called "App".
@@ -233,11 +250,11 @@ class DesktopWidgetHost(
             com.eumeter.ui.filesmanager.EFileKey.parse(spec.url)?.let { (dev, uid, path) ->
                 kotlin.concurrent.thread(isDaemon = true, name = "widget-file") {
                     // a running eufiles takes it over its family socket; else one starts with it
-                    val asked = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUFILES,
+                    val asked = com.eumeter.desk.FamilySocket.ask(EuApps.EUFILES,
                         org.json.JSONObject().put("op", "place").put("place", "$dev:$uid:$path")) != null
                     if (!asked) {
-                        val bin = java.io.File("/opt/eufiles/bin/eufiles")
-                        if (bin.canExecute()) runCatching { ProcessBuilder(bin.absolutePath, "--place=$dev:$uid:$path").start() }
+                        val bin = com.eumeter.desk.FamilyOpen.program("eufiles")
+                        if (bin != null) runCatching { ProcessBuilder(bin.absolutePath, "--place=$dev:$uid:$path").start() }
                         else java.awt.Toolkit.getDefaultToolkit().beep()
                     }
                 }
@@ -248,7 +265,7 @@ class DesktopWidgetHost(
         // over its family socket when it runs, else it is started with the link.
         if (spec.kind == WidgetKind.LINK) {
             val link = spec.link ?: return
-            if (link.app == com.eumeter.common.EuApps.EUMETER.name) {
+            if (link.app == EuApps.EUMETER.name) {
                 openHere()?.invoke(link)
                 return
             }
@@ -317,10 +334,16 @@ class DesktopWidgetHost(
     }
 
     internal fun runNow(metricId: Long, name: String, spec: WidgetSpec) {
+        val app = opens(spec)
+        val link = spec.linkOn(phone = false)
         when {
+            // a thing of a family app, by its link
+            link != null -> run(metricId, name, spec.copy(kind = WidgetKind.LINK, url = link.format()))
+            // the tile's own command while its program is there; a family app's old command, or a tile made on the phone:
+            // this computer's copy comes forward, or starts, wherever it is laid now
+            app != null && !runs(spec.desktopTarget) && isHere(app) -> openFamily(app)
+            app != null && spec.desktopTarget.isNotBlank() && !runs(spec.desktopTarget) -> absent = app
             spec.desktopTarget.isNotBlank() -> launch(spec.desktopTarget) { problem = it }
-            // the phone's tile for a family app: this computer's copy comes forward, or starts
-            familyHere(spec) != null -> openFamily(familyHere(spec)!!)
             spec.kind == WidgetKind.FLASHLIGHT -> flashlight = true
             spec.kind == WidgetKind.APPS -> drawer = spec
             spec.url.isNotBlank() -> launch(spec.url) { problem = it }
@@ -339,9 +362,11 @@ class DesktopWidgetHost(
     }
 
     /** A family app opened from its tile (eu-desk FamilyOpen.show): its running copy comes forward — eumeter's own window too — or it starts. */
-    private fun openFamily(app: com.eumeter.common.EuApps.App) {
+    private fun openFamily(app: EuApps.App) {
         kotlin.concurrent.thread(isDaemon = true, name = "widget-family") {
-            if (!com.eumeter.desk.FamilyOpen.show(app)) problem = "${app.name} isn't installed on this computer"
+            // (an app without a door cannot be asked to come forward: its window is looked for)
+            if (!app.door && X11Windows.focusExisting(app.program)) return@thread
+            if (!com.eumeter.desk.FamilyOpen.show(app)) absent = app
         }
     }
 
@@ -585,7 +610,14 @@ private fun ComputerLinkSection(spec: WidgetSpec, onChange: (WidgetSpec) -> Unit
         // one (the browser, Settings, the camera); a guess it asks about on
         // first use; otherwise faded here until linked — a web address does
         // for most (calendar.google.com, maps.google.com), a program for the rest.
-        else -> if (spec.kind.basic) Text(
+        else -> if (!spec.kind.basic) {
+            // a family app needs no linking: said, so nobody goes looking for its program
+            val host = com.eumeter.ui.widget.LocalWidgetHost.current
+            host?.familyApp(spec)?.takeIf { spec.desktopTarget.isBlank() && host.available(spec) }?.let {
+                Text("Opens ${it.name} on this computer by itself. Set a program or web address below to open something else.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else Text(
             DesktopCounterparts.of(spec.kind)?.let {
                 if (it.obvious) "Opens ${it.label} on this computer. Set a program or web address below to open something else."
                 else "Can open ${it.label} on this computer: the first click asks. Set a program or web address below to choose now."
@@ -785,6 +817,14 @@ fun DesktopWidgetDialogs(host: DesktopWidgetHost) {
                     .clickable { host.flashlight = false },
             )
         }
+    }
+    host.absent?.let { app ->
+        com.eumeter.ui.widget.FamilyAbsentDialog(
+            app, phone = false,
+            onPage = if (!com.eumeter.ui.widget.FamilyTiles.offered(app, phone = false, euinstallerHere = host.isHere(EuApps.EUINSTALLER))) null
+                else ({ com.eumeter.desk.FamilyOpen.openAsync(com.eumeter.ui.widget.FamilyTiles.page(app)) { host.problem = "euinstaller could not be opened." } }),
+            onDismiss = { host.absent = null },
+        )
     }
     host.problem?.let { msg ->
         AlertDialog(

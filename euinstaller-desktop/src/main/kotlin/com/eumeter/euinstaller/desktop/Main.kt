@@ -77,11 +77,14 @@ class DeskHost(private val computer: Computer, private val backs: DeskBack) : St
 private val pageTabs = com.eumeter.look.desk.OnePageTabs("euinstaller", closedThere = { quitNow() })
 @Volatile private var quitNow: () -> Unit = {}
 
+/** The app whose page another family app asked for (eu://euinstaller/app/<name>), until the store shows it. */
+private var pageWanted by mutableStateOf<String?>(null)
+
 /** euinstaller's family socket (eu-desk): `show`, `status`, `open`, `tab` (shared tabs). It offers nothing else: no app can ask it to install. */
 private val door = FamilySocket("euinstaller", offers = listOf("open", com.eumeter.desk.TabWire.OP)) { op, req ->
     when (op) {
         com.eumeter.desk.TabWire.OP -> pageTabs.answer(req)
-        "show", "open" -> { com.eumeter.desk.SelfWindow.raise(); FamilySocket.ok() }
+        "show", "open" -> { com.eumeter.euinstaller.shared.pageAsked(req.optString("link"))?.let { pageWanted = it }; com.eumeter.desk.SelfWindow.raise(); FamilySocket.ok() }
         "status" -> FamilySocket.ok()
         else -> null
     }
@@ -90,6 +93,7 @@ private val door = FamilySocket("euinstaller", offers = listOf("open", com.eumet
 fun main(args: Array<String>) {
     // one euinstaller: a second start brings the open window forward
     if (!door.start() && !com.eumeter.desk.SelfWindow.secondCopyAllowed) { FamilyOpen.handOver(EuApps.EUINSTALLER.name, args); return }
+    pageWanted = com.eumeter.euinstaller.shared.pageAsked(FamilyOpen.linkArg(args))
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("euinstaller") { com.eumeter.look.EuTide.enabled = it }
     EuTheme.keptIn(com.eumeter.desk.ThemePref.get("euinstaller")) { com.eumeter.desk.ThemePref.set("euinstaller", it) }
     val backs = DeskBack()
@@ -113,7 +117,7 @@ fun main(args: Array<String>) {
                 EuFamily(euDark()) {
                     Surface(Modifier.fillMaxSize().euMouseBack { backs.back() }, color = MaterialTheme.colorScheme.background) {
                         val ui by computer.ui.collectAsState()
-                        StoreApp(ui, host)
+                        StoreApp(ui, host, pageWanted) { pageWanted = null }
                     }
                 }
             }

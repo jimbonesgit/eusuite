@@ -36,9 +36,7 @@ import java.io.File
 class DesktopTracked(private val store: DesktopStore, private val openSettings: () -> Unit) {
     private val roomsShown = HashSet<String>()
 
-    private fun program(app: EuApps.App): File? = app.desktopProgram?.let { p ->
-        listOf(File("/opt/$p/bin/$p"), File(System.getProperty("user.home"), ".local/bin/$p")).firstOrNull { it.canExecute() }
-    }
+    private fun program(app: EuApps.App): File? = app.desktopProgram?.let(com.eumeter.desk.FamilyOpen::program)
 
     private fun installed(app: EuApps.App): Boolean =
         app.desktopProgram != null && (program(app) != null || XdgPaths.socket(app.name).exists())

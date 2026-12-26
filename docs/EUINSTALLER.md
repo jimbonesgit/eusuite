@@ -47,6 +47,8 @@ should know what it knows already and then quick check for changes".
 - **Three places**: Apps (under headings, in the family's own order, with a search over everything on every page), Updates
   (how many, what each brings, Update all, Check for updates, the device's own builds), Settings. Along the foot of a
   phone, down the side of a wide screen or a TV. One button per app: Get, Update, Allow, Open, or Stop.
+- **An app's page by a link** (2026-12-25): `eu://euinstaller/app/<name>`, from eumeter's tile of an app that is not on
+  the device (LAUNCHER_AND_ICONS.md §9). It shows the page and does nothing else: no link can fetch or install.
 - **An app's page**: pictures, what it does, every way to make it yours, what it does with the others, what it asks for and
   why, what it cannot do yet, what is new, where its source is. Written in `store/apps/<app>.json` (`store/README.md`
   says how); `store/build.py` checks them, and no release is gathered with a page missing or a picture it does not have.

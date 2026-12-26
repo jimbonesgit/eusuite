@@ -83,14 +83,20 @@ const val SOURCE = "https://github.com/jimbonesgit/eusuite"
 
 enum class Place(val label: String, val icon: ImageVector) { APPS("Apps", Icons.Outlined.Apps), UPDATES("Updates", Icons.Outlined.SystemUpdateAlt), SETTINGS("Settings", EuIcons.Settings) }
 
+/** The app whose page a family link asks for (eu://euinstaller/app/eubooks); null for anything else. */
+fun pageAsked(link: String?): String? = com.eumeter.common.EuLink.parse(link)
+    ?.takeIf { it.app == com.eumeter.common.EuApps.EUINSTALLER.name && it.kind == "app" }?.let { com.eumeter.common.EuApps.byName(it.id)?.name }
+
 /**
  * THE STORE: Apps, Updates and Settings (Jim, 2026-12-20: "Navigation more like normal"), along the foot of a phone
- * and down the side of a wide screen; an app's page over any of them. [start]: an app whose page opens first.
+ * and down the side of a wide screen; an app's page over any of them. [start]: an app whose page is asked for (another
+ * app's link, [pageAsked]); [onStart] says it was taken, so it is not asked again.
  */
 @Composable
-fun StoreApp(ui: StoreUi, host: StoreHost, start: String? = null) {
+fun StoreApp(ui: StoreUi, host: StoreHost, start: String? = null, onStart: () -> Unit = {}) {
     var place by rememberSaveable { mutableStateOf(Place.APPS) }
     var page by rememberSaveable { mutableStateOf(start) }
+    LaunchedEffect(start) { if (start != null) { page = start; onStart() } }
     var asked by rememberSaveable { mutableStateOf("") }
     val tv = host.device == Device.TV
     val first = remember { FocusRequester() }

@@ -3,6 +3,7 @@ package com.eumeter.ui.organise
 import com.eumeter.ui.model.PanelInputType
 import com.eumeter.ui.model.PanelMetric
 import com.eumeter.ui.model.PanelWithContent
+import com.eumeter.ui.util.label
 import org.json.JSONObject
 
 /**
@@ -64,18 +65,31 @@ data class OrgApp(val key: String, val label: String)
 /** Nowhere in the whole record — not here, not elsewhere. */
 val OrgItem.nowhere: Boolean get() = places.isEmpty() && elsewhere.isEmpty()
 
-/** The phone's app: an APP widget's package. */
-fun orgPackageOf(m: PanelMetric): String? = appSpecOf(m)?.packageName?.takeIf { it.isNotBlank() }
+/** The phone's app: an APP widget's package; a family app's own, when the tile was made on a computer. */
+fun orgPackageOf(m: PanelMetric): String? = appSpecOf(m)?.let { s -> s.packageName.ifBlank { s.familyOn(true)?.androidPackage.orEmpty() } }?.takeIf { it.isNotBlank() }
 
-/** The desktop's app: an APP widget's program (its Exec line). */
-fun orgProgramOf(m: PanelMetric): String? = appSpecOf(m)?.desktopTarget?.takeIf { it.isNotBlank() }
+/** The desktop's app: an APP widget's program (its Exec line); a family app's own, when the tile was made on a phone. */
+fun orgProgramOf(m: PanelMetric): String? = appSpecOf(m)?.let { s -> s.desktopTarget.ifBlank { s.familyOn(false)?.program.orEmpty() } }?.takeIf { it.isNotBlank() }
+
+/**
+ * One app, one row: a family app is the same app however a tile names it (its program wherever it is laid, with or
+ * without the menu's %u). A command that says more than the program (a page to open) stays a thing of its own.
+ */
+private fun appKey(target: String): String {
+    val family = com.eumeter.common.EuApps.forTarget(target) ?: return "a:$target"
+    val more = target.trim().substringAfter(' ', "").split(' ').any { it.isNotBlank() && !Regex("%[a-zA-Z]").matches(it) }
+    return if (more) "a:$target" else "a:eu/${family.name}"
+}
+
+/** An app as its tile calls it (a family app nobody named: its own name); anything else by its row's name. */
+private fun nameOf(m: PanelMetric, appOf: (PanelMetric) -> String?): String = if (appOf(m) != null) m.label() else m.name
 
 private fun appSpecOf(m: PanelMetric): com.eumeter.ui.widget.WidgetSpec? =
     if (m.inputType != PanelInputType.WIDGET) null
     else com.eumeter.ui.widget.WidgetSpec.parse(m.config)?.takeIf { it.kind == com.eumeter.ui.widget.WidgetKind.APP }
 
 fun orgKeyOf(m: PanelMetric, appOf: (PanelMetric) -> String? = ::orgPackageOf): String =
-    appOf(m)?.let { "a:$it" } ?: "m:${m.id}"
+    appOf(m)?.let(::appKey) ?: "m:${m.id}"
 
 /** A drawer on the layer; [page] is the home page its top-level drawer sits on. */
 data class OrgDrawer(val id: Long, val name: String, val depth: Int, val page: Int = 0)
@@ -178,13 +192,13 @@ fun buildOrgItems(
                 panelItems += OrgItem("p:${p.panel.id}", name, OrgKind.DRAWER, listOf(parentPlace), panelId = p.panel.id)
                 p.metrics.forEach { m ->
                     if (m.isArchived) return@forEach
-                    place(orgKeyOf(m, appOf), m.name, kindOf(m, appOf), appOf(m), OrgPlace(p.panel.id, m.id, false, name))
+                    place(orgKeyOf(m, appOf), nameOf(m, appOf), kindOf(m, appOf), appOf(m), OrgPlace(p.panel.id, m.id, false, name))
                 }
                 p.childPanels.forEach { walk(it, p) }
             }
             p.metrics.size == 1 -> {
                 val m = p.metrics[0]
-                if (!m.isArchived) place(orgKeyOf(m, appOf), m.name, kindOf(m, appOf), appOf(m), OrgPlace(p.panel.id, m.id, true, ""))
+                if (!m.isArchived) place(orgKeyOf(m, appOf), nameOf(m, appOf), kindOf(m, appOf), appOf(m), OrgPlace(p.panel.id, m.id, true, ""))
             }
         }
     }
@@ -203,10 +217,10 @@ fun buildOrgItems(
         if (k in here) return@forEach
         val m = away.sample
         val pkg = appOf(m)
-        out += OrgItem(k, m.name, kindOf(m, appOf), emptyList(), pkg = pkg, rowId = if (pkg == null) m.id else null, elsewhere = away.where)
+        out += OrgItem(k, nameOf(m, appOf), kindOf(m, appOf), emptyList(), pkg = pkg, rowId = if (pkg == null) m.id else null, elsewhere = away.where)
     }
     apps.sortedBy { it.label.lowercase() }.forEach { app ->
-        val k = "a:${app.key}"
+        val k = appKey(app.key)
         if (k !in here && k !in elsewhere) out += OrgItem(k, app.label, OrgKind.APP, emptyList(), pkg = app.key)
     }
     return out

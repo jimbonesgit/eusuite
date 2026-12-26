@@ -2229,10 +2229,8 @@ internal fun ColourPickerRow(
 
 private val EUTIME_TYPES = setOf(PanelInputType.ALARM, PanelInputType.TIMER, PanelInputType.REMINDER)
 
-private val eutimeBin = java.io.File("/opt/eutime/bin/eutime")
-
 /** eutime is installed or running on this computer (cheap file checks). */
-private fun eutimeHere(): Boolean = eutimeBin.canExecute() || com.eumeter.desk.XdgPaths.socket(com.eumeter.common.EuApps.EUTIME.name).exists()
+private fun eutimeHere(): Boolean = com.eumeter.desk.FamilyOpen.program(com.eumeter.common.EuApps.EUTIME.program) != null || com.eumeter.desk.XdgPaths.socket(com.eumeter.common.EuApps.EUTIME.name).exists()
 
 /** eu://eutime/item/<uid>: to the running eutime over its socket, else eutime is started with it (the family's link rule). */
 private fun openInEuclock(uid: String, label: String?) {

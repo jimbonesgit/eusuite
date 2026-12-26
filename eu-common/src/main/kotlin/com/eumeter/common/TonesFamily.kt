@@ -32,11 +32,11 @@ object TonesFamily {
 
     /** The apps the master sets on the phone (every family app with a phone app, but eumeter itself and [WITHOUT_ON_PHONE]). */
     fun phoneTargets(): List<EuApps.App> =
-        EuApps.ALL.filter { it.androidPackage != null && it != MASTER && it.name !in WITHOUT_ON_PHONE }
+        EuApps.WITH_DOOR.filter { it.androidPackage != null && it != MASTER && it.name !in WITHOUT_ON_PHONE }
 
     /** The same on the desktop. */
     fun desktopTargets(): List<EuApps.App> =
-        EuApps.ALL.filter { it.desktopProgram != null && it != MASTER && it.name !in OWN_SWITCH }
+        EuApps.WITH_DOOR.filter { it.desktopProgram != null && it != MASTER && it.name !in OWN_SWITCH }
 
     fun encode(on: Boolean): String = if (on) "on" else "off"
 

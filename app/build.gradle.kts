@@ -112,6 +112,8 @@ android {
             kotlin.srcDir("../eu-look/kotlin")
             // the phone's one host for the family's own status bar while the clock is hidden (EuClockBar)
             kotlin.srcDir("../eu-look/android")
+            // the family's marks (family-marks/<app>.png), for the tiles of apps that are not on this phone
+            assets.srcDir("../ui-core/src/marks")
         }
     }
 }

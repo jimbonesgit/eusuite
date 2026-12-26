@@ -46,7 +46,7 @@ class AndroidProtect(context: Context) : ProtectPlatform {
             ?: android.os.Build.MODEL ?: "phone"
 
     override fun installed(): List<EuApps.App> =
-        EuApps.ALL.filter { it != EuApps.EUSAFE && it.androidPackage != null && EuSeam.installed(ctx, it) }
+        EuApps.WITH_DOOR.filter { it != EuApps.EUSAFE && it.androidPackage != null && EuSeam.installed(ctx, it) }
 
     override fun offers(app: EuApps.App): Set<String>? = EuSeam.hello(ctx, app)?.offers?.toSet()
 

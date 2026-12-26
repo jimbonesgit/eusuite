@@ -33,7 +33,19 @@ object EuApps {
          * stay as they are.
          */
         val motto: String = "",
-    )
+        /**
+         * It answers the family's door (phone: its provider; computer: its socket). An app without one is still one of
+         * the family (its name, its mark, its tiles); it is only never asked for anything it cannot do: see [WITH_DOOR].
+         */
+        val door: Boolean = true,
+    ) {
+        /** There is an [name] for a phone. */
+        val onPhone: Boolean get() = androidPackage != null
+        /** There is an [name] for a computer (euhome's window is one, though its [desktopProgram] is not listed: see there). */
+        val onComputer: Boolean get() = desktopProgram != null || name == "euhome"
+        /** What the program is called on a computer. */
+        val program: String get() = desktopProgram ?: name
+    }
 
     val EUMETER = App("eumeter", "com.eumeter.app", "eumeter", "know thyself", motto = "know thyself")
     val EUSYNC = App("eusync", "com.eumeter.eusync", "eusync", "carries eumeter's record, and the family's, between devices", motto = "know thyself, everywhere")
@@ -104,7 +116,26 @@ object EuApps {
      */
     val EUKEYBOARD = App("eukeyboard", "com.eumeter.eukeyboard", null, "a keyboard that learns your words and keeps them yours", motto = "know thy words")
 
-    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EUSAFE, EUTIME, EUMAIL, EUOFFICE, EUBOOKS, EUCALENDAR, EUSTUDIO, EUREFERENCES, EUMUSIC, EUINSTALLER, EUKEYBOARD)
+    /**
+     * eutube (docs/EUTUBE.md): SmartTube and a thin layer of ours, built like eubrowser. It has no door and lends
+     * nothing to the others ([App.door]); it was missing here until 2026-12-25 for that reason, and so its tiles on
+     * eumeter's home were an unknown program's (Jim: "eutube for example is on this device but icon is not proper").
+     */
+    val EUTUBE = App("eutube", "com.eumeter.eutube", "eutube", "YouTube without adverts, on the phone and on a TV; the phone is the TV's remote", door = false)
+
+    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EUSAFE, EUTIME, EUMAIL, EUOFFICE, EUBOOKS, EUCALENDAR, EUSTUDIO, EUREFERENCES, EUMUSIC, EUINSTALLER, EUKEYBOARD, EUTUBE)
+
+    /**
+     * The apps another app may ask, offer to or carry for, over the family's door. Whoever asks the family something
+     * goes through this list; [ALL] is for names, marks, tiles, windows and what is installed.
+     */
+    val WITH_DOOR: List<App> = ALL.filter { it.door }
+
+    /**
+     * Packages the family's release makes that are no app: eushell, the GNOME extension, has no window, no menu entry
+     * and nothing to open, so it is on no tile.
+     */
+    val NO_APP: Set<String> = setOf("eushell")
 
     /**
      * NAMES APPS HAD BEFORE A RENAME → the name now (Jim, 2026-11-22: eulock → eusafe, euclock → eutime).
@@ -134,7 +165,9 @@ object EuApps {
      * "~/.local/bin/eubrowser --new-window") or a menu id ("eutime.desktop"); each names the same app,
      * so each device opens its own copy of it. Strict, unlike [isFamily]: an exact package, or a
      * command whose program (its first word's last path part) is a family program or name, current
-     * or former. Anything else — every other app, an address — is null and stays as it was.
+     * or former. Where a family program is laid under another word its folder names it:
+     * "/usr/share/eusuite/eutube/start" (a layer app put on by euinstaller), "/opt/euoffice/bin/coda-qt".
+     * Anything else — every other app, an address — is null and stays as it was.
      * euhome's id com.eumeter.eulock is euhome's (by package, before any name).
      */
     fun forTarget(target: String): App? {
@@ -143,11 +176,27 @@ object EuApps {
         byPackage(t)?.let { return it }
         if (t.startsWith("com.eumeter.")) return null       // an id that is no app's: never guessed from its words
         if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(t)) return null   // an address (https:, eu:, file:)
-        val first = if (t.startsWith('"') || t.startsWith('\'')) t.drop(1).substringBefore(t[0]) else t.substringBefore(' ')
+        val first = programOf(t)
+        LAID.firstNotNullOfOrNull { it.matchEntire(first) }?.let { m -> return byName(m.groupValues[1]) }
         val word = first.substringAfterLast('/').removeSuffix(".desktop").lowercase()
         if (word.isEmpty()) return null
         return byProgram(word) ?: byName(word)
     }
+
+    /** The program a command starts: its first word, without quotes, past an `env` and the settings before it. */
+    fun programOf(command: String): String {
+        var rest = command.trim()
+        while (true) {
+            val quote = rest.firstOrNull()?.takeIf { it == '"' || it == '\'' }
+            val word = if (quote != null) rest.drop(1).substringBefore(quote) else rest.substringBefore(' ')
+            val after = rest.drop(word.length + if (quote != null) 2 else 0).trim()
+            if (after.isEmpty() || !(word.substringAfterLast('/') == "env" || Regex("[A-Za-z_][A-Za-z0-9_]*=.*").matches(word))) return word
+            rest = after
+        }
+    }
+
+    /** Where a family program is laid whose file has another name than the app: the folder says which app it is. */
+    private val LAID = listOf(Regex("/usr/share/eusuite/([a-z]+)/start"), Regex("/opt/([a-z]+)/bin/(?:coda-qt|\\1-open)"))
 
     /**
      * True for an app id, package, program name, `.desktop` id or path of

@@ -30,8 +30,8 @@ Commands:
     python3 scripts/family_icons.py phone [--write app,app]
                                                   each phone mark against the standard; --write
                                                   sizes those apps' vectors to it (an eu_standard group)
-    python3 scripts/family_icons.py tiles      eumeter's desktop home tiles: each phone mark as the phone's
-                                                  eumeter draws it (desktop/src/main/resources/family-marks/)
+    python3 scripts/family_icons.py tiles      eumeter's home tiles, computer and phone: each phone mark as the
+                                                  phone's eumeter draws it (ui-core/src/marks/family-marks/)
     python3 scripts/family_icons.py sheet OUT.png [--before DIR]
                                                   the comparison sheet
 
@@ -446,7 +446,8 @@ def foreground(app, px):
 # eumeter's desktop home draws a family app's tile from exactly what the phone's eumeter draws (Jim, 2026-12-19: "same
 # logos same grid same all that"): the adaptive icon's foreground alone, the middle 72 of its 108 units, no ground, at
 # the phone's tile size (AndroidWidgets.iconOf, px 216). eutube has a phone mark of its own outside MARKS.
-TILE_MARKS_DIR = "desktop/src/main/resources/family-marks"
+# One set for both: the computer reads it as resources, the phone as assets (its tiles for apps that are not on it).
+TILE_MARKS_DIR = "ui-core/src/marks/family-marks"
 # eukeyboard's is Q1, chosen by Jim 2026-12-22 (docs/marks/eukeyboard-candidates.png); a layer app like eutube.
 TILE_EXTRA = {"eutube": "eutube/art/mark-T7.xml", "eukeyboard": "eukeyboard/art/mark-Q1.xml"}
 TILE_PX = 216

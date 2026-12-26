@@ -152,6 +152,8 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
     var settings by mutableStateOf<Triple<Long, String, WidgetSpec>?>(null)
     /** The brightness slider is up (a tap on the Brightness tile). */
     var brightness by mutableStateOf(false)
+    /** A press on a tile whose family app is not on this phone, where euinstaller has it: which one (FamilyAbsentDialog). */
+    var absent by mutableStateOf<com.eumeter.common.EuApps.App?>(null)
     /** Set by the home screen while it shows: the drawer's "Put on home" —
      *  one app or several picked at once, each with the name its panel shows. */
     var putOnHome by mutableStateOf<((List<Pair<String, WidgetSpec>>) -> Unit)?>(null)
@@ -439,6 +441,14 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
                 context, switchReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
             )
         }
+        // An app put on, brought up to date or taken off while eumeter is open: its icon is read again (packages).
+        runCatching {
+            val f = android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REPLACED); addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addDataScheme("package")
+            }
+            androidx.core.content.ContextCompat.registerReceiver(context, packages, f, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
         refreshSwitches()
         // A reminder posted or answered in this process: its panels' dots follow.
         ownNotifsJob?.cancel()
@@ -460,6 +470,7 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         runCatching { cameras?.unregisterTorchCallback(torchCallback) }
         runCatching { context.contentResolver.unregisterContentObserver(notifObserver) }
         runCatching { context.unregisterReceiver(switchReceiver) }
+        runCatching { context.unregisterReceiver(packages) }
     }
 
     private fun readCachedApps(): List<LaunchableApp>? = runCatching {
@@ -518,15 +529,36 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         return euhomeThere
     }
 
+    override val onPhone: Boolean get() = true
+    override var appsRev by mutableStateOf(0)
+        private set
+
+    /**
+     * WHAT WAS KNOWN OF [pkg] IS FORGOTTEN: its icons, that it had none, that it was not here. A missing icon used to be
+     * remembered until eumeter was started again, so an app installed later kept no icon (2026-12-25).
+     */
+    private fun forget(pkg: String) {
+        icons.remove(pkg); panelIcons.remove(pkg); missingIcons.remove(pkg); installedAsked.remove(pkg)
+    }
+    private val packages = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            forget(i?.data?.schemeSpecificPart ?: return)
+            preload.launch { loadApps(); appsRev++ }
+        }
+    }
+
+    /** [spec]'s package on this phone: its own choice, else the family app it is ([familyApp]). */
+    private fun packageHere(spec: WidgetSpec): String = spec.phonePackage.ifBlank { familyApp(spec)?.androidPackage.orEmpty() }
+
     override fun available(spec: WidgetSpec): Boolean = when (spec.kind) {
-        // A family link works where its app is; elsewhere it is ghosted, by its label.
-        WidgetKind.LINK -> spec.link?.target?.androidPackage?.let { installed(it) } == true
+        // A family link works where its app is; elsewhere it wears that app's mark, faded.
+        WidgetKind.LINK -> familyApp(spec)?.androidPackage?.let { installed(it) } == true
         // A pinned shortcut belongs to the phone that took it.
         WidgetKind.SHORTCUT -> spec.shortcutId.isNotBlank() && installed(spec.packageName)
         // A routine's tile works while its routine is here (record data: every device has it).
         WidgetKind.ROUTINE -> com.eumeter.ui.routine.RoutineTiles.runs(spec.routineUid)
         // A FAMILY APP'S TILE made on a computer opens this phone's copy (WidgetSpec.phonePackage).
-        else -> native(spec.kind) || installed(spec.phonePackage) || spec.url.isNotBlank()
+        else -> native(spec.kind) || installed(packageHere(spec)) || spec.url.isNotBlank()
     }
 
     override fun torchOn(): Boolean = torch
@@ -536,6 +568,7 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         if (pkg.isBlank() || pkg in missingIcons) return null
         val cache = if (px > 96) panelIcons else icons
         cache[pkg]?.let { return it }
+        val family = com.eumeter.common.EuApps.byPackage(pkg)
         val bmp = runCatching {
             val d = context.packageManager.getApplicationIcon(pkg)
             // THE EU FAMILY INSIDE EUMETER wears no ground (Jim, 2026-10-29:
@@ -552,33 +585,56 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
                 fg.setBounds(-over, -over, px + over, px + over)
                 fg.draw(canvas)
                 out.asImageBitmap()
-            } else d.toBitmap(px, px).asImageBitmap()
-        }.getOrNull()
+            } else family?.let { mark(it, px) } ?: d.toBitmap(px, px).asImageBitmap()
+        }.getOrNull() ?: family?.let { mark(it, px) }   // not on this phone: the same drawing, from the marks every eumeter carries
         if (bmp == null) missingIcons.add(pkg) else cache[pkg] = bmp
         return bmp
     }
+    /** A family app's mark as its tile wears it, from eumeter's own files (assets family-marks/, scripts/family_icons.py tiles). */
+    private fun mark(app: com.eumeter.common.EuApps.App, px: Int): ImageBitmap? = runCatching {
+        val b = context.assets.open("family-marks/${app.name}.png").use { android.graphics.BitmapFactory.decodeStream(it) } ?: return null
+        (if (b.width == px) b else android.graphics.Bitmap.createScaledBitmap(b, px, px, true)).asImageBitmap()
+    }.getOrNull()
     fun cachedIcon(pkg: String): ImageBitmap? = icons[pkg]
     suspend fun loadIcon(pkg: String): ImageBitmap? = icons[pkg] ?: withContext(Dispatchers.IO) { iconOf(pkg) }
     suspend fun loadApps(): List<LaunchableApp> = withContext(Dispatchers.IO) { launchableApps(context) }
         .also { if (it.isNotEmpty()) { apps = it; writeCachedApps(it) } }
 
     override fun iconFor(spec: WidgetSpec): ImageBitmap? {
-        val pkg = spec.phonePackage
-        if (!installed(pkg)) return null
+        val pkg = packageHere(spec)
+        // (a family app's mark is known whether the app is here or not)
+        if (!installed(pkg) && familyApp(spec) == null) return null
         return iconOf(pkg, px = 216)
     }
 
     override fun cachedIconFor(spec: WidgetSpec): ImageBitmap? =
-        spec.phonePackage.let { pkg -> if (installed(pkg)) panelIcons[pkg] else null }
+        packageHere(spec).let { pkg -> if (installed(pkg) || familyApp(spec) != null) panelIcons[pkg] else null }
 
     override fun configure(metricId: Long, name: String, spec: WidgetSpec) {
-        val family = spec.familyApp
+        val family = familyApp(spec)
         // A routine tile whose routine is gone has nothing to link: say so; its gear removes it.
         if (spec.kind == WidgetKind.ROUTINE) Toast.makeText(context, "This routine no longer exists. Hold the tile to remove it.", Toast.LENGTH_SHORT).show()
         // A family app's tile (made here or on a computer) whose app isn't on this phone: said plainly, as a family link says it.
-        else if (family != null && spec.kind == WidgetKind.APP && !installed(spec.phonePackage))
-            Toast.makeText(context, "${family.name} isn't on this phone", Toast.LENGTH_SHORT).show()
+        // Where euinstaller is installed, the same words with its page of the app one press further; otherwise words that go by themselves.
+        else if (family != null && !installed(family.androidPackage.orEmpty())) {
+            val pkg = family.androidPackage
+            if (pkg != null && context.packageManager.getLaunchIntentForPackage(pkg) != null) {
+                // it came since the list was read
+                forget(pkg); preload.launch { loadApps(); appsRev++ }
+                if (spec.kind == WidgetKind.SHORTCUT) settings = Triple(metricId, name, spec)
+                else if (!start(context.packageManager.getLaunchIntentForPackage(pkg))) Toast.makeText(context, "Couldn't open $name", Toast.LENGTH_SHORT).show()
+            } else if (com.eumeter.ui.widget.FamilyTiles.offered(family, phone = true, euinstallerHere = installed(com.eumeter.common.EuApps.EUINSTALLER.androidPackage!!))) absent = family
+            else Toast.makeText(context, com.eumeter.ui.widget.FamilyTiles.absent(family, phone = true), Toast.LENGTH_SHORT).show()
+        }
         else settings = Triple(metricId, name, spec)
+    }
+
+    /** euinstaller at [app]'s page; an euinstaller from before it knew the link opens at its front. */
+    fun openInEuinstaller(app: com.eumeter.common.EuApps.App) {
+        val pkg = com.eumeter.common.EuApps.EUINSTALLER.androidPackage!!
+        val page = Intent(Intent.ACTION_VIEW, Uri.parse(com.eumeter.ui.widget.FamilyTiles.page(app).format())).setPackage(pkg)
+        if (!startPlain(page) && !startPlain(context.packageManager.getLaunchIntentForPackage(pkg)))
+            Toast.makeText(context, "euinstaller could not be opened", Toast.LENGTH_SHORT).show()
     }
 
     /** The intents a basic tries, in order, on a phone without a chosen app. */
@@ -808,6 +864,9 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (!start(i)) Toast.makeText(context, "Install eufiles to open files", Toast.LENGTH_SHORT).show()
             }
+            // an app tile that holds a family app's link in place of an app
+            spec.kind != WidgetKind.LINK && spec.linkOn(phone = true) != null ->
+                run(metricId, name, spec.copy(kind = WidgetKind.LINK, url = spec.linkOn(phone = true)!!.format()))
             // A FAMILY LINK: an ordinary VIEW of its eu:// link, to the app it names
             // (eumeter's own links come back to MainActivity). Absent app: say so, quietly.
             spec.kind == WidgetKind.LINK -> {
@@ -845,11 +904,11 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
             spec.kind in WidgetKind.quickSettings -> quickTap(spec.kind, name)
             // EUMETER, FROM INSIDE EUMETER: nothing to open — you're here
             // (Jim, 2026-10-30: "a little eumeter style and theme Easter egg").
-            spec.phonePackage == context.packageName -> hereEgg++
+            packageHere(spec) == context.packageName -> hereEgg++
             // A chosen app wins for every kind — a basic pointed at an app included,
             // and a family app a computer chose (its phone copy, WidgetSpec.phonePackage).
-            installed(spec.phonePackage) -> {
-                if (!start(context.packageManager.getLaunchIntentForPackage(spec.phonePackage)))
+            installed(packageHere(spec)) -> {
+                if (!start(context.packageManager.getLaunchIntentForPackage(packageHere(spec))))
                     Toast.makeText(context, "Couldn't open $name", Toast.LENGTH_SHORT).show()
             }
             spec.kind.basic -> {
@@ -973,6 +1032,9 @@ fun ProvideAndroidWidgets(content: @Composable () -> Unit) {
         }
     }
     if (host.hereEgg > 0) key(host.hereEgg) { YoureHere() }
+    host.absent?.let { app ->
+        com.eumeter.ui.widget.FamilyAbsentDialog(app, phone = true, onPage = { host.openInEuinstaller(app) }, onDismiss = { host.absent = null })
+    }
     if (host.brightness) BrightnessSheet(onDismiss = { host.brightness = false })
     host.drawer?.let { drawerSpec ->
         AppDrawerSheet(
@@ -1153,7 +1215,8 @@ private fun PhoneLinkSection(host: AndroidWidgetHost, spec: WidgetSpec, onChange
         }
         else -> {
             var picking by remember { mutableStateOf(false) }
-            val appName = remember(spec.packageName, host.apps) {
+            // (a family app is named whether it is here or not, and whichever device made the tile)
+            val appName = if (spec.packageName.isBlank() || !host.installed(spec.packageName)) host.familyApp(spec)?.name else remember(spec.packageName, host.apps) {
                 host.apps?.firstOrNull { it.packageName == spec.packageName }?.label
                     ?: spec.packageName.takeIf { host.installed(it) }?.let { pkg ->
                         runCatching {

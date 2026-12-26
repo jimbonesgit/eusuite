@@ -392,6 +392,39 @@ eubooks' to the edge), scaled to 92 % of the tile: a square in the tile's square
 
 Now the desktop draws exactly the phone's picture: `python3 scripts/family_icons.py tiles` renders each phone vector
 (MARKS, and eutube's T7) the way the phone shows it, at the phone's 216 px, into
-`desktop/src/main/resources/family-marks/<app>.png`; `FamilyMarks` (desktop) uses it for any family app's tile and in
+`ui-core/src/marks/family-marks/<app>.png` (one folder for both since §9); `FamilyMarks` (desktop) uses it for any family app's tile and in
 the Organise sheet, by the tile's family app or the menu entry's program name. Other programs keep their menu icon.
 No mark was changed. Run `tiles` again whenever a mark changes; `FamilyMarksTest` fails when an app has no drawing.
+
+## 9. A family app's tile is that app, on it or not (25 Dec 2026)
+
+Jim: "on desktop/mobile, even when a eusuite product isnt on it, it should know the icon and fill in the tiles for it
+properly not just the unknown app thing." And: "some actually arent seming linked - eutube for example is on this
+device but icon is not proper in eumeter, seems like the family connection might have a bug in those detections."
+
+**One rule** (`WidgetSpec.familyOn`, ui-core, over eu-common `EuApps.forTarget`): an app tile, a live widget, a pinned
+shortcut or an eu:// link is the family app it names, by whatever it holds: a phone's package, a computer's program
+wherever it was laid when the tile was made (`/opt/<app>/bin`, `~/.local/bin`, `/usr/share/eusuite/<app>/start`,
+`/usr/bin`, euoffice's `coda-qt`), a name from before a rename. The device's own choice comes first: a tile whose person
+chose another app here is that app here. A basic (Email, Files) keeps its own face (§3) whatever it opens. Nothing is
+written back into the record, so an older eumeter reads what it always read.
+
+**The mark** is the drawing of §8, whether the app is here or not, through the same icon styles. One folder,
+`ui-core/src/marks/family-marks/`: the computer's resources and the phone's assets (113 KB in the phone app). An
+installed app's icon on the phone is still read from the app itself. **The name**: what the person called the tile; a
+tile never named, or still carrying its app's own earlier name (euclock), says the app's name of today
+(`FamilyTiles.label`).
+
+**Not here** is said by the fade any app that is not on this device already had on its name-and-glyph face (72 %,
+`UNLINKED_ALPHA`): plainly not lit, and the mark still known. The 38 % of a phone-only switch hid dark marks. A press
+says it in one line ("eubooks isn't on this phone"; "eumusic is an app for phones. There is none for a computer."), and
+only where euinstaller is installed and there is such an app for this device, "See it in euinstaller" opens its page
+there (`eu://euinstaller/app/<name>`). An app installed later works at once, with its tile, on both: the phone hears of
+packages put on and taken off, the computer looks every few seconds while its window is in front.
+
+**What was wrong with eutube**, and with more than eutube: it was not in `EuApps` at all; `FamilyOpen.program` knew only
+`/opt` and `~/.local/bin`, so eubrowser, eumail and eutube put on by euinstaller, and euoffice, counted as not installed;
+a command was read by its last word, and theirs is `start`; and on the phone an icon once missing was never looked for
+again. `EuAppsWholeTest` holds the list against the store's pages, every phone app and every computer package, both ways.
+eutube has no door (`EuApps.App.door`): it is named, drawn and opened, and never asked for what it cannot do
+(`EuApps.WITH_DOOR`: routines, backups, carrying, tones). eushell has no window and is on no tile (`EuApps.NO_APP`).

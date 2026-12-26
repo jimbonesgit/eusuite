@@ -1,5 +1,6 @@
 package com.eumeter.euinstaller.core
 
+import com.eumeter.euinstaller.shared.pageAsked
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertArrayEquals
@@ -22,6 +23,14 @@ class StorePagesTest {
           {"app":"broken"}]}""".toByteArray()
     private fun named(b: ByteArray) = ListedFile("eu-store.json", b.size.toLong(), Family.sha256(b))
     private fun index(b: ByteArray) = FamilyIndex("2026-12-20T00:00:00Z", "r", "https://example.invalid/r/", "", emptyList(), store = named(b))
+
+    /** eumeter's tile of an app that is not here asks for its page by a family link; nothing else opens one. */
+    @Test fun aLinkAsksForAnAppsPage() {
+        val asked = ::pageAsked
+        for (app in com.eumeter.common.EuApps.ALL) assertEquals(app.name, asked("eu://euinstaller/app/${app.name}"))
+        assertEquals("eusafe", asked("eu://euinstaller/app/eulock"))
+        for (o in listOf(null, "", "eu://euinstaller/app/", "eu://euinstaller/app/thing", "eu://euinstaller/get/eubooks", "eu://eumeter/app/eubooks", "https://example.com/app/eubooks")) assertNull(o, asked(o))
+    }
 
     @Test fun aPageIsReadWhole() {
         val b = book(); val k = StoreReader.read(b, named(b))!!

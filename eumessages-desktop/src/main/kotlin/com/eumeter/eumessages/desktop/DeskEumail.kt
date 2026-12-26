@@ -172,7 +172,7 @@ class DeskEumail(
 
         /** eumail's launcher: where its installer puts it, else on the PATH. */
         fun findLauncher(): File? {
-            File(System.getProperty("user.home"), ".local/bin/eumail").takeIf { it.canExecute() }?.let { return it }
+            com.eumeter.desk.FamilyOpen.program("eumail")?.let { return it }
             return System.getenv("PATH").orEmpty().split(File.pathSeparatorChar).filter { it.isNotBlank() }
                 .map { File(it, "eumail") }.firstOrNull { it.canExecute() }
         }

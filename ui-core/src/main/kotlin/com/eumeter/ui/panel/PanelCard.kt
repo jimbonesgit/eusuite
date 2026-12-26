@@ -21,6 +21,7 @@ import com.eumeter.ui.gesture.LocalPointerDialect
 import com.eumeter.ui.gesture.PointerDialect
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.rememberScrollState
@@ -218,7 +219,8 @@ fun PanelCard(
     val hideUnlinked = com.eumeter.ui.widget.LocalHideUnlinked.current
     val cardHost = com.eumeter.ui.widget.LocalWidgetHost.current
     if (hideUnlinked && metrics.size == 1 && !isDrawer && !hasChildren && metrics[0].inputType == PanelInputType.WIDGET &&
-        remember(metrics[0].config, cardHost) { cardHost.isUnlinkedApp(metrics[0].config) }) return
+        // asked at each drawing, never remembered: an app installed later shows at once
+        cardHost.isUnlinkedApp(metrics[0].config)) return
 
     if (metrics.size == 1 && !isDrawer && !hasChildren) {
         SingleMetricPanel(
@@ -864,13 +866,14 @@ private fun MiniContentTile(metric: PanelMetric?, child: PanelWithContent?, lit:
     val euFam = spec?.euFamily == true
     val masked = host?.iconsMasked == true
     val make = LocalArgbImage.current
-    val cached = remember(spec, iconMode, bg) {
+    val appsRev = host?.appsRev ?: 0
+    val cached = remember(spec, iconMode, bg, appsRev) {
         spec?.takeIf { !it.keepsOwnFace }?.let { host?.cachedIconFor(it) }?.let { styledIconCached(it, iconMode, bg, tileInk, euFam, masked) }
     }
     // Keyed to the item: produceState would carry the previous item's icon
     // into this slot when the drawer's contents shift.
-    val iconState = remember(spec, iconMode, bg) { mutableStateOf(cached) }
-    androidx.compose.runtime.LaunchedEffect(spec, iconMode, bg) {
+    val iconState = remember(spec, iconMode, bg, appsRev) { mutableStateOf(cached) }
+    androidx.compose.runtime.LaunchedEffect(spec, iconMode, bg, appsRev) {
         if (iconState.value == null && spec != null && host != null && !spec.keepsOwnFace)
             iconState.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 runCatching { host.iconFor(spec)?.let { styledIconCaching(it, iconMode, bg, tileInk, euFam, make, masked) } }.getOrNull()
@@ -886,7 +889,9 @@ private fun MiniContentTile(metric: PanelMetric?, child: PanelWithContent?, lit:
         when {
             icon != null -> androidx.compose.foundation.Image(
                 icon!!, contentDescription = metric?.label(),
-                modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                // (a family app that is not on this device: its mark, faded as on its own tile)
+                modifier = Modifier.fillMaxSize().alpha(if (spec != null && host != null && host.familyApp(spec) != null && !host.available(spec)) UNLINKED_ALPHA else 1f),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             )
             // NO ICON HERE (an app linked only on the other device): the
             // kind's glyph with the app's name under it, tiny — a drawer of

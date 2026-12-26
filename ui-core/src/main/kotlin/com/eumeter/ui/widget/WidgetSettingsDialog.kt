@@ -44,8 +44,11 @@ fun WidgetSettingsSection(
 ) {
     val defaults = LocalWidgetDefaults.current
     Column(Modifier.fillMaxWidth()) {
+        val here = LocalWidgetHost.current
+        val family = here?.familyApp(spec)
         if (!linkedHere) Text(
-            "Not set up on this device yet: it stays faded here until you choose what it opens.",
+            if (family != null && spec.kind != WidgetKind.SHORTCUT) FamilyTiles.inSettings(family, here.onPhone)
+            else "Not set up on this device yet: it stays faded here until you choose what it opens.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 8.dp),

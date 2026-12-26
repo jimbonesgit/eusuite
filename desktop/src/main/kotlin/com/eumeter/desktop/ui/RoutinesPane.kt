@@ -63,7 +63,7 @@ private class DeskRoutineHost(private val store: DesktopStore) : RoutineHost {
 /** The triggers the running desktop family apps offer, in the family's order (EuApps.ALL). */
 suspend fun desktopFamilyOffers(): List<FamilyTriggers.Offers> = withContext(Dispatchers.IO) {
     coroutineScope {
-        EuApps.ALL.filter { it != EuApps.EUMETER && it.desktopProgram != null }
+        EuApps.WITH_DOOR.filter { it != EuApps.EUMETER && it.desktopProgram != null }
             .map { app -> async { runCatching { com.eumeter.desk.DeskTriggers.offersOf(app) }.getOrNull() } }
             .awaitAll().filterNotNull()
     }

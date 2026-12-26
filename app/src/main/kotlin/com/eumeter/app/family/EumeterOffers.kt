@@ -77,7 +77,7 @@ class EumeterOffers : EuOffers {
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? = when (method) {
         OP_SHOW_CLOCK ->
             // any family app (the door is already signature-guarded): each shows "Show the clock" while it hides times
-            if (caller == null || EuApps.byPackage(caller) == null) null
+            if (caller == null || EuApps.byPackage(caller)?.door != true) null
             else { com.eumeter.ui.time.ClockHide.showAgain(); Bundle().apply { putBoolean("ok", true) } }
         FamilyTriggers.OP_WANTED, FamilyTriggers.OP_FIRE -> runCatching { triggers(ctx, method, arg, caller) }.getOrNull()
         in com.eumeter.common.FamilyClock.OPS ->
@@ -89,7 +89,7 @@ class EumeterOffers : EuOffers {
     }
 
     private fun triggers(ctx: Context, method: String, arg: String?, caller: String?): Bundle? {
-        val app = caller?.let { EuApps.byPackage(it) } ?: return null
+        val app = caller?.let { EuApps.byPackage(it) }?.takeIf { it.door } ?: return null
         if (app == EuApps.EUMETER || !EuTriggers.signedAlike(ctx, caller)) return null
         val engine = EntryPointAccessors.fromApplication(ctx.applicationContext, RoutineDoorEntryPoint::class.java).routineEngine()
         return when (method) {

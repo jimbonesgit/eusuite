@@ -46,6 +46,22 @@ class EuAppsTargetTest {
         assertEquals(EuApps.EUTIME, EuApps.forTarget("com.eumeter.euclock"))
     }
 
+    /** Jim, 2026-12-25: a layer app put on by euinstaller starts from its folder, and its tile was an unknown program's. */
+    @Test fun whereverTheProgramIsLaid() {
+        for (n in listOf("eubrowser", "eumail", "eutube")) {
+            assertEquals(n, EuApps.forTarget("/usr/share/eusuite/$n/start")?.name)
+            assertEquals(n, EuApps.forTarget("/usr/share/eusuite/$n/start %u")?.name)
+            assertEquals(n, EuApps.forTarget("/home/jim/.local/bin/$n %u")?.name)
+        }
+        assertEquals(EuApps.EUOFFICE, EuApps.forTarget("/usr/bin/euoffice %F"))
+        assertEquals(EuApps.EUOFFICE, EuApps.forTarget("/opt/euoffice/bin/coda-qt --writer"))
+        assertEquals(EuApps.EUVIEW, EuApps.forTarget("/opt/euview/bin/euview-open %F"))
+        assertEquals(EuApps.EUTUBE, EuApps.forTarget("com.eumeter.eutube"))
+        assertEquals(EuApps.EUSYNC, EuApps.forTarget("env GDK_BACKEND=x11 /opt/eusync/bin/eusync --hidden"))
+        assertEquals(EuApps.EUTIME, EuApps.forTarget("\"/opt/eutime/bin/eutime\" %U"))
+        listOf("/usr/share/eusuite/thing/start", "/usr/share/other/eutube/start", "start", "env", "env FOO=1", "A=eutube", "/opt/thing/bin/coda-qt", "\"").forEach { assertNull(it, EuApps.forTarget(it)) }
+    }
+
     @Test fun othersAreNotGuessed() {
         listOf(
             "", "  ", "com.whatsapp", "org.mozilla.firefox", "firefox", "/usr/bin/firefox %u", "spotify",

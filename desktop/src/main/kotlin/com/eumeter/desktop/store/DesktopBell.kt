@@ -55,9 +55,7 @@ object DesktopBell {
     /** Why the bell can't hear. */
     enum class Problem { NO_EUMESSAGES, NOT_RUNNING, NOT_LISTENING }
 
-    private fun installed(): Boolean = EuApps.EUMESSAGES.desktopProgram?.let { p ->
-        listOf(File("/opt/$p/bin/$p"), File(System.getProperty("user.home"), ".local/bin/$p")).any { it.canExecute() }
-    } ?: false
+    private fun installed(): Boolean = com.eumeter.desk.FamilyOpen.program(EuApps.EUMESSAGES.program) != null
 
     fun problemText(p: Problem, trouble: String = ""): String = when (p) {
         Problem.NO_EUMESSAGES -> "The bell needs eumessages, the family program that hears this computer's notifications. It isn't installed."
@@ -76,9 +74,7 @@ object DesktopBell {
         when (p) {
             Problem.NO_EUMESSAGES -> Unit
             Problem.NOT_LISTENING -> FamilySocket.ask(EuApps.EUMESSAGES, JSONObject().put("op", "show"))
-            Problem.NOT_RUNNING -> EuApps.EUMESSAGES.desktopProgram?.let { p2 ->
-                listOf(File("/opt/$p2/bin/$p2"), File(System.getProperty("user.home"), ".local/bin/$p2")).firstOrNull { it.canExecute() }
-            }?.let { bin ->
+            Problem.NOT_RUNNING -> com.eumeter.desk.FamilyOpen.program(EuApps.EUMESSAGES.program)?.let { bin ->
                 runCatching {
                     ProcessBuilder(bin.absolutePath, "--hidden").redirectOutput(ProcessBuilder.Redirect.DISCARD)
                         .redirectError(ProcessBuilder.Redirect.DISCARD).start()

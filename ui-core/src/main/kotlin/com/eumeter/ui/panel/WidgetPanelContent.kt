@@ -176,7 +176,10 @@ fun WidgetPanelContent(
         // eumeter tone vanished into it (Jim, 2026-11-01: "when illuminated
         // see nothing but the illumination"); lit, it takes the contrast ink.
         val glyphInk = if (on) content else glyphModeInk(iconMode, content)
-        val ghost = if (available) 1f else 0.38f
+        // A FAMILY APP NOT ON THIS DEVICE wears its own mark, faded as the name-and-glyph face of any app not here
+        // (UNLINKED_ALPHA): at the ghost's 0.38 a dark mark on a dark tile was hard to know (docs/LAUNCHER_AND_ICONS.md §9).
+        val absentFamily = !available && spec != null && host?.familyApp(spec) != null
+        val ghost = if (available) 1f else if (absentFamily) UNLINKED_ALPHA else 0.38f
         // THE GLYPH: a chosen icon or picture (PanelIcon) first; then the
         // linked app's or program's own icon, for a tile that IS an app;
         // a basic keeps its themed glyph whatever app it opens
@@ -192,7 +195,9 @@ fun WidgetPanelContent(
         val euFam = spec?.euFamily == true
         val make = LocalArgbImage.current
         val masked = host?.iconsMasked == true
-        val instant = remember(spec, iconMode, surface, content) {
+        // an app that came or went: the icon is looked for again
+        val appsRev = host?.appsRev ?: 0
+        val instant = remember(spec, iconMode, surface, content, appsRev) {
             if (!wantIcon) null
             else host!!.cachedIconFor(spec!!)?.let { styledIconCached(it, iconMode, surface, content, euFam, masked) }
         }
@@ -201,8 +206,8 @@ fun WidgetPanelContent(
         // key changes, so when panels shifted (one removed, the next taking
         // its slot) each kept the OLD panel's icon (2026-10-31: "icon
         // positions and logos were wrong and wack").
-        val loadedState = remember(spec, iconMode, surface, content) { mutableStateOf((instant != null || !wantIcon) to instant) }
-        LaunchedEffect(spec, iconMode, surface, content) {
+        val loadedState = remember(spec, iconMode, surface, content, appsRev) { mutableStateOf((instant != null || !wantIcon) to instant) }
+        LaunchedEffect(spec, iconMode, surface, content, appsRev) {
             if (loadedState.value.first) return@LaunchedEffect
             loadedState.value = true to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 runCatching { host!!.iconFor(spec!!)?.let { styledIconCaching(it, iconMode, surface, content, euFam, make, masked) } }.getOrNull()
@@ -229,7 +234,7 @@ fun WidgetPanelContent(
         val fill = single && shownDisplay != WidgetDisplay.NAME
         if (unlinked) UnlinkedAppFace(
             title, widgetKindIcon(spec?.kind, on), content,
-            Modifier.fillMaxSize().padding(if (single) 2.dp else 6.dp).alpha(0.72f),
+            Modifier.fillMaxSize().padding(if (single) 2.dp else 6.dp).alpha(UNLINKED_ALPHA),
         )
         else if (fill && bitmap != null) Image(
             bitmap, contentDescription = title,
@@ -439,14 +444,17 @@ private fun ClockFace(color: Color, zone: String = "", /** A clock hidden until 
     }
 }
 
+/** How far an app that is not on this device is faded: plainly not here, still known at a glance. */
+internal const val UNLINKED_ALPHA = 0.72f
+
 /** The name an unlinked app wears: the panel's own, unless that is only the
  *  kind's title ("App"), then the app's own name from its package, program
  *  or widget provider ("com.zomato.android" → "Zomato"). */
 fun unlinkedAppName(label: String, spec: WidgetSpec): String {
     if (label.isNotBlank() && label != spec.kind.title) return label
     // the family's own name, lowercase as it is always written ("com.eumeter.eufiles" is eufiles, not "Eumeter")
-    spec.familyApp?.let { return it.name }
-    val raw =spec.packageName.ifBlank { spec.hostedProvider.substringBefore('/') }
+    (spec.familyOn(true) ?: spec.familyOn(false) ?: spec.familyApp)?.let { return it.name }
+    val raw = spec.packageName.ifBlank { spec.hostedProvider.substringBefore('/') }
     val fromPackage = raw.split('.').filter { it.isNotBlank() && it !in setOf("com", "org", "net", "android", "app", "apps", "mobile", "io", "co") }
         .firstOrNull()
     val fromProgram = spec.desktopTarget.trim().substringAfterLast('/').substringBefore(' ').substringBeforeLast(".desktop")

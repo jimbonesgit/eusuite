@@ -138,5 +138,5 @@ class AppWindows(
     private fun open(pkg: String, exe: String, site: String?): Boolean =
         (exe.isNotBlank() && !AppFrame.isBrowser(exe) && raise(exe)) || start(exe, site)
 
-    private fun eubrowser(): String? = File(System.getProperty("user.home"), ".local/bin/eubrowser").takeIf { it.canExecute() }?.path
+    private fun eubrowser(): String? = com.eumeter.desk.FamilyOpen.program("eubrowser")?.path
 }

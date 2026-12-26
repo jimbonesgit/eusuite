@@ -72,7 +72,7 @@ class CaptureActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val app = callingPackage?.let { EuApps.byPackage(it) }
+        val app = callingPackage?.let { EuApps.byPackage(it) }?.takeIf { it.door }
         if (intent.getStringExtra(EXTRA_KIND) == KIND_ENTRY) {
             if (app == null || app == EuApps.EUMETER) { setResult(Activity.RESULT_CANCELED); finish(); return }
             entry(app)

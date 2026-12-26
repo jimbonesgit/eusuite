@@ -23,7 +23,7 @@ object DeskSuite {
     const val ELSEWHERE_DIR = "eusuite-elsewhere"
 
     /** The apps whose carry folders eusync looks for: the family, less eusync and eumeter (whose record has its own pass). */
-    val APPS: List<EuApps.App> = EuApps.ALL.filter { it != EuApps.EUSYNC && it != EuApps.EUMETER }
+    val APPS: List<EuApps.App> = EuApps.WITH_DOOR.filter { it != EuApps.EUSYNC && it != EuApps.EUMETER }
 
     fun carryDir(data: File, app: EuApps.App): File = File(File(data, app.name), "carry")
 

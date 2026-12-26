@@ -1,7 +1,10 @@
 package com.eumeter.ui.widget
 
 import com.eumeter.common.EuApps
+import com.eumeter.ui.model.PanelInputType
+import com.eumeter.ui.model.PanelMetric
 import com.eumeter.ui.panel.unlinkedAppName
+import com.eumeter.ui.util.label
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -42,6 +45,79 @@ class WidgetFamilyTargetTest {
         // a link, a file, a shortcut keep their own ways
         assertNull(WidgetSpec.parse("""{"widget":"shortcut","package":"com.eumeter.eufiles","shortcut":"x"}""")!!.familyApp)
         assertNull(WidgetSpec.parse("""{"widget":"web","url":"https://example.com"}""")!!.familyApp)
+    }
+
+    private fun spec(json: String) = WidgetSpec.parse(json)!!
+
+    /** The one rule for a tile's face and name, both ways, for every app: made here, made there, an older path or name. */
+    @Test fun everyAppsTileIsThatAppOnBothDevices() {
+        for (app in EuApps.ALL) {
+            val made = buildList {
+                add("""{"widget":"app","package":"${app.androidPackage}"}""")
+                add("""{"widget":"program","package":"${app.androidPackage}"}""")
+                add("""{"widget":"hosted","hostedId":3,"hostedProvider":"${app.androidPackage}/.Some"}""")
+                add("""{"widget":"shortcut","package":"${app.androidPackage}","shortcut":"x"}""")
+                add("""{"widget":"link","url":"eu://${app.name}/thing/1?label=Anna"}""")
+                add("""{"widget":"app","url":"eu://${app.name}/thing/1"}""")
+                for (n in EuApps.everNamed(app.name)) {
+                    for (cmd in listOf(n, "/opt/$n/bin/$n", "/opt/$n/bin/$n %U", "/home/jim/.local/bin/$n %u", "/usr/share/eusuite/$n/start", "/usr/bin/$n %F", "$n.desktop"))
+                        add("""{"widget":"app","desktopTarget":"$cmd"}""")
+                }
+            }
+            for (m in made) for (phone in listOf(true, false)) assertEquals("$m phone=$phone", app, spec(m).familyOn(phone))
+        }
+    }
+
+    @Test fun theDevicesOwnChoiceComesFirst() {
+        val s = spec("""{"widget":"app","package":"com.whatsapp","desktopTarget":"/opt/eumessages/bin/eumessages"}""")
+        assertNull(s.familyOn(true)); assertEquals(EuApps.EUMESSAGES, s.familyOn(false))
+        val t = spec("""{"widget":"app","package":"com.eumeter.eufiles","desktopTarget":"nautilus"}""")
+        assertEquals(EuApps.EUFILES, t.familyOn(true)); assertNull(t.familyOn(false))
+        // a basic is itself, whatever it opens; a website and other people's apps are nobody's
+        assertNull(spec("""{"widget":"email","package":"com.eumeter.eumail"}""").familyOn(true))
+        for (o in listOf("""{"widget":"web","url":"https://example.com"}""", """{"widget":"app","package":"com.whatsapp"}""", """{"widget":"app","desktopTarget":"firefox"}""", """{"widget":"app"}""", """{"widget":"torch"}"""))
+            WidgetSpec.parse(o)?.let { assertNull(o, it.familyOn(true)); assertNull(o, it.familyOn(false)) }
+    }
+
+    @Test fun aNameThePersonGaveStands() {
+        fun shown(name: String, json: String) = with(PanelMetric(7, name, PanelInputType.WIDGET, config = json)) { label() }
+        val phone = """{"widget":"app","package":"com.eumeter.eubooks"}"""
+        assertEquals("eubooks", shown("App", phone)); assertEquals("eubooks", shown("", phone)); assertEquals("eubooks", shown("Eubooks", phone))
+        assertEquals("My shelf", shown("My shelf", phone))
+        // the app's own name from before its rename is the app's name, not the person's
+        assertEquals("eutime", shown("euclock", """{"widget":"app","package":"com.eumeter.euclock"}"""))
+        assertEquals("eusafe", shown("eulock", """{"widget":"app","package":"com.eumeter.keys"}"""))
+        assertEquals("euhome", shown("eulock", """{"widget":"app","package":"com.eumeter.eulock"}"""))
+        // a name set in the tile's settings, a link's label, another app's tile called like one of ours: as they are
+        assertEquals("euclock", shown("App", """{"widget":"app","package":"com.eumeter.euclock","displayName":"euclock"}"""))
+        assertEquals("Anna", shown("Anna", """{"widget":"link","url":"eu://eumessages/thread/1"}"""))
+        assertEquals("eufiles", shown("eufiles", """{"widget":"app","package":"com.whatsapp"}"""))
+    }
+
+    @Test fun whatAPressSays() {
+        assertEquals("eubooks isn't on this phone", FamilyTiles.absent(EuApps.EUBOOKS, true))
+        assertEquals("eubooks isn't installed on this computer", FamilyTiles.absent(EuApps.EUBOOKS, false))
+        assertEquals("eumusic is an app for phones. There is none for a computer.", FamilyTiles.absent(EuApps.EUMUSIC, false))
+        assertEquals(true, FamilyTiles.offered(EuApps.EUBOOKS, false, euinstallerHere = true))
+        assertEquals(false, FamilyTiles.offered(EuApps.EUBOOKS, false, euinstallerHere = false))
+        for (a in listOf(EuApps.EUMUSIC, EuApps.EUMAPS, EuApps.EUKEYBOARD)) assertEquals(false, FamilyTiles.offered(a, false, true))
+        assertEquals(true, FamilyTiles.offered(EuApps.EUHOME, false, true))
+        assertEquals(false, FamilyTiles.offered(EuApps.EUINSTALLER, true, true))
+        assertEquals("eu://euinstaller/app/eutube", FamilyTiles.page(EuApps.EUTUBE).format())
+    }
+
+    /** One file for both sides: the computer's resources and the phone's assets are this folder. */
+    @Test fun everyAppHasItsMark() {
+        val dir = java.io.File("src/marks/family-marks")
+        for (app in EuApps.ALL) {
+            val f = java.io.File(dir, "${app.name}.png")
+            org.junit.Assert.assertTrue("${app.name} has no mark: add it to scripts/family_icons.py and run its `tiles`", f.isFile)
+            val img = javax.imageio.ImageIO.read(f)
+            assertEquals(app.name, 216 to 216, img.width to img.height)
+        }
+        assertEquals(EuApps.ALL.map { "${it.name}.png" }.toSet(), dir.list()!!.toSet())
+        org.junit.Assert.assertTrue("the phone carries them", "assets.srcDir(\"../ui-core/src/marks\")" in java.io.File("../app/build.gradle.kts").readText())
+        org.junit.Assert.assertTrue("the computer carries them", "resources.srcDir(\"../ui-core/src/marks\")" in java.io.File("../desktop/build.gradle.kts").readText())
     }
 
     @Test fun unlinkedNameIsTheFamilyName() {

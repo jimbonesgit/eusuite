@@ -87,7 +87,7 @@ class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : Car
 
         /** Every family app on this phone whose carry is switched on, as one tree; absent apps' files kept in eusync's own folder. */
         fun suite(ctx: Context, elsewhere: LocalTree): SuiteTree {
-            val parts = EuApps.ALL.filter { it != EuApps.EUSYNC && it.androidPackage != null }
+            val parts = EuApps.WITH_DOOR.filter { it != EuApps.EUSYNC && it.androidPackage != null }
                 .filter { EuSeam.offers(ctx, it, "carryList") }
                 // a door narrowed to one part (eusafe's shared rooms only) takes nothing of the family pass
                 .filter { app -> app != EuApps.EUSAFE || EuSeam.hello(ctx, app, timeoutMs = 5_000)?.offers?.none { it.startsWith(EuCarry.ONLY_MARK) } != false }

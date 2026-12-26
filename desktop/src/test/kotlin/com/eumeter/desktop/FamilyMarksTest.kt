@@ -22,6 +22,7 @@ class FamilyMarksTest {
     @Test fun aMenuEntryIsKnownAsItsFamilyApp() {
         assertEquals(EuApps.EUFILES, FamilyMarks.appOf(DesktopApp("eufiles.desktop", "eufiles", "/opt/eufiles/bin/eufiles %U")))
         assertEquals(EuApps.EUMAIL, FamilyMarks.appOf(DesktopApp("eumail.desktop", "eumail", "eumail")))
+        assertEquals(EuApps.EUTUBE, FamilyMarks.appOf(DesktopApp("eutube.desktop", "eutube", "/usr/share/eusuite/eutube/start")))
         assertNull(FamilyMarks.appOf(DesktopApp("org.gnome.Nautilus.desktop", "Files", "nautilus --new-window")))
         assertNull(FamilyMarks.appOf(null))
     }

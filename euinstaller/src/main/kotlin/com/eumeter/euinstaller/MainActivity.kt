@@ -51,10 +51,16 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     /** Bumped when the page comes back (an install allowed in Android's settings, an app removed meanwhile). */
     private var back by mutableIntStateOf(0)
+    /** The app whose page a family link asked for (eumeter's tile of an app that is not here), until the store shows it. */
+    private var pageWanted by mutableStateOf<String?>(null)
+
+    private fun asked(i: Intent?) { com.eumeter.euinstaller.shared.pageAsked(i?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString)?.let { pageWanted = it } }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); asked(intent) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         com.eumeter.look.euBarsAtStart(this)
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) asked(intent)
         EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         setContent {
@@ -62,7 +68,7 @@ class MainActivity : ComponentActivity() {
             com.eumeter.look.EuBars(this@MainActivity, dark)
             EuFamily(dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    com.eumeter.look.EuClockBar(window) { InstallerApp(back) }
+                    com.eumeter.look.EuClockBar(window) { InstallerApp(back, pageWanted) { pageWanted = null } }
                 }
             }
         }
@@ -131,7 +137,7 @@ private class PhoneHost(private val ctx: Context, override val device: Device) :
 }
 
 @Composable
-fun InstallerApp(back: Int) {
+fun InstallerApp(back: Int, page: String? = null, onPage: () -> Unit = {}) {
     val ctx = LocalContext.current
     val store = remember { Store(ctx) }
     val up by Updater.ui.collectAsState()
@@ -144,7 +150,7 @@ fun InstallerApp(back: Int) {
         if (first || System.currentTimeMillis() - store.lastCheck > 10 * 60_000L) Updater.check(ctx) else Updater.refresh(ctx)
     }
     val ui = remember(up, mayInstall) { storeUi(up, mayInstall, store.lastCheck, host.device) }
-    Box(Modifier.fillMaxSize().statusBarsPadding()) { StoreApp(ui, host) }
+    Box(Modifier.fillMaxSize().statusBarsPadding()) { StoreApp(ui, host, page, onPage) }
 }
 
 /** The phone's rows, and the pages of the apps made only for a computer, as the shared screens take them. */

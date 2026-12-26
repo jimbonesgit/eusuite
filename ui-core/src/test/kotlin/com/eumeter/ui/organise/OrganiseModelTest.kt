@@ -69,6 +69,18 @@ class OrganiseModelTest {
         assertEquals(OrgKind.WIDGET, buildOrgItems(listOf(a), emptyList(), emptyMap()) { "Door" }.single().kind)
     }
 
+    /** A family app is one row, whichever device made its tile and wherever its program was laid; it is an app on both. */
+    @Test fun aFamilyAppIsOneRowOnBothDevices() {
+        val fromPhone = PanelWithContent(PanelBox(id = 1, gridCol = 0, gridRow = 0), listOf(app(10, "App", "com.eumeter.eutube")))
+        val old = PanelWithContent(PanelBox(id = 2, gridCol = 1, gridRow = 0), listOf(program(11, "eutube", "/home/jim/.local/bin/eutube")))
+        val page = PanelWithContent(PanelBox(id = 3, gridCol = 2, gridRow = 0), listOf(program(12, "Bank", "eubrowser https://bank.example")))
+        val here = buildOrgItems(listOf(fromPhone, old, page), listOf(OrgApp("/usr/share/eusuite/eutube/start", "eutube")), emptyMap(), appOf = ::orgProgramOf) { "Door" }
+        assertEquals(listOf("eutube", "Bank"), here.map { it.name })
+        assertEquals(2, here[0].places.size); assertTrue(here.all { it.kind == OrgKind.APP })
+        val there = buildOrgItems(listOf(fromPhone, old), listOf(OrgApp("com.eumeter.eutube", "eutube")), emptyMap()) { "Door" }.single()
+        assertEquals("com.eumeter.eutube", there.pkg); assertEquals(2, there.places.size)
+    }
+
     @Test fun elsewhereNamesOtherSurfacesAndKeepsRoomsSeparate() {
         val home = PanelWithContent(PanelBox(id = 1, gridCol = 0, gridRow = 0),
             listOf(PanelMetric(id = 5, name = "Sleep", inputType = PanelInputType.BOOLEAN)))

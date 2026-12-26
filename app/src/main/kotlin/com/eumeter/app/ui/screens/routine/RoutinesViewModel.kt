@@ -114,7 +114,7 @@ class RoutinesViewModel @Inject constructor(
         }
         viewModelScope.launch(Dispatchers.IO) {
             // asked side by side: each absent or slow app costs at most the seam's timeout, once
-            val apps = com.eumeter.common.EuApps.ALL.filter { it != com.eumeter.common.EuApps.EUMETER && it.androidPackage != null }
+            val apps = com.eumeter.common.EuApps.WITH_DOOR.filter { it != com.eumeter.common.EuApps.EUMETER && it.androidPackage != null }
             val found = apps.map { app -> async { runCatching { com.eumeter.seam.EuTriggers.offersOf(appContext, app) }.getOrNull() } }.awaitAll()
             _familyOffers.value = found.filterNotNull()
         }

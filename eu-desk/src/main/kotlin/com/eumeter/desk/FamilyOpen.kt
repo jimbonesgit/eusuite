@@ -76,11 +76,23 @@ object FamilyOpen {
         }
     }
 
-    /** Where a family program is installed on this computer, or null. */
-    fun program(name: String): File? = listOf(
-        File("/opt/$name/bin/$name"),
-        File(System.getProperty("user.home"), ".local/bin/$name"),
-    ).firstOrNull { it.canExecute() }
+    /**
+     * WHERE A FAMILY PROGRAM IS on this computer, or null: the one place that knows (Jim, 2026-12-25: "seems like the
+     * family connection might have a bug in those detections"; the layer apps euinstaller puts on, and euoffice, were
+     * found by nobody). Ours of the package builds are in /opt; eubrowser, eumail and eutube are set up in the person's
+     * own folder, and until then, or when only the package is there, start from /usr/share/eusuite; euoffice's command
+     * is /usr/bin/euoffice, its program coda-qt. [root] and [home]: a test's own.
+     */
+    fun program(name: String, root: File = File("/"), home: File = File(System.getProperty("user.home"))): File? {
+        if (!Regex("[a-z]+").matches(name)) return null
+        return listOf(
+            File(root, "opt/$name/bin/$name"),
+            File(home, ".local/bin/$name"),
+            File(root, "usr/share/eusuite/$name/start"),
+            File(root, "usr/bin/$name"),
+            File(root, "opt/$name/bin/coda-qt"),
+        ).firstOrNull { it.isFile && it.canExecute() }
+    }
 
     /**
      * Opens [link] in its app: the running one takes it (a new tab, or its
@@ -89,7 +101,7 @@ object FamilyOpen {
      * (a socket ask): call it off the UI thread.
      */
     fun open(link: EuLink, timeoutMs: Long = FamilySocket.DEFAULT_TIMEOUT_MS): Boolean {
-        val app = link.target ?: return false
+        val app = link.target?.takeIf { it.door } ?: return false   // (an app without a door takes no link)
         if (FamilySocket.ask(app, JSONObject().put("op", "open").put("link", link.format()), timeoutMs) != null) return true
         val bin = app.desktopProgram?.let(::program) ?: return false
         return runCatching {

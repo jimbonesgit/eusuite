@@ -92,6 +92,8 @@ val writeBuildStamp by tasks.registering {
     }
 }
 sourceSets["main"].resources.srcDir(buildStampDir)
+// the family's marks as tiles wear them (family-marks/<app>.png), the same files the phone app carries
+sourceSets["main"].resources.srcDir("../ui-core/src/marks")
 tasks.named("processResources") { dependsOn(writeBuildStamp) }
 
 // jpackage's generated .desktop entry lacks StartupWMClass, so GNOME cannot

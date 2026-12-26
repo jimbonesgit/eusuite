@@ -38,7 +38,7 @@ class DesktopProtect(
         runCatching { File("/etc/hostname").readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: "computer"
 
     override fun installed(): List<EuApps.App> =
-        EuApps.ALL.filter { it != EuApps.EUSAFE && it.desktopProgram != null && isInstalled(it) }
+        EuApps.WITH_DOOR.filter { it != EuApps.EUSAFE && it.desktopProgram != null && isInstalled(it) }
 
     override fun offers(app: EuApps.App): Set<String>? =
         askApp(app, JSONObject().put("op", "hello"), 800)?.optJSONArray("offers")?.let { a -> List(a.length()) { a.getString(it) }.toSet() }
@@ -108,10 +108,10 @@ class DesktopProtect(
     }
 
     companion object {
-        /** A family program is installed when its launcher or its /opt folder exists, or it answers on its socket. */
+        /** A family program is installed when it is laid where the family lays programs (eu-desk FamilyOpen.program), is on the PATH, or answers on its socket. */
         fun installedHere(app: EuApps.App): Boolean {
             val prog = app.desktopProgram ?: return false
-            if (File("/opt/$prog").isDirectory) return true
+            if (com.eumeter.desk.FamilyOpen.program(prog) != null || File("/opt/$prog").isDirectory) return true
             if (System.getenv("PATH").orEmpty().split(':').any { it.isNotEmpty() && File(it, prog).canExecute() }) return true
             return FamilySocket.isRunning(app.name, 300)
         }

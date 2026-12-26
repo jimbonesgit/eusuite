@@ -178,13 +178,9 @@ object IndexReader {
     }.getOrNull()
 }
 
-/**
- * eutube is not in the family's shared list of apps (EuApps: it has no door and lends nothing to the others), so its
- * name and its line are here. It is also the one app of the family made for a TV, beside euinstaller itself.
- */
+/** eutube is the one app of the family made for a TV, beside euinstaller itself. */
 object OnTv {
     const val EUTUBE = "com.eumeter.eutube"
-    const val EUTUBE_WHAT = "YouTube without adverts, on the phone and on a TV; the phone is the TV's remote"
     private const val SELF = "com.eumeter.euinstaller"
 
     /** What a TV is shown of the list: the apps a remote can work. Anything else the TV already has stays in view, so it can be updated. */
