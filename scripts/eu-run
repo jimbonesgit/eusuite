@@ -81,9 +81,15 @@ if [ "$LIGHT" = 1 ] && [ "$HEAVY" = 0 ]; then
   # light job when memory runs short.
   L=${EU_LIGHT_LOCK:-/tmp/eu-light.lock}; said=0
   take() { exec 8>>"$1"; [ "$(free_mb)" -ge $(( (CAP + $2) * 1024 )) ] && flock -n 8; }
-  until ! pgrep -f '^bash (\./|/[^ ]*/)?install-(desktop|phone)\.sh' >/dev/null && { take "$L" 5 || take "$L.2" 7; }; do
-    [ $said = 0 ] && echo "eu-run: the light lane is taken, or memory is short; waiting." >&2; said=1; sleep 5
+  # first come, first served here too (2026-12-26 evening: one helper's job waited 95 minutes while later ones went
+  # in): a number as in the heavy lane; only the two lowest still waiting may try for a place.
+  LQ="$L.queue"; mkdir -p "$LQ"; LT="$LQ/$(date +%s%N)-$$"; : > "$LT"
+  trap 'rm -f "$LT"' EXIT; trap 'rm -f "$LT"; exit 143' TERM HUP; trap 'rm -f "$LT"; exit 130' INT
+  near() { local n k=0; for n in "$LQ"/*; do [ "$n" = "$LT" ] && return 0; if kill -0 "${n##*-}" 2>/dev/null; then k=$((k+1)); [ $k -ge 2 ] && return 1; else rm -f "$n"; fi; done; }
+  until near && ! pgrep -f '^bash (\./|/[^ ]*/)?install-(desktop|phone)\.sh' >/dev/null && { take "$L" 5 || take "$L.2" 7; }; do
+    [ $said = 0 ] && echo "eu-run: the light lane is taken, or memory is short; waiting ($(ls "$LQ" | wc -l) in the queue)." >&2; said=1; sleep 3
   done
+  rm -f "$LT"; trap - EXIT TERM HUP INT
 fi
 
 # the session this belongs to: the nearest Claude above us, if there is one
