@@ -1091,6 +1091,38 @@ two in one document, as they are for Zotero: shown twice, never one under the ot
   entry must certainly be a cited work (`Works.surely`, by `Same.judge`). A live citation is pointed at a published
   version by address alone (`PublishedCites`).
 
+**What names a thing is what its source calls it** (the seventh walk, 1, 2026-12-26). A work of Zotero's always kept Zotero's address, so
+two devices that read one Zotero agree on it; its folders and its notes got a chance id on each device, and stood twice once the
+library was shared. Now a folder and a note that come from Zotero have an id made from Zotero's own key (`Shelf.zoteroId`), the same
+everywhere, forever.
+
+- *Libraries already doubled* are mended when they next meet (`Shelf.oneOfEach`, `LibrarySync.onlyOne`): of two folders or two
+  notes with one key of Zotero's one is left, the works filed in both are in it, a name the person gave stands, and a note whose words
+  differ in both loses neither: both stay, the second as a note of the person's own.
+- *What was taken off on one device stays off* when another reads Zotero for the first time: the device asks the carried lines
+  before it adds a folder, a filing, a tag or a note (`Shelf.elsewhere`).
+- *What was deleted, or made one with another, stays so* (4), whatever a source reads: a work that came in a file and is in the
+  bin is known by what it says, and Zotero's reading of the same work does not bring it back; where it went into another, what
+  Zotero says goes to that one. Where it is only likely, the question stands under Duplicates and the words after the reading count it.
+- *Undo across the first sharing* (8): a work deleted here before the first sharing, and one edited here, are still
+  known as the works the other device has, by what the file or Zotero said of them. One work never stands twice after all is taken back.
+
+**A document follows the library, and says so** (3). "Keep this one" says the two are one, and a title put right is put right:
+the next time the citations are written they read as the kept work and as the title is now, each counted and named, in the window, in Word and
+in euoffice (`LiveStyle.Plan.said`). For a merged work the citation goes on carrying what it was cited as, so splitting the two again and
+writing the citations once more brings it back.
+
+**Words typed inside a citation are found by what the citation must hold** (`EditorRules.changedByHand`; 2), not by what may be round it: in a
+numbered style the numbers and in an author and year style the names and years are looked for in the brackets, and letters beside
+them that no style of ours writes are the person's. It is left as it is and named.
+
+**A file that says the same more fully adds; one that says more than one thing else asks** (`FileWay.fuller`; 5): "Okafor, J." to
+"Okafor, Jane" is the same more fully; a longer title or one author more is something else.
+
+**What is half written ends in one place** (7). A half note or form knows the id its work or note will have
+(`Shelf.freshId`), so keeping it a second time, after a kill between the keeping and the clearing, changes nothing. A half file that
+is cut short is put aside as `half-unread.json` and named; a folder that cannot be written is said once, while the words are still on the screen.
+
 ### The sixth look: what a fifth reader found (2026-12-25)
 
 What was lost, mixed or doubled is the section above. The rest, each as its class:

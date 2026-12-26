@@ -435,7 +435,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                 if (made.isNotEmpty()) { show { chips.offer(if (made.size == 1) "1 preprint is now kept inside its published version: the works themselves say so" else "${made.size} preprints are now kept inside their published versions: the works themselves say so") {
                     run("Putting back…") { x -> x.undo(c); for (m in made) x.notVersions(m.preprint.id, m.published.id); show() } } }; return@execute }
                 // not "rows === now": a link made or split changes no row, and a list equal to the one shown is not taken as a new one
-                val seen = last; val pairs = s.versionPairs(); val pre = now.any { com.eumeter.eureferences.Preprints.sign(it.item.csl) != null }
+                val seen = last; val pairs = s.versionPairs(); val pre = now.any { it.placed.sign != null }
                 ui.execute { if (last === seen) { versionPairs = pairs; preprintsHere = pre } }
             }
         }
@@ -797,7 +797,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     // (the walk after the fifth, P1). And written down as it is typed (`half.json`), on the computer too: Android takes the
     // app's memory back, a window is closed, a computer stops, and the words are there at the next start ([half], [halfBack]).
     /** A note being written on [work] ("" for one that stands on its own); the one ask for it is the window's. [note]: what it began from. */
-    class Noting(val work: String, note: com.eumeter.eureferences.Note, text: String = note.text) {
+    class Noting(val work: String, note: com.eumeter.eureferences.Note, text: String = note.text, /** The name a new note gets, chosen when it is begun: kept twice (the program ended in between), it is one note. */ val fresh: String = "n-" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)) {
         var note by mutableStateOf(note)
         /** The same note as another device wrote it meanwhile: shown beside this one, and the person chooses. */
         var other by mutableStateOf<com.eumeter.eureferences.Note?>(null)
@@ -807,7 +807,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     }
     var noting by mutableStateOf<Noting?>(null)
     /** A work's form with something typed in it that is not kept: its kind, and the fields that were touched. */
-    data class Editing(val id: String?, val type: String, val texts: Map<String, String>, /** Every field as it was when the form was begun, and its kind: what came meanwhile is told by it. */ val was: Map<String, String> = emptyMap(), val wasType: String = "")
+    data class Editing(val id: String?, val type: String, val texts: Map<String, String>, /** Every field as it was when the form was begun, and its kind: what came meanwhile is told by it. */ val was: Map<String, String> = emptyMap(), val wasType: String = "", /** The id a new work gets, chosen when its form is begun: kept twice (the program ended in between), it is one work. */ val fresh: String = "")
     var editing by mutableStateOf<Editing?>(null)
     /** What was pasted under "From text" and not brought in. */
     var pasted by mutableStateOf("")
@@ -822,8 +822,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     private val halfFile = File(dir, "half.json"); private var halfNext = ""; private var halfDue = false
     /** All of it as text, "{}" when nothing is half written. */
     fun half(): String { val o = LinkedHashMap<String, Any?>()
-        noting?.takeIf { it.text.text != it.note.text }?.let { n -> o["note"] = mapOf("work" to n.work, "id" to n.note.id, "was" to n.note.text, "from" to n.note.from, "text" to n.text.text) }
-        editing?.let { e -> o["edit"] = mapOf("id" to (e.id ?: ""), "type" to e.type, "texts" to e.texts, "was" to e.was, "was-type" to e.wasType) }
+        noting?.takeIf { it.text.text != it.note.text }?.let { n -> o["note"] = mapOf("work" to n.work, "id" to n.note.id, "was" to n.note.text, "from" to n.note.from, "text" to n.text.text, "new" to n.fresh) }
+        editing?.let { e -> o["edit"] = mapOf("id" to (e.id ?: ""), "type" to e.type, "texts" to e.texts, "was" to e.was, "was-type" to e.wasType, "new" to e.fresh) }
         // (nothing big: a list of a megabyte is still where it was copied from; the rest is kept whatever stands beside it)
         if (pasted.isNotBlank() && pasted.length < 500_000) o["paste"] = pasted
         commenting?.let { c -> o["comment"] = mapOf("work" to c.work, "path" to c.path, "mark" to c.mark, "text" to c.text, "was" to c.was) }
@@ -833,13 +833,20 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     /** Written down after what was done before it (one thread), so a note that was kept is in the library before its half goes. */
     fun halfKeep(t: String) { synchronized(halfFile) { halfNext = t; if (halfDue) return; halfDue = true }
         work.execute { val now = synchronized(halfFile) { halfDue = false; halfNext }
-            runCatching { if (now == "{}") halfFile.delete() else SafeFile.writeText(halfFile, now) } } }
-    private fun halfBack(t: String) { val o = Json.obj(runCatching { Json.parse(t) }.getOrNull()) ?: return
+            val e = runCatching { if (now == "{}") halfFile.delete() else SafeFile.writeText(halfFile, now) }.exceptionOrNull()
+            // (said once, while it cannot be: a person who goes on typing must know that only the window has it)
+            ui.execute { if (e == null) halfLost = null else if (halfLost == null) { halfLost = "What you are writing cannot be written down on this disk (${e.message ?: e.javaClass.simpleName}). It is here as long as this window is open: keep it, or copy it."; chips.say(halfLost!!) } } } }
+    /** Why what is half written is not on the disk; null while it is. Said on the form and on the note. */
+    var halfLost by mutableStateOf<String?>(null); private set
+    private fun halfBack(t: String) { val o = Json.obj(runCatching { Json.parse(t) }.getOrNull())
+        // (cut short, by a full disk or a stop: said, and put aside whole, never dropped)
+        if (o == null) { val aside = generateSequence(1) { it + 1 }.map { File(dir, "half-unread${if (it == 1) "" else "-$it"}.json") }.first { !it.exists() }; val kept = runCatching { SafeFile.writeText(aside, t); halfFile.delete() }.isSuccess
+            problem = "What was half written when eureferences ended could not be read whole. " + (if (kept) "It is kept as it is in ${aside.path}." else "It is still in ${halfFile.path}."); return }
         fun m(k: String) = Json.obj(o[k])
         fun x(m: Map<*, *>, k: String) = Json.text(m[k])
         fun texts(v: Any?) = Json.obj(v)?.entries?.associate { it.key.toString() to Json.text(it.value) }.orEmpty()
-        m("note")?.let { n -> noting = Noting(x(n, "work"), com.eumeter.eureferences.Note(x(n, "id"), x(n, "was"), from = x(n, "from")), x(n, "text")) }
-        m("edit")?.let { e -> editing = Editing(x(e, "id").ifEmpty { null }, x(e, "type"), texts(e["texts"]), texts(e["was"]), x(e, "was-type")) }
+        m("note")?.let { n -> noting = Noting(x(n, "work"), com.eumeter.eureferences.Note(x(n, "id"), x(n, "was"), from = x(n, "from")), x(n, "text"), x(n, "new").ifEmpty { "n-half" }) }
+        m("edit")?.let { e -> editing = Editing(x(e, "id").ifEmpty { null }, x(e, "type"), texts(e["texts"]), texts(e["was"]), x(e, "was-type"), x(e, "new")) }
         pasted = Json.text(o["paste"])
         m("comment")?.let { c -> commenting = Commenting(x(c, "work"), x(c, "path"), x(c, "mark"), x(c, "text"), x(c, "was")) }
         m("style")?.let { c -> styling = Styling(x(c, "id"), c["own"] == true, x(c, "title"), x(c, "text")) }
@@ -966,10 +973,10 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     fun keep(id: String?, w: Work, done: (String) -> Unit) = run("Keeping it…") { s -> val i = s.keep(id, w, now()); show { done(i.id) } }
 
     /** Every field of a work as typed; [done] gets the id it is kept under. A new one goes into the folder that is open. */
-    fun keepCsl(id: String?, csl: Map<String, Any?>, done: (String) -> Unit) {
+    fun keepCsl(id: String?, csl: Map<String, Any?>, fresh: String = "", done: (String) -> Unit) {
         val here = (place as? Place.In)?.folder?.takeIf { f -> id == null && arrangement.folder(f).let { it != null && it.find == null } }
         // (a work that was here and is changed: the change can be taken back, as everything else that is done to the library)
-        run("Keeping it…") { s -> val i = s.keepCsl(id, csl, now(), About(folders = listOfNotNull(here))); val c = s.keptChange
+        run("Keeping it…") { s -> val i = s.keepCsl(id, csl, now(), About(folders = listOfNotNull(here)), fresh); val c = s.keptChange
             show { done(i.id); if (id != null && c != null && !c.nothing) chips.offer("Changes kept") { putBack(c) }
                 // (a new one: no word is needed, the work stands open; the keyboard's Undo takes it away again)
                 if (id == null && c != null && !c.nothing) chips.keep("The work that was added") { putBack(c) }
@@ -1138,17 +1145,17 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     fun colour(tag: String, colour: String?) = arrange(if (colour == null) "Colour taken off “$tag”" else "Colour of “$tag” changed") { a -> a.copy(colours = if (colour == null) a.colours - tag else a.colours + (tag to colour)) }
     fun note(id: String, note: String?, text: String) = noted(id, note?.let { n -> row(id)?.about?.notes?.firstOrNull { it.id == n } } ?: com.eumeter.eureferences.Note("", ""), text)
     /** A note kept from [began], or why it is not yet ([then] gets that, on the window's thread, before anything is shown). */
-    private fun noted(id: String, began: com.eumeter.eureferences.Note, text: String, then: (Shelf.Kept) -> Unit = {}) { val stacked = !chips.taking; run("Keeping it…") { s ->
-        val k = s.keepNote(id, began, text, now()); val c = (k as? Shelf.Kept.Done)?.change
+    private fun noted(id: String, began: com.eumeter.eureferences.Note, text: String, fresh: String = "", then: (Shelf.Kept) -> Unit = {}) { val stacked = !chips.taking; run("Keeping it…") { s ->
+        val k = s.keepNote(id, began, text, now(), fresh); val c = (k as? Shelf.Kept.Done)?.change
         show { then(k); if (k is Shelf.Kept.Done && c != null && !c.nothing) { val to = if (k.id != id) row(k.id)?.work?.title.orEmpty() else ""
             chips.offer(if (text.isBlank()) "Note deleted" else if (began.id.isNotEmpty()) "Note changed" else if (to.isNotEmpty()) "Note kept on “${to.take(60)}”, which its work was made one with" else "Note kept", stacked = stacked) { putBack(c) } } } } }
     /** "Keep" on the note that is being written: it closes once the note is there. Where its work went, or the note was written on elsewhere meanwhile, it stays open and says so. */
-    fun keepNoting() { val n = noting ?: return; noted(n.work, n.note, n.text.text) { k -> if (noting === n) when (k) { is Shelf.Kept.Other -> n.other = k.stands; is Shelf.Kept.Gone -> n.gone = k.binned; else -> noting = null } } }
+    fun keepNoting() { val n = noting ?: return; noted(n.work, n.note, n.text.text, n.fresh) { k -> if (noting === n) when (k) { is Shelf.Kept.Other -> n.other = k.stands; is Shelf.Kept.Gone -> n.gone = k.binned; else -> noting = null } } }
     /** Both notes stand, or only this one ([mine]). */
     fun noteBeside() { val n = noting ?: return; n.note = com.eumeter.eureferences.Note("", ""); n.other = null; keepNoting() }
     fun noteOver() { val n = noting ?: return; n.note = n.other ?: return; n.other = null; keepNoting() }
     /** The work was deleted while the note was written: put back with it, or the note stands on its own. */
-    fun noteAlone() { val n = noting ?: return; noted("", com.eumeter.eureferences.Note("", ""), n.text.text) { if (noting === n) noting = null } }
+    fun noteAlone() { val n = noting ?: return; noted("", com.eumeter.eureferences.Note("", ""), n.text.text, n.fresh) { if (noting === n) noting = null } }
     fun noteBack() { val n = noting ?: return; run("Putting back…") { s -> val a = s.restore(listOf(n.work)); val k = s.keepNote(n.work, com.eumeter.eureferences.Note("", "").let { e -> s.arrangement.of(n.work).notes.firstOrNull { it.id == n.note.id && it.text == n.note.text } ?: e }, n.text.text, now()); val c = (k as? Shelf.Kept.Done)?.change
         show { if (c == null) { n.gone = (k as? Shelf.Kept.Gone)?.binned } else { if (noting === n) noting = null; chips.offer("The work is back, with your note") { putBack(a, c) } } } } }
     /** A note of no work: a new one ([note] null), changed, or deleted by keeping it empty. */

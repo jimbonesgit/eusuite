@@ -948,23 +948,26 @@ private fun BinList(store: Store) {
 private fun DoublesList(store: Store, open: (Page) -> Unit) {
     val groups = store.doubles; val sure = groups.count { it.sure }; val state = store.listState("doubles"); var all by remember { mutableStateOf(false) }
     LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (groups.isEmpty() && store.corrections.isNotEmpty()) Spacer(Modifier.weight(1f)) else Quiet(if (groups.isEmpty()) "No work is here twice, as far as DOI, ISBN, title, name and year can tell." else "Merging keeps the one you choose and gives it what only the others know: fields, folders, tags, notes. The others go to the bin.", Modifier.weight(1f))
+        if (groups.isEmpty() && store.corrections.isNotEmpty()) Spacer(Modifier.weight(1f)) else Quiet(if (groups.isEmpty()) "No work is here twice, as far as DOI, ISBN, title, name and year can tell." else "Merging keeps the one you choose and gives it what only the others know: fields, folders, tags, notes. The others go to the bin. A Word document that cites one of the others reads as the one you keep the next time its citations are written, and says so.", Modifier.weight(1f))
         if (sure > 1) TextButton({ all = true }, enabled = store.busy == null) { EuLabel("Merge all $sure…") }
     }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state) {
             // (what a file raised stands here until it is answered, whichever page it was first asked on)
-            if (store.corrections.isNotEmpty()) item("asked") { Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Corrections(store); if (groups.isNotEmpty()) HorizontalDivider() } }
+            if (store.corrections.isNotEmpty()) item("asked") { Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Corrections(store, few = if (groups.isEmpty()) 40 else 5); if (groups.isNotEmpty()) HorizontalDivider() } }
             itemsIndexed(groups, key = { _, g -> (if (g.sure) "sure " else "maybe ") + g.rows.joinToString(" ") { it.id } }) { i, g ->
                 if (!g.sure && (i == 0 || groups[i - 1].sure)) Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
                     Text("May be the same work", style = MaterialTheme.typography.titleSmall)
                     Quiet("They are alike, and something is missing or differs: a letter in the title, the year, a volume only one of them names. Only you can say.")
                 }
+                // what the works of a group say otherwise than one another: said on each, by the field's name
+                val differ = remember(g) { if (g.sure) emptyList() else { val keys = g.rows.flatMap { it.item.csl.keys }.distinct().filter { it != "id" && it != "custom" && it != "citation-key" && it != "abstract" }; keys.filter { k -> g.rows.map { r -> r.item.csl[k]?.let(com.eumeter.eureferences.Same::line).orEmpty() }.distinct().size > 1 }.take(8) } }
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(vertical = 6.dp)) {
                     for (r in g.rows) LayoutRow(Modifier.fillMaxWidth().clickable { open(Page.Work(r.id)) }.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) { SelectionContainer { Text(r.work.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                             // (what tells them apart is what is looked for here: the volume, the issue, the pages, the edition)
-                            Quiet(listOf(names(r.work), r.work.year?.toString() ?: "no date", r.work.container, if (r.work.volume.isEmpty()) "" else "vol. ${r.work.volume}", if (r.work.issue.isEmpty()) "" else "no. ${r.work.issue}", if (r.work.pages.isEmpty()) "" else "pp. ${r.work.pages}", if (r.work.edition.isEmpty()) "" else "ed. ${r.work.edition}", "${r.item.csl.size - 2} fields", r.item.added.take(10).replace('-', '/')).filter { it.isNotEmpty() }.dotted()) }
+                            Quiet(listOf(names(r.work), r.work.year?.toString() ?: "no date", r.work.container, if (r.work.volume.isEmpty()) "" else "vol. ${r.work.volume}", if (r.work.issue.isEmpty()) "" else "no. ${r.work.issue}", if (r.work.pages.isEmpty()) "" else "pp. ${r.work.pages}", if (r.work.edition.isEmpty()) "" else "ed. ${r.work.edition}", "${r.item.csl.size - 2} fields", r.item.added.take(10).replace('-', '/')).filter { it.isNotEmpty() }.dotted())
+                            if (differ.isNotEmpty()) SelectionContainer { Text("Differs: " + differ.joinToString("; ") { k -> com.eumeter.eureferences.Fields.label(r.type, k) + " " + (r.item.csl[k]?.let { v -> "“${com.eumeter.eureferences.Fields.show(k, v).replace('\n', ' ').take(80)}”" } ?: "not said") }, Modifier.testTag("differs"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface) } }
                         TextButton({ store.merge(r.id, g.rows.map { it.id }.toSet() - r.id) }, enabled = store.busy == null) { EuLabel("Keep this one") }
                     }
                     if (!g.sure) LayoutRow(Modifier.fillMaxWidth().padding(end = 6.dp)) { Spacer(Modifier.weight(1f)); TextButton({ store.different(g.rows.map { it.id }) }, enabled = store.busy == null) { EuLabel(if (g.rows.size == 2) "These are two works" else "These are ${g.rows.size} works") } }

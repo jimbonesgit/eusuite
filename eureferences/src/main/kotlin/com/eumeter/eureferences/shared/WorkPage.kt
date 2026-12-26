@@ -249,6 +249,9 @@ internal fun NoteAsk(store: Store, w: Store.Noting, close: () -> Unit) {
     // the caret is in it the moment it opens (a phone's keyboard comes up), and the field is seen before anything is typed
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     Small(if (n.id.isEmpty()) "A note" else "Change the note", if (other == null && gone == null) "Keep" else null, { store.keepNoting() }, { if (t.text != n.text) leave = true else close() }, enabled = t.text != n.text && store.busy == null, dismiss = "Cancel") {
+        // (whose note it is: the ask stands over any page, also over the first one after a start)
+        if (w.work.isNotEmpty()) { val on = store.standing(w.work)?.let { store.row(it) }?.work?.title ?: store.bin.firstOrNull { it.item.id == w.work }?.item?.work?.title; if (on != null) SelectionContainer { Text("On “${on.take(120)}”", Modifier.testTag("note-on"), style = MaterialTheme.typography.bodyMedium) } } else Quiet("A note on its own")
+        store.halfLost?.let { Quiet(it) }
         if (other != null) { Quiet("This note was changed on another device while you wrote. It says there:"); SelectionContainer { Text(other.text, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(12.dp), style = MaterialTheme.typography.bodyMedium) }; Quiet("And yours:") }
         if (gone != null) Quiet("The work was deleted while you wrote" + if (gone) ". It is in the bin." else ", and it is not in the bin either.")
         EuOutlinedTextField(t, { w.text = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp).focusRequester(focus).testTag("note"), label = { Text("Note") }, placeholder = { Text("What you want to keep about this work") }, minLines = if (other == null) 7 else 4, maxLines = 18)
@@ -302,15 +305,16 @@ internal fun EditScreen(store: Store, id: String?, onDirty: (Boolean) -> Unit, b
     // (in the same picture, so that nothing old is ever kept by a quick press)
     if (stands != null && stands !== old) androidx.compose.runtime.SideEffect { follow(stands) }
     val gone = id != null && at == null && store.ready
+    val fresh = remember(id) { half?.fresh?.ifEmpty { null } ?: com.eumeter.eureferences.Shelf.freshId() }
     val changed = type != was || texts.any { (k, v) -> v.trim() != start[k].orEmpty().trim() }; val wrong = Fields.wrong(texts)
     fun touched() = texts.filter { (k, v) -> v.trim() != start[k].orEmpty().trim() }
     onDirty(changed)
-    androidx.compose.runtime.LaunchedEffect(type, texts, start) { store.editing = if (changed) Store.Editing(id, type, touched(), start, was) else null }
+    androidx.compose.runtime.LaunchedEffect(type, texts, start) { store.editing = if (changed) Store.Editing(id, type, touched(), start, was, fresh) else null }
     Column(Modifier.fillMaxSize()) {
         EuTopBar(if (id == null) "Add a work" else "Edit", back) {
             // only what was touched is read again: the rest stays to the letter
             FilledTonalButton({
-                if (id == null || gone) store.keepCsl(null, Fields.keep(if (gone) mapOf("type" to was) else old, type, if (gone) texts.filter { it.value.isNotBlank() } else touched()), saved)
+                if (id == null || gone) store.keepCsl(null, Fields.keep(if (gone) mapOf("type" to was) else old, type, if (gone) texts.filter { it.value.isNotBlank() } else touched()), fresh, saved)
                 else store.keepForm(at ?: id, old, Fields.keep(old, type, touched()), clash = {}, done = saved)
             }, enabled = wrong == null && store.busy == null && changed && clash.isEmpty() && (stands == null || stands === old)) { EuLabel(if (gone) "Keep as a new work" else "Keep") }
             Spacer(Modifier.width(12.dp))
@@ -318,6 +322,8 @@ internal fun EditScreen(store: Store, id: String?, onDirty: (Boolean) -> Unit, b
         Sheet(10) {
             Now(store)
             if (changed) wrong?.let { Quiet(it) }
+            if (at != null && at != id) Quiet("This work was made one with “${store.row(at)?.work?.title.orEmpty().take(90)}” while you wrote. What you keep goes onto that one.")
+            store.halfLost?.let { Quiet(it) }
             if (gone) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 4.dp)) { val binned = store.bin.any { it.item.id == id }
                 Text(if (binned) "This work was deleted while you wrote. It is in the bin, with its notes, tags and folders." else "This work was deleted while you wrote, and it is not in the bin either. Kept, it is a new work, with every field as it stands here.", style = MaterialTheme.typography.bodyMedium)
                 if (binned) TextButton({ store.restore(setOf(id!!)) }, enabled = store.busy == null) { EuLabel("Put it back") } }

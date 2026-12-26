@@ -160,6 +160,9 @@ private fun ReferencesWindow(store: Store, backs: Backs) {
         store.commenting?.let { c -> val f = store.row(c.work)?.about?.files?.firstOrNull { it.path == c.path }
             if (f != null && store.readsHere(f)) { store.read(c.work, f); stack.add(Page.Read(c.work, c.path)) } else { store.commenting = null; if (store.noting == null) store.noting = Store.Noting(if (store.row(c.work) != null) c.work else "", com.eumeter.eureferences.Note("", ""), c.text) } }
         store.styling?.let { stack.add(Page.OwnStyle(it.id, it.own)) }
+        // (kept, and ended before that was written down: it is there already, and is not asked for again)
+        store.noting?.let { n -> val at = store.standing(n.work); val l = if (n.work.isEmpty()) store.arrangement.loose.map { it.note } else at?.let { store.row(it) }?.about?.notes.orEmpty(); if (l.any { (it.id == n.fresh || it.id == n.note.id) && it.text == n.text.text.trim() }) store.noting = null }
+        store.editing?.let { e -> val r = store.row(e.id ?: e.fresh); if (r != null && e.type == r.type && e.texts.all { (k, v) -> com.eumeter.eureferences.Fields.show(k, r.item.csl[k]).trim() == v.trim() }) store.editing = null else if (r != null && e.id == null) store.editing = e.copy(id = e.fresh) }
         // (a work deleted meanwhile is said on its form, and on the ask for the note)
         store.editing?.let { e -> stack.add(Page.Edit(e.id)) }
         store.halfAsked = false } }
@@ -368,20 +371,21 @@ private fun BringInScreen(store: Store, back: () -> Unit) {
 /** Entries that may be works here, put right in the file since: ticked, the work takes what the file says; else both stay. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun Corrections(store: Store) {
-    val l = store.corrections; val n = l.count { it.take }; var most by remember(l) { mutableStateOf(40) }
+internal fun Corrections(store: Store, /** How many stand open at first: few where something else waits below them. */ few: Int = 40) {
+    val l = store.corrections; val n = l.count { it.take }; var most by remember(few) { mutableStateOf(few) }
     SelectionContainer { Text(if (l.size == 1) "A file says something else of this work than what is here, or has an entry under its key that may be this work put right. Nothing was replaced. Tick it to take what the file says; your notes, tags and folders stay." else
         "A file says something else of these ${l.size} works than what is here, or has entries under their keys that may be these works put right. Nothing was replaced. Tick those that are to take what the file says; your notes, tags and folders stay.", style = MaterialTheme.typography.bodyLarge) }
+    // (above the list: under two hundred lines nobody finds them)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton({ store.putRight() }, enabled = store.busy == null && n > 0) { EuLabel(if (n == 0) "Put the ticked ones right" else if (n == 1) "Put this 1 work right" else "Put these $n works right") }
+        TextButton({ store.keepBoth() }, enabled = store.busy == null) { EuLabel("Keep all as they are") }
+        if (l.size > 2) TextButton({ val on = n == 0; for (c in l) c.take = on }) { EuLabel(if (n > 0) "Untick all" else if (l.size > most) "Tick all ${l.size}, also the ${l.size - most} not shown" else "Tick all ${l.size}") }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { for (c in l.take(most)) LayoutRow(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, com.eumeter.look.EuShapes.Card).padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.material3.Checkbox(c.take, { c.take = it }, Modifier.testTag("correct-${c.it.old}")); Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) { SelectionContainer { Text(c.it.title, style = MaterialTheme.typography.bodyMedium) }; for (x in c.it.lines) Quiet(x) }
     } }
     if (l.size > most) TextButton({ most += 100 }) { EuLabel("Show more (${l.size - most} not shown yet)") }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton({ store.putRight() }, enabled = store.busy == null && n > 0) { EuLabel(if (n == 0) "Put the ticked ones right" else if (n == 1) "Put this 1 work right" else "Put these $n works right") }
-        TextButton({ store.keepBoth() }, enabled = store.busy == null) { EuLabel("Keep all as they are") }
-        if (l.size > 2) TextButton({ val on = n == 0; for (c in l) c.take = on }) { EuLabel(if (n == 0) "Tick all" else "Untick all") }
-    }
 }
 
 @Composable

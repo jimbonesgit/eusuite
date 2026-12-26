@@ -247,7 +247,12 @@
   {
    "date": "2026-12-26",
    "items": [
-    "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it."
+    "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it.",
+    "Two devices that both read the same Zotero no longer show its folders and notes twice, and a library where that had happened is put right the next time they meet. Nothing you wrote is lost.",
+    "What you deleted or merged stays deleted or merged when Zotero or a file is read again.",
+    "After “Keep this one”, or a title put right in the library, the citations in a document follow the next time they are written, and it says how many and which.",
+    "Words you typed inside a numbered or an author and year citation are left as they are and named, instead of being written over.",
+    "Under Duplicates, the buttons stand above the questions, “Tick all” says how many it ticks, and what differs between two works that may be the same is written on each."
    ]
   },
   {
