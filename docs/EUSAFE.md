@@ -7757,3 +7757,28 @@ walk), with "Leave “Flat evening”…", "Who is in “Household”" and "What
 were back at once and found by their names. THE STORAGE FILLED TO THE LAST BYTE (a filler kept at it, since Android makes
 room by itself; eusafe's own user could write 0 of 8 192 bytes): after one wrong PIN the right one is "not judged",
 the 24 words open the vault, and the record on disk still says one wrong try.
+
+**By mutation** (a second copy with the fixes taken out, the same tests run): the hidden ones a sentence each, no hand of the
+person's looked for, a save to a hidden id let through, any collection taken for the "moved" line's, a collection ended
+by ids, a later format's word believed, rubbish carried along whatever its number, the honest lines counted against the
+ceiling, memory running out not caught, an unknown column shown, a hidden value loosened, an address cut at a comma,
+"never" and the extra cells lost, a file compared with how it is shown, a wiped key left as it was, the words waiting for
+a write. In eusafe-core 19 of 504 fail: 16 of `SeventhReaderTest`'s 19, two of `SixthReaderTest` and the one of `ShareTest`
+that now hold the new rules, and nothing else. Of the other three, one passed because it looked too little
+(`endingACollectionNeverMovesAnotherCollectionsEntry`: the entry stayed where it was, but as a deleted one); it looks now,
+and fails alone with its fix alone taken out. Two hold what was not taken out (where a vault's own id is said, and what
+`docs/RECORD_SEAL.md` says of a copy). In eusafe-desktop's `PhoneFlowTest` the one test of the full device fails, of 26.
+Not taken out: that no folder file is read whole in a collection, `clearRubbish`'s sparing of other phrases' lines, the
+fill sheets' card (seen on the emulator).
+
+*Proved in a clean copy of the commit* (a3668d2a as it stood on 3e45058b; put on main over one change to
+eureferences only), nothing built in it before: `:eusafe-core:test` 505 tests in 63 classes, `:eusafe:testDebugUnitTest` 104 in 14, the FULL
+`:eusafe-desktop:test` 319 in 46 (5 of them pass themselves over by their own conditions), eusync-core's `VaultToPhoneTest`
+4, all without a failure; the `eusafe-fast.apk` built there judged by the three commands the install uses: "5 permissions,
+every one in its list", "6 parts other apps can reach, every one in its list, guarded as written", "not debuggable";
+"store good", "family look good".
+
+**Never tried:** a real phone, a vault written by a released build's own file, a folder a real sync service carries, a
+collection between two real people, a file of a real manager's (the fixtures are set down by hand from what each
+publishes), a memory that really runs out (a stand-in throws it), the cards on a computer's window (the same code as the
+phone's; not looked at there).
