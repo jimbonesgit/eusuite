@@ -236,6 +236,28 @@ async function run() {
   await pickSign()
   await back()
   ok(editors().length === 4, 'Back puts the dialog away the same way')
+  // Sign pressed and put down again before the dialog came (a slow phone, seen on an emulator): no dialog comes late
+  window.euHost.tool('sign'); window.euHost.addSignature(); window.euHost.tool('none')
+  await sleep(2200)
+  ok(!dialog() && $$('.signatureEditor').length === 4 && last('tools').tool === 'none', 'Sign put down before its dialog came: no dialog comes late, no empty box is left')
+  window.euHost.tool('sign'); await until('the Sign tool in hand', () => last('tools')?.tool === 'sign')
+  window.euHost.addSignature(); await sleep(0); window.euHost.tool('none')
+  await sleep(1800)
+  ok(!dialog() && $$('.signatureEditor').length === 4 && last('tools').tool === 'none', 'and put down just as its dialog was asked for: the same')
+  // another tool picked while the dialog is up: the dialog goes, that tool is in hand
+  await pickSign()
+  window.euHost.tool('highlight')
+  await until('the dialog away for the other tool', () => !dialog() && last('tools').tool === 'highlight')
+  ok($$('.signatureEditor').length === 4 && last('signing').on === false, 'another tool picked with the dialog up: the dialog goes, nothing is left of it')
+  window.euHost.tool('none'); await until('the tool put down', () => last('tools').tool === 'none')
+  // a quick stroke: few places on the way, the last far short of where the finger left
+  await pickSign()
+  { const pad = $('.sign-pad'), r = pad.getBoundingClientRect(), at = (fx, fy) => [r.left + fx * r.width, r.top + fy * r.height]
+    pointer(pad, 'pointerdown', ...at(0.1, 0.5)); pointer(pad, 'pointermove', ...at(0.3, 0.4)); pointer(pad, 'pointermove', ...at(0.4, 0.5)); pointer(pad, 'pointerup', ...at(0.9, 0.5))
+    await sleep(50)
+    const d = $('.sign-pad path')?.getAttribute('d') || '', xs = [...d.matchAll(/(-?[\d.]+)[ ,](-?[\d.]+)/g)].map(m => +m[1])
+    ok(xs.length > 0 && Math.max(...xs) >= 0.85 * r.width, 'a quick stroke ends where the finger left the pad (' + Math.round(Math.max(0, ...xs)) + ' of ' + Math.round(r.width) + ')') }
+  await back()
   const keepStore = window.__store
   window.__store = '{"v":1,"signatures":{"x":{"uuid":"x"},"<img src=x onerror=alert(1)>":{"uuid":"<img src=x onerror=alert(1)>","description":"d","signatureData":"AAAA","timestamp":1}},'
   await pickSign()

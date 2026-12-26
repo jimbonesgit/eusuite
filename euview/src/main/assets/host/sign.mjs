@@ -53,7 +53,7 @@ function el(tag, attrs = {}, ...kids) {
   return e
 }
 
-export function signatures({ pdfjsLib, post, putDown }) {
+export function signatures({ pdfjsLib, post, putDown, wanted }) {
   const X = pdfjsLib.SignatureExtractor
   // (an older WebView has no Response.bytes, which pdf.js's packing uses)
   if (typeof Response !== 'undefined' && !Response.prototype.bytes) Response.prototype.bytes = async function () { return new Uint8Array(await this.arrayBuffer()) }
@@ -214,6 +214,8 @@ export function signatures({ pdfjsLib, post, putDown }) {
     })
     const end = e => {
       if (!live || e.pointerId !== id) return
+      // (where the finger left is the stroke's end: a quick stroke gives few places on the way, and its last may be far short)
+      if (e.type === 'pointerup') { const [x, y] = at(e), n = live.length; if (Math.hypot(x - live[n - 2], y - live[n - 1]) >= 1.5) live.push(x, y) }
       // (a flick that gave only its two ends: pdf.js draws a line from three points up, so its middle is added)
       if (live.length === 4) live.splice(2, 0, (live[0] + live[2]) / 2, (live[1] + live[3]) / 2)
       live = null; id = null
@@ -350,6 +352,9 @@ export function signatures({ pdfjsLib, post, putDown }) {
   }
 
   async function open(ui, editor) {
+    // (asked for late, on a slow phone, after Sign was already put down again: no dialog comes up over a page that
+    // is being read, and the empty box made for it goes)
+    if (wanted && !wanted()) { try { if (editor._drawId === null) editor.remove() } catch (e) { /* already gone */ } return }
     dom ||= build()
     if (now) close(false)
     now = { ui, editor }

@@ -28,7 +28,7 @@ linkService.addLinkAttributes = (link, url) => {
 }
 const findController = new PDFFindController({ eventBus, linkService })
 // SIGNING (sign.mjs): pdf.js's signature editor asks this for the signature; a Cancel there puts the tool down
-const signing = signatures({ pdfjsLib, post, putDown: () => setTool('none') })
+const signing = signatures({ pdfjsLib, post, putDown: () => setTool('none'), wanted: () => mode === T.SIGNATURE })
 const viewer = new PDFViewer({
   container, eventBus, linkService, findController,
   textLayerMode: 1,                                  // the words are there: select and copy
@@ -199,6 +199,8 @@ document.addEventListener('selectionchange', () => {
 function setTool(name) {
   const m = TOOLS[name]
   if (m === undefined || !ui || !doc) return
+  // (another tool, or none, while the signature dialog is up: the dialog goes first, with the empty box made for it)
+  if (m !== T.SIGNATURE && signing.open) signing.cancel()
   // what is being typed or drawn is finished first, as a click on pdf.js's own toolbar would do
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.()
   mode = m
