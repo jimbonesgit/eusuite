@@ -217,7 +217,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
         val key = KindleTransfer.keyOf(b)
         val s = statuses.firstOrNull { key in it.incoming.keys }
         val title = b.title.ifBlank { "A book" }
-        val what = KindleIntake.plural(b.clips.count { it.kind == Kind.HIGHLIGHT }, "highlight")
+        val what = KindleIntake.plural(b.clips.count { it.kind == Kind.HIGHLIGHT }, "highlight") + (if (b.withheld > 0) " (and ${b.withheld} without their words: the publisher's limit was reached on the Kindle. An export from a Kindle app may have them)" else "")
         return when (s?.state) {
             KindleTransfer.State.IN_BOOK -> "$title: $what, in your copy: " + counts(s).sentence
             KindleTransfer.State.TO_CONFIRM -> "$title: $what. Is “${s.candidates.first().book.title}” your copy of it? (below)"

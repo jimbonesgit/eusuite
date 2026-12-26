@@ -350,6 +350,8 @@ class KindleTransfer(val dir: File, private val device: String, /** The one way 
             // a row an earlier reading of the files made of words that are a highlight's note (a note that stood loose, a note
             // taken for a highlight): one with that highlight now. Never one the person wrote on.
             for (o in rows.values) if (!o.deleted && o.uid !in fresh && o.own.isEmpty() && '-' !in o.uid && o.source.startsWith("kindle") && (o.kind == Kind.NOTE || o.kind == Kind.HIGHLIGHT && o.placement == Placement.UNPLACED)) {
+                // Kindle's word that the publisher's limit was reached, taken for a highlight
+                if (KindleWords.limit(o.quote)) { put(o.copy(deleted = true, says = setOf(Fact.GONE), by = BY, over = o.heads, updatedAt = now)); continue }
                 val at0 = clipOf(o).locStart ?: continue
                 val now1 = clips.entries.firstOrNull { (_, c) -> o.quote.trim() in c.notes && c.locStart?.let { at0 in it..(c.locEnd ?: it) } == true } ?: continue
                 put(o.copy(deleted = true, says = setOf(Fact.GONE), by = BY, over = o.heads, into = now1.key, updatedAt = now))

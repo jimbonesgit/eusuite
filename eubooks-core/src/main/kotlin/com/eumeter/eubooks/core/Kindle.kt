@@ -39,7 +39,8 @@ data class KindleClip(
     }
 }
 
-data class KindleBook(val title: String, val author: String, val clips: List<KindleClip>)
+/** [withheld]: highlights Kindle named without their words (the publisher's limit, [KindleWords.limit]). */
+data class KindleBook(val title: String, val author: String, val clips: List<KindleClip>, val withheld: Int = 0)
 
 /**
  * The words a Kindle writes, in the languages it speaks. Only the kind of an
@@ -62,16 +63,17 @@ internal object KindleWords {
     /** The kind [s] names; null when it names none. */
     fun named(s: String): Kind? {
         val l = s.lowercase()
-        return when {
-            HIGHLIGHT.any { it in l } -> Kind.HIGHLIGHT
-            BOOKMARK.any { it in l } -> Kind.BOOKMARK
-            NOTE.any { it in l } -> Kind.NOTE
-            else -> null
-        }
+        // THE WORD THAT STANDS FIRST: an entry begins with what it is, and the chapter's name comes after ("Note - Highlights
+        // of the Year > Page 5"). Of two at one place the longer.
+        return listOf(Kind.HIGHLIGHT to HIGHLIGHT, Kind.BOOKMARK to BOOKMARK, Kind.NOTE to NOTE).flatMap { (k, ws) -> ws.mapNotNull { w -> l.indexOf(w).takeIf { it >= 0 }?.let { Triple(it, -w.length, k) } } }
+            .minWithOrNull(compareBy({ it.first }, { it.second }))?.third
     }
 
+    private val LIMITS = listOf("limit", "límite", "grenz", "上限", "制限", "限制")
+    /** What a Kindle writes in place of the words past the publisher's limit ("<You have reached the clipping limit for this item>"), in any language: one line in its own brackets. */
+    fun limit(s: String): Boolean = s.trim().lowercase().let { it.length in 8..200 && it.startsWith('<') && it.endsWith('>') && '\n' !in it && LIMITS.any { w -> w in it } }
+
     private val RANGE = Regex("""(\d+)(?:\s*[-–]\s*(\d+))?""")
-    private val PAGE_NUM = Regex("""(?i)(\d+|\b[ivxlcdm]+\b)(?:\s*[-–]\s*(\d+|[ivxlcdm]+))?""")
 
     /**
      * Location range in [s]: "Location 180-181", "Position 180–81" (an abbreviated end means 180–181).
@@ -79,7 +81,8 @@ internal object KindleWords {
      */
     fun location(s: String): Pair<Int, Int?>? {
         val l = s.lowercase()
-        val at = LOCATION.map { l.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: return null
+        // (the last such word that a number follows: "The Position of Women > Page 5 · Location 62")
+        val at = located(l) ?: return null
         val m = RANGE.find(l, at) ?: return null
         val a = m.groupValues[1].toIntOrNull() ?: return null
         val bText = m.groupValues[2]
@@ -89,13 +92,23 @@ internal object KindleWords {
 
     fun page(s: String): String? {
         val l = s.lowercase()
-        val at = PAGE.map { l.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: return null
-        // stop before the location word, so "Page 5 · Location 62" gives 5
-        val stop = LOCATION.map { l.indexOf(it, at) }.filter { it >= 0 }.minOrNull() ?: l.length
-        val m = PAGE_NUM.find(l.substring(at, stop).substringAfter(' ', l.substring(at, stop)))
-        // "12ページ", "第 12 页": the number stands before the word
-        return (m?.value ?: BEFORE.find(l.substring(0, at))?.groupValues?.get(1))?.trim()
+        // before the location word, so "Page 5 · Location 62" gives 5; the last page named with a number, so a chapter's name gives none
+        val stop = located(l) ?: l.length
+        var best: Pair<Int, String>? = null
+        for (w in PAGE) { var i = l.indexOf(w); while (i >= 0 && i < stop) {
+            val m = AFTER.find(l.substring(i + w.length, stop))?.groupValues?.get(1)
+                // "12ページ", "第 12 页": the number stands before the word
+                ?: if (w.any { it.code > 0x2E80 }) BEFORE.find(l.substring(0, i))?.groupValues?.get(1) else null
+            if (m != null && (best == null || i > best!!.first)) best = i to m.trim()
+            i = l.indexOf(w, i + 1) } }
+        return best?.second
     }
+    /** Where the last location word stands that a number follows. */
+    private fun located(l: String): Int? { var at: Int? = null
+        for (w in LOCATION) { var i = l.indexOf(w); while (i >= 0) { if (NUMBERED.containsMatchIn(l.substring(i + w.length)) && i > (at ?: -1)) at = i; i = l.indexOf(w, i + 1) } }
+        return at }
+    private val NUMBERED = Regex("""^s?[\s:.#°º-]*(?:n[or°º]\.?\s*)?[\s:.#]*\d""")
+    private val AFTER = Regex("""(?i)^s?[\s:.#-]*(\d+(?:\s*[-–]\s*\d+)?|[ivxlcdm]+(?:\s*[-–]\s*[ivxlcdm]+)?)(?![\p{L}\d])""")
     private val BEFORE = Regex("""(\d+(?:\s*[-–]\s*\d+)?|\b[ivxlcdm]+)\s*$""")
 
     /** "180-81" → 181; "1180-9" → 1189; a full end stays as it is. */
@@ -152,7 +165,7 @@ object MyClippings {
             )
             books.getOrPut(title to author) { mutableListOf() }.add(clip)
         }
-        return books.map { (k, v) -> KindleBook(k.first, k.second, v) }
+        return books.map { (k, v) -> KindleBook(k.first, k.second, v.filterNot { it.kind == Kind.HIGHLIGHT && KindleWords.limit(it.text) }, v.count { it.kind == Kind.HIGHLIGHT && KindleWords.limit(it.text) }) }
     }
 
     const val SOURCE = "kindle-clippings"
