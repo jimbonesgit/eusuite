@@ -222,7 +222,7 @@ number and build time, so an unchanged entry offers nobody anything, and an own 
 for the sake of one app would give every app a new number: everybody would fetch them all, and they would go over any early build of
 a lower number, from a tree that may be older. `scripts/release/rest-of-release.py` refuses a last folder that is not whole and signed (one byte, one file),
 and, once the new list is made, any other entry or store page that differs and an app that is missing or no newer. All files are uploaded
-again, since a list has one address for its files. Tried in `test-early-publish.sh` (61 with these, one of them that the last folder is never written over).
+again, since a list has one address for its files. Tried in `test-early-publish.sh` (62 with these, one of them that the last folder is never written over).
 
 ## One key
 
