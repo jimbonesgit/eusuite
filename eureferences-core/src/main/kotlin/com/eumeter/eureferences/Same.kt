@@ -114,8 +114,10 @@ object Same {
         val ix = a.initialList().firstOrNull().orEmpty().let(Names::fold).take(1); val iy = b.initialList().firstOrNull().orEmpty().let(Names::fold).take(1)
         if (ix != iy) return false
         val short = { p: Person, f: String -> f.length == 1 || (p.given.length <= 3 && p.given.all { it.isUpperCase() || it == '.' }) }
-        return short(a, x) || short(b, y) || x.startsWith(y) || y.startsWith(x)
+        return short(a, x) || short(b, y) || x == y
     }
+    /** Two whole first names of which one begins the other ("Wei" and "Weiming", "Jon" and "Jonathan"): one person's, perhaps. */
+    private fun akin(a: Person, b: Person): Boolean { if (given(a, b) || a.literal || b.literal) return false; val x = Names.fold(a.given).split(' ')[0]; val y = Names.fold(b.given).split(' ')[0]; return x.length > 1 && y.length > 1 && (x.startsWith(y) || y.startsWith(x)) }
     private fun person(a: Person, b: Person) = Names.sameFamily(a.family, b.family) && given(a, b)
 
     /** Two names of one journal or book: the same words, one the other's beginning, or its abbreviation ("J. Coast. Stud."). */
@@ -146,11 +148,31 @@ object Same {
     fun line(v: Any?): String = Json.line(sorted(v))
     private fun sorted(v: Any?): Any? = when (v) { is Map<*, *> -> v.entries.filter { it.value != null }.sortedBy { it.key.toString() }.associateTo(LinkedHashMap()) { it.key.toString() to sorted(it.value) }; is List<*> -> v.map(::sorted); else -> v }
 
+    /** Whether [b] may be [a] with its title written anew: more than half of the longer one's words, four at least, begin both, the marks in them agree, and nothing but the title speaks against it. For an entry of one file put right ([Shelf]'s heirs), never for two files. */
+    fun reworded(a: Side, b: Side): Boolean {
+        val x = a.title.split(' '); val y = b.title.split(' '); val n = x.zip(y).takeWhile { (p, q) -> p == q }.size
+        return n >= 4 && 2 * n > maxOf(x.size, y.size) && a.marks == b.marks && judge(Side(a.csl + ("title" to b.csl["title"])), b, true) == Is.SAME
+    }
+
+    /** Whether they came out in two places or two forms: another version, and where no identifier says they are one, another publisher or school, another degree, another translator, a page at another address. */
+    private fun elsewhere(a: Side, b: Side, named: Boolean): Boolean {
+        fun f(s: Side, k: String) = Json.text(s.csl[k])
+        if (both(f(a, "version"), f(b, "version")) { x, y -> number(x) == number(y) } < 0) return true
+        if (named) return false
+        if (a.kind == "web" && b.kind == "web" && both(a.url, b.url) < 0) return true
+        if (a.kind == "article") return false
+        if (a.kind == "thesis" && both(f(a, "genre"), f(b, "genre")) { x, y -> container(x, y) } < 0) return true
+        if (!(a.isbns.isNotEmpty() && a.isbns.any { it in b.isbns }) && both(a.work.publisher, b.work.publisher, ::container) < 0) return true
+        val x = CslJson.people(a.csl["translator"]).firstOrNull(); val y = CslJson.people(b.csl["translator"]).firstOrNull()
+        return x != null && y != null && !person(x, y)
+    }
+
     /**
      * [a] and [b]: one work, maybe, or two. [sameKey]: a file gives one of them under a key that the other came under too.
      *
      * THE CERTAIN CASES. Nothing may speak against it: not the year, the volume, the issue, the edition, the kind, the
-     * pages, a report's number, a part's number, a number in the title, the first author's given name, the second author.
+     * pages, a report's number, a part's number, a number in the title, the first author's given name, the second author; nor,
+     * where no identifier is the same, the publisher or school, a thesis's degree, the translator, a page's address; nor ever the version.
      * Then it is one work when
      * 1. the DOI (or PubMed's number) and the title are the same;
      * 2. an ISBN and the title are the same, for a book;
@@ -166,14 +188,15 @@ object Same {
     fun judge(a: Side, b: Side, sameKey: Boolean = false): Is {
         if (a.preprint != b.preprint) return Is.TWO           // two versions of one work ([Preprints]), never one entry
         val doi = both(a.doi, b.doi); val pmid = both(a.pmid, b.pmid)
-        if (doi < 0 || pmid < 0) return Is.TWO
         val named = doi > 0 || pmid > 0
         val t = title(a, b)
+        // two identifiers are two works; one of them may still be a slip put right, where all else agrees
+        if (doi < 0 || pmid < 0) return if (t == Title.EQUAL && a.title.isNotEmpty() && !bare(a) && !bare(b) && a.kind == b.kind && a.first?.let { p -> b.first?.let { person(p, it) } } == true && years(a, b) > 0 && a.volume == b.volume && a.edition == b.edition && both(a.part, b.part) >= 0 && both(a.chapter, b.chapter) >= 0 && paged(a, b) >= 0) Is.MAYBE else Is.TWO
         val kind = both(a.kind, b.kind)
-        val x = a.first; val y = b.first; val who = if (x == null || y == null) 0 else if (person(x, y)) 1 else -1
+        val x = a.first; val y = b.first; val akin = x != null && y != null && Names.sameFamily(x.family, y.family) && akin(x, y); val who = if (x == null || y == null) 0 else if (akin || person(x, y)) 1 else -1
         // one identifier, unlike titles: the chapters of a book under the book's DOI, or a title in two languages
         if (t == Title.OTHER) return if (named && kind >= 0 && a.kind != "chapter" && who >= 0 && years(a, b) >= 0) Is.MAYBE else Is.TWO
-        if (kind < 0) return if (named && setOf(a.kind, b.kind).none { it == "book" || it == "chapter" }) Is.MAYBE else Is.TWO
+        if (kind < 0) return if (named && setOf(a.kind, b.kind).none { it == "book" || it == "chapter" } || t == Title.EQUAL && who > 0 && years(a, b) > 0 && !bare(a) && !bare(b) && "book" !in setOf(a.kind, b.kind)) Is.MAYBE else Is.TWO
         val year = years(a, b); val volume = both(a.volume, b.volume); val issue = both(a.issue, b.issue); val edition = both(a.edition, b.edition); val page = paged(a, b)
         val held = both(a.work.container, b.work.container, ::container); val bare = bare(a) || bare(b)
         if (t == Title.NEAR && a.marks != b.marks && (a.marks.isNotEmpty() && b.marks.isNotEmpty())) return Is.TWO
@@ -187,7 +210,7 @@ object Same {
             return if (named || turned) Is.MAYBE else Is.TWO
         }
         val second = a.work.authors.getOrNull(1)?.let { p -> b.work.authors.getOrNull(1)?.let { q -> person(p, q) } } ?: true
-        if (year < 0 || volume < 0 || issue < 0 || page < 0 || held < 0 || !second || (!named && days(a, b) < 0)) return Is.MAYBE
+        if (year < 0 || volume < 0 || issue < 0 || page < 0 || held < 0 || !second || akin || (!named && days(a, b) < 0) || elsewhere(a, b, named)) return Is.MAYBE
         // from here on nothing speaks against it; what is left is whether enough speaks for it
         if (t == Title.NEAR) return if (a.marks == b.marks && ((named && a.kind == "article" && b.kind == "article") || (sameKey && who > 0 && year > 0 && volume > 0 && page > 0 && held > 0))) Is.SAME else Is.MAYBE
         if (a.title.isEmpty()) return if (named) Is.SAME else if (sameKey && who > 0 && year > 0) Is.MAYBE else Is.TWO

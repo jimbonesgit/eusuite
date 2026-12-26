@@ -980,7 +980,9 @@ computer Zotero's own changes still come and theirs stand.
 **One work, or two** (`Same.judge`, the only place it is decided: files, devices, Zotero, Duplicates, "Merge all").
 Zotero's own items are never joined with each other, whatever they share. For the rest nothing may speak against it: not
 the year, volume, issue, edition, kind, pages, a report's or a part's number, a number in the title, the first author's
-given name, the second author. Then it is one work when
+given name, the second author, the version; nor, where no identifier is the same, the publisher or school, a thesis's
+degree, a translator, a web page's address. (Two DOIs, or an article and a chapter, are two works; where all else
+agrees they are asked about, for one of them may be a slip.) Then it is one work when
 
 1. the DOI (or PubMed number) and the title are the same;
 2. for a book, an ISBN and the title are the same;
@@ -996,6 +998,19 @@ that says just what our own file of that kind would say of a work here (`Taking.
 An entry that is certainly each of two works that are not one another is neither. Whatever is only likely is kept as a work of its
 own, counted and named when it is brought in, and shown in Duplicates under "May be the same", which "Merge all" does not touch and
 "These are two works" settles for good.
+
+**An entry put right in a newer export of one's own file** (`Taking.heirs`) is by likeness only maybe the work it was: a
+title, a year or a DOI changed. The file says it, not the likeness. It is that work when the file is one this library was
+made from (three or more of its entries are certainly the works that came under those very keys, and at least twice as
+many as were put right), only that work came under this key, and what it was called before is nowhere in the file any
+more. It is then brought up to date like any other, and counted ("put right in the file since you brought it in") with
+what each field was. A file of an entry or two proves nothing: there it is kept apart and stands in Duplicates.
+
+**A work edited in an earlier version** kept only a mark of what its file called it. Under the same key and with that title
+the entry is that work, if nothing but the title differs.
+
+**Acts before a library was first shared** name works by the ids they had. Undo and Redo read them under the ids they
+have now (`Shelf.turned`).
 
 **A file brings a work up to date** field by field (`FileWay`): what it does not say it does not take away; what it says
 more poorly ("Okafor, J." for "Okafor, Jane A.", 2019 for 2019/03/04, a cut abstract) changes nothing; what it knows

@@ -257,6 +257,50 @@ class WalkFiveCoreTest {
         assertEquals(1, Doubles.groups(s.placed(), s.arrangement.apart).size); s.notVersions(x, y); assertTrue(Doubles.groups(s.placed(), s.arrangement.apart).isEmpty())
     }
 
+    @Test fun aNewerExportOfMyOwnFilePutsRightWhatItGave() {
+        val rest = (1..5).joinToString("") { bib("other$it", "Work of its own on shore number $it", "Lee, Bo", 2000 + it) }; fun mine(e: String) = rest + e
+        fun over(what: String, vararg l: String) { val s = shelf(); s.g("mine.bib", mine(l[0])); val id = s.all().first { it.work.key == "berg2019" }.id; s.arrange { a -> a.with(id, About(notes = listOf(Note("n", "mine")))) }
+            for (e in l.drop(1)) { val b = s.g("mine.bib", mine(e)); assertEquals("$what: ${b.words()}", 1, b.putRight); assertEquals(what, 6, s.size) }
+            assertEquals(what, Same.entry(Shelf.gathered("x.bib", l.last()).works.single().csl), Same.entry(s.item(id)!!.csl)); assertEquals(1, s.about(id).notes.size); assertNull(s.g("mine.bib", mine(l.last())).change) }
+        over("a title, again and again", bib("berg2019", "Tidal memory in estuarin sediments"), bib("berg2019", "Tidal memory in estuarine sediments"), bib("berg2019", "Tidal memory in estuarine sediments: a study"), bib("berg2019", "Tidal memory in estuarine sediments: a long study"))
+        over("a year", bib("berg2019", "Tidal memory in estuarine sediments", year = 2018), bib("berg2019", "Tidal memory in estuarine sediments"), bib("berg2019", "Tidal memory in estuarine sediments", year = 2020))
+        over("a DOI", bib("berg2019", "Tidal memory in estuarine sediments", more = ", doi={10.5555/a}"), bib("berg2019", "Tidal memory in estuarine sediments", more = ", doi={10.5555/b}")); over("a kind", bib("berg2019", "Tidal memory in estuarine sediments"), bib("berg2019", "Tidal memory in estuarine sediments", kind = "incollection"))
+        // the same key with the old work still in the file under another: two works; and an unlike work under the key: two
+        val r = shelf(); r.g("mine.bib", mine(bib("berg2019", "Effects of drought on rats"))); val rats = r.all().single { it.work.key == "berg2019" }.id
+        r.g("mine.bib", mine(bib("berg2019", "Effects of drought on cats") + bib("berg2019a", "Effects of drought on rats", more = ", volume={3}"))); assertEquals(7, r.size); assertEquals("Effects of drought on rats", r.item(rats)!!.work.title)
+        val s = shelf(); s.g("mine.bib", mine(bib("berg2019", "Effects of drought on rats"))); s.g("mine.bib", mine(bib("berg2019", "Effects of drought on cats") + bib("berg2019a", "Effects of drought on rats"))); assertEquals(7, s.size)
+        s.g("mine.bib", mine(bib("berg2019", "Counting gulls by ear"))); assertEquals(8, s.size)
+        // another person's file with that key, and none of the rest: the person is asked, and a DOI or a kind put right is asked about too
+        for (e in listOf(bib("k", "Tidal memory in estuarine sediments", more = ", doi={10.5555/b}"), bib("k", "Tidal memory in estuarine sediments", more = ", doi={10.5555/a}", kind = "incollection"))) assertEquals(2 to "asked", pair(bib("k", "Tidal memory in estuarine sediments", more = ", doi={10.5555/a}"), e))
+    }
+
+    @Test fun anotherPublisherDegreeVersionTranslatorOrAddressIsAsked() {
+        fun asked(what: String, a: String, b: String) = assertEquals(what, 2 to "asked", pair(a, b))
+        val t = "Tidal memory of the coast"
+        asked("two theses", bib("a", t, more = ", school={Hull}", kind = "phdthesis"), bib("b", t, more = ", school={Hull}", kind = "mastersthesis")); asked("two schools", bib("a", t, more = ", school={Hull}", kind = "phdthesis"), bib("b", t, more = ", school={Leeds}", kind = "phdthesis"))
+        for (k in listOf("dataset", "software")) asked("$k 1 and 2", bib("a", t, more = ", version={1.0}", kind = k), bib("b", t, more = ", version={2.0}", kind = k))
+        asked("publishers", bib("a", t, more = ", publisher={Quay}", kind = "book"), bib("b", t, more = ", publisher={Harbour}", kind = "book")); asked("translators", bib("a", t, more = ", translator={Lee, Bo}", kind = "book"), bib("b", t, more = ", translator={Marsh, Willa}", kind = "book"))
+        asked("institutions", bib("a", t, more = ", institution={Quay Trust}", kind = "techreport"), bib("b", t, more = ", institution={Harbour Board}", kind = "techreport")); asked("addresses", bib("a", t, more = ", url={https://a.example/x}", kind = "online"), bib("b", t, more = ", url={https://b.example/y}", kind = "online"))
+        asked("Wei and Weiming", bib("a", t, "Wang, Wei"), bib("b", t, "Wang, Weiming")); assertEquals("W. and Weiming", 1, pair(bib("a", t, "Wang, W."), bib("b", t, "Wang, Weiming")).first)
+    }
+
+    @Test fun aWorkEditedInTheReleasedVersionIsStillKnownForItsFiles() {
+        val dir = tmp.newFolder(); val was = "Salt marsh accretion rates"; val m = Platform.sha256(Names.fold(was)).take(6).joinToString("") { ((it.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+        File(dir, "library.json").writeText("""[{"id":"smith2020","citation-key":"smith2020","type":"article-journal","title":"My own words for it","author":[{"family":"Smith","given":"Ann"}],"issued":{"date-parts":[[2020]]},"custom":{"eureferences":{"added":"2026-12-20T10:00:00Z","edited":true,"came":"$m"}}}]""")
+        val s = shelf(dir); s.g("a.bib", bib("smith2020", was, "Smith, Ann", 2020, ", volume={3}")); assertEquals(1, s.size); assertEquals("My own words for it", s.all().single().work.title); assertEquals("3", s.all().single().work.volume)
+        s.g("b.bib", bib("smith2020", was, "Smith, Carl", 2020)); assertEquals("another person's is another", 2, s.size)
+    }
+
+    @Test fun whatWasDoneBeforeTheFirstSharingIsStillTakenBackAfterIt() {
+        val a = Dev("Desk"); a.s.g("a.bib", bib("one", "Salt marsh accretion rates") + bib("two", "Counting gulls by ear", "Lee, Bo") + bib("three", "Harbour ledgers", "Okafor, Jane")); val v = a.s.syncView()
+        a.s.synced(v.items.values.associate { i -> i.work.key to Shelf.Item(i.csl + ("id" to i.work.key)) }, v.arranged, emptyMap(), emptySet()); a.again()
+        val tag = a.s.arrange { it.with("one", About(tags = listOf(Tag("wet")))) }; a.s.keep("two", a.s.item("two")!!.work.copy(title = "Mine"), now); val title = a.s.keptChange!!; val gone = a.s.remove(listOf("three"), now)
+        a.sync.step(); assertTrue(a.s.all().none { it.id in setOf("one", "two") })
+        val again = a.s.undo(gone); assertEquals(3, a.s.size); assertTrue(a.s.bin().isEmpty()); a.s.undo(again); assertEquals(2, a.s.size); assertEquals(1, a.s.bin().size); a.s.undo(a.s.remove(emptyList())); a.s.restore(a.s.bin().map { it.item.id })
+        a.s.undo(title); assertEquals("Counting gulls by ear", a.s.all().single { it.work.key == "two" }.work.title); a.s.undo(tag); assertTrue(a.s.all().all { a.s.about(it.id).tags.isEmpty() }); assertEquals(3, a.s.size); assertEquals(3, a.s.all().map { it.id }.toSet().size)
+        a.sync.note(); a.again(); assertEquals(3, a.s.size)
+    }
+
     // ── 7 and 8: a file brings a work up to date field by field ──────────
 
     private val full = """[{"id":"okafor2019","type":"article-journal","title":"Tidal memory in estuarine sediments","author":[{"family":"Okafor","given":"Jane A."},{"family":"Lindqvist","given":"Per"}],"issued":{"date-parts":[[2019,3,4]]},"container-title":"Journal of Coastal Studies","volume":"12","issue":"3","page":"345-367","DOI":"10.5555/jcs.2019.0345","abstract":"A long abstract the person wants to keep.","URL":"https://example.org/a","ISSN":"1234-5678","language":"en","PMID":"99999999","note":"Read on the train"}]"""

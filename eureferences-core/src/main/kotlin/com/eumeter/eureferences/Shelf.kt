@@ -73,6 +73,8 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
         var beside: Int = 0
         /** Of [added]: works that may be one that is here, and are not certainly it: kept apart, and shown in Duplicates. */
         var maybe: Int = 0
+        /** Of [updated] and the rest: entries put right in a newer export of a file this library was made from. */
+        var putRight: Int = 0
         /** Of [added]: items of Zotero's that an earlier version had left out as "the same" as another work. */
         var missed: Int = 0
         /** Whether this reading found anything at all that is different from the last: a change here, or a work that left or came back there. */
@@ -83,9 +85,9 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
                 n(added, "work added", "works added"), n(missed, "of them left out by an earlier version", "of them left out by an earlier version"), n(maybe, "of them kept apart because it may be a work you have (see Duplicates)", "of them kept apart because they may be works you have (see Duplicates)"), n(adopted, "work you already had recognised as Zotero's", "works you already had recognised as Zotero's"), n(folders, "folder added", "folders added"),
                 n(foldersRenamed, "folder renamed", "folders renamed"), n(foldersMoved, "folder moved", "folders moved"), n(foldersGone, "folder no longer in Zotero, gone here too", "folders no longer in Zotero, gone here too"),
                 n(foldersKept, "folder no longer in Zotero, kept here because it is not empty", "folders no longer in Zotero, kept here because they are not empty"),
-                n(worksGone, "work no longer in Zotero", "works no longer in Zotero"), n(worksBack, "work back in Zotero", "works back in Zotero"), n(notes, "note of its own brought in", "notes of their own brought in"), n(updated, "updated", "updated"), n(same, "already here, unchanged", "already here, unchanged"),
+                n(worksGone, "work no longer in Zotero", "works no longer in Zotero"), n(worksBack, "work back in Zotero", "works back in Zotero"), n(notes, "note of its own brought in", "notes of their own brought in"), n(updated, "updated", "updated"), n(putRight, "of them put right in the file since you brought it in", "of them put right in the file since you brought it in"), n(same, "already here, unchanged", "already here, unchanged"),
                 n(rearranged, "work's folders, tags, notes or files brought up to date", "works' folders, tags, notes or files brought up to date"),
-                n(keptYours, "kept as you changed it", "kept as you changed them"), n(beside, "of them kept beside another work that has the same citation key", "of them kept beside other works that have the same citation keys"), n(twice, "appeared more than once in the file", "appeared more than once in the file"), n(alreadyHere, "the same as a work you have", "the same as works you have"),
+                n(keptYours, "kept as you have it here", "kept as you have them here"), n(beside, "of them kept beside another work that has the same citation key", "of them kept beside other works that have the same citation keys"), n(twice, "appeared more than once in the file", "appeared more than once in the file"), n(alreadyHere, "the same as a work you have", "the same as works you have"),
                 n(removedBefore, "left out because you deleted it here", "left out because you deleted them here"), n(notWorks, "note or file that is not a work", "notes or files that are not works"),
                 n(unread, "entry could not be read", "entries could not be read"),
             )
@@ -204,7 +206,8 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
 
     /** Takes [c] back and nothing else: what was changed since stays as it is now. */
     fun undo(c: Change): Change {
-        val b = c.before; val a = c.after
+        // (made before works got identities of their own ([renamed]): it is read by the names they have now)
+        val b = turned(c.before); val a = turned(c.after)
         fun <V> back(before: Map<String, V>, after: Map<String, V>, now: Map<String, V>): Map<String, V> {
             if (before === after) return now
             if (now === after) return before
@@ -235,18 +238,28 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
 
     /** Whether [id] is one work's for good, whoever says it: Zotero's address, or an identity made here. A file's key is not, nor what was once made of what a file said. */
     internal fun lasting(id: String): Boolean = addressOf(id) != null
+    /** Every name a work had in this run of the program, and the identity it has instead; and each such work as it stood, with what it is now. */
+    private val moved = HashMap<String, String>(); private val turned = java.util.IdentityHashMap<Item, Item>()
+    /** [s] with every work under the name it has now. The same work gives the same one each time, so what was not changed since is known for that. */
+    private fun turned(s: State): State {
+        if (moved.isEmpty() || (s.items.keys + s.bin.keys + s.removed + s.arrangement.about.keys + s.arrangement.same.keys + s.arrangement.versions.keys).none { it in moved }) return s
+        fun n(i: String) = moved[i] ?: i
+        fun item(i: Item): Item { val x = moved[i.id] ?: return i; return turned.getOrPut(i) { val key = keyOf(i.id); Item((if (key.isEmpty() || key.startsWith(OWN) || Json.text(i.csl["citation-key"]).isNotEmpty()) i.csl else i.csl + ("citation-key" to key)) + ("id" to x)) } }
+        fun about(x: About) = if (x.related.any { it in moved }) x.copy(related = x.related.map(::n)) else x
+        val a = s.arrangement
+        return State(s.items.entries.associateTo(LinkedHashMap()) { (k, i) -> n(k) to item(i) }, a.copy(about = a.about.entries.associateTo(LinkedHashMap()) { (k, x) -> n(k) to about(x) },
+            same = a.same.entries.associate { (k, v) -> n(k) to n(v) }, versions = a.versions.entries.associateTo(LinkedHashMap()) { (k, v) -> n(k) to (if (v.of in moved) v.copy(of = n(v.of)) else v) }, apart = a.apart.mapTo(LinkedHashSet()) { p -> p.split('\t').let { if (it.size == 2) Version.apart(n(it[0]), n(it[1])) else p } }),
+            s.bin.entries.associateTo(LinkedHashMap()) { (k, b) -> n(k) to (binned.getOrPut(b) { Binned(item(b.item), b.at, about(b.about)) }) }, s.removed.mapTo(LinkedHashSet(), ::n), s.heard)
+    }
+    private val binned = java.util.IdentityHashMap<Binned, Binned>()
     /** Works that get an identity of their own in place of the name they stood under ([LibrarySync] asks for it before a library first goes to other devices). Everything about them follows. */
     internal fun renamed(ids: Collection<String>): Map<String, String> {
         val to = LinkedHashMap<String, String>(); for (i in ids) if (i in items || i in bin) to[i] = generateSequence { newWork() }.first { it !in to.values }
         if (to.isEmpty()) return to
-        fun n(i: String) = to[i] ?: i
-        fun item(i: Item): Item { val x = to[i.id] ?: return i; val key = keyOf(i.id); return Item((if (key.isEmpty() || key.startsWith(OWN) || Json.text(i.csl["citation-key"]).isNotEmpty()) i.csl else i.csl + ("citation-key" to key)) + ("id" to x)) }
-        val a = arranged
-        for (w in marks.works.toList()) if (w in to) for ((f, l) in marks.of(w)) { marks.put(n(w), f, l); marks.put(w, f, emptyList()) }
-        change(items.entries.associateTo(LinkedHashMap()) { (k, i) -> n(k) to item(i) }, a.copy(about = a.about.entries.associateTo(LinkedHashMap()) { (k, x) -> n(k) to (if (x.related.any { it in to }) x.copy(related = x.related.map(::n)) else x) },
-            same = a.same.entries.associate { (k, v) -> n(k) to n(v) }, versions = a.versions.entries.associateTo(LinkedHashMap()) { (k, v) -> n(k) to (if (v.of in to) v.copy(of = n(v.of)) else v) }, apart = a.apart.mapTo(LinkedHashSet()) { p -> p.split('\t').let { if (it.size == 2) Version.apart(n(it[0]), n(it[1])) else p } }),
-            bin.entries.associateTo(LinkedHashMap()) { (k, b) -> n(k) to Binned(item(b.item), b.at, if (b.about.related.any { it in to }) b.about.copy(related = b.about.related.map(::n)) else b.about) }, removed.mapTo(LinkedHashSet(), ::n),
-            heard.copy(said = heard.said.mapKeys { n(it.key) }, mine = heard.mine.mapTo(HashSet(), ::n), came = Came(heard.files.mapKeys { n(it.key) })))
+        for ((k, v) in moved.entries.toList()) to[v]?.let { moved[k] = it }; moved += to
+        val now = turned(state())
+        for (w in marks.works.toList()) if (w in to) for ((f, l) in marks.of(w)) { marks.put(to.getValue(w), f, l); marks.put(w, f, emptyList()) }
+        change(now.items, now.arrangement, now.bin, now.removed, heard.copy(said = heard.said.mapKeys { to[it.key] ?: it.key }, mine = heard.mine.mapTo(HashSet()) { to[it] ?: it }, came = Came(heard.files.mapKeys { to[it.key] ?: it.key })))
         return to
     }
 
@@ -318,7 +331,7 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
 
     /** One bringing in, from its first work to its last. */
     private inner class Taking(val from: Gathered, val now: String, val again: Boolean, val into: String) {
-        var added = 0; var updated = 0; var kept = 0; var here = 0; var none = 0; var twice = 0; var beside = 0; var maybe = 0; var adopted = 0
+        var added = 0; var updated = 0; var kept = 0; var here = 0; var none = 0; var twice = 0; var beside = 0; var maybe = 0; var adopted = 0; var putRight = 0
         val items = LinkedHashMap(this@Shelf.items); var removed = this@Shelf.removed; val bin = LinkedHashMap(this@Shelf.bin); var changed = false; var arranged = this@Shelf.arranged
         val ours = HashMap<String, String>(); val placed = ArrayList<Pair<String, Gathered.One>>(); val fresh = HashSet<String>(); val sameIds = HashSet<String>(); val yours = ArrayList<String>()
         val besideT = ArrayList<String>(); val maybeT = ArrayList<String>(); val goneT = ArrayList<String>(); val updatedT = ArrayList<String>(); val addedT = ArrayList<String>(); val backT = ArrayList<String>(); val missedT = ArrayList<String>()
@@ -418,6 +431,7 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
             // (deleted for good: what a file had said of it is all that is left to know it by)
             for (id in removed) if (id !in deleted && id !in items) files[id]?.said?.firstOrNull()?.let { deleted[id] = Item(it.csl + ("id" to id)) }
             items.values.forEach(::index); deleted.values.forEach(::index)
+            val heirs = heirs(by, side)
             val taken = HashMap<String, Gathered.One>(); fun twin(id: String, one: Gathered.One) = taken[id].let { it != null && it.key == one.key && all(it) == all(one) }
             val seen = from.works.map { mark(Same.entry(it.csl)) }
             // an entry a file gave before, letter for letter, is that work whatever else looks like it: those have their works first
@@ -441,6 +455,8 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
                     val good = ArrayList<Item>()
                     for (i in some) { val same = key.isNotEmpty() && key in keysOf(i); if (same && i.id in items) met = true
                         val l = side[i].orEmpty(); var j = l.map { s -> Same.judge(s, me, same).let { if (it != Same.Is.SAME && s.title == me.title && Same.entry(s.csl) == Same.entry(raw)) Same.Is.SAME else it } }.minOrNull() ?: Same.Is.TWO
+                        // changed here in a version from before, which kept of the file's entry only what it called the work: under that key and that title it is the work, if nothing else speaks against it
+                        if (j != Same.Is.SAME && same && files[i.id] == null && came(i).isNotEmpty() && came(i) == mark(Names.fold(w.title))) j = minOf(j, Same.judge(Same.Side(i.csl + ("title" to w.title)), me, true))
                         if (j != Same.Is.SAME && i.id in this@Shelf.items && l[0].title == me.title && echoes(i.id).any { e -> Same.entry(e.csl) == Same.entry(raw) }) j = Same.Is.SAME
                         if (j == Same.Is.SAME) good += i else if (j == Same.Is.MAYBE) maybes += i }
                     val (live, dead) = good.partition { it.id in items }
@@ -451,6 +467,8 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
                     else if (one1 != null) { found = one1; byName = key.isEmpty() || key !in keysOf(one1) }
                     else { double = live.firstOrNull { twin(it.id, one) }?.id; if (double == null && live.isNotEmpty()) maybes += live; if (double == null) dead.firstOrNull(::free)?.let { d -> found = d } }
                 }
+                // put right in a newer export of the same file: what it is now, under the key it came with
+                if (found == null && double == null) heirs[n]?.takeIf(::free)?.let { h -> found = h; byName = false; putRight++ }
                 double?.let { d -> twice++; at(d, one) }; if (double != null) continue
                 var i = found
                 if (i != null && i.id !in items) {
@@ -484,6 +502,24 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
                 remember(old.id, key, raw, m.kept, null, seen[n]); taken[old.id] = one; at(old.id, one)
             }
             return end(emptyList(), true) { it }
+        }
+        /**
+         * ENTRIES THAT WERE PUT RIGHT IN THE FILE ITSELF: the same person's library exported again, a letter, a year or a DOI
+         * corrected in some of its entries. By likeness alone such an entry is only maybe the work it gave before; what makes it
+         * certain is the FILE: it is one this library was made from (three or more of its entries, and two of three of those
+         * whose keys are known here, are certainly the works that came under those very keys), the work came under this key and
+         * no other did, and what the file called it then is nowhere in the file any more. A file of an entry or two proves
+         * nothing, and there the person is asked.
+         */
+        private fun heirs(by: Map<String, List<Item>>, side: Map<Item, List<Same.Side>>): Map<Int, Item> {
+            val out = LinkedHashMap<Int, Item>(); var known = 0; val mine = from.works.map { Same.Side(it.csl) }; val names = HashMap<String, ArrayList<Int>>(); val keys = from.works.map { keyOf(Json.text(it.csl["id"])).ifEmpty { keyOf(Json.text(it.csl["citation-key"])) } }
+            if (keys.count { it.isNotEmpty() } < 4) return out
+            val many = keys.groupingBy { it }.eachCount()
+            for ((n, m) in mine.withIndex()) for (x in m.names()) names.getOrPut(x) { ArrayList(1) } += n
+            for ((n, k) in keys.withIndex()) { if (k.isEmpty()) continue; val i = by["key $k"]?.filter { it.id in items }?.singleOrNull() ?: continue; if ((many[k] ?: 0) > 1) continue
+                val j = side[i].orEmpty().map { Same.judge(it, mine[n], true) }.minOrNull() ?: continue
+                if (j == Same.Is.SAME) known++ else if (j == Same.Is.MAYBE || side[i].orEmpty().any { Same.reworded(it, mine[n]) }) { val still = side[i].orEmpty().any { s -> s.names().flatMap { x -> names[x].orEmpty().let { l -> if (Same.crowded(x, l.size)) emptyList() else l } }.any { m -> m != n && Same.judge(s, mine[m], keys[m] == k) == Same.Is.SAME } }; if (!still) out[n] = i } }
+            return if (known >= 3 && known >= 2 * out.size) out else emptyMap()
         }
         private val echo = HashMap<String, List<Gathered.One>>()
         /** What this library's own file of this kind says of the work [id]: such an entry coming back is no news, whatever the format cannot hold. */
@@ -524,7 +560,7 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
             val c = change(if (changed) items else this@Shelf.items, if (p.arranged == before) before else p.arranged, if (bin.size == this@Shelf.bin.size) this@Shelf.bin else bin, removed, p.heard)
             // (a work that only left Zotero changes nothing that is shown here but the list of those; it is said all the same)
             return Brought(added, updated, same, kept, here, goneT.size, none, p.made, p.moved, from.left, c.takeIf { !it.nothing }, p.notes, adopted, yours,
-                p.renamed, p.reparented, p.goneFolders, p.keptFolders, leftT.size, backT.size, details, twice).also { it.unread = from.unread; it.beside = beside; it.maybe = maybe; it.missed = missedT.size }
+                p.renamed, p.reparented, p.goneFolders, p.keptFolders, leftT.size, backT.size, details, twice).also { it.unread = from.unread; it.beside = beside; it.maybe = maybe; it.putRight = putRight; it.missed = missedT.size }
         }
     }
 
