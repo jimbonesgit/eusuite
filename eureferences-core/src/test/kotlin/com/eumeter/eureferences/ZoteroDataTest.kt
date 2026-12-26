@@ -16,6 +16,7 @@ import java.nio.file.Files
  */
 class ZoteroDataTest {
     private val home: File = Files.createTempDirectory("euref-zotero").toFile()
+    @org.junit.After fun tidy() { home.deleteRecursively() }
     private val scratch = File(home, "scratch")
     private fun shelf(dir: File = File(home, "library")) = Shelf(dir) { f, t -> f.parentFile.mkdirs(); f.writeText(t) }
     private fun read(z: MadeUpZotero) = ZoteroData.read(ZoteroData.places(home).first(), scratch)
