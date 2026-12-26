@@ -72,8 +72,9 @@ are being mended for the next round. Until then:
 - Write a note on **one** device, sync, and only then change the same note on another.
 - A book you take off may come back. If a book stands there **twice**, take neither off: the other device could lose its
   only copy. Keep your own copies of the files.
-- If you take a book off and want it back, wait a minute before you put it in again: put back at once, this version
-  may throw it away again. Put it in once more from your own copy of the file.
+- If you take a book off and want it back: use **Add books**, or leave eubooks open for a minute before you copy the
+  file in. If it goes again all the same, on the computer it is in the wastebasket; on the phone add it again from your
+  own file. Its highlights, notes and place are kept.
 - After bringing your Kindle, look at a few **very short** highlights. The same words marked in several places become
   one, and a short one may stand in the wrong chapter.
 - At "which copy is yours?", check the title before you press. Undo there does not yet take the highlights back.
