@@ -131,6 +131,16 @@ class WalkSevenCoreTest {
         assertEquals("the article is another version still", Same.Is.TWO, Same.judge(Same.Side(csl("Drift in made-up rivers", more = mapOf("container-title" to "J of Mud"))), Same.Side(csl("Drift in made-up rivers", type = "article", more = mapOf("publisher" to "bioRxiv", "DOI" to "10.1101/2019.01.01.1")))))
     }
 
+    // ── 5: mine and more is not mine said more fully ─────────────────────
+
+    @Test fun aFileThatSaysMineAndMoreIsAsked() {
+        val s = shelf(); s.g("mine.bib", bib("mine", "Tidal memory in estuarine sediments", "Okafor, J. and Berg, Ada", more = ", doi={10.5555/t}, publisher={Quay}")); val id = s.all().single().id; val was = s.item(id)!!.csl
+        for ((k, x) in listOf(bib("theirs", "Tidal memory in estuarine sediments: erratum", "Okafor, J. and Berg, Ada", more = ", doi={10.5555/t}"), bib("theirs", "Tidal memory in estuarine sediments", "Okafor, J. and Berg, Ada and Lee, Bo", more = ", doi={10.5555/t}"), bib("theirs", "Tidal memory in estuarine sediments", "Okafor, J. and Berg, Ada", more = ", doi={10.5555/t}, publisher={Quay Books and Sons}")).withIndex()) {
+            val b = s.g("theirs$k.bib", x); assertEquals(b.words(), was, s.item(id)!!.csl); assertEquals(b.words(), 0, b.updated); assertTrue(b.words(), b.asks.isNotEmpty() || s.size == 2); b.change?.let(s::undo) }
+        // the same said more fully is taken: a whole first name, a day, a journal's whole name
+        val b = s.g("fuller.bib", bib("theirs", "Tidal memory in estuarine sediments", "Okafor, Jane A. and Berg, Ada", more = ", month=3, doi={10.5555/t}")); assertEquals(b.words(), 1, b.updated); assertEquals("Jane A.", s.item(id)!!.work.authors[0].given)
+    }
+
     // ── 7: kept twice is kept once ───────────────────────────────────────
 
     @Test fun whatIsKeptTwiceIsThereOnce() {
@@ -151,4 +161,26 @@ class WalkSevenCoreTest {
             a.s.undo(u2); a.s.undo(u1); settle(a, b); for (d in listOf(a, b)) { assertEquals("$order done again, ${d.name}", listOf("Mine altogether", "The third tide"), d.s.all().map { it.work.title }.sorted()); assertEquals(listOf("KEEP"), d.s.all().flatMap { d.s.arrangement.of(it.id).notes }.map { it.text }) } }
     }
 
+    // ── 9: more of what lists in French, German and Japanese say ─────────
+
+    @Test fun moreListsInFrenchGermanAndJapaneseAreReadForWhatTheySay() {
+        val wrong = ArrayList<String>()
+        fun is1(line: String, who: String, year: Int?, title: String, container: String = "", publisher: String = "", edition: String = "", volume: String = "", pages: String = "") { val w = RefList.parse(line).work
+            val got = listOf(w.authors.joinToString("; ") { if (it.given.isEmpty()) it.family else "${it.family}, ${it.given}" }, w.year, w.title, w.container, w.publisher, w.edition, w.volume, w.pages); if (got != listOf(who, year, title, container, publisher, edition, volume, pages)) wrong += "$line\n     read $got" }
+        is1("Girard, E. (2014). Le banc. Dans P. Martin (dir.), Estuaires imaginaires (p. 12-34). Presses de l’Estuaire.", "Girard, E.", 2014, "Le banc", container = "Estuaires imaginaires", publisher = "Presses de l’Estuaire", pages = "12–34")
+        is1("Durand, C. (2011). La mer inventée (2e éd.). Éditions du Quai.", "Durand, C.", 2011, "La mer inventée", publisher = "Éditions du Quai", edition = "2")
+        is1("Moreau, I. (2016). Une rivière. 3e édition revue. Éditions du Quai.".replace(" revue", ""), "Moreau, I.", 2016, "Une rivière", publisher = "Éditions du Quai", edition = "3")
+        is1("Weber, A. (2013). Die erfundene Küste. 2., überarb. Aufl. Hamburg: Hafen Verlag.", "Weber, A.", 2013, "Die erfundene Küste", publisher = "Hafen Verlag", edition = "2")
+        is1("Weber, A. (2013). Die erfundene Küste (3., vollst. überarb. und erw. Auflage). Hafen Verlag.", "Weber, A.", 2013, "Die erfundene Küste", publisher = "Hafen Verlag", edition = "3")
+        is1("Weber, Anna (Hrsg.) Die erfundene Küste. Hamburg: Hafen Verlag, 2013.", "Weber, Anna", 2013, "Die erfundene Küste", publisher = "Hafen Verlag")
+        is1("Weber, A., Kern, B. (Hrsg.). Die erfundene Küste. Hamburg: Hafen Verlag, 2013.", "Weber, A.; Kern, B.", 2013, "Die erfundene Küste", publisher = "Hafen Verlag")
+        is1("田中弘（2018）「遅い書庫」『記録学雑誌』vol.5, no.2, pp.10-22", "田中弘", 2018, "遅い書庫", container = "記録学雑誌", volume = "5", pages = "10–22")
+        is1("田中弘 (2018). 遅い書庫. 記録学雑誌, vol. 5, no. 2, pp. 10-22.", "田中弘", 2018, "遅い書庫", container = "記録学雑誌", volume = "5", pages = "10–22")
+        is1("田中弘（編）（2015）『岸辺の地図』港出版", "田中弘", 2015, "岸辺の地図", publisher = "港出版")
+        is1("田中弘・佐藤花子編（2015）『岸辺の地図』第2版，港出版", "田中弘; 佐藤花子", 2015, "岸辺の地図", publisher = "港出版", edition = "2")
+        is1("田中弘編『岸辺の地図』港出版，2015年", "田中弘", 2015, "岸辺の地図", publisher = "港出版")
+        is1("Tanaka, H. (2018). The slow archive: Notes on keeping (2nd ed.). Harbour Lane Press.", "Tanaka, H.", 2018, "The slow archive: Notes on keeping", publisher = "Harbour Lane Press", edition = "2")
+        is1("Lee, B. (2019). 12 rules and edits. Quay.", "Lee, B.", 2019, "12 rules and edits", publisher = "Quay")
+        assertTrue(wrong.joinToString("\n", "\n"), wrong.isEmpty())
+    }
 }

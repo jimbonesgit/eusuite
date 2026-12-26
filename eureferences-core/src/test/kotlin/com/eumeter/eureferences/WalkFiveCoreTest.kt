@@ -342,7 +342,7 @@ class WalkFiveCoreTest {
     @Test fun aPoorerFileWipesNothingAndARicherOneAdds() {
         val s = shelf(); s.g("full.json", full); val was = s.all().single().csl
         val b = s.g("colleague.bib", "@article{okafor2019,\n title={Tidal memory in estuarine sediments},\n author={Okafor, J.},\n year=2019\n}\n"); assertEquals(1, s.size); assertNull(b.words() + b.details, b.change); assertEquals(was, s.all().single().csl)
-        val t = shelf(); t.g("poor.ris", ris("Tidal memory in estuarine sediments", "Okafor, J.")); val r = t.g("full.json", full); assertEquals(1, t.size); assertEquals(1, r.updated)
+        val t = shelf(); t.g("poor.ris", ris("Tidal memory in estuarine sediments", "Okafor, J.", more = "AU  - Lindqvist, P.\n")); val r = t.g("full.json", full); assertEquals(1, t.size); assertEquals(1, r.updated)
         val c = t.all().single().csl; for (k in listOf("DOI", "abstract", "volume", "issue", "page", "author", "issued", "PMID")) assertEquals(k, was[k], c[k]); assertTrue(r.details.toString(), r.details.any { it.startsWith("Brought up to date: Okafor") && "DOI" in it && "Abstract" in it })
         // the poor one again takes nothing back
         assertNull(t.g("poor.ris", ris("Tidal memory in estuarine sediments", "Okafor, J.")).change)

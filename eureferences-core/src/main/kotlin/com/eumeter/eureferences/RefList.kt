@@ -128,7 +128,12 @@ object RefList {
     private const val NODATE = """n\.\s?d\.|no date|s\.\s?d\.|sans date|o\.\s?J\.|ohne Jahr|s\.\s?f\.|s\.\s?a\.|発行年不明|出版年不明"""
     private val earlyYear = Regex("""[(（]\s*(?:($YEAR)([a-z])?|$NODATE|in press|forthcoming|à paraître|sous presse|im Druck|im Erscheinen|印刷中)(?:[,/年][^)）]*)?[)）]|(?<![\w/\-])(?:($YEAR)([a-z])?|n\.\s?d\.)(?=[.,:]?\s|[.,:]?$)""")
     private val authorWords = (Names.PARTICLES + setOf("u", "e", "dir", "dirs", "coord", "coords", "comp", "trad", "trans", "éd", "éds", "hrsgg", "hg", "übers", "and", "und", "et", "al", "y", "eds", "ed", "hrsg", "others", "of", "for", "the", "on", "in", "für")).toSet()
-    private val edition = Regex("""[(,]?\s*\b(\d+)(?:st|nd|rd|th|\.)? (?:ed|edn|edition|Aufl|éd)\b\.?\)?""")
+    /** "2nd ed.", "2e éd.", "2., überarb. Aufl.", "第2版" with whatever stands around it. */
+    private const val EDITION = """(\d+)(?:st|nd|rd|th|re|er|e|ème|\.)?,?\s*(?:(?:\p{Ll}[\p{L}\-]*\.?|und|et|and)[ ,]+){0,4}?(?:ed|edn|edition|Aufl|Auflage|éd|édition)\b\.?"""
+    private val edition = Regex("""[(,\[]?\s*(?:\b$EDITION|第?(\d+)版)\s*[)\]]?""")
+    /** One in brackets is taken out before the title is looked for: the full stops of "(3., vollst. überarb. Aufl.)" end no title. */
+    private val inBrackets = Regex("""\s*[(\[]\s*(?:$EDITION|第?(\d+)版)\s*[)\]]""")
+    private fun MatchResult.number() = groupValues[1].ifEmpty { groupValues[2] }
     private val quoteOpen = "“\"«‘'「『"
     private val quoteClose = mapOf('“' to "”\"", '"' to "\"”", '«' to "»", '‘' to "’'", '\'' to "'’", '「' to "」", '『' to "』")
 
@@ -184,11 +189,12 @@ object RefList {
         val suffix = y.groupValues[2].ifEmpty { y.groupValues[4] }
         var rest = s.substring(y.range.last + 1).trim().trimStart('.', ',', ':', '。', '，', '、').trim()
 
+        var ed = ""
+        inBrackets.find(rest)?.let { ed = it.number(); rest = rest.removeRange(it.range) }
         val (title0, after0) = takeTitle(rest)
         var title = title0
         rest = after0
-        var ed = ""
-        edition.find(title)?.let { ed = it.groupValues[1]; title = title.removeRange(it.range).trim() }
+        edition.find(title)?.let { if (ed.isEmpty()) ed = it.number(); title = title.removeRange(it.range).trim() }
         var w = Work(authors = authors, etAl = cut, year = year, yearSuffix = suffix, title = tidyTitle(title), edition = ed)
         w = readAfterTitle(w, rest)
         return w to "author-date"
@@ -227,7 +233,7 @@ object RefList {
     // Everything else: names, a full stop, a title, a full stop, the rest; the year wherever it is.
     private fun readPlain(s: String): Pair<Work, String> {
         val year = yearAny.findAll(s).lastOrNull()
-        var body = if (year != null) s.removeRange(year.range) else s
+        var body = if (year != null) s.removeRange(year.range.first, year.range.last + (if (s.getOrNull(year.range.last + 1) == '年') 2 else 1)).trimEnd('，', '、', '。') else s
         body = body.replace(Regex("""\s+"""), " ").replace(Regex("""[;,]\s*(?=[.]|$)"""), "").trim()
         var authorsText = ""
         var rest = body
@@ -238,23 +244,30 @@ object RefList {
         } else if (NAMED.find(body)?.let { m -> namesOnly(m.groupValues[1]) && (',' in m.groupValues[1] || roles.containsMatchIn(m.groupValues[1])) } == true) {
             // "Weber, A. (Hrsg.): Die Küste. Hamburg: Verlag, 2013": a German list ends the names with a colon
             NAMED.find(body)!!.let { authorsText = it.groupValues[1]; rest = it.groupValues[2] }
+        } else if (EDITED.find(body)?.let { namesOnly(it.groupValues[1]) } == true) {
+            EDITED.find(body)!!.let { authorsText = it.groupValues[1]; rest = it.groupValues[2] }
+        } else if (EASTERN.find(body)?.let { namesOnly(it.groupValues[1]) } == true) {
+            EASTERN.find(body)!!.let { authorsText = it.groupValues[1]; rest = it.groupValues[2] }
         } else {
             val cut = authorsEnd(body)
             if (cut > 0) { authorsText = body.substring(0, cut); rest = body.substring(cut + 1).trim() }
         }
         val (authors, etAl) = if (authorsText.isEmpty()) emptyList<Person>() to false else Names.parseList(authorsText)
+        var ed = ""
+        inBrackets.find(rest)?.let { ed = it.number(); rest = rest.removeRange(it.range) }
         val (title0, after) = takeTitle(rest)
         var title = title0
         var tail = after
-        var ed = ""
-        edition.find(title)?.let { ed = it.groupValues[1]; title = title.removeRange(it.range).trim() }
-        edition.find(tail)?.let { if (ed.isEmpty()) ed = it.groupValues[1]; tail = tail.removeRange(it.range).trim().trimStart('.', ',').trim() }
+        edition.find(title)?.let { if (ed.isEmpty()) ed = it.number(); title = title.removeRange(it.range).trim() }
+        edition.find(tail)?.let { if (ed.isEmpty()) ed = it.number(); tail = tail.removeRange(it.range).trim().trimStart('.', ',', '，', '、').trim() }
         var w = Work(authors = authors, etAl = etAl, year = year?.groupValues?.get(1)?.toInt(), yearSuffix = year?.groupValues?.get(2) ?: "", title = tidyTitle(title), edition = ed)
         w = readAfterTitle(w, tail)
         return w to (if (ieeeBook != null) "ieee" else "plain")
     }
 
-    private val NAMED = Regex("""^([^:]{3,200}):\s+(.+)$"""); private val roles = Regex("""[(\[（]\s*(?:${Names.ROLES})\.?\s*[)\]）]""")
+    /** "田中弘編『岸辺の地図』港出版": the names stand right before the title's mark. */
+    private val EASTERN = Regex("""^([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\s・、，ー々]{2,80}?)[，、。]?\s*(?=[『「])(.+)$""")
+    private val NAMED = Regex("""^([^:]{3,200}):\s+(.+)$"""); private val EDITED = Regex("""^(.{2,200}?[(\[（]\s*(?:${Names.ROLES})\.?\s*[)\]）])\.?\s*(?=[\p{Lu}\p{Lo}“"«„『「])(.+)$"""); private val roles = Regex("""[(\[（]\s*(?:${Names.ROLES})\.?\s*[)\]）]""")
 
     /** Where the names of a plain entry end: the first full stop that does not belong to an initial. */
     private fun authorsEnd(s: String): Int {
@@ -337,10 +350,10 @@ object RefList {
         var w = w0
         var rest = after.trim().trimEnd('.').trim()
         // "2nd edn." between the title and the publisher
-        Regex("""^\(?(\d+)(?:st|nd|rd|th|\.)? (?:ed|edn|edition|Aufl|éd)\b\.?\)?[.,]?\s*""").find(rest)?.let { if (w.edition.isEmpty()) w = w.copy(edition = it.groupValues[1]); rest = rest.substring(it.range.last + 1).trim() }
+        Regex("""^[(\[]?(?:$EDITION|第?(\d+)版)\s*[)\]]?[.,:;，、。]?\s*""").find(rest)?.let { if (w.edition.isEmpty()) w = w.copy(edition = it.number()); rest = rest.substring(it.range.last + 1).trim() }
         if (rest.isEmpty()) return w.copy(type = "book".takeIf { w.title.isNotEmpty() } ?: "")
         // a chapter: "In A. Editor (Ed.), Book title (pp. 12–34). Publisher."
-        val chapter = Regex("""^[Ii]n:?\s+(?=[\p{Lu}“"])(.*)$""").find(rest)
+        val chapter = Regex("""^(?:[Ii]n|[Dd]ans|[Ee]n)\s*:?\s+(?=[\p{Lu}“"«„])(.*)$""").find(rest)
         if (chapter != null || alreadyChapter) {
             var body = chapter?.groupValues?.get(1) ?: rest
             // a German list says "In:" of a journal too: a volume or a year's run tells it from a book
@@ -356,7 +369,7 @@ object RefList {
                 if (tail.isBlank() && Regex("""^[Ii]n:""").containsMatchIn(rest)) { val cut = takeTitle(book); book = cut.first; tail = cut.second }
             }
             else { val cut = takeTitle(body); book = cut.first; tail = cut.second }
-            edition.find(book)?.let { w = w.copy(edition = it.groupValues[1]); book = book.removeRange(it.range) }
+            edition.find(book)?.let { w = w.copy(edition = it.number()); book = book.removeRange(it.range) }
             w = w.copy(type = "chapter", container = tidyTitle(book.trim().trim('“', '”', '"')))
             return publisher(w, tail)
         }

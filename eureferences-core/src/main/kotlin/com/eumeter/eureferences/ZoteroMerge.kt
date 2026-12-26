@@ -96,13 +96,24 @@ object FileWay {
                 b != null && l(t) == l(b) -> {}
                 !ask && base != null && b != null && l(m) == l(b) -> if (!poorer(k, t, m)) take()
                 poorer(k, t, m) -> {}
-                poorer(k, m, t) -> take()
+                poorer(k, m, t) -> if (!ask || fuller(k, m, t)) take() else kept += k
                 m is String && t is String && (Names.fold(m) == Names.fold(t) || k == "DOI" && normalDoi(m) == normalDoi(t)) -> {}      // (capitals alone: as they are here)
                 else -> kept += k
             }
         }
         if ("citation-key" !in mine) theirs["citation-key"]?.let { out["citation-key"] = it }
         return Out(out, took, kept)
+    }
+
+    /**
+     * Whether [t] only says the same more fully than [m] did: a whole first name for a letter, a day for a year, the letters
+     * under a title's italics, an abstract that was cut short. More WORDS in a title or a name (": erratum", ": a reply"), and
+     * more people, are something else, and are asked (the seventh walk, 5).
+     */
+    private fun fuller(key: String, m: Any?, t: Any?): Boolean = when {
+        m is List<*> || t is List<*> -> CslJson.people(m).size == CslJson.people(t).size
+        m is Map<*, *> || t is Map<*, *> || key == "type" || key == "abstract" || key == "note" -> true
+        else -> { val a = Json.text(m).trim(); val b = Json.text(t); bare(TAGS.replace(a, "")).trimEnd() == bare(TAGS.replace(b, "")) || a.endsWith("…") || a.endsWith("...") || key == "container-title" && Same.container(a, b) }
     }
 
     private val TAGS = Regex("</?[A-Za-z][^>]*>")
