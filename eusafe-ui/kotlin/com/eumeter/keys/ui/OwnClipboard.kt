@@ -62,6 +62,12 @@ fun OwnTextHere(content: @Composable () -> Unit) {
 }
 
 /**
+ * A question that stands in a window of its own, with nothing of eusafe's page under it, has "Quit eusafe" under its
+ * words ([AlertDialog]): this is what it does. Null everywhere else: the page has its own ([QuitLine]).
+ */
+val LocalQuitHere = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/**
  * eusafe's dialog: Material's, with everything in it under eusafe's own clipboard and selection bar. It has
  * Material's name and shape on purpose, so that a dialog written the ordinary way in this package IS this one
  * (no file here imports Material's; a test reads the sources for that).
@@ -76,13 +82,28 @@ fun AlertDialog(
     title: @Composable (() -> Unit)? = null,
     text: @Composable (() -> Unit)? = null,
     properties: DialogProperties = DialogProperties(),
-) = androidx.compose.material3.AlertDialog(
-    onDismissRequest = onDismissRequest,
-    confirmButton = { OwnTextHere(confirmButton) },
-    modifier = modifier,
-    dismissButton = dismissButton?.let { { OwnTextHere(it) } },
-    icon = icon,
-    title = title?.let { { OwnTextHere(it) } },
-    text = text?.let { { OwnTextHere(it) } },
-    properties = properties,
-)
+) {
+    val quit = LocalQuitHere.current
+    if (quit != null) {
+        // (the same dialog, with the way to end eusafe under its words)
+        CompositionLocalProvider(LocalQuitHere provides null) {
+            AlertDialog(onDismissRequest, confirmButton, modifier, dismissButton, icon, title, properties = properties, text = {
+                androidx.compose.foundation.layout.Column {
+                    text?.let { androidx.compose.foundation.layout.Box(Modifier.weight(1f, fill = false)) { it() } }
+                    androidx.compose.material3.TextButton(onClick = quit) { Label("Quit eusafe") }
+                }
+            })
+        }
+        return
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismissRequest,
+        confirmButton = { OwnTextHere(confirmButton) },
+        modifier = modifier,
+        dismissButton = dismissButton?.let { { OwnTextHere(it) } },
+        icon = icon,
+        title = title?.let { { OwnTextHere(it) } },
+        text = text?.let { { OwnTextHere(it) } },
+        properties = properties,
+    )
+}

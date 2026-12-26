@@ -88,6 +88,8 @@ interface LockPlatform {
         set(_) {}
     /** A computer: what closing the window does there now (quits, or stays in the tray), in plain words; null where there is nothing to say. */
     val closeWords: String? get() = null
+    /** A computer: ends eusafe, locked or not, at once ([quitEusafe]); null where the system ends its apps itself (the phone). */
+    val quitWay: (() -> Unit)? get() = null
 
     fun loadDevice(): DeviceRecord?
     /**
@@ -3126,6 +3128,13 @@ class LockModel(
                 }
             }
         }
+    }
+
+    /** Waits, [ms] at most, until no work on the vault runs or stands in line (a save, an import, a browser's); true: none does. Never on the window's thread. */
+    fun finished(ms: Long): Boolean {
+        val until = System.nanoTime() + ms * 1_000_000
+        while (queued.get() > 0 || mutex.isLocked) { if (System.nanoTime() > until) return false; Thread.sleep(10) }
+        return true
     }
 
     companion object {

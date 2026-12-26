@@ -280,10 +280,13 @@ fun UnlockBox(model: LockModel, shown: Int, cancel: () -> Unit, inWindow: () -> 
         SecretField(secret, { secret = it; if (model.notice != null) model.notice = null }, model.typedLabel, focus = true, again = shown to model.busy, onGo = go)
         if (tried) model.notice?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.fillMaxWidth()) } }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = inWindow) { Label("Open eusafe") }
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             TextButton(onClick = cancel) { Label("Cancel") }
             FilledTonalButton(onClick = go, enabled = secret.isNotEmpty() && !model.busy) { Label(if (model.busy) "Opening\u2026" else "Unlock") }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = inWindow) { Label("Open eusafe") }
+            com.eumeter.keys.ui.QuitLine(model)
         }
     }
 }

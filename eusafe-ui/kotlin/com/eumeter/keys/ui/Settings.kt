@@ -949,15 +949,20 @@ fun EulockApp(model: LockModel) {
         ) {
             // (every page is built anew each time the pages are left: nothing a page held waits behind a closed window, LockModel.leavePages)
             androidx.compose.runtime.key(model.pagesLeft) {
+            // (every page but the open vault's can stand before an unlock, and each has the way to end eusafe under it,
+            // the empty one too while a folder does not answer; the open vault has it in Settings, and Ctrl+Q)
             when (val s = model.screen) {
-                LockModel.Screen.Loading -> {}
-                LockModel.Screen.Welcome -> WelcomeScreen(model)
-                is LockModel.Screen.Start -> StartScreen(model, s.phrase)
-                LockModel.Screen.Recover -> RecoverScreen(model)
-                is LockModel.Screen.Quick -> QuickScreen(model, s.phrase, s.settingUp, s.renew)
-                LockModel.Screen.Locked -> LockedScreen(model)
                 LockModel.Screen.Open -> OpenVault(model)
-                LockModel.Screen.Damaged -> DamagedScreen(model)
+                else -> WithQuit(model) { when (s) {
+                    LockModel.Screen.Loading -> {}
+                    LockModel.Screen.Welcome -> WelcomeScreen(model)
+                    is LockModel.Screen.Start -> StartScreen(model, s.phrase)
+                    LockModel.Screen.Recover -> RecoverScreen(model)
+                    is LockModel.Screen.Quick -> QuickScreen(model, s.phrase, s.settingUp, s.renew)
+                    LockModel.Screen.Locked -> LockedScreen(model)
+                    LockModel.Screen.Damaged -> DamagedScreen(model)
+                    LockModel.Screen.Open -> {}
+                } }
             }
             }
             Asks(model)

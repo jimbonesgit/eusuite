@@ -256,6 +256,8 @@ class DesktopPlatform(
     var quit: () -> Unit = {}
     /** After an update, once, with the vault open: what was on before it ([BeforeUpdate]; set by main). */
     var askBefore: () -> Unit = {}
+    /** "Quit eusafe" on every page that can stand before the unlock, and Ctrl+Q in every window (eusafe-ui quitEusafe). */
+    override val quitWay: (() -> Unit)? get() = { quit() }
     /** Shows the quick-find window (set by main). */
     var find: () -> Unit = {}
     /** Set by main(): the SSH agent (docs/EUSAFE.md §14.21). */
@@ -763,7 +765,10 @@ fun main(args: Array<String>) {
                     })
                 }
                 if (b.settings.terminal && who == null) runCatching { door.start() }.onFailure { e -> model.fail("The terminal command couldn't be switched on (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
-                platform.quit = { platform.clearCopied(); model.closeNow(); b.stop(); agent.stop(); door.stop(); exitApplication() }
+                // (one Quit for every way there is, held up by nothing: Quitting)
+                val quitting = Quitting(finish = { Quitting.finish(model) }, listOf({ model.closeNow() }, { b.stop() }, { agent.stop() }, { door.stop() }),
+                    exit = { javax.swing.SwingUtilities.invokeLater { exitApplication() } })
+                platform.quit = { quitting.now() }
             }
         }
         // WITH ITS WINDOW CLOSED EUSAFE IS IN THE TRAY, OR IT IS NOT RUNNING (SafeStay; docs/FAMILY_UI.md §22). Its icon is
@@ -870,7 +875,7 @@ fun main(args: Array<String>) {
         Window(
             onCloseRequest = { finding = false }, visible = finding, title = "eusafe quick find", undecorated = true, alwaysOnTop = true, resizable = false,
             icon = painterResource("eusafe-icon.png"),
-            onPreviewKeyEvent = { model.touched(); quickKeys.door?.invoke(it) ?: false },
+            onPreviewKeyEvent = { model.touched(); com.eumeter.keys.ui.quitKey(model, it) || quickKeys.door?.invoke(it) ?: false },
             state = rememberWindowState(position = androidx.compose.ui.window.WindowPosition(Alignment.Center), size = DpSize(520.dp, 430.dp)),
         ) {
             LaunchedEffect(findShown) { if (findShown > 0) comeForward(window) }
@@ -892,7 +897,8 @@ fun main(args: Array<String>) {
         Window(
             onCloseRequest = { unlocking = false; model.attention = null }, visible = unlocking, title = "Unlock eusafe", alwaysOnTop = true, resizable = false,
             icon = painterResource("eusafe-icon.png"),
-            state = rememberWindowState(position = androidx.compose.ui.window.WindowPosition(Alignment.Center), size = DpSize(440.dp, 232.dp)),
+            onPreviewKeyEvent = { com.eumeter.keys.ui.quitKey(model, it) },
+            state = rememberWindowState(position = androidx.compose.ui.window.WindowPosition(Alignment.Center), size = DpSize(440.dp, 276.dp)),
         ) {
             LaunchedEffect(unlockShown, unlockRaised) { if (unlockShown > 0) comeForward(window, waits = true) }
             com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
@@ -915,14 +921,14 @@ fun main(args: Array<String>) {
                 model.fillAsk?.let { model.fillAsk = null; it.answer.complete(false) }
             },
             visible = askBox, title = "eusafe asks", alwaysOnTop = true, icon = painterResource("eusafe-icon.png"),
-            onPreviewKeyEvent = { model.touched(); false },
+            onPreviewKeyEvent = { model.touched(); com.eumeter.keys.ui.quitKey(model, it) },
             state = rememberWindowState(position = androidx.compose.ui.window.WindowPosition(Alignment.Center), size = DpSize(560.dp, 520.dp)),
         ) {
             LaunchedEffect(askRaised, askBox) { if (askBox) { model.askFront(); comeForward(window, waits = true) } }
             com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
                 com.eumeter.keys.ui.EuLockTheme {
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
-                        if (askBox) ownText(model) { com.eumeter.keys.ui.Asks(model) }
+                        if (askBox) ownText(model) { androidx.compose.runtime.CompositionLocalProvider(com.eumeter.keys.ui.LocalQuitHere provides { com.eumeter.keys.ui.quitEusafe(model) }) { com.eumeter.keys.ui.Asks(model) } }
                     }
                 }
             }
@@ -953,7 +959,7 @@ fun main(args: Array<String>) {
             visible = visible,
             title = "eusafe",
             // The keyboard's doors (Esc, Ctrl+F, the row's Ctrl+B / Ctrl+C): the page on screen sets them, the window hands every key there first.
-            onPreviewKeyEvent = { com.eumeter.keys.ui.handleKey(model.keys, it) },
+            onPreviewKeyEvent = { com.eumeter.keys.ui.quitKey(model, it) || com.eumeter.keys.ui.handleKey(model.keys, it) },
             icon = painterResource("eusafe-icon.png"),
             // made where it was left, so its first frame is there (eu-desk WindowMemory.opening)
             state = run { val o = remember { com.eumeter.desk.WindowMemory.opening("eusafe", 560, 760, decorated = true) }; rememberWindowState(placement = if (o.maximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating, position = if (o.x != null && o.y != null) androidx.compose.ui.window.WindowPosition((o.x ?: 0).dp, (o.y ?: 0).dp) else androidx.compose.ui.window.WindowPosition.PlatformDefault, size = DpSize(o.width.dp, o.height.dp)) },
@@ -1032,8 +1038,9 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
                 IconAction(Icons.Outlined.Delete, "Remove ${c.name}", onClick = { change { it.copy(clients = it.clients - c) } }, tint = MaterialTheme.colorScheme.error)
             }
         }
-        TextButton(onClick = quit) { Label("Quit eusafe") }
     } else {
         Hint("Off: eubrowser gets nothing from eusafe. It may ask to be connected, and this window then asks you.")
     }
+    // (whatever is switched on: until 2026-12-25 it stood here only while the filling was)
+    TextButton(onClick = quit) { Label("Quit eusafe") }
 }

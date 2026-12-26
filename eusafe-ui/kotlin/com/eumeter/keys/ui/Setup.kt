@@ -130,6 +130,22 @@ fun Page(
     }
 }
 
+/** "Quit eusafe", quiet, under a page that can stand before the unlock ([quitEusafe]); nothing where eusafe is not quit (the phone). */
+@Composable
+fun QuitLine(model: LockModel, modifier: Modifier = Modifier) {
+    if (model.platform.quitWay != null) TextButton(onClick = { quitEusafe(model) }, modifier = modifier) { Label("Quit eusafe") }
+}
+
+/** [page] with [QuitLine] under it, always in sight however long the page is; the page alone where there is no such line. */
+@Composable
+fun WithQuit(model: LockModel, page: @Composable () -> Unit) {
+    if (model.platform.quitWay == null) { page(); return }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.weight(1f).fillMaxWidth()) { page() }
+        QuitLine(model, Modifier.padding(bottom = 6.dp))
+    }
+}
+
 /** A button's or chip's words: one line, never broken inside a word. */
 @Composable
 fun Label(text: String, modifier: Modifier = Modifier) =
@@ -736,7 +752,16 @@ fun RecoverScreen(model: LockModel) {
     }
 
     // 24 typed words are not thrown away by one stray Back.
-    Page("Bring eusafe here", onBack = { if (words.isNotBlank() || pinA.isNotEmpty()) askLeave = true else model.backToWelcome() }) {
+    // quitting from here is leaving too: the same word is asked, and then eusafe ends instead of going back
+    var leaveTo by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val keys = LocalKeys.current
+    val typedNow by androidx.compose.runtime.rememberUpdatedState(words.isNotBlank() || pinA.isNotEmpty())
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val ask: (() -> Unit) -> Boolean = { go -> if (typedNow) { leaveTo = go; askLeave = true }; typedNow }
+        keys.leaving = ask
+        onDispose { if (keys.leaving === ask) keys.leaving = null }
+    }
+    Page("Bring eusafe here", onBack = { if (words.isNotBlank() || pinA.isNotEmpty()) { leaveTo = null; askLeave = true } else model.backToWelcome() }) {
         val viaEusync = ref == LockModel.EUSYNC_REF
         // eusync's choice also where eusync itself is gone but brought the vault here before: it is in eusafe's own place
         val eusyncWay = eusyncNow || model.platform.eusyncHere || viaEusync
@@ -856,7 +881,7 @@ fun RecoverScreen(model: LockModel) {
         onDismissRequest = { askLeave = false },
         title = { Text("Leave?") },
         text = { Text("Nothing is kept yet: what you typed here would have to be typed again.") },
-        confirmButton = { TextButton(onClick = { askLeave = false; model.backToWelcome() }) { Label("Leave") } },
+        confirmButton = { TextButton(onClick = { askLeave = false; (leaveTo ?: model::backToWelcome)() }) { Label(if (leaveTo != null) "Quit" else "Leave") } },
         dismissButton = { TextButton(onClick = { askLeave = false }) { Label("Stay") } },
     )
 }

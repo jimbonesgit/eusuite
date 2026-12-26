@@ -1,0 +1,250 @@
+package com.eumeter.keys.desktop
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.graphics.asComposeCanvas
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.platform.PlatformContext
+import androidx.compose.ui.scene.CanvasLayersComposeScene
+import androidx.compose.ui.scene.ComposeSceneContext
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsOwner
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import com.eumeter.keys.core.VaultFolder
+import com.eumeter.keys.ui.LockModel
+import com.eumeter.keys.ui.LockPlatform
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.swing.Swing
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * EUSAFE CAN BE ENDED WITHOUT BEING UNLOCKED (Jim, 2026-12-25: "eusafe cant be properly closed without unlocking
+ * currently- should be able to close it without unlocking those arent tied togheter"; docs/EUSAFE.md §14.52).
+ */
+class QuitTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val quits = AtomicInteger()
+    private lateinit var model: LockModel
+    private lateinit var platform: DesktopPlatform
+
+    private fun waitFor(what: String, ms: Long = 20_000, cond: () -> Boolean) {
+        val until = System.currentTimeMillis() + ms
+        while (!cond()) { check(System.currentTimeMillis() < until) { stuck("timed out: $what") }; Thread.sleep(10) }
+    }
+    private fun newModel(config: File = tmp.newFolder(), data: File = tmp.newFolder(), start: Boolean = true, wrap: (DesktopPlatform) -> LockPlatform = { it }) {
+        platform = DesktopPlatform(config, data).also { it.quit = { quits.incrementAndGet() } }
+        model = LockModel(wrap(platform), CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { if (start) it.start() }
+    }
+    private fun opened(config: File = tmp.newFolder(), data: File = tmp.newFolder(), wrap: (DesktopPlatform) -> LockPlatform = { it }) {
+        newModel(config, data, wrap = wrap); waitFor("welcome") { model.screen == LockModel.Screen.Welcome }
+        model.begin(null); val p = (model.screen as LockModel.Screen.Start).phrase
+        model.establish(p, tmp.newFolder().path, "Sync"); waitFor("quick") { model.screen is LockModel.Screen.Quick && !model.busy }
+        model.enrolQuick(p, "computer pass".toCharArray()); waitFor("open") { model.screen == LockModel.Screen.Open && !model.busy }
+    }
+    private fun lock() { model.lock(); waitFor("locked") { model.screen == LockModel.Screen.Locked && !model.busy } }
+
+    /** A page off screen that can be read and pressed, its dialogs too. */
+    @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+    private fun on(content: @Composable () -> Unit = { com.eumeter.keys.ui.EulockApp(model) }, act: suspend PageOn.() -> Unit) = runBlocking(Dispatchers.Swing) {
+        val owners = LinkedHashSet<SemanticsOwner>()
+        val ctx = object : PlatformContext by PlatformContext.Empty {
+            override val semanticsOwnerListener = object : PlatformContext.SemanticsOwnerListener {
+                override fun onSemanticsOwnerAppended(semanticsOwner: SemanticsOwner) { owners += semanticsOwner }
+                override fun onSemanticsOwnerRemoved(semanticsOwner: SemanticsOwner) { owners -= semanticsOwner }
+                override fun onSemanticsChange(semanticsOwner: SemanticsOwner) {}
+                override fun onLayoutChange(semanticsOwner: SemanticsOwner, semanticsNodeId: Int) {}
+            }
+        }
+        val size = IntSize(560, 760)
+        val scene = CanvasLayersComposeScene(Density(1f), size = size, coroutineContext = Dispatchers.Swing,
+            composeSceneContext = object : ComposeSceneContext { override val platformContext: PlatformContext get() = ctx })
+        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(size.width, size.height)
+        try {
+            scene.setContent { com.eumeter.keys.ui.EuLockTheme { content() } }
+            val page = PageOn(owners) { scene.render(surface.canvas.asComposeCanvas(), System.nanoTime()) }
+            page.settle(); page.act()
+        } finally { scene.close(); surface.close() }
+    }
+    private inner class PageOn(private val owners: Set<SemanticsOwner>, private val draw: () -> Unit) {
+        suspend fun settle(ms: Long = 300) { val s = System.currentTimeMillis(); while (System.currentTimeMillis() - s < ms) { draw(); delay(8) } }
+        suspend fun until(what: String, ok: () -> Boolean) { val s = System.currentTimeMillis(); while (!ok()) { check(System.currentTimeMillis() - s < 10_000) { what }; settle(40) } }
+        private fun nodes(): List<SemanticsNode> = owners.toList().flatMap { o -> val l = ArrayList<SemanticsNode>(); fun go(n: SemanticsNode) { l += n; n.children.forEach(::go) }; go(o.rootSemanticsNode); l }
+        private fun textOf(n: SemanticsNode) = n.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString(" ") { it.text }
+        fun words() = nodes().joinToString("\n", transform = ::textOf)
+        fun button(label: String) = nodes().lastOrNull { textOf(it) == label && it.config.getOrNull(SemanticsActions.OnClick) != null }
+        suspend fun press(label: String) { val b = button(label) ?: throw AssertionError("no \"$label\" on:\n${words()}"); b.config[SemanticsActions.OnClick].action!!.invoke(); settle() }
+        suspend fun type(nth: Int, s: String) { nodes().filter { it.config.getOrNull(SemanticsActions.SetText) != null }[nth].config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(s)); settle() }
+        /** In sight without scrolling: the line stands under the page, not at the end of it. */
+        fun inSight(label: String) = (button(label) ?: throw AssertionError("no \"$label\" on:\n${words()}")).boundsInRoot.let { it.height > 0 && it.bottom <= 760f }
+        /** One press ends eusafe, with the page and the vault as they were: nothing is asked of either. */
+        suspend fun quitsHere(what: String) {
+            val before = quits.get(); val screen = model.screen; val held = model.keyHeld
+            assertTrue("$what: in sight without scrolling", inSight("Quit eusafe"))
+            press("Quit eusafe")
+            assertEquals("$what: one press ends eusafe", before + 1, quits.get()); assertTrue(what, model.screen == screen); assertEquals(what, held, model.keyHeld)
+        }
+    }
+
+    @Test fun everyPageBeforeTheUnlockHasItAndNoneAsksForTheVault() {
+        newModel(start = false)
+        on { quitsHere("nothing read yet") }
+        val config = tmp.newFolder(); val data = tmp.newFolder()
+        newModel(config, data); waitFor("welcome") { model.screen == LockModel.Screen.Welcome }
+        on { quitsHere("the first page") }
+        model.beginRecover(); waitFor("recover") { model.screen == LockModel.Screen.Recover }
+        on { quitsHere("bringing a vault here, nothing typed") }
+        model.backToWelcome(); waitFor("back") { model.screen == LockModel.Screen.Welcome }
+        model.begin(null); val p = (model.screen as LockModel.Screen.Start).phrase
+        on { quitsHere("choosing a passphrase") }
+        model.startVault(p, "computer pass".toCharArray(), false); waitFor("open") { model.screen == LockModel.Screen.Open && !model.busy }
+        on { assertTrue(words(), "recovery words" in words()); quitsHere("the words of a first set-up") }
+        lock()
+        on { assertTrue("eusafe is locked" in words()); quitsHere("locked"); press("Use the 24 words instead"); quitsHere("locked, the words' way") }
+        // its record damaged
+        File(config, "device.json").writeText("{"); File(config, "device.json.bak").writeText("{")
+        newModel(config, data); waitFor("damaged") { model.screen == LockModel.Screen.Damaged }
+        on { quitsHere("a damaged record") }
+        // an easier way in, offered after the words
+        newModel(); waitFor("welcome") { model.screen == LockModel.Screen.Welcome }
+        model.begin(null); model.establish((model.screen as LockModel.Screen.Start).phrase, tmp.newFolder().path, "Sync"); waitFor("quick") { model.screen is LockModel.Screen.Quick && !model.busy }
+        on { quitsHere("an easier way in") }
+    }
+
+    /** Only the page that already asks before it is left asks: with something half typed, in its own words. */
+    @Test fun halfTypedWordsAreLeftOnlyAfterTheWordThatWasThere() {
+        newModel(); waitFor("welcome") { model.screen == LockModel.Screen.Welcome }
+        model.beginRecover(); waitFor("recover") { model.screen == LockModel.Screen.Recover }
+        on {
+            type(0, "half a passphrase")
+            press("Quit eusafe")
+            assertEquals("asked first", 0, quits.get()); assertTrue(words(), "would have to be typed again" in words())
+            press("Stay"); assertEquals(0, quits.get())
+            press("Quit eusafe"); press("Quit"); assertEquals(1, quits.get())
+        }
+        // (back, with the same word, still goes back and does not quit)
+        on {
+            type(0, "half a passphrase"); com.eumeter.keys.ui.quitEusafe(model); settle(); press("Stay")
+            model.keys.back!!.invoke(); settle(); press("Leave")
+            until("back") { model.screen == LockModel.Screen.Welcome }; settle(); assertEquals(1, quits.get())
+            assertNull("the page took its question with it", model.keys.leaving)
+        }
+    }
+
+    @OptIn(InternalComposeUiApi::class)
+    @Test fun ctrlQIsTheSameInEveryWindow() {
+        opened()
+        fun q(ctrl: Boolean = true, type: KeyEventType = KeyEventType.KeyDown, shift: Boolean = false, key: Key = Key.Q) =
+            com.eumeter.keys.ui.quitKey(model, KeyEvent(key, type, isCtrlPressed = ctrl, isShiftPressed = shift))
+        assertTrue("open", q()); assertEquals(1, quits.get())
+        lock(); assertTrue("locked", q()); assertEquals(2, quits.get()); assertEquals(LockModel.Screen.Locked, model.screen)
+        assertTrue("let go: taken and nothing done", q(type = KeyEventType.KeyUp)); assertFalse("a q typed", q(ctrl = false)); assertFalse(q(shift = true)); assertFalse(q(key = Key.W))
+        assertEquals(2, quits.get())
+        val main = File("src/main/kotlin/com/eumeter/keys/desktop/Main.kt").readText()
+        assertEquals("the four windows hand it over first", 4, main.split("com.eumeter.keys.ui.quitKey(model, it)").size - 1)
+        // the one Quit: the window's close where no tray shows, Settings, the tray, the socket
+        assertTrue("platform.quit = { quitting.now() }" in main); assertEquals("nothing else ends the program", 1, Regex("exitApplication\\(\\)").findAll(main).count())
+    }
+
+    @Test fun theUnlockBoxAndAQuestionsOwnWindowHaveItToo() {
+        opened(); lock()
+        on({ UnlockBox(model, 1, cancel = {}, inWindow = {}) }) { quitsHere("the small unlock box") }
+        val answer = CompletableDeferred<Boolean>()
+        model.secretAsk = LockModel.SecretAsk("Bank", "Bank", "the password", "/usr/bin/bash (process 5)", answer)
+        on({ CompositionLocalProvider(com.eumeter.keys.ui.LocalQuitHere provides { com.eumeter.keys.ui.quitEusafe(model) }) { com.eumeter.keys.ui.Asks(model) } }) { quitsHere("a question in its own window") }
+        assertFalse("which answers nothing", answer.isCompleted)
+        on({ com.eumeter.keys.ui.Asks(model) }) { assertNull("over eusafe's own page the page has it", button("Quit eusafe")) }
+        // the program gives the question's window the way out
+        assertTrue("LocalQuitHere provides" in File("src/main/kotlin/com/eumeter/keys/desktop/Main.kt").readText())
+    }
+
+    // ── nothing holds it up, and nothing being written is cut off ──
+
+    /** Quits as the program does; how long until the windows went. (With a limit of the test's own: it fails, it never hangs.) */
+    private fun quit(q: (exit: () -> Unit) -> Quitting): Long {
+        val gone = CountDownLatch(1); val exits = AtomicInteger(); val t = System.nanoTime()
+        q { exits.incrementAndGet(); gone.countDown() }.let { it.now(); it.now() }
+        assertTrue("the press itself holds nothing up", System.nanoTime() - t < 1_000_000_000)
+        assertTrue("the windows go", gone.await(20, java.util.concurrent.TimeUnit.SECONDS))
+        val ms = (System.nanoTime() - t) / 1_000_000; Thread.sleep(200); assertEquals("once", 1, exits.get()); return ms
+    }
+    private fun quitModel(): Long = quit { Quitting({ Quitting.finish(model) }, listOf({ model.closeNow() }), exit = it, leave = {}) }
+
+    @Test fun aStepThatNeverEndsHoldsNothingUp() {
+        val done = AtomicInteger(); var leaves = -1L; val never = CountDownLatch(1)
+        val ms = quit { Quitting({ never.await() }, listOf({ done.incrementAndGet() }, { never.await() }, { done.incrementAndGet() }), exit = it, leave = { l -> leaves = l }, finishMs = 300, stepsMs = 300) }
+        assertTrue("$ms ms", ms in 500..3_000); assertEquals(1, done.get()); never.countDown()
+        assertEquals("a program still there leaves by the family's sure end, asked before anything could stand", 600 + Quitting.LEAVE_MS, leaves)
+        assertTrue("which is EndSure", "EndSure.leaving(it)" in File("src/main/kotlin/com/eumeter/keys/desktop/Quitting.kt").readText())
+        // nothing in the way: every step is done, past one that fails, and there is no wait
+        val steps = AtomicInteger()
+        val quick = quit { Quitting({}, listOf({ steps.incrementAndGet() }, { error("made up") }, { steps.incrementAndGet() }), exit = it, leave = {}) }
+        assertEquals(2, steps.get()); assertTrue("$quick ms", quick < 1_000)
+    }
+
+    @Test fun whileAnUnlockIsBeingWorkedOutOrAFolderDoesNotAnswer() {
+        val hang = java.util.concurrent.atomic.AtomicBoolean(); val asked = CountDownLatch(1); val never = CountDownLatch(1)
+        val config = tmp.newFolder(); val data = tmp.newFolder()
+        // (a backup folder on a drive that went away: every question to it stands)
+        val wrap: (DesktopPlatform) -> LockPlatform = { real -> object : LockPlatform by real {
+            override fun openFolder(ref: String): VaultFolder? { if (hang.get()) { asked.countDown(); never.await() }; return real.openFolder(ref) }
+        } }
+        opened(config, data, wrap); lock()
+        // the passphrase is being stretched
+        model.unlockQuick("computer pass".toCharArray()); waitFor("at work") { model.busy }
+        val a = quitModel(); assertTrue("while an unlock is worked out: $a ms", a <= Quitting.OPENING_MS + Quitting.STEPS_MS + 500); assertFalse("and it opens nothing any more", model.keyHeld)
+        // the folder does not answer: eusafe stands at "Opening…" for ever
+        newModel(config, data, wrap = wrap); waitFor("locked") { model.screen == LockModel.Screen.Locked }
+        hang.set(true); model.unlockQuick("computer pass".toCharArray()); assertTrue("the folder is asked", asked.await(20, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(model.busy)
+        try {
+            on { quitsHere("while it opens and nothing comes") }
+            val b = quitModel(); assertTrue("while a folder does not answer: $b ms", b <= Quitting.OPENING_MS + Quitting.STEPS_MS + 500)
+        } finally { never.countDown() }
+    }
+
+    /** Save, and Ctrl+Q at once: what was being written, and what stood in line behind it, is there at the next start; an editor's text too. */
+    @Test fun aSaveUnderWayIsWrittenBeforeEusafeEnds() {
+        val slow = java.util.concurrent.atomic.AtomicBoolean(); val writing = CountDownLatch(1)
+        val config = tmp.newFolder(); val data = tmp.newFolder()
+        // (a slow disk: each line of the vault's own copy takes over a second)
+        val wrap: (DesktopPlatform) -> LockPlatform = { real -> object : LockPlatform by real {
+            override fun localFolder(): VaultFolder = real.localFolder().let { f -> object : VaultFolder by f {
+                override fun appendVaultLines(name: String, lines: List<String>) { if (slow.get()) { writing.countDown(); Thread.sleep(1_200) }; f.appendVaultLines(name, lines) }
+                override fun appendVault(name: String, line: String) = appendVaultLines(name, listOf(line))
+            } }
+        } }
+        opened(config, data, wrap); slow.set(true)
+        val editing = com.eumeter.keys.core.EntryDraft(title = "Half written", password = "half")
+        model.editorOpened { LockModel.EditorNow(null, editing) }
+        model.save(null, com.eumeter.keys.core.EntryDraft(title = "One", password = "1")) {}; model.save(null, com.eumeter.keys.core.EntryDraft(title = "Two", password = "2")) {}
+        assertTrue(writing.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        val ms = quitModel(); assertTrue("it waited for both: $ms ms", ms >= 1_500); assertFalse(model.keyHeld); slow.set(false)
+        newModel(config, data); waitFor("locked") { model.screen == LockModel.Screen.Locked }
+        model.unlockQuick("computer pass".toCharArray()); waitFor("open") { model.screen == LockModel.Screen.Open && !model.busy }
+        assertEquals(setOf("One", "Two"), model.vault.live.map { it.current.title }.toSet())
+        assertEquals("the editor's text waits, sealed", "Half written", model.takeParked()?.draft?.title)
+    }
+}

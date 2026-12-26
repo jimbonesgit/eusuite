@@ -389,10 +389,11 @@ fun OpenVault(model: LockModel, lists: ListMemories = remember { ListMemories() 
         is Route.Device -> DevicePage(model, r.fingerOn, back = if (r.fromHome) home else settings, words = { route = Route.Words() })
         Route.Recovery -> LaunchedEffect(Unit) { recovery() }
         is Route.Words -> WordsFlow(model, done = { route = if (r.fromHome) Route.List else Route.Recovery })
-        is Route.FirstWords -> WordsFlow(model, first = firstWords, done = {
+        // (the last of setting up: the words are not written yet, and eusafe can be ended here as on the pages before)
+        is Route.FirstWords -> WithQuit(model) { WordsFlow(model, first = firstWords, done = {
             route = afterSetUp(r.door)
             if (r.door == DOOR_IMPORT || r.door == DOOR_PROTECT) model.notice = "eusafe is set up."
-        })
+        }) }
         is Route.Backup -> BackupFolderScreen(model, back = { route = if (r.fromHome) Route.List else Route.Recovery })
         is Route.Fill -> FillPage(model, back = { model.fillAnswered(); route = if (r.fromHome) Route.List else Route.Settings })
         is Route.Protect -> ProtectPage(model, back = if (r.fromHome) home else settings, restore = { route = Route.Restore(r.fromHome) })

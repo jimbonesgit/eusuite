@@ -187,6 +187,27 @@ shell(f"Main.extensionManager.disableExtension('{EXT}')")
 check("the tray gone, eusafe's window comes back", until(lambda: titled("eusafe"), 20), windows())
 time.sleep(2); close("eusafe")
 check("and with no tray, closing quits", ended(p, "eusafe"), running("eusafe"))
+
+
+# QUIT WITHOUT AN UNLOCK, from the window itself (docs/EUSAFE.md §14.52; Jim, 2026-12-25), here where no tray shows
+def ctrl_q(title):
+    """Ctrl+Q, by real keys, in the window titled [title]."""
+    typed("", enter=False, title=title)
+    for k, down in ((0xffe3, 1), (ord("q"), 1), (ord("q"), 0), (0xffe3, 0)): shell(f"global.eutKeys.notify_keyval(GLib.get_monotonic_time(), {k}, {down})"); time.sleep(0.05)
+
+
+def quit_line(title):
+    """A mouse's click on "Quit eusafe" under the page: in the middle, at the foot of the window."""
+    typed("", enter=False, title=title)
+    x, y = shell(f"(() => {{ const r = global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === '{title}').get_frame_rect(); return [r.x + r.width / 2, r.y + r.height - 30]; }})()")
+    shell("global.eutMouse ??= global.stage.context.get_backend().get_default_seat().create_virtual_device(0)"); time.sleep(0.5)
+    shell(f"global.eutMouse.notify_absolute_motion(GLib.get_monotonic_time(), {x}, {y})"); time.sleep(0.4)
+    for down in (1, 0): shell(f"global.eutMouse.notify_button(GLib.get_monotonic_time(), 1, {down})"); time.sleep(0.1)
+
+
+for how, act in (("Quit eusafe under the first page", quit_line), ("Ctrl+Q on the first page", ctrl_q)):
+    p = start("eusafe"); until(lambda: titled("eusafe"), 40); time.sleep(3); shot("6-quit-" + act.__name__); act("eusafe")
+    check(f"no vault and no tray: {how} ends eusafe", ended(p, "eusafe"), running("eusafe"))
 shell(f"Main.extensionManager.enableExtension('{EXT}')"); time.sleep(3)
 
 # ── 7 · eusafe with a vault (made up by SafeTrayTest.aMadeUpVaultForThePlay): locked and unlocked in the tray, the small box, the key's command ──
@@ -247,6 +268,15 @@ close("eusafe")
 check("closing the window keeps it in the tray, and with nothing switched on that reaches it, locked", until(lambda: not seen("eusafe"), 10) and p.poll() is None and until(lambda: said() == "locked", 10), said())
 press("eusafe", "Quit eusafe")
 check("Quit in the tray ends eusafe: no process is left", ended(p, "eusafe"), running("eusafe"))
+# quit while LOCKED, with no tray: the line under the locked page, Ctrl+Q, and Ctrl+Q while the passphrase is being worked out; then the small box
+shell(f"Main.extensionManager.disableExtension('{EXT}')"); time.sleep(2)
+for how, act in (("Quit eusafe under the locked page", lambda: quit_line("eusafe")), ("Ctrl+Q on the locked page", lambda: ctrl_q("eusafe")),
+                 ("Ctrl+Q right after the passphrase was entered", lambda: (typed(PASS, title="eusafe"), ctrl_q(None)))):
+    p = start("eusafe"); until(lambda: titled("eusafe"), 40); time.sleep(3); shot("7-quit-locked"); act()
+    check(f"locked and no tray: {how} ends eusafe, and nothing asked for the unlock", ended(p, "eusafe"), running("eusafe"))
+shell(f"Main.extensionManager.enableExtension('{EXT}')"); time.sleep(3)
+p = start("eusafe", "--toggle-lock"); until(box, 40); time.sleep(2); shot("7-quit-box"); ctrl_q("Unlock eusafe")
+check("Ctrl+Q in the small unlock box ends eusafe", ended(p, "eusafe"), running("eusafe"))
 # none running: the key's command starts it in the tray, locked, with the box
 p = start("eusafe", "--toggle-lock")
 check("--toggle-lock with no eusafe running: in the tray, locked, the box up, no window", until(lambda: box() and any("eusafe" in i for i in icons()), 40) and not titled("eusafe") and until(lambda: said() == "locked", 10), windows())

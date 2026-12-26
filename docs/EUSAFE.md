@@ -7782,6 +7782,40 @@ collection between two real people, a file of a real manager's (the fixtures are
 publishes), a memory that really runs out (a stand-in throws it), the cards on a computer's window (the same code as the
 phone's; not looked at there).
 
+### 14.52 Quitting eusafe never waits for an unlock, 2026-12-25
+
+Jim, of the released computer eusafe (which has no tray icon yet): "eusafe cant be properly closed without unlocking
+currently- should be able to close it without unlocking those arent tied togheter". Its only Quit stood in Settings,
+behind the unlock, and there only while filling was switched on. The tray's Quit (§14.35) works while locked, but a
+desktop may show no tray, and the window itself still had none.
+
+- **"Quit eusafe" stands under every page that can be there before an unlock**, in sight without scrolling (eusafe-ui
+  `WithQuit`): the first page, choosing a passphrase, the recovery words of a first set-up, bringing a vault here, the
+  offer of an easier way in, the locked page with either way in, a damaged record, and the empty page while a folder does
+  not answer. The small unlock box and a question's own window have it too. Quick find never shows a lock of its own
+  (locked, the window's page or the box comes up instead). In an open eusafe it is in Settings, whatever is switched on.
+- **Ctrl+Q in every window**, locked or not. All of them, the tray, the window's close where no tray shows and the family's
+  socket are ONE Quit (`Quitting`), and none asks anything of the vault: ending eusafe locks it.
+- **What is half typed** is asked about only where leaving the page already asked ("Bring eusafe here", with words or a
+  passphrase typed): the same words, and then eusafe ends. An editor in an open vault is sealed and put back at the next
+  unlock, as at every lock.
+- **What is being written is written first.** eusafe locks at once, and a save, an import or a browser's login that was
+  under way or in line is waited for, ten seconds at most, with the locked page saying so.
+- **Nothing holds it up for ever.** What is left to do (the copied secret off the clipboard, the keys wiped, the doors
+  closed) has two and a half seconds; then the windows go, and a program still
+  there three seconds later leaves by the family's sure end (eu-desk `EndSure`). So it works while an unlock is being worked out and while a backup folder on a
+  drive that went away does not answer.
+
+The phone has no Quit: Android ends its apps itself.
+
+**Proof (2026-12-26).** In a clean copy: `:eusafe-desktop:test` 334 tests, 0 failed, 6 skipped (run only when asked for);
+`:eusafe:testDebugUnitTest` 104, 0 failed. `QuitTest` presses the line on every page named above and finds eusafe, the page
+and the vault as they were; quits while a passphrase is worked out, while a folder does not answer, and right after two
+saves on a slow disk, both there at the next start with the editor's text. The `closes` play on the packages (82 checks, six
+of them new): a mouse's click on the line and real Ctrl+Q keys, with no tray, with no vault, locked, right after the
+passphrase was entered, and in the small box; no process is left. Eight parts taken out one by one, each caught by a test
+that fails. Never tried: Jim's own desktop.
+
 ### 14.53 The first unlock after the update: one question, and all is as it was, 2026-12-26
 
 An eighth reader took the released package of 2026-12-25 itself through the update. Nothing of a vault is lost or
@@ -7824,6 +7858,6 @@ word no longer wipes one that stays.
 And the update itself, `EubrowserEndToEndTest.afterTheUpdateOneYesAndTheRealBrowserGoesOnAsBefore`: the released package's own
 jars, run as they are on a made-up home, write the files; this eusafe opens them, asks, gets one yes; and eubrowser's real
 engine, with the token it had, fills, offers to save, suggests and fills cards. Its first run failed and was right to: the
-yes had bound the permission to the engine's `firefox`, which only starts `firefox-bin`, so eubrowser was given nothing. Taken out
-one by one, the parts of this section are still to be run through the tests; the result is added here. Never tried: a real
+yes had bound the permission to the engine's `firefox`, which only starts `firefox-bin`, so eubrowser was given nothing. Taken out one by one,
+each of the ten parts of this section is caught by a test that fails. Never tried: a real
 window, or Jim's computer.

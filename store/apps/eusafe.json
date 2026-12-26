@@ -338,7 +338,8 @@
     "On the computer, eusafe and eubrowser now know a program by the file it runs. Before, they went by its name, which another program could borrow. A program in a sandbox of its own, such as a browser installed as a Flatpak or a Snap, is not connected and eusafe says why.",
     "If eubrowser is updated while it is open, eusafe says so and asks you to start it again, instead of calling it another program.",
     "If eusafe's own note of your lock time is deleted or an old one is put back, eusafe locks after five minutes at most and tells you. Before, a deleted note could pass for a new eusafe.",
-    "While your vault can only be read, because a newer eusafe wrote it or the disk is full, switching something off in Settings holds until eusafe is quit, and switching something on is refused. eusafe says which."
+    "While your vault can only be read, because a newer eusafe wrote it or the disk is full, switching something off in Settings holds until eusafe is quit, and switching something on is refused. eusafe says which.",
+    "On the computer, eusafe can be quit without unlocking it: Quit eusafe stands under the locked page, every page of setting up and every question, and Ctrl+Q works in all its windows. Before, the window's only Quit was in Settings, behind the unlock."
    ]
   },
   {
