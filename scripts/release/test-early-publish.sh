@@ -4,6 +4,7 @@
 #
 #   scripts/release/test-early-publish.sh [<folder with euinstaller-release.apk and eumusic-release.apk>]
 #
+# With euinstaller-newer.apk in that folder (one with a higher number than both) the small release is tried too.
 # The two apps' release builds are read from this checkout (or that folder); their own signature is replaced.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -126,5 +127,31 @@ cp -r "$O/early-$DAY.2" "$T/x"; mv "$T/x/eu-early.json" "$T/x/eu-index.json"; mv
 scripts/release/make-index.py --verify "$T/x" > "$T/out" 2>&1; is "an early list renamed is not good" "$?" 1; said "  and why" "not what belongs under that name"
 scripts/release/make-index.py "$O/early-$DAY" "$DAY" > "$T/out" 2>&1; is "no public list is made beside an early one" "$?" 1
 is "a public tag takes no early list" "$(mkdir "$T/y"; cp "$O/$DAY"/euinstaller-*.apk "$T/y"; scripts/release/make-index.py "$T/y" "$DAY" --early >/dev/null 2>&1; echo $?)" 1
+echo "== a small release: only euinstaller new, the rest the last release's own files"
+NEW=${APKS:-/nonexistent}/euinstaller-newer.apk
+if [ ! -f "$NEW" ]; then echo "  NOT RUN: no euinstaller-newer.apk in the folder given"; else
+  E=euinstaller/build/outputs/apk/release/euinstaller-release.apk; L=$T/last; cp -a "$O/$DAY" "$L"; before=$(releases); cp -p "$E" "$T/old.apk"
+  sums() { (cd "$1" && sha256sum eumusic-*.apk *.deb | grep -v ' euinstaller'); }
+  # (this copy builds no computer package: the last release has none of euinstaller's either)
+  pub --only euinstaller --rest "$L"; is "an euinstaller that is not newer is refused" "$rc" 1; said "  in words" "not newer than the last release"
+  scripts/release/family-sign.sh "$NEW" "$E" 2>/dev/null; touch "$E"
+  pub --only euinstaller --rest "$L"; is "a newer one gathers" "$rc" 0; said "  nothing was published" "Nothing was published"
+  is "  every other file is the last release's" "$(sums "$O/$DAY")" "$(sums "$L")"
+  is "  the newcomer's file is the new one" "$(sha256sum < "$O/$DAY/euinstaller.apk")" "$(sha256sum < "$O/$DAY/euinstaller-$DAY.apk")"
+  python3 -I scripts/release/make-index.py --verify "$O/$DAY" >/dev/null 2>&1; is "  its list is good" "$?" 0
+  is "  and no release was made" "$(releases)" "$before"
+  pub --only euinstaller --rest "$L" --go; is "with --go it is published" "$rc" 0; is "  as the latest" "$(gh release view >/dev/null && ls "$T/gh/$DAY.2/euinstaller.apk" | wc -l)" 1
+  rm -rf "$O"; cp -a "$L" "$T/keepl"; mkdir -p "$O"; mv "$T/keepl" "$O/$DAY"; h=$(cd "$O/$DAY" && sha256sum -- * | sha256sum)
+  pub --only euinstaller --rest "$O/$DAY"; is "the same day as the last release: gathered" "$rc" 0
+  is "  the last release's own folder is untouched" "$(cd "$O/$DAY" && sha256sum -- * | sha256sum)" "$h"; is "  and this one is .2" "$(ls "$O" | paste -sd' ')" "$DAY $DAY.2"
+  F=$(ls "$L"/eumusic-*.apk); cp -p "$F" "$T/keepf"; printf x >> "$F"; pub --only euinstaller --rest "$L"; is "a last release with one byte changed is refused" "$rc" 1; said "  before anything is gathered" "not a whole release"
+  cp -p "$T/keepf" "$F"; mv "$F" "$T/gone"; pub --only euinstaller --rest "$L"; is "and one with a file missing" "$rc" 1; mv "$T/gone" "$F"
+  cp store/apps/eumusic.json "$T/page"; sed -i '0,/"line": "/s//"line": "New: /' store/apps/eumusic.json
+  pub --only euinstaller --rest "$L"; is "another app's page that changed is refused" "$rc" 1; said "  by its name" "eumusic's store page"; cp "$T/page" store/apps/eumusic.json
+  rm "$E"; pub --only euinstaller --rest "$L"; is "the app not built: refused" "$rc" 1; said "  by its name" "euinstaller (phone) is missing"
+  pub --only euoffice --rest "$L"; is "an app the last release has not: refused" "$rc" 1
+  pub --only euinstaller; is "without the last release's folder: refused" "$rc" 1
+  pub --early --only euinstaller --rest "$L"; is "not together with --early" "$rc" 1
+fi
 echo; echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -11,6 +11,10 @@
 #   scripts/publish-release.sh --early --go   gathers, then publishes it as the PRE-release "early-<date>": never
 #                                             "latest", so nobody else meets it (scripts/release/publish-early.sh)
 #
+#   scripts/publish-release.sh --only <app> --rest <the last release's folder> [--go]
+#       A SMALL RELEASE (2026-12-26): <app> alone is new, every other file is the last release's own, not built and not
+#       signed again, so nobody is offered an update that changes nothing (scripts/release/rest-of-release.py checks both ends).
+#
 # Only a phone app signed with the release key goes in (the family's apps talk to each other only when all carry the
 # same key, so the set must be one key's). The layer apps' phone builds are made by their own scripts with --release.
 # The computer's packages are the whole ones (each with its own Java), never the slimmed ones the installer makes.
@@ -54,6 +58,15 @@ if [ "${1:-}" = build ]; then
   echo "ALL BUILT."; exit 0
 fi
 EARLY=0; [ "${1:-}" = "--early" ] && { EARLY=1; shift; }
+ONLY=""; REST=""
+if [ "${1:-}" = "--only" ]; then
+  [ "${3:-}" = "--rest" ] && [[ "${2:-}" =~ ^eu[a-z0-9]+$ ]] && [ -d "${4:-}" ] && [ "$EARLY" = 0 ] \
+    || { echo "NOTHING GATHERED: --only <app> --rest <the last release's folder>"; exit 1; }
+  ONLY=$2; REST=$(realpath "$4"); shift 4
+  python3 -I scripts/release/rest-of-release.py check "$REST" "$ONLY" || { echo "NOTHING GATHERED: that folder is not a whole release (above)"; exit 1; }
+  keep() { local m; for m in "$@"; do [ "$(name_of "${m%%/*}")" = "$ONLY" ] && echo "$m"; done; }
+  mapfile -t PHONE < <(keep "${PHONE[@]}"); mapfile -t DESK < <(keep "${DESK[@]}"); mapfile -t LAYER_APKS < <(keep "${LAYER_APKS[@]}")
+fi
 GO=0; [ "${1:-}" = "--go" ] && GO=1
 
 # the release key's certificate, to tell which APKs carry it
@@ -86,7 +99,12 @@ fi
 # tag), which the list euinstaller reads points at.
 DAY=$(date +%F); TAG=$DAY; [ "$EARLY" = 1 ] && TAG=early-$DAY; first=$TAG; n=2
 while [ "$GO" = 1 ] && gh release view "$TAG" --repo "$OWNER/$REPO" >/dev/null 2>&1; do TAG="$first.$n"; n=$((n + 1)); done
-OUT="$HOME/eusuite-release/$TAG"; rm -rf "$OUT"; mkdir -p "$OUT"
+# THE LAST RELEASE IS NEVER WRITTEN OVER (2026-12-26): made the same day, this one would have the last one's own folder, which is
+# emptied first and then copied from. It takes the next name; published, it must not be that folder at all.
+while [ -n "$ONLY" ] && [ "$GO" = 0 ] && [ "$(realpath -m "$HOME/eusuite-release/$TAG")" = "$REST" ]; do TAG="$first.$n"; n=$((n + 1)); done
+OUT="$HOME/eusuite-release/$TAG"
+[ -z "$ONLY" ] || [ "$(realpath -m "$OUT")" != "$REST" ] || { echo "NOTHING GATHERED: $OUT is the last release's own folder"; exit 1; }
+rm -rf "$OUT"; mkdir -p "$OUT"
 IN=(); LEFT=()
 take() { cp -p "$1" "$OUT/$2" && IN+=("$2 ($(date -r "$1" '+built %F %H:%M'))"); }
 # A PHONE APP is signed the family's one way before it goes in (scripts/release/family-sign.sh): the release key,
@@ -132,13 +150,18 @@ done
 # layer_comments.py (only euoffice/android/apply.py takes it; euoffice/desktop/apply.py names what it takes).
 EUOFFICE_PHONE_ONLY=(':(exclude)euoffice/android' ':(exclude)euoffice/branding/android' ':(exclude)euoffice/docs'
                      ':(exclude)euoffice/layer_comments.py' ':(exclude)*.md' ':(exclude)*/tests/*' ':(exclude)*.allow')
+if [ -n "$ONLY" ]; then   # everything but the one app: the last release's files, as they are
+  r=$(python3 -I scripts/release/rest-of-release.py copy "$REST" "$ONLY" "$OUT") && IN+=("$r") || { echo "NOT GATHERED WHOLE: the rest could not be copied: $r"; exit 1; }
+fi
 d=$(ls -t euoffice/desktop/out/*.deb 2>/dev/null | head -1)
-if [ -z "$d" ]; then LEFT+=("euoffice computer: not built (euoffice/desktop/build.sh)")
+if [ -n "$ONLY" ] && [ "$ONLY" != euoffice ]; then :
+elif [ -z "$d" ]; then LEFT+=("euoffice computer: not built (euoffice/desktop/build.sh)")
 elif [ "$(date -r "$d" +%s)" -lt "$(git log -1 --format=%ct main -- euoffice "${EUOFFICE_PHONE_ONLY[@]}")" ]; then LEFT+=("euoffice computer: built $(date -r "$d" +%F), before its last change (euoffice/desktop/build.sh)")
 else take "$d" "$(basename "$d")"; fi
 
 # eubrowser, eumail, eutube and eushell for the computer: our layer and its installer, made from main as it stands
-if d=$(scripts/desktop-updates/make-layer-debs.sh "$OUT" 2>&1); then while read -r x; do IN+=("$(basename "$x")"); done <<<"$d"
+if [ -n "$ONLY" ]; then case "$ONLY" in eubrowser|eumail|eutube|eushell) echo "NOT GATHERED WHOLE: --only is for an app that is built, not for $ONLY's computer package"; exit 1 ;; esac
+elif d=$(scripts/desktop-updates/make-layer-debs.sh "$OUT" 2>&1); then while read -r x; do IN+=("$(basename "$x")"); done <<<"$d"
 else LEFT+=("eubrowser, eumail, eutube, eushell computer: $(tail -1 <<<"$d")"); fi
 # THE STORE: every app's page, its pictures and what is new (store/README.md). No release goes out with a page missing or wrong.
 if st=$(store/build.py "$OUT" 2>&1); then IN+=("$st")
@@ -157,11 +180,14 @@ if [ "${#IN[@]}" -gt 0 ]; then
   if ix=$(scripts/release/make-index.py "$OUT" "$TAG" "${LIST[@]:1}" 2>&1); then IN+=("${LIST[0]} and its signature: $ix")
   else echo "NOT GATHERED WHOLE: the list euinstaller reads could not be made: $ix"; exit 1; fi
 fi
+if [ -n "$ONLY" ]; then
+  if r=$(python3 -I scripts/release/rest-of-release.py same "$REST" "$ONLY" "$OUT" 2>&1); then IN+=("$r"); else echo "NOT GATHERED WHOLE: $r"; exit 1; fi
+fi
 # the two files a newcomer starts with, under names that never change, so a guide (or a TV's remote) can name one address:
 # …/releases/latest/download/euinstaller.apk and …/euinstaller.deb. After the list: they are copies, not more apps.
 # (not in an early release: a newcomer never starts with one)
 if [ "$EARLY" = 0 ]; then
-cp -p "$OUT/euinstaller-$DAY.apk" "$OUT/euinstaller.apk" 2>/dev/null || LEFT+=("euinstaller.apk: the phone's way in is missing, do not publish this")
+cp -p "$(ls "$OUT"/euinstaller-20*.apk 2>/dev/null | tail -1)" "$OUT/euinstaller.apk" 2>/dev/null || LEFT+=("euinstaller.apk: the phone's way in is missing, do not publish this")
 d=$(ls "$OUT"/euinstaller_*_amd64.deb 2>/dev/null | head -1); [ -n "$d" ] && cp -p "$d" "$OUT/euinstaller.deb"
 fi
 [ "${#IN[@]}" -gt 0 ] && ( cd "$OUT" && sha256sum -- * > SHA256SUMS )
