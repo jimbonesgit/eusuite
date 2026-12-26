@@ -286,6 +286,22 @@ class WalkFiveCoreTest {
         assertEquals(1, s.size); assertEquals("My own words for it", s.all().single().work.title); assertEquals("3", s.all().single().work.volume); assertNull(s.g("a.bib", bib("smith2020", "Salt marsh accretion rates", "Smith, Ann", 2020, ", volume={3}")).change); assertEquals(1, s.size)
     }
 
+    @Test fun worksWhoseTitlesDifferOnlyInANumberAreEachTheirOwnInFilesAndOverTheCarry() {
+        val roman = listOf("I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"); val titles = (1..40).flatMap { listOf("Work $it", "Report $it", "Working paper no. $it on made-up tides") } + (1..12).map { "History of the made-up coast, Volume $it" } + roman.map { "Tidal memory, Part $it" }
+        fun file(l: List<String>, key: String = "w", more: String = "") = l.withIndex().joinToString("") { (i, t) -> "@article{$key$i, title={$t}, author={Berg, Ada}$more}\n" }
+        for (more in listOf("", ", year=2020")) {
+            val a = Dev("Desk"); val b = Dev("Phone"); val one = a.s.g("a.bib", file(titles, more = more)); assertEquals(one.words(), titles.size, a.s.size); assertEquals("each its own key", titles.withIndex().associate { (i, t) -> "w$i" to t }, a.s.all().associate { it.work.key to it.work.title }); assertNull(a.s.g("a.bib", file(titles, more = more)).change)
+            fun ids(d: Dev) = d.s.all().associate { it.id to it.work.title }
+            // carried to a device that has none: the same works under the same ids, whatever they are called
+            a.sync.step(); val mine = ids(a); assertEquals(titles.size, mine.size); settle(a, b); assertEquals(mine, ids(b)); assertEquals(mine, ids(a))
+            // a title changed on one until it is another's to the letter: still two, under their own ids
+            val x = b.s.all().single { it.work.title == "Report 7" }; b.s.keep(x.id, x.work.copy(title = "Report 8"), now); clock += 1000; b.sync.note(); settle(a, b); a.again(); b.again(); assertEquals(mine + (x.id to "Report 8"), ids(a)); assertEquals(ids(a), ids(b))
+        }
+        // both had brought the same file in for themselves: each number meets its own
+        val a = Dev("Desk"); val b = Dev("Phone"); a.s.g("a.bib", file(titles, more = ", year=2020")); b.s.g("b.bib", file(titles.reversed(), "k", ", year=2020")); settle(a, b)
+        for (d in listOf(a, b)) assertEquals(titles.sorted(), d.s.all().map { it.work.title }.sorted()); assertEquals(a.s.all().associate { it.id to it.work.title }, b.s.all().associate { it.id to it.work.title })
+    }
+
     @Test fun doingAgainADeleteOfAWorkThatWasChangedSinceTakesNothingOffIt() {
         val s = shelf(); s.g("a.bib", bib("one", "Salt marsh accretion rates")); val id = s.all().single().id; s.arrange { it.with(id, About(notes = listOf(Note("n", "mine")))) }
         val gone = s.remove(listOf(id), now); val again = s.undo(gone); s.keep(id, s.item(id)!!.work.copy(volume = "9"), now); s.undo(again)

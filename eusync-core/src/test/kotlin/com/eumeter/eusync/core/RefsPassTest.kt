@@ -190,8 +190,10 @@ class RefsPassTest {
             val shelf = com.eumeter.eureferences.Shelf(home) { f, t -> f.writeText(t) }
             val sync = com.eumeter.eureferences.LibrarySync(shelf, home, d.carry, { f, t -> f.parentFile.mkdirs(); f.writeText(t) }, name, { "2026-12-22T10:00:00Z" }, { time })
             fun step(): com.eumeter.eureferences.LibrarySync.News? { time += 1000; return sync.step() }
-            fun title(id: String) = shelf.item(id)!!.work.title
-            fun edit(id: String, k: String, v: Any?) { shelf.keepCsl(id, shelf.item(id)!!.csl + (k to v), "2026-12-22T10:00:00Z"); time += 1000; sync.note() }
+            /** The one work a file called [key]. Its id is its own, made by chance when it came (docs/EUREFERENCES.md "What a work is"), and the same on every device. */
+            fun work(key: String) = shelf.all().single { it.work.key == key }
+            fun title(key: String) = work(key).work.title
+            fun edit(key: String, k: String, v: Any?) { shelf.keepCsl(work(key).id, work(key).csl + (k to v), "2026-12-22T10:00:00Z"); time += 1000; sync.note() }
         }
         fun work(id: String, title: String) = mapOf<String, Any?>("id" to id, "type" to "article-journal", "title" to title, "author" to listOf(mapOf("family" to "Berg", "given" to "Ada")))
         val a = Lib("Computer", c); val b = Lib("Phone", p)
@@ -200,12 +202,13 @@ class RefsPassTest {
         assertEquals("eureferences: what you changed in your library sent", RefsPass.note(c.run()))
         assertEquals("40 works changed for eureferences", RefsPass.note(p.run()))
         assertTrue(b.step()!!.lines.joinToString(), b.shelf.all().size == 40)
+        assertEquals("every work under its own id on both", a.shelf.all().associate { it.id to it.work.title }, b.shelf.all().associate { it.id to it.work.title })
         // the phone says it has them, and adds a work, a tag and a page; the computer changes another field of the same work
         b.shelf.bringIn(listOf(work("silt", "Silt")), "2026-12-02T10:00:00Z"); b.edit("w7", "page", "45-67"); a.edit("w7", "volume", "12")
         b.step(); a.step()
         repeat(2) { p.run(); c.run(); a.step(); b.step(); c.run(); p.run(); b.step(); a.step() }
         assertEquals(41, a.shelf.all().size); assertEquals("Silt", a.title("silt"))
-        for (l in listOf(a, b)) { assertEquals("45-67", l.shelf.item("w7")!!.csl["page"]); assertEquals("12", l.shelf.item("w7")!!.csl["volume"]) }
+        for (l in listOf(a, b)) { assertEquals("45-67", l.work("w7").csl["page"]); assertEquals("12", l.work("w7").csl["volume"]) }
         assertEquals(0, a.sync.devices().single().waiting); assertEquals("Phone", a.sync.devices().single().name); assertEquals(0, b.sync.devices().single().waiting)
         // the same field on both before either heard: one stands on both, the other is shown on both
         a.edit("w9", "title", "Work nine, on the computer"); b.edit("w9", "title", "Work nine, on the phone")
