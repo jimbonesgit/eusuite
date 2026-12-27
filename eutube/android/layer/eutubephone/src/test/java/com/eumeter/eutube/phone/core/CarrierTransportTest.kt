@@ -212,8 +212,12 @@ class CarrierTransportTest {
             outside = wide(rig.bench)
             rig.awayPort = outside.port
             rig.bench.pairingOpen = false
-            rig.model.playOn(mine())
+            // One link is opened, and the card waits for it. (Play first and then connect opened TWO: with nothing linked and
+            // one TV known, playOn links by itself, and connect then ended that link and began another. The address outside
+            // was asked once only when the second call came before the first link's thread had found the local address shut;
+            // on a busy computer it came after, and this test counted two asks. Nothing was asked twice by one link.)
             rig.model.connect(device)
+            rig.model.playOn(mine())
             rig.until("linked from outside") { rig.model.ui.link == Link.ON }
             assertEquals(listOf("100.64.0.7:47216"), rig.awayAsked.toList())
             rig.until("played") { rig.bench.commands.any { it is CarrierCommand.Play } }
