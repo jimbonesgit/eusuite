@@ -237,7 +237,7 @@
   "Scanning the computer's code does not bring a Gmail sign-in with it: the phone asks for an app password.",
   "Snooze, tiles, labels and the writing corner are on the computer only.",
   "Every account's starred mail together is on the phone only; on the computer, every account's drafts, sent, spam and bin together are in the folder list's menu.",
-  "Every account's folders together on the phone are new: tested on a computer, not yet used on a real phone."
+  "Every account's folders together on the phone are new: checked by tests on a computer, not yet seen on a phone."
  ],
  "source": "eumail",
  "builton": "Thunderbird for Android (Apache 2.0) on the phone and Thunderbird (MPL 2.0) on the computer. eumail is not Thunderbird's and carries none of its marks.",

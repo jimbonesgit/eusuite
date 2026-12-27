@@ -2494,6 +2494,14 @@ module they stand on): it builds.
 
 ### 25.5 Not tried
 
+- **The built app, on any phone, emulated or real.** The whole APK was not assembled and the emulator walk was not
+  run: both stood in the heavy queue for the night behind a dozen others and did not come round. What holds is the
+  test of 25.4 and Thunderbird's own compile of the three modules. Not seen, then: the row in the drawer and how it
+  folds, the six lists and their titles, the figures on a screen, the fetch on opening, a reply from every account's
+  Sent leaving by its own account, a draft from every account's Drafts saved back to its own account, and whether
+  the drawer's two new parts are handed what they ask for when the app starts. The walk is written and waits:
+  `eumail/android/tests/unified_walk.sh` (two made-up accounts on stand-in servers of this machine, airplane mode
+  proved first); it has never run, so its first run may stop on a step of its own.
 - A real phone, and real providers. Gmail in particular: a starred mail that Gmail keeps in two of its folders shows
   twice in Starred if the phone has fetched both.
 - One account on a device (the rule "one account: nothing added" is held by the test, and is one line).

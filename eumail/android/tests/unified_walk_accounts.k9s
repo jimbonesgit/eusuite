@@ -1,0 +1,58 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<k9settings format="1" version="111">
+  <global />
+  <accounts>
+    <account uuid="0a1b2c3d-0000-4000-8000-00000000000a">
+      <name>Harbour</name>
+      <incoming-server type="IMAP">
+        <host>127.0.0.1</host>
+        <port>20143</port>
+        <connection-security>NONE</connection-security>
+        <authentication-type>PLAIN</authentication-type>
+        <username>robin</username>
+        <password>made-up-harbour</password>
+      </incoming-server>
+      <outgoing-server type="SMTP">
+        <host>127.0.0.1</host>
+        <port>20025</port>
+        <connection-security>NONE</connection-security>
+        <authentication-type>PLAIN</authentication-type>
+        <username>robin</username>
+        <password>made-up-harbour</password>
+      </outgoing-server>
+      <settings />
+      <identities>
+        <identity>
+          <name>Robin Hale</name>
+          <email>robin@harbour.invalid</email>
+        </identity>
+      </identities>
+    </account>
+    <account uuid="0a1b2c3d-0000-4000-8000-00000000000b">
+      <name>Quay</name>
+      <incoming-server type="IMAP">
+        <host>127.0.0.1</host>
+        <port>20144</port>
+        <connection-security>NONE</connection-security>
+        <authentication-type>PLAIN</authentication-type>
+        <username>rhale</username>
+        <password>made-up-quay</password>
+      </incoming-server>
+      <outgoing-server type="SMTP">
+        <host>127.0.0.1</host>
+        <port>20026</port>
+        <connection-security>NONE</connection-security>
+        <authentication-type>PLAIN</authentication-type>
+        <username>rhale</username>
+        <password>made-up-quay</password>
+      </outgoing-server>
+      <settings />
+      <identities>
+        <identity>
+          <name>R. Hale</name>
+          <email>r.hale@quay.invalid</email>
+        </identity>
+      </identities>
+    </account>
+  </accounts>
+</k9settings>
