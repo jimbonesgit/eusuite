@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.eumeter.look.EuSelectable
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuNavRow
@@ -333,7 +334,7 @@ internal fun Between(store: Store) {
     b.shut?.let { why -> SelectionContainer { Text("Books that came can't be put into your library: $why (${host.libraryDir.path}). They wait here whole, and go in as soon as it can be written.", color = colors.onSurface, style = MaterialTheme.typography.bodyMedium) } }
     if (b.broken > 0) Quiet("${b.broken} came damaged and will come again.")
     for ((r, part) in b.coming.take(40)) Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        SelectionContainer(Modifier.weight(1f)) { Text(r.title.ifBlank { r.name } + if (part > 0) " · $part%" else "", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+        EuSelectable(Modifier.weight(1f)) { Text(r.title.ifBlank { r.name } + if (part > 0) " · $part%" else "", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
         TextButton(onClick = { unwanted = r }) { EuLabel("Not wanted") }
     }
     unwanted?.let { r ->

@@ -39,7 +39,8 @@ import java.nio.file.Files
  * itself is a drawing, so what it shows is read from what the store kept: the place, the highlights.
  */
 @OptIn(InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
-internal class Stage(val w: Int = 720, val h: Int = 1000, val touch: Boolean = false, /** The folder of a window that was closed ([leave]): this one opens on what it left. */ again: File? = null, books: (File) -> Unit = {}) {
+internal class Stage(val w: Int = 720, val h: Int = 1000, val touch: Boolean = false, /** The folder of a window that was closed ([leave]): this one opens on what it left. */ again: File? = null,
+                     /** Shown in place of the whole of eubooks: one card of it. */ card: (@androidx.compose.runtime.Composable () -> Unit)? = null, books: (File) -> Unit = {}) {
     val root: File = again ?: Files.createTempDirectory("eubooks-stage").toFile()
     val lib = File(root, "library").apply { mkdirs() }
     val data = File(root, "data").apply { mkdirs() }
@@ -81,7 +82,7 @@ internal class Stage(val w: Int = 720, val h: Int = 1000, val touch: Boolean = f
         store = Store(host, "test").apply { chooseCarrying(false) }
         scene = CanvasLayersComposeScene(Density(1f), size = IntSize(w, h), coroutineContext = window,
             composeSceneContext = object : ComposeSceneContext { override val platformContext: PlatformContext get() = ctx })
-        scene.setContent { CompositionLocalProvider(LocalHost provides host) { EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { BooksApp(store) } } } }
+        scene.setContent { CompositionLocalProvider(LocalHost provides host) { EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { if (card != null) card() else BooksApp(store) } } } }
     }
 
     private fun draw() { var n = handed.size; while (n-- > 0) handed.poll()?.run(); surface.canvas.clear(0); scene.render(surface.canvas.asComposeCanvas(), t * 1_000_000) }

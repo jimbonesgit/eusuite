@@ -45,6 +45,7 @@ import com.eumeter.eubooks.core.Kind
 import com.eumeter.eubooks.core.KindleHelper
 import com.eumeter.eubooks.core.KindleIntake
 import com.eumeter.eubooks.core.KindleTransfer
+import com.eumeter.look.EuSelectable
 import com.eumeter.look.EuFoldHeader
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuNavRow
@@ -805,7 +806,7 @@ fun ArrivedCard(lines: List<String>?, onNext: () -> Unit, onOpen: () -> Unit) {
                 if (lines == null) Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(12.dp))
                     Text("Taking it in…", color = colors.onSurfaceVariant)
-                } else SelectionContainer(Modifier.weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState())) { Text(lines.joinToString("\n").ifEmpty { "Nothing came with that." }, color = colors.onSurface) }
+                } else EuSelectable(Modifier.weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState())) { Text(lines.joinToString("\n").ifEmpty { "Nothing came with that." }, color = colors.onSurface) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onOpen, enabled = lines != null) { Text("Open eubooks") }
                     Spacer(Modifier.width(8.dp))

@@ -117,4 +117,13 @@ class WalkFiveFixesTest {
     /** "Check details" opened while books are still being read: those that come after join its list. */
     @Test fun checkDetailsOpenedEarlyHasThemAll() { for (n in 0 until 3) Stage(w = 1100, h = 900) { Big.books(it, 80) }.use {
         until("the shelf", 900) { hasPart("Check details") }; press(words().first { it.first.startsWith("Check details") }.first); until("all of them", 3000) { store.preparing == 0 && has("All are right") }; assertTrue("${words().map { it.first }.filter { it.contains("to look at") }}", hasPart("4 of 4 to look at")) } }
+    // selectable words given a weight lost it, and what stood after them went off the page (eu-look EuSelectable, 2026-12-26)
+    @Test fun notWantedStandsAtTheRowsEndAfterAnyTitle() = Stage(w = 700, h = 900) { Made.epub(File(it, "sample.epub")) }.use {
+        until("the shelf") { has("A Sample") }; store.chooseCarrying(true); File(data, "carry/books").mkdirs()
+        File(data, "carry/books/phone.jsonl").writeText(listOf("Short" to "0", "A title that is a good deal longer than the row is wide, as those of old books are, with every thing the reader may expect in it" to "1").joinToString("") { (t, n) -> JSONObject().put("id", n.repeat(32)).put("name", "$n.epub").put("size", 900_000).put("title", t).put("at", 5L).put("gone", false).toString() + "\n" }); store.settle()
+        press("Quick settings"); until("its menu") { has("Open settings") }; press("Open settings"); until("settings") { has("Your devices") }; press("Your devices"); until("on their way") { has("Short") }
+        val b = words().filter { it.first == "Not wanted" }.map { it.second }; assertEquals("$b", 2, b.size); for (r in b) assertTrue("whole and on the page: $r", r.width > 40f && r.right <= w); assertEquals("under each other, at the row's end", b[0].right, b[1].right, 1f)
+    }
+    @Test fun whatCameLeavesItsButtonsOnTheCard() { for (n in listOf(1, 80)) Stage(w = 400, h = 700, card = { com.eumeter.eubooks.ArrivedCard((1..n).map { "Book number $it: 3 highlights, in your copy." }, {}, {}) }).use {
+        pump(10); for (t in listOf("Open eubooks", "Next book")) { val r = words().first { it.first == t }.second; assertTrue("$t with $n lines: $r", r.height > 8f && r.width > 40f && r.bottom <= h && r.right <= w) } } }
 }
