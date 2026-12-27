@@ -336,7 +336,7 @@ class WalkThreeFixesTest {
 
     // 25 ---- continuous reading: the way back is the line left
     @Test fun theWayBackInContinuousReadingIsTheLineLeft() = Stage { Made.epub(File(it, "sample.epub"), paragraphs = 60) }.use {
-        store.chooseTurn(com.eumeter.eubooks.TurnStyle.SCROLL); open(); repeat(3) { key(Key.PageDown, wait = 60) }; repeat(4) { key(Key.DirectionDown, wait = 40) }; pump(60)
+        store.chooseTurn(com.eumeter.eubooks.TurnStyle.SCROLL); open(); repeat(3) { key(Key.PageDown, wait = 60) }; key(Key.DirectionDown, wait = 40); pump(60)      // (into the middle of a page: at a page's own start the line left and the page's start are one)
         val at = place(); assertTrue(at.second > 0); key(Key.MoveEnd, wait = 60); until("gone") { place() != at }
         key(Key.Escape, wait = 80); until("back at the very line: ${place()} for $at") { place().let { it.first == at.first && kotlin.math.abs(it.second - at.second) < 90 } }
     }
