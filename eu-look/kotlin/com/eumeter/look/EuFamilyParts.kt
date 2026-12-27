@@ -187,8 +187,8 @@ fun EuTopBar(
                 }
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = subLines, softWrap = subLines > 1, overflow = TextOverflow.Ellipsis)
             }
-            else if (onTitle == null && selectable) Box(Modifier.weight(1f)) {
-                androidx.compose.foundation.text.selection.SelectionContainer { Text(title, style = MaterialTheme.typography.titleLarge, maxLines = titleLines, softWrap = wraps, overflow = TextOverflow.Ellipsis) }
+            else if (onTitle == null && selectable) EuSelectable(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = titleLines, softWrap = wraps, overflow = TextOverflow.Ellipsis)
             }
             else if (onTitle == null) Text(title, style = MaterialTheme.typography.titleLarge, maxLines = titleLines, softWrap = wraps, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             else Row(Modifier.weight(1f)) {
