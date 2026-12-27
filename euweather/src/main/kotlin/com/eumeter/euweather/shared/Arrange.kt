@@ -116,7 +116,7 @@ import com.eumeter.ui.grid.spreadRowTops
  */
 @Composable
 internal fun SelectionContainer(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
-    androidx.compose.foundation.text.selection.SelectionContainer(modifier.ownsHold(), content)
+    com.eumeter.look.EuSelectable(modifier.ownsHold(), content)
 
 /** What one more row is worth to a tile that only stands taller for it: the grid's row (36 dp). */
 private val EXTRA_ROW = 36.dp

@@ -252,7 +252,8 @@
   {
    "date": "2026-12-26",
    "items": [
-    "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it."
+    "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it.",
+    "On the computer, the panel that opens from the tray has its arrow to the next day again. Since 2026/12/13 the day's name took the whole row and the arrow was not drawn, so tomorrow and the days after could not be reached from the panel."
    ]
   },
   {

@@ -60,6 +60,7 @@ import com.eumeter.euweather.hourTickText
 import com.eumeter.euweather.IconBtn
 import com.eumeter.euweather.core.Glyph
 import com.eumeter.euweather.rainAheadText
+import com.eumeter.look.EuSelectable
 import javax.swing.Timer
 import com.eumeter.look.EuShapes
 
@@ -627,7 +628,7 @@ private fun PanelBody(
             Spacer(Modifier.size(6.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (shown > 0) IconBtn(Glyph.LEFT, if (shown == 1) "Back to now" else "The day before", onClick = { onDay(shown - 1) }, size = 40.dp) else Spacer(Modifier.size(40.dp))
-                SelectionContainer(Modifier.weight(1f)) {
+                EuSelectable(Modifier.weight(1f)) {
                     Text(panelDayName(f, nowF.toInt(), shown), style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 }
