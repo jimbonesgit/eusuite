@@ -96,6 +96,9 @@ import java.util.UUID
  * place, highlights, what a Kindle import placed) is found again on the pages by the printed page and the words.
  */
 
+/** Called to have this file's code loaded ([makeReaderReady]). */
+internal fun pdfReaderReady() {}
+
 /** The PDF a book on the shelf is shown from: the file itself, or the one inside a Kindle file; null when it is no PDF. */
 internal fun pdfOf(b: Shelved): File? {
     b.pdf?.takeIf { it.isFile }?.let { return it }

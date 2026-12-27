@@ -158,6 +158,10 @@ class WalkFiveFixesTest {
         for ((y, y2) in listOf(250f to 650f, 650f to 250f)) for (dx in listOf(0f, 20f, -20f)) { drag(210f, y, 210f + dx, y2); assertEquals("from $y to $y2, $dx to the side", was, place()) }
         drag(390f, 860f, 60f, 440f); val on = place(); assertNotEquals("the corner, slantwise", was, on); drag(60f, 450f, 380f, 470f); assertEquals("and back", was, place())
     }
+    /** The reading page's code is loaded behind the shelf, never on the window's thread: half of what the first book's press cost. */
+    @Test fun theReadingPageIsReadyBehindTheShelf() = Stage { Made.epub(File(it, "sample.epub")) }.use {
+        until("the reading page's code") { com.eumeter.eubooks.readerReady != null }; assertNotEquals("on the window's thread", Thread.currentThread(), com.eumeter.eubooks.readerReady); assertTrue(onShelf())
+    }
     /** A volume key held down is one press. */
     @Test fun aHeldVolumeKeyIsOnePage() { val h = DeskHost(DeskBack()); assertFalse("the volume's, with no book open", h.volumeKey(true, true, 0)); var on = 0; var back = 0; h.volumeKeys = { if (it) on++ else back++ }
         for (n in 0..12) assertTrue(h.volumeKey(true, true, n)); assertTrue(h.volumeKey(true, false, 0)); assertEquals(1, on); assertTrue(h.volumeKey(false, true, 0)); assertEquals(1, back) }

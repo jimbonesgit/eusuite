@@ -156,6 +156,15 @@ private fun placedIn(ob: OpenBook, store: Store, moves: Boolean): List<Annotatio
         else com.eumeter.eubooks.core.Refind.inOther(a.anchor!!, chapters) { folded }?.let { a.copy(anchor = it.anchor, placement = if (it.sure) a.placement else Placement.CHECK) } ?: a.copy(placement = Placement.UNPLACED) }
 }
 
+/**
+ * THE FIRST BOOK OF A SITTING OPENS AS QUICKLY AS THE NEXT: more than half of that press was Java loading the reading
+ * page's code (profiled 2026-12-27), on the window's own thread. It is loaded once the shelf is up, on another thread, and
+ * no frame is spent on it. The thread it was done on, for a test.
+ */
+@Volatile internal var readerReady: Thread? = null
+    private set
+internal fun makeReaderReady() { if (readerReady != null) return; PdfPrefs.Companion; PdfPaper.entries; PdfLayout.entries; PdfCrop.entries; pdfReaderReady(); readerReady = Thread.currentThread() }
+
 @Composable
 fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onNotes: Boolean = false, /** A highlight not placed in this copy, whose place the person is about to find. */ placing: Annotation? = null,
                  /** Opened at this highlight, wherever it stands in this file. */ toward: Annotation? = null, /** About this book is asked for; where to come back to when the book was only being looked at (null: the place kept). */ onAbout: (Pair<Int, Int>?) -> Unit = {}, onClose: () -> Unit) {

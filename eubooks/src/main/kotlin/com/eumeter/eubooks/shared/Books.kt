@@ -308,6 +308,7 @@ fun LibraryScreen(
         // sight, a moment after the shelf is up and nobody is waiting; no words, no keys, and it is gone the next frame
         var warming by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { if (!view.fieldWarmed) { kotlinx.coroutines.delay(700); warming = true; repeat(2) { androidx.compose.runtime.withFrameNanos { } }; warming = false; view.fieldWarmed = true } }
+        LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; withContext(Dispatchers.Default) { makeReaderReady() } }
         if (warming && query == null) Box(Modifier.requiredSize(0.dp).alpha(0f).clearAndSetSemantics { }.focusProperties { canFocus = false }) {
             EuSearchField(fieldOf(""), { }, Modifier.requiredWidth(300.dp), placeholder = "", onClear = { }, closes = true)
         }

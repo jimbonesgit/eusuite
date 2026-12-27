@@ -188,6 +188,11 @@ class WalkFiveCoreTest {
         for (own in listOf(true, false)) { val a = Kin(lib("B")); val e = listOfNotNull(hi("yellow", 30) to long, hi("pink", 31) to short, if (own) "Note - Page 3 · Location 31" to "on the short one" else null, "Note - Page 3 · Location 32" to "on the long one")
             a.give("n.html", export(*e.toTypedArray())); assertEquals(mapOf(long to "on the long one", short to if (own) "on the short one" else ""), a.rows.alive("B").associate { it.quote to it.note }) }
     }
+    /** Two at one location, then a note for each: one that has its note gives way to the one that has none. */
+    @Test fun twoHighlightsNamedTogetherHaveANoteEach() {
+        val a = Kin(lib("B")); a.give("n.html", export(hi("yellow", 30) to "The blue lamp number 7", hi("pink", 30) to "The green lamp number 9", "Note - Page 3 · Location 30" to "one", "Note - Page 3 · Location 30" to "two"))
+        assertEquals("each has one: ${a.rows.alive("B").map { it.quote to it.note }}", listOf("one", "two"), a.rows.alive("B").map { it.note }.sorted())
+    }
     @Test fun aNoteWrittenAgainOnALongerHighlightIsOne() {
         val a = Kin(lib("B")); val s = "The blue lamp number 7 stood"; a.give("c.txt", clips(at("Highlight", "30-30") to s, at("Note", "30") to "Why", at("Highlight", "30-31") to "$s on the quay and nobody lit it that evening.", at("Note", "31") to "Why indeed"))
         assertEquals(listOf("Why indeed"), a.rows.alive("B").map { it.note })
