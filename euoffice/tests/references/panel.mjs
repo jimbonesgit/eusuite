@@ -98,18 +98,15 @@ for r in re.split(r'<w:fldChar[^>]*w:fldCharType="begin"[^>]*/?>',x)[1:]:
 console.log('fields in the file:', fields);
 want('the file holds the citation and the list as Zotero fields Word finds', fields.length === 2 && fields.every((f) => f.startsWith('" ADDIN ZOTERO_')), fields.join(' '));
 
-// Words a person types in a citation are theirs: a restyle leaves it, and says so (eureferences' sixth walk, 9)
-await ev(`window.euReferencesTest.find({pre:'goes in: [',text:'1',post:']'})`); await sleep(1500);
+// (the live field's marks stand between the words and the citation: "Go to" has to see past them; a correction must not)
+want('a live citation is found by the words before it', await ev(`window.euReferencesTest.find({pre:'goes in: ',text:'[1]',post:''})`));
+const sel2 = await selected(); want('and it is what is selected', sel2.trim() === '[1]', sel2);
+want('no correction is written over a live citation', !(await ev(`window.euReferencesTest.find({pre:'goes in: ',text:'[1]',post:''}, true)`)));
+want('a place inside it is found', await ev(`window.euReferencesTest.find({pre:'goes in: [',text:'1',post:']'})`)); await sleep(1500);
+// the engine lets nobody type inside a live citation of a .docx; words a person put in one come from Word (hand.mjs)
 await ev(`app.socket.sendMessage('uno .uno:InsertText ' + JSON.stringify({Text:{type:'string',value:'1, my own words'}}))`); await sleep(1500);
 text = await body();
-if (want('words typed inside the citation stand in it', text.includes('1, my own words'), text.slice(0, 500)) !== false) {
-	await press(`[...document.querySelectorAll('.eu-ref-tab')].find(b=>b.textContent==='Style')`); await sleep(800);
-	await ev(`(()=>{const s=document.querySelector('.eu-ref-style');s.value='APA7';s.dispatchEvent(new Event('change',{bubbles:true}))})()`);
-	await press(btn('Write the live citations in this style')); await sleep(4000);
-	text = await body();
-	want('the restyle left them', text.includes('1, my own words') && !text.includes('goes in: (Novak, 2016)'), text.slice(0, 500));
-	want('and says so', (await ev(`document.querySelector('.eu-ref-body').innerText`)).includes('changed by hand'));
-}
+want('nothing can be typed into a live citation here', text.includes('goes in: [1]') && !text.includes('my own words'), text.slice(0, 500));
 console.log(failed ? `${failed} FAILED` : 'References panel: ok');
 done();
 process.exit(failed ? 1 : 0);

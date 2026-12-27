@@ -171,14 +171,21 @@
 
 	/* ── Finding a place: the stretch, with enough of its paragraph to be found once, as a regular expression ── */
 	function rx(s) { return s.replace(/[\\^$.|?*+()[\]{}]/g, '\\$&'); }
-	function find(at) {
+	/* The editor searches a paragraph with the marks of its live fields in it (they are not in the text it hands over): one stands
+	   between "goes in: " and a live "[1]", and "Go to" found nothing. So they may stand anywhere in what comes before and after. Never
+	   inside the stretch itself; and where the stretch is to be written over ([exact]), not at its edges either: what a field shows
+	   is not written over by a correction meant for typed words. */
+	var MARKS = '[\\x03-\\x08]{0,2}';
+	function round(s) { return Array.from(s).map(rx).join(MARKS); }
+	function find(at, exact) {
 		return new Promise(function (resolve) {
 			var timer;
 			function heard(e) { clearTimeout(timer); map().off('search', heard); resolve(e && e.count > 0); }
 			map().on('search', heard);
 			timer = setTimeout(function () { map().off('search', heard); resolve(false); }, 8000);
 			window.app.socket.sendMessage('uno .uno:GoToStartOfDoc');
-			var pattern = (at.pre ? '(?<=' + rx(at.pre) + ')' : '') + rx(at.text) + (at.post ? '(?=' + rx(at.post) + ')' : '');
+			var edge = exact ? '' : MARKS;
+			var pattern = (at.pre ? '(?<=' + round(at.pre) + edge + ')' : '') + rx(at.text) + (at.post ? '(?=' + edge + round(at.post) + ')' : '');
 			window.app.socket.sendMessage('uno .uno:ExecuteSearch ' + JSON.stringify({
 				'SearchItem.SearchString': { type: 'string', value: pattern },
 				'SearchItem.ReplaceString': { type: 'string', value: '' },
@@ -353,7 +360,7 @@
 	function accept(c, b, it) {
 		if (map().isReadOnlyMode && map().isReadOnlyMode()) { b.textContent = T.readOnly; return; }
 		b.disabled = true;
-		find(c.at).then(function (ok) {
+		find(c.at, true).then(function (ok) {
 			if (!ok) { b.textContent = T.notFound; return; }
 			put(c.runs);
 			c.applied = true; it.classList.add('eu-ref-done'); b.textContent = T.done;
