@@ -14,7 +14,8 @@ lib="$work/usr/lib/euinstaller"
 install -d "$lib" "$work/usr/share/polkit-1/actions"
 install -m 0755 "$here/eu-apply-updates" "$here/setup.sh" "$here/do" "$lib/"
 install -m 0644 "$here/eu-updates.service" "$here/eu-updates.path" "$here/eu-updates-fetch.service" \
-  "$here/eu-updates-fetch.timer" "$here/../release/eu-index-public.pem" "$lib/"
+  "$here/eu-updates-fetch.timer" "$here/eu-updates-nudge.socket" "$here/eu-updates-nudge@.service" \
+  "$here/../release/eu-index-public.pem" "$lib/"
 install -m 0644 "$here/com.eumeter.euinstaller.policy" "$work/usr/share/polkit-1/actions/"
 python3 -I - "$work/DEBIAN" "$ver" <<'PY'
 import os, re, sys
@@ -39,7 +40,7 @@ def insert(name, text):   # before the script's last "exit 0" (or at its end): j
     s = s + "\n" + text if at < 0 else s[:at] + "\n" + text + s[at:]
     open(p, "w").write(s); os.chmod(p, 0o755)
 insert("postinst", '[ "$1" != configure ] || /usr/lib/euinstaller/setup.sh\n')
-insert("prerm", '[ "$1" != remove ] || systemctl disable --now eu-updates-fetch.timer 2>/dev/null || true\n')
+insert("prerm", '[ "$1" != remove ] || systemctl disable --now eu-updates-fetch.timer eu-updates-nudge.socket 2>/dev/null || true\n')
 PY
 # every folder 0755 and nothing group-writable, whatever the umask: the package's ./ and ./usr are the computer's own
 find "$work" -type d -exec chmod 0755 {} +; chmod -R go-w "$work"

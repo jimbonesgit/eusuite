@@ -1,0 +1,13 @@
+# eu family: one run of "eu-apply-updates nudge" for one connection to eu-updates-nudge.socket (docs/EUINSTALLER.md,
+# "A nudge from the family"). The connection is not read: the helper decides from its own times whether to look.
+# "sudo eu-apply-updates fetch off" stops this too. Installed by setup.sh.
+[Unit]
+Description=eu family: the daily look for newer builds, asked for by a family app
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/eu-apply-updates nudge
+StandardInput=null
+Nice=10
+IOSchedulingClass=idle

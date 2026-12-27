@@ -15,6 +15,9 @@ object XdgPaths {
     /** ~/.local/share (or $XDG_DATA_HOME). */
     val data: File get() = File(env("XDG_DATA_HOME") ?: "$home/.local/share")
 
+    /** ~/.local/state (or $XDG_STATE_HOME): what a program remembers of this computer, and need not be carried to another. */
+    val state: File get() = File(env("XDG_STATE_HOME") ?: "$home/.local/state")
+
     /**
      * The person's runtime folder ($XDG_RUNTIME_DIR, normally /run/user/<uid>:
      * theirs alone, emptied at logout). Without the variable: /run/user/<uid>

@@ -32,6 +32,10 @@ class Store(ctx: Context) {
     /** When the list was last read, and what came of it (shown on the page). */
     var lastCheck: Long get() = p.getLong("checked", 0); set(v) = p.edit().putLong("checked", v).apply()
     var lastResult: String? get() = p.getString("result", null); set(v) = p.edit().putString("result", v).apply()
+    /** When the DAILY check last read its list (not a look at the page, which puts nothing on): what a nudge goes by (core/Nudge.kt). */
+    var lastDaily: Long get() = p.getLong("daily", 0); set(v) = p.edit().putLong("daily", v).apply()
+    /** When a family app's nudge was last taken. */
+    var lastNudge: Long get() = p.getLong("nudged", 0); set(v) = p.edit().putLong("nudged", v).apply()
 
     /** A debug build's tests only: the list's address on the test computer (Updater.testList). */
     var testList: String? get() = p.getString("test.list", null); set(v) = p.edit().putString("test.list", v).apply()

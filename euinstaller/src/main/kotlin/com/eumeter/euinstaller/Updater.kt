@@ -22,6 +22,7 @@ import com.eumeter.euinstaller.core.FamilyIndex
 import com.eumeter.euinstaller.core.IndexReader
 import com.eumeter.euinstaller.core.Installed
 import com.eumeter.euinstaller.core.Kind
+import com.eumeter.euinstaller.core.Nudge
 import com.eumeter.euinstaller.core.ONCE_WORDS
 import com.eumeter.euinstaller.core.OnTv
 import com.eumeter.euinstaller.core.PhoneBuild
@@ -468,29 +469,73 @@ object Updater {
 
     // ------------------------------------------------------------------------------------------------- once a day
 
-    /** The daily check ([CheckJob]): read the list, and put on every update that can go on. New apps are never put on unasked. */
-    suspend fun daily(ctx: Context) {
-        val ix = check(ctx).getOrNull() ?: return
-        if (!Store(ctx).auto || !ctx.packageManager.canRequestPackageInstalls()) return
+    /**
+     * The daily check ([CheckJob]): read the list, and put on every update that can go on. New apps are never put on unasked.
+     * [except]: the app whose start brought this run about ([nudged]); it is in the person's hands this minute, and an
+     * update ends the app it replaces. True when an update was left because its app is in use.
+     */
+    suspend fun daily(ctx: Context, except: String? = null): Boolean {
+        val ix = check(ctx).getOrNull() ?: return false
+        Store(ctx).lastDaily = System.currentTimeMillis()   // (only a check that read its list: a failed one is not a fresh one)
+        if (!Store(ctx).auto || !ctx.packageManager.canRequestPackageInstalls()) return false
         val due = ui.value.rows.filter { it.kind == Kind.UPDATE }
+        var left = false
         // euinstaller itself last: its own update ends this run
         for (r in due.sortedBy { it.build.pkg == ctx.packageName }) {
-            if (inUse(ctx, r.build.pkg)) continue   // (in use now: tomorrow, or when Update is pressed)
+            if (r.build.pkg == except || inUse(ctx, r.build.pkg)) { left = true; continue }   // (in use now: later, tomorrow, or when Update is pressed)
             install(ctx, r.build, ix, quiet = true)
         }
+        return left
     }
+
+    /**
+     * A FAMILY APP SAID "CHECK, IF YOU HAVE NOT LATELY" (eu-seam EuNudge; the rules are core/Nudge.kt). [family]: the
+     * caller is the family's, as Android names and signs it. Taken: the daily check is set again if Android had
+     * dropped it, and run once as a job under the daily check's own conditions, so a nudge never reads the list on
+     * a metered network or a low battery, and never does what the daily check would not.
+     */
+    fun nudged(ctx: Context, caller: String?, family: Boolean, now: Long = System.currentTimeMillis()): Nudge.Says {
+        val store = Store(ctx)
+        val says = Nudge.says(now, family, store.auto, store.lastDaily, store.lastNudge)
+        if (says != Nudge.Says.CHECKS) return says
+        store.lastNudge = now
+        schedule(ctx)
+        once(ctx, caller, Nudge.LATER_TIMES, 0)
+        return says
+    }
+
+    /** The daily check once more, as a job of its own ([CheckJob.NUDGED]): [wait] from now, then when its conditions are met. */
+    private fun once(ctx: Context, except: String?, left: Int, wait: Long) {
+        val js = ctx.getSystemService(JobScheduler::class.java) ?: return
+        val extras = android.os.PersistableBundle().apply { if (except != null) putString(CheckJob.EXCEPT, except); putInt(CheckJob.LEFT, left) }
+        runCatching { js.schedule(conditions(JobInfo.Builder(CheckJob.NUDGED, ComponentName(ctx, CheckJob::class.java)))
+            .apply { if (wait > 0) setMinimumLatency(wait) }
+            .setExtras(extras).build()) }.onFailure { android.util.Log.w("euinstaller", "the nudged check could not be set", it) }
+    }
+
+    /**
+     * The run a nudge brought about. An update left because its app was in use (the app that nudged always is) is
+     * looked at again [Nudge.LATER_MS] later, [left] times at most: on a TV the app that is opened every evening
+     * would otherwise never be the one that is updated.
+     */
+    suspend fun nudgedRun(ctx: Context, except: String?, left: Int) {
+        if (daily(ctx, except) && Store(ctx).auto) Nudge.again(left)?.let { more -> once(ctx, null, more, Nudge.LATER_MS) }
+    }
+
+    /** What the daily check waits for, and so everything that stands in for it: Wi-Fi or another unmetered network, battery not low; kept across a restart. */
+    private fun conditions(b: JobInfo.Builder): JobInfo.Builder = b
+        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
+        .setRequiresBatteryNotLow(true)
+        .setPersisted(true)   // (kept across a restart: the one reason for RECEIVE_BOOT_COMPLETED)
 
     fun schedule(ctx: Context) {
         val js = ctx.getSystemService(JobScheduler::class.java) ?: return
-        if (!Store(ctx).auto) { js.cancel(CheckJob.ID); return }
+        if (!Store(ctx).auto) { js.cancel(CheckJob.ID); js.cancel(CheckJob.NUDGED); return }
         if (js.getPendingJob(CheckJob.ID) != null) return
         // never fatal: without the daily check the page still works (2026-12-18, the emulator test: a missing
         // permission here ended the app as it started)
-        runCatching { js.schedule(JobInfo.Builder(CheckJob.ID, ComponentName(ctx, CheckJob::class.java))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
-            .setRequiresBatteryNotLow(true)
+        runCatching { js.schedule(conditions(JobInfo.Builder(CheckJob.ID, ComponentName(ctx, CheckJob::class.java)))
             .setPeriodic(24 * 60 * 60_000L)
-            .setPersisted(true)   // (kept across a restart: the one reason for RECEIVE_BOOT_COMPLETED)
             .build()) }.onFailure { android.util.Log.w("euinstaller", "the daily check could not be set", it) }
     }
 

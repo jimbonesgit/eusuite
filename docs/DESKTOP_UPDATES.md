@@ -6,7 +6,8 @@ apps that find out about update then actually install the update next time
 the app is closed."*
 
 **Where a new version comes from** (2026-12-18): from `./install-desktop.sh` (a build made here), or from the public
-releases, which `eu-apply-updates fetch` reads once a day (`eu-updates-fetch.timer`): euinstaller's part on the
+releases, which `eu-apply-updates fetch` reads once a day (`eu-updates-fetch.timer`; and when a family app that starts
+finds the last good look a day old, `eu-updates-nudge.socket`, EUINSTALLER.md "A nudge from the family"): euinstaller's part on the
 computer, with the signed list and its rules in [EUINSTALLER.md](EUINSTALLER.md). Either way it is staged here and goes
 on as below.
 

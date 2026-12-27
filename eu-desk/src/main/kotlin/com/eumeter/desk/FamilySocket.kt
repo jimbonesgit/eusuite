@@ -70,6 +70,8 @@ class FamilySocket(
         if (!OneCopy.starting(app) { take() }) return false
         // a copy from before, frozen in its exit (it answers nobody): out of the way, or its update waits for ever
         if (file == XdgPaths.socket(app)) Thread({ runCatching { EndSure.clearLeftovers(app) } }, "eu-leftovers").apply { isDaemon = true }.start()
+        // and "check, if you have not lately" to the update helper, where there is one (DeskNudge: later, on a thread of its own)
+        if (file == XdgPaths.socket(app)) runCatching { DeskNudge.atStart() }
         return true
     }
 

@@ -405,6 +405,82 @@ Since the same day no family program stays running where it cannot be seen (docs
 first case should not come up again; the row and the button stay for the tray apps and for a window left open
 on another workspace.
 
+## A nudge from the family
+
+Jim, 2026-12-27: "Our apps can also update themselves, euinstaller should itself but apps can even ping euinstaller to
+check for updates and trigger it if it wasn't for any reason."
+
+**Why the daily check can fail to happen** (read from the code and from Android's and systemd's own rules):
+
+| | Where | What stops it |
+|---|---|---|
+| 1 | Phone, TV | euinstaller was put on and never opened. Its daily job is set when its process first starts (`InstallerApplication`), and Android starts nothing of an app that was never started |
+| 2 | Phone, TV | Android stopped it ("Force stop", or a maker's battery manager that does the same): its jobs are dropped with it, the one "kept across a restart" too, until it is opened again |
+| 3 | Phone, TV | the battery rules. An app nobody opens sinks to Android's rare or restricted bucket, where a job may run once a day at best and, restricted, only while charging; a maker's "sleeping apps" list stops it altogether. Nobody opens euinstaller: that is the point of it |
+| 4 | Phone, TV | the job's own period. Android runs a job "once in each 24 hours", at a moment of its choosing: late in one period and early in the next is legal, and so is nearly two days between two runs |
+| 5 | Phone, TV | the check ran and failed (no connection, a list half replaced). The job reports done, and the next try is the next day's |
+| 6 | Phone, TV | the app was in use when the check came (from Android 14 it is left; on Android 12 and 13 while sound plays, since 2026-12-27): next day. An app in use every evening at that hour is left every evening |
+| 7 | TV | a box whose power is cut with the TV: the job has only the hours the TV is on, in which the app that matters (eutube) is the one in use |
+| 8 | Phone | never on Wi-Fi, or the battery low whenever it is: the check waits for an unmetered network and a battery that is not low. By design, and a nudge does not change it |
+| 9 | Any | "Update by itself" switched off. The person's choice, and a nudge does not change it |
+| 10 | Computer | the timer waits up to an hour after it is due (`RandomizedDelaySec=1h`), also after a start that catches up a missed day. A computer used for less than that each day may be looked for on no day |
+| 11 | Computer | six tries without a connection end the day's look (`StartLimitBurst=6`); the next is the next day's |
+| 12 | Computer | the timer is not running: stopped or masked by hand, or the package was laid where systemd was not running |
+
+Of these a nudge mends 1, 2 and 5 (the job is set again; a failed check is tried again within hours and not the next
+day) and 10 to 12. For 3, 4, 6 and 7 it is one more chance each time an app is opened, under the same rules of
+Android: the job it sets is a job like the daily one, and Android may put that off too. 8 and 9 it leaves as they
+are, on purpose.
+
+**What a nudge is.** A family app that starts says "check, if you have not lately". It says it to euinstaller through the
+family's own door and to nobody else; it fetches nothing, reads nothing and learns nothing. An app with no internet has
+none after this, and no app holds a permission more than before (no manifest changed). euinstaller decides, and what
+it then does is its own daily check: the same job under the same conditions, which puts on what the daily check would
+have put on and asks what it would have asked. A nudge names no app and no file and carries no word of the caller's.
+
+**Never forced.** Where euinstaller is not installed nothing is asked, kept, said or offered. Nothing comes to the
+front, and nothing is shown by the app that nudged; an update is told as it always is ("How an update is told").
+
+| | Phone, TV | Computer |
+|---|---|---|
+| Who nudges | every app that carries eu-seam (the 15 Gradle apps besides euinstaller): `EuNudge.atStart`, from `EuFamilyProvider.onCreate`, the one place each passes as its process starts | every app that carries eu-desk: `DeskNudge.atStart`, from `FamilySocket.start`, and only when the program is an installed one (it runs from `/opt/eu…`), so that a test or an app run from its source never reaches the real helper |
+| When | 10 seconds after the process started, on a thread of its own: no start waits for it | the same |
+| How often | once per start, and one app no more than once in 6 hours (the time of a file in Android's no-backup folder) | once per start, and all of one person's apps together no more than once in 6 hours (`~/.local/state/eu/nudged`) |
+| The door | `nudge` on `com.eumeter.euinstaller.family` (FAMILY_SEAM, signature level; `EuSeam.call` first checks that the door is euinstaller's own) | a connection to `/run/eu-updates-nudge.sock` that says nothing (systemd's `eu-updates-nudge.socket`, one run of `eu-apply-updates nudge` for each); no program is started by the app, so no password can be asked |
+| Who is let in | the family: the door's permission, and again in euinstaller (`Nudge.family`: a `com.eumeter.…` package signed as euinstaller is, as Android names and signs it). A stranger gets no answer | anyone on the computer: all it can bring about is the look the timer makes anyway |
+| Taken when | "Update by itself" is on, the last DAILY check that read its list is 24 hours old or more (a look at the page does not count: it puts nothing on), and no nudge was taken in the last hour | fetching is on, the last look that went well, every download of it, is 24 hours old or more (`fetch/good`), and no nudge was taken in the last hour (`fetch/nudged`) |
+| A failed check | moves neither time of a good one: the next nudge, an hour later at the soonest, is taken | the same |
+| A clock set back | a time ahead of the clock counts for nothing, at both ends | the same |
+| What is done | the daily job is set again if Android had dropped it, and the daily check runs once as a job of its own (`CheckJob.NUDGED`): unmetered network, battery not low, kept across a restart | `eu-apply-updates fetch`, as the timer runs it |
+| The app that nudged | is in the person's hands this minute, and an update ends the app it replaces: it is not updated by that run (`daily(except)`). An update left for that, or because its app was in use, is looked at again 3 hours later, 3 times at most, then left to the next day | an update goes on when its app is next closed, as always |
+
+**An older euinstaller** does not know the word and answers nothing. Being asked has still started it (Android starts
+an app whose door is knocked on, a stopped one too), and it sets its daily job as it starts: rows 1 and 2 are mended
+for an euinstaller of 2026-12-25 or later. An earlier one is not seen by the other apps at all: Android shows an app
+only the apps it names (eu-seam's `<queries>`, where euinstaller is not named) or that take a link it may send, and
+euinstaller takes the family's `eu://` links since that day. No manifest was changed for this.
+
+**The numbers**, in one place: 10 seconds, 6 hours (the app's side, `EuNudge`, `DeskNudge`); 24 hours, 1 hour, 3 hours
+three times (euinstaller's side, `core/Nudge.kt`; the helper's `NUDGE_FRESH`, `NUDGE_TRY`). So the list is read at most
+once an hour while every read fails, once a day when they go well, and three times more on a day when an update was
+left behind.
+
+**Left out, and why.**
+- eutube, on the phone and on a TV. It has no family door and does not hold FAMILY_SEAM (`eutube/permissions.allow`);
+  to nudge it would need that permission, which is Jim's to give. On a TV with only eutube and euinstaller nothing
+  nudges yet; rows 1 to 7 stand there as before. Asked of Jim, with the answer recommended: yes.
+- eubrowser, eumail, euoffice and eukeyboard on the phone hold the permission and have doors of their own, written
+  in their layers and not eu-seam's: each would take its own copy of some thirty lines and one of its long builds.
+  Not built.
+- eubrowser, eumail, eutube and euoffice on the computer start through layers of their own, not eu-desk. Not built.
+- The computer's side reaches a computer when its helper is next updated (the package, or `install-desktop.sh`).
+
+**Not tried.** No phone and no emulator: that a stopped euinstaller is started by the call, that its job is then
+set and runs, and what a start costs on a phone are read from Android's rules and from the code, and measured only
+on the computer's Java (starting the thread). systemd's own socket was not tried either: the helper was run through
+`systemd-socket-activate`, which hands a connection over the same way, and the two unit files pass
+`systemd-analyze verify`.
+
 ## Tests
 
 - `scripts/gb :euinstaller:testDebugUnitTest`: the list's signature (made with openssl, as a release's), a changed
@@ -422,6 +498,11 @@ on another workspace.
   `euinstaller/tests/early.sh` on the emulator in airplane mode, both lists over `adb reverse`: 17 of 17 on 2026-12-26 (the switch
   pressed on the screen, the early build put on, off again, the daily check leaving it, each list in the other's place refused).
   **Not tried:** a real early release on GitHub, any real phone, a TV, the computer's window and its password question.
+- "A nudge from the family" (2026-12-27): `NudgeTest` (euinstaller: a day old, fresh, a failed check, twenty apps at once, a clock
+  set back, the switch off, a stranger, three later looks), `EuNudgeTest` (eu-seam: six hours, never itself, the start does
+  not wait), `DeskNudgeTest` (eu-desk: one connection that says nothing, six hours between all apps, no helper, only an
+  installed program), and the helper's `nudge` in `test_fetch.sh` (21 of its 50), once through `systemd-socket-activate`. Each rule was taken out and its test seen to
+  fail (22 in the Kotlin, 9 in the helper). `euinstaller/tests/nudge.sh` is the emulator's part, written and not yet run.
 - `scripts/desktop-updates/test_fetch.sh`: the computer's fetch on a throwaway tree with a key of its own and file://
   addresses: staged when newer, not when not installed, not over a newer local build, not over the same source; a bad
   signature, a wrong file and an older list refused; off and on; get, remove, and what `do` lets through (29). `scripts/desktop-updates/test.sh` still passes (48).

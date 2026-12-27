@@ -31,6 +31,8 @@ class EuFamilyProvider : ContentProvider() {
         context?.let { c -> runCatching { ClockFollow.start(c) } }
         // and knows its screen in front, so what it opens in another family app lies over it (EuSeam.open)
         context?.let { c -> runCatching { EuFront.start(c) } }
+        // and says "check, if you have not lately" to euinstaller, where there is one (EuNudge: later, on a thread of its own)
+        context?.let { c -> runCatching { EuNudge.atStart(c) } }
         return true
     }
 

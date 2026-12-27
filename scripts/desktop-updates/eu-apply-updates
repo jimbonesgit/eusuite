@@ -22,6 +22,13 @@
 #       signature from the key this helper carries, and stages each installed
 #       app the list has newer. Run daily by eu-updates-fetch.timer. "off"
 #       stops it until "on" (or a sudo eu-apply-updates fetch run by hand).
+#   eu-apply-updates nudge                                         (root)
+#       "check, if you have not lately" (docs/EUINSTALLER.md, "A nudge from
+#       the family"): a family app that starts connects to
+#       /run/eu-updates-nudge.sock, and systemd runs this. It takes nothing
+#       from whoever connected. It does the daily fetch, and only when the
+#       last one that went well is a day old or more, none was tried by a
+#       nudge within the hour, and fetching is not switched off.
 #   eu-apply-updates early [on|off]                                (root)
 #       "Try early builds" (docs/EUINSTALLER.md, "Early builds"), off unless
 #       switched on: "fetch" and "get" then read the list of early builds too,
@@ -574,7 +581,29 @@ cmd_fetch() {
   if [ "$WANT" = "?" ]; then return 0
   elif [ -n "$WANT" ]; then :
   elif [ "$n" = 0 ]; then say "up to date (the list of $pub)"; else say "$ok of $n newer builds staged (the list of $pub)"; fi
-  [ "$ok" = "$n" ] && [ -z "$badearly" ]
+  [ "$ok" = "$n" ] && [ -z "$badearly" ] || return 1
+  # the daily look went well, all of it: what a nudge goes by (cmd_nudge). One that failed leaves the old time.
+  [ -n "$WANT" ] || : > "$dir/good"
+}
+
+# ---------------------------------------------------------------- nudge
+# A family app started and said "check, if you have not lately" (eu-desk DeskNudge, through eu-updates-nudge.socket).
+# The daily look can be missed: the timer waits up to an hour after a start, and a computer used for less than that
+# each day never gets there; six tries without a connection end a day's look. Nothing is taken from the app: no name,
+# no file, no word. What follows is the daily fetch or nothing.
+NUDGE_FRESH=86400   # a look that went well less than a day ago is fresh
+NUDGE_TRY=3600      # after a nudge was taken, the next is taken an hour later at the soonest, however the look went
+fresh() { # fresh <file> <seconds>: the file's time is within that many seconds before now (one ahead of the clock is not)
+  local at now; at=$(stat -c %Y "$1" 2>/dev/null) || return 1; now=$(date +%s)
+  [ "$at" -le "$now" ] && [ $((now - at)) -lt "$2" ]
+}
+cmd_nudge() {
+  local dir="$STATE/fetch"
+  [ ! -e "$STATE/fetch.off" ] || { say "nudge: fetching is off, and stays off"; return 0; }
+  ! fresh "$dir/good" "$NUDGE_FRESH" || { say "nudge: the last look is less than a day old"; return 0; }
+  ! fresh "$dir/nudged" "$NUDGE_TRY" || { say "nudge: one was taken within the hour"; return 0; }
+  mkdir -p "$dir" && : > "$dir/nudged" || return 1
+  EU_FROM_TIMER=1 cmd_fetch
 }
 
 # ---------------------------------------------------------------- get
@@ -649,6 +678,7 @@ case "${1:-}" in
   get)    shift; if [ "$(id -u)" != 0 ] && [ -z "${EU_UPDATES_STATE:-}" ]; then echo "get: run it with sudo" >&2; exit 1; fi; cmd_get "$@" ;;
   stage)  shift; cmd_stage "$@" ;;
   fetch)  shift; cmd_fetch "$@" ;;
+  nudge)  if [ "$(id -u)" != 0 ] && [ -z "${EU_UPDATES_STATE:-}" ]; then echo "nudge: the system runs this, when a family app starts" >&2; exit 1; fi; cmd_nudge ;;
   early)  shift; cmd_early "$@" ;;
   status) shift; cmd_status "$@" ;;
   run)    cmd_run ;;

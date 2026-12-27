@@ -1,0 +1,16 @@
+# eu family: "check, if you have not lately" (docs/EUINSTALLER.md, "A nudge from the family"). A family app that
+# starts connects here and says nothing; each connection runs "eu-apply-updates nudge" once (eu-updates-nudge@.service),
+# which does the daily look only if the last good one is a day old. Nothing is read from whoever connects, and nothing
+# is asked of them: no password question can come of it. Anyone on this computer may connect: all it can bring about
+# is the look the timer makes anyway. Installed by setup.sh.
+[Unit]
+Description=eu family: a family app asks for the daily look, if it was missed
+
+[Socket]
+ListenStream=/run/eu-updates-nudge.sock
+SocketMode=0666
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

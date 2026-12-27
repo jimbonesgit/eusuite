@@ -8,8 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import com.eumeter.euinstaller.core.Nudge
 import com.eumeter.seam.EuBackup
+import com.eumeter.seam.EuNudge
 import com.eumeter.seam.EuOffers
+import com.eumeter.seam.EuTriggers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -55,22 +58,45 @@ class BuiltFrom : BroadcastReceiver() {
     }
 }
 
-/** The daily check: on an unmetered network, battery not low (Updater.schedule). */
+/** The daily check: on an unmetered network, battery not low (Updater.schedule). The same once more when a family app nudged ([NUDGED]). */
 class CheckJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     override fun onStartJob(params: JobParameters): Boolean {
-        scope.launch { try { Updater.daily(applicationContext) } finally { jobFinished(params, false) } }
+        scope.launch {
+            try {
+                if (params.jobId == NUDGED) Updater.nudgedRun(applicationContext, params.extras.getString(EXCEPT), params.extras.getInt(LEFT, 0))
+                else Updater.daily(applicationContext)
+            } finally { jobFinished(params, false) }
+        }
         return true
     }
     override fun onStopJob(params: JobParameters): Boolean = true
 
-    companion object { const val ID = 1 }
+    companion object {
+        const val ID = 1
+        /** The daily check run once because a family app said so (Updater.nudged), and its later looks. */
+        const val NUDGED = 2
+        const val EXCEPT = "except"
+        const val LEFT = "left"
+    }
 }
 
-/** What euinstaller offers the family over its door (eu-seam): its settings, to eusafe's sealed backups. */
+/**
+ * What euinstaller offers the family over its door (eu-seam): its settings, to eusafe's sealed backups, and `nudge`
+ * (docs/EUINSTALLER.md, "A nudge from the family"): "check, if you have not lately". It takes no argument and nothing
+ * of the caller's; it names no app and no file; what follows is the daily check and nothing else.
+ */
 class FamilyOffers : EuOffers {
-    override fun offers(ctx: Context): List<String> = emptyList()
+    override fun offers(ctx: Context): List<String> = listOf(EuNudge.OP)
     override fun answer(ctx: Context, method: String, arg: String?, extras: android.os.Bundle?): android.os.Bundle? = null
+    override fun answer(ctx: Context, method: String, arg: String?, extras: android.os.Bundle?, caller: String?): android.os.Bundle? {
+        if (method != EuNudge.OP) return null
+        // who asks, as Android names and signs them: the door's FAMILY_SEAM already means the family, this is the second lock
+        val family = Nudge.family(caller) { EuTriggers.signedAlike(ctx, it) }
+        val says = Updater.nudged(ctx.applicationContext, caller, family)
+        if (says == Nudge.Says.STRANGER) return null   // (absent, as every door of the family is to a stranger)
+        return android.os.Bundle().apply { putBoolean(EuNudge.KEY_TOOK, says == Nudge.Says.CHECKS); putString(EuNudge.KEY_SAYS, says.name) }
+    }
     override fun backup(ctx: Context): EuBackup.Source = EuBackup.Source { out -> EuBackup.writeAppData(ctx, out, skipFiles = { it.endsWith(".tmp") || it.contains("/downloads/") }) }
     override fun restore(ctx: Context): EuBackup.Sink = EuBackup.Sink { input -> EuBackup.stageRestore(ctx, input, "euinstaller") }
 }

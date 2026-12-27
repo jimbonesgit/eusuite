@@ -124,6 +124,71 @@ may() { [ "$("$T/do" "$@" 2>/dev/null)" = "RUN $*" ]; }; no() { ! "$T/do" "$@" >
 check "get and remove with names, fetch on and off" bash -c "$(declare -f may); T='$T'; may get eumeter eutime && may remove eubooks && may fetch on && may fetch off"
 check "nothing else: no file, no option, no other word, no empty ask" bash -c "$(declare -f no); T='$T'; no stage /tmp/a.deb && no get && no get /tmp/a.deb && no get --from && no remove 'eu a' && no fetch && no run && no"
 
+echo "== a nudge from a family app (docs/EUINSTALLER.md, \"A nudge from the family\")"
+# (eutalpha follows the list and is not on yet: whenever a look is made, it is staged; that is how a look is seen)
+N="$T/state/fetch"
+# (staged; the run a "get" left going may be putting it on)
+looked() { [ -n "$(ls "$T"/state/{pending,work,current}/eutalpha.deb 2>/dev/null)" ]; }
+unlooked() { ! looked; }
+again() { rm -f "$T"/state/{pending,work,current}/eutalpha.deb; echo 1111 > "$T/state/public/eutalpha"; }
+again; rm -f "$N/good" "$N/nudged"; list eeeeeee
+out=$("$H" nudge 2>&1)
+check "no look has ever gone well: it looks ($(tail -1 <<<"$out"))" looked
+check "  and the look that went well is remembered" test -f "$N/good"
+again; touch -d '5 hours ago' "$N/nudged"; out=$("$H" nudge 2>&1)   # (the nudge before it is hours old: it is the look that holds this one off)
+check "a look less than a day old is fresh: nothing is done ($out)" unlooked
+touch -d '23 hours ago' "$N/good"; touch -d '5 hours ago' "$N/nudged"; "$H" nudge >/dev/null 2>&1
+check "  23 hours is still fresh" unlooked
+touch -d '25 hours ago' "$N/good"; "$H" nudge >/dev/null 2>&1
+check "a look a day old: it looks again" looked
+again; rm -f "$N/good"; "$H" fetch >/dev/null 2>&1
+check "the timer's own look counts as one that went well" test -f "$N/good"
+again; rm -f "$N/good"; EU_UPDATES_DPKG="$T/dpkg-ok" EU_UPDATES_OPT="$T/opt" EU_UPDATES_POLL=1 timeout 60 "$H" get eutbeta >/dev/null 2>&1
+check "  an app got by name does not: the daily look was not made" test ! -e "$N/good"
+echo "-- a look that failed is not a fresh one"
+again; touch -d '3 days ago' "$N/good"; rm -f "$N/nudged"; was=$(stat -c %Y "$N/good")
+cp "$T/rel/eu-index.json" "$T/index.keep"; sed -i 's/"test"/"tEst"/' "$T/rel/eu-index.json"
+out=$("$H" nudge 2>&1); rc=$?
+check "the list is not believed: the nudge says so ($(tail -1 <<<"$out"))" [ "$rc" != 0 ]
+check "  the time of the last good look has not moved" [ "$(stat -c %Y "$N/good")" = "$was" ]
+cp "$T/index.keep" "$T/rel/eu-index.json"
+out=$("$H" nudge 2>&1)
+check "the next nudge within the hour is not taken ($out)" unlooked
+touch -d '61 minutes ago' "$N/nudged"; out=$("$H" nudge 2>&1)
+check "  after the hour it is, and looks: the failed look held nothing back ($(tail -1 <<<"$out"))" looked
+# (the list is good and a file it names is not the one that comes: the look did not go well either)
+again; touch -d '3 days ago' "$N/good"; rm -f "$N/nudged"; was=$(stat -c %Y "$N/good")
+cp -p "$T/rel/eutalpha_1.0_all.deb" "$T/keep.deb"; echo x >> "$T/rel/eutalpha_1.0_all.deb"
+out=$("$H" nudge 2>&1); rc=$?
+check "a download that is not the list's file: no good look either ($(grep -m1 eutalpha <<<"$out"))" eval '[ "$rc" != 0 ] && unlooked && [ "$(stat -c %Y "$N/good")" = "$was" ]'
+cp -p "$T/keep.deb" "$T/rel/eutalpha_1.0_all.deb"
+echo "-- what a nudge can never do"
+again; touch -d '3 days ago' "$N/good"; rm -f "$N/nudged"; "$H" fetch off >/dev/null
+out=$("$H" nudge 2>&1)
+check "fetching switched off stays off ($out)" eval 'unlooked && test -e "$T/state/fetch.off"'
+"$H" fetch on >/dev/null 2>&1; again
+touch -d 'tomorrow' "$N/good"; rm -f "$N/nudged"; "$H" nudge >/dev/null 2>&1
+check "a time ahead of the clock holds nothing back" looked
+again; touch -d '3 days ago' "$N/good"; rm -f "$N/nudged"; "$H" nudge eutbeta --from abc /tmp/x.deb >/dev/null 2>&1
+check "it takes no word from anyone: an app or a file named changes nothing" eval 'looked && ! test -e "$T/state/pending/eutbeta.deb"'
+out=$(env -u EU_UPDATES_STATE "$H" nudge 2>&1); rc=$?
+check "a person's own program cannot run it by hand ($out)" eval '[ "$rc" = 1 ] && grep -q "the system runs this" <<<"$out"'
+if command -v systemd-socket-activate >/dev/null; then
+  echo "-- through a socket, as systemd hands it over (Accept=yes)"
+  again; touch -d '3 days ago' "$N/good"; rm -f "$N/nudged"
+  systemd-socket-activate -l "$T/nudge.sock" --accept $(env | sed -n 's/^\(EU_UPDATES_[A-Z]*\)=.*/-E \1/p') "$H" nudge >"$T/sock.out" 2>&1 & sa=$!
+  for _ in $(seq 50); do [ -S "$T/nudge.sock" ] && break; sleep 0.1; done
+  knock() { python3 -I -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.send(b"get eutbeta\n"); s.close()' "$T/nudge.sock"; }
+  knock; for _ in $(seq 100); do looked && break; sleep 0.1; done
+  check "a connection brings the look about ($(tail -1 "$T/sock.out"))" looked
+  check "  and what the connection said is read by nobody" test ! -e "$T/state/pending/eutbeta.deb"
+  for _ in $(seq 50); do [ -f "$N/good" ] && [ "$(stat -c %Y "$N/good")" -gt "$(date -d '1 hour ago' +%s)" ] && break; sleep 0.1; done
+  again; for _ in 1 2 3 4 5; do knock; done; sleep 1.5
+  check "five more connections, the look being fresh: nothing" unlooked
+  kill $sa 2>/dev/null; wait $sa 2>/dev/null
+else echo "  (systemd-socket-activate is not here: the socket was not tried)"; fi
+"$H" fetch >/dev/null 2>&1
+
 echo "== nothing left in the download folder"
 check "no part files" bash -c "! ls '$T/state/fetch/'*.part '$T/state/fetch/'*.deb >/dev/null 2>&1"
 
