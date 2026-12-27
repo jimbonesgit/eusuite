@@ -1,0 +1,50 @@
+# WHAT AN UPDATE OF eutube MUST KEEP (docs/EUTUBE.md, "What an update must keep"; Jim, 2026-12-27: "make sure eutube
+# updates don't throw out learned recs when not signed in, remember profile, smooth updating").
+# Every place eutube keeps something on the device, by the name it is kept under. android/tests/update_keeps.py reads
+# this file against the BUILT app and against the layer: a build in which one of these names is gone (a store renamed
+# is a store lost), or whose layer opens a store that is not here, fails (android/build.sh runs it).
+# A line: where, the name, what it holds. "theirs" is SmartTube's, "ours" the layer's.
+#   prefs  shared_prefs/<name>.xml        dir   files/<name>/        file  a file in one of the folders above
+#   key    a key inside a store            type  a class whose name IS the store's name (SmartTube names some so)
+
+id     com.eumeter.eutube                       the app's id: Android keeps everything below under it, and under its signing key
+
+# theirs: who you are to YouTube, signed in or not
+dir    global_prefs                             the service's own: the three files below
+file   media_service_data                       NOT SIGNED IN: the visitor cookies (what the recommendations are learnt against), this device's id, the screen id a paired phone knows
+file   media_service_account_data               signed in: the accounts and which is chosen
+type   com/liskovsoft/sharedutils/prefs/GlobalPreferences   language, country, the kind of recommendations (the file is named by this class)
+# theirs: what you did
+dir    app_prefs                                SmartTube's settings and state, one file each
+file   state_updater_data                       where each video was left (resume), the history kept on the device
+file   sidebar_data                             the sections pinned to the side, and the one it opens on
+file   general_data                             general settings
+file   video_player_data                        the player: quality, speed, subtitles, sound
+file   video_player_tweaks_data                 the player's finer settings
+file   main_ui_data2                            the look: the colour scheme, card sizes
+file   blocked_channel_data                     channels not to be shown
+file   accounts_data                            whether to ask which account at start
+file   search_data                              search settings
+file   content_block_data                       parts skipped (SponsorBlock)
+file   device_link_data                         the phone-as-remote switch and the last video sent
+dir    yt_service_prefs                         kept per profile ("anonymous" while not signed in)
+file   channel_group_data                       subscriptions kept on the device, channel groups
+file   playlist_group_data                      playlists kept on the device
+file   search_tag_data                          what was searched for
+key    last_profile_name                        THE PROFILE: whose settings and history are in use
+key    multi_profiles                           whether each account has its own settings
+# ours
+prefs  eutube_phone                             the phone interface: sources, how home is arranged, what is hidden, paired TVs and this phone's keys for them
+key    home.arrangement                         (in eutube_phone)
+key    carrier.me                               (in eutube_phone) this phone's own key towards its TVs
+key    carrier.screens                          (in eutube_phone) the TVs paired
+key    remote.devices                           (in eutube_phone) TVs linked through YouTube
+key    whole_tv_key                             (in eutube_phone) this phone's key as the remote of a whole TV
+prefs  eutube_phone_asked                       that the notification question was asked once
+prefs  eutube_carrier                           the TV's side of pairing: its switch, its key, the phones paired
+key    tv.me                                    (in eutube_carrier)
+key    tv.remotes                               (in eutube_carrier)
+prefs  eutube_films                             films and series: the key entered, the country, the services ticked
+prefs  eutube_subtitle_place                    where the subtitles stand
+file   eutube_tv_home_rows                      the TV home's rows (in app_prefs)
+file   eutube_tv_in_cast_list                   that the TV was put in phones' cast lists once (in app_prefs)

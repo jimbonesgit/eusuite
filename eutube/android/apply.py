@@ -35,13 +35,14 @@ The layer, to start with, is identity and look only:
 """
 import os, re, shutil, struct, subprocess, sys, zlib
 
-# THE PIN. SmartTube tag 32.87 (2026-12-01), the newest tag when eutube started. Tags without a
+# THE PIN. SmartTube tag 32.99s (2026-12-17; the tag 32.99 is the same commit). Moved from 32.87 on 2026-12-27: 32.87
+# stopped playing on a TV that day (docs/EUTUBE.md, "The pin moved to 32.99s"). Tags without a
 # trailing "s" are SmartTube's beta line ("32.80s" was the newest stable-marked tag); beta is the
 # line Jim uses. The two submodules are pinned by that commit itself; recorded to notice a change.
-PIN_TAG = "32.87"
-PIN = "81ddec7b24860f1720778c23683c5df1bea47042"
+PIN_TAG = "32.99s"
+PIN = "c056940aa7074b767f610992f6b4c1b0c6f49c24"
 PIN_SUBMODULES = {
-    "MediaServiceCore": "04c8dff1c433a31590953d3e667ab62cb978bb84",
+    "MediaServiceCore": "7fb6662bf655696d34906db906a0a3f766f5d934",
     "SharedModules": "3ba376dd50714984705314680d9a28a24c06a96d",
 }
 
@@ -157,8 +158,8 @@ def main(src):
 
     gradle = "smarttubetv/build.gradle"
     edit(gradle, "app id", 'applicationId "app.smarttube.fdroid"', f'applicationId "{APP_ID}"')
-    # The family's one version number in place of SmartTube's own count (2477 at 32.87), so every app of the family
-    # rises together with each release. The name stays SmartTube's (32.87): it says which SmartTube this is.
+    # The family's one version number in place of SmartTube's own count (2489 at 32.99), so every app of the family
+    # rises together with each release. The name stays SmartTube's (32.99): it says which SmartTube this is.
     number(gradle, "the family's version number", r"^(\s*versionCode )\d+$")
     edit(gradle, "apk file name", 'def project = "SmartTube"', f'def project = "{NAME}"')
     # The search provider's authority is written out per flavour (SmartTube's own note: "values
@@ -360,6 +361,22 @@ def main(src):
     ours(f"leanbackassistant/src/{FLAVOUR}/res/drawable/generic_channels.png", "icon", "generic_channels")
     # The adaptive icon's foreground: the mark's vector as it is (108 units, sized to the family standard).
     must("smarttubetv/src/main/AndroidManifest.xml", "the app's icon is still @mipmap/app_icon", 'android:icon="@mipmap/app_icon"')
+
+    # ── NOTHING LEAVES BY ANDROID'S BACKUP (Jim, 2026-12-25: "eutube out of Android backup") ───────────────────
+    # SmartTube says allowBackup="true": Android's backup, and its transfer to a new device, would carry the sign-in,
+    # the history kept on the device, the person's sources and the keys of paired TVs to an account or a computer.
+    # Off, for Android 11 and earlier (fullBackupContent) and for 12 and later (dataExtractionRules, which also
+    # closes the device-to-device transfer that allowBackup="false" alone leaves open there; the rules are ours,
+    # layer/smarttubetv/…/res/xml/eutube_no_backup.xml: every domain excluded). SmartTube's own "Backup and restore"
+    # in its settings is another thing (a folder the person chooses to write) and stays. Their manifest already
+    # says tools:replace="android:allowBackup", so this value wins over their modules'.
+    edit("smarttubetv/src/main/AndroidManifest.xml", "nothing leaves by Android's backup",
+         '        android:allowBackup="true"\n        android:allowAudioPlaybackCapture="true"\n',
+         '        android:allowBackup="false"\n        android:fullBackupContent="false"\n'
+         '        android:dataExtractionRules="@xml/eutube_no_backup"\n        android:allowAudioPlaybackCapture="true"\n')
+    must("smarttubetv/src/main/AndroidManifest.xml", "their manifest still lets the app's allowBackup win", 'tools:replace="android:theme,android:allowBackup"')
+    if not os.path.isfile(os.path.join(src, "smarttubetv/src/main/res/xml/eutube_no_backup.xml")):
+        stop("the layer's backup rules (res/xml/eutube_no_backup.xml) were not laid.")
     if not os.path.isfile(os.path.join(src, "smarttubetv/src/main/res/mipmap-anydpi-v26/app_icon.xml")):
         stop("the layer's adaptive icon (mipmap-anydpi-v26/app_icon.xml) was not laid.")
     mark = os.path.join(src, "smarttubetv/src/main/res/mipmap-anydpi-v26/eutube_mark.xml")
@@ -575,6 +592,36 @@ def main(src):
          "            attachAdapter(getResultsAdapter().size(), rowHeader, mediaGroupAdapter);\n",
          "            int eutubeFirst = mediaGroupId == com.eumeter.eutube.films.TvFilms.ROW ? findResultsIndex() : -1; // eutube: films over YouTube's rows\n"
          "            attachAdapter(eutubeFirst >= 0 ? eutubeFirst : getResultsAdapter().size(), rowHeader, mediaGroupAdapter);\n")
+    # ── WHO YOUTUBE TAKES THE DEVICE FOR, NOT SIGNED IN, IS KEPT ────────────────────────────────
+    # Jim, 2026-12-27: "make sure eutube updates don't throw out learned recs when not signed in". SmartTube sends
+    # the visitor cookies it keeps with each start's first request and then keeps ONLY what that answer set: an
+    # answer that sets none, or some, left a stranger at the next start. Every update is such a start. Ours lays the
+    # answer over what is kept, name by name (layer/MediaServiceCore/…/keep/VisitorKeep.java, tested in eutubephone).
+    edit("MediaServiceCore/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppServiceCore.java", "the visitor is kept until YouTube gives another",
+         "            getData().setVisitorCookie(RetrofitHelper.getCookies(response));\n",
+         "            getData().setVisitorCookie(com.eumeter.eutube.keep.VisitorKeep.merge(visitorCookie, RetrofitHelper.getCookies(response))); // eutube: laid over what is kept, never in its place\n")
+    must("MediaServiceCore/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppServiceCore.java", "what is kept is what was sent", "        String visitorCookie = getData().getVisitorCookie();\n        Call<AppInfo> wrapper = mAppApi.getAppInfo(userAgent, visitorCookie);")
+    # What SmartTube does when it finds its own version changed is read here, so a new pin that does more stops the
+    # build: today it forgets which client it speaks as and which page failed, nothing a person would miss. And the
+    # visitor cookies are still the 22nd field of the one file, read back at start (android/keeps.list has every
+    # store's name; android/tests/update_keeps.py reads them in the built file).
+    msd = "MediaServiceCore/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/internal/MediaServiceData.java"
+    must(msd, "a changed version resets only the client type and the failed page",
+         "    private void resetSensitiveData() {\n        mClientType = -1;\n        mFailedAppInfo = null;\n    }\n")
+    must(msd, "the visitor cookies are read back at start", "        mVisitorCookie = Helpers.parseStr(split, 21);\n")
+    must(msd, "nothing but a changed version name resets", "        if (isAppUpdated) {\n            resetSensitiveData();\n")
+    must("MediaServiceCore/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeServiceManager.java", "SmartTube's one call that forgets the visitor is still switched off",
+         "        //AppService.instance().invalidateVisitorData();\n")
+    # ── A RESTORED BACKUP LEAVES OUR OWN STORES ────────────────────────────────────────────────
+    # SmartTube's restore (from the device, and from Google Drive) empties the whole preferences folder first. Ours
+    # are not in its backups (some hold keys), so a restore took the paired TVs, the sources and the films key and
+    # gave nothing back. Ours empties it of everything but the files named eutube_… (layer/common/…/keep/OursStay.java).
+    edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/misc/BackupAndRestoreManager.java", "a restored backup leaves our stores",
+         "            // remove old data\n            FileHelpers.delete(mSharedPrefsDir);\n",
+         "            // remove old data\n            com.eumeter.eutube.keep.OursStay.clear(mSharedPrefsDir); // eutube: all but ours, which no backup holds\n")
+    edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/misc/GDriveBackupManager.java", "a backup restored from Drive leaves our stores",
+         "                    for (String dataDir : mDataDirs) {\n                        FileHelpers.delete(dataDir);\n                    }\n",
+         "                    for (String dataDir : mDataDirs) {\n                        com.eumeter.eutube.keep.OursStay.clear(new File(dataDir)); // eutube: all but ours\n                    }\n", count=2)
     # ── THE COUNTRY IS WHERE THE DEVICE IS, NOT WHAT IT SPEAKS ─────────────────────────────────
     # Jim, 2026-12-20: "nothing should ever default to united states". SmartTube tells YouTube the
     # country of the device's LANGUAGE; a phone in Berlin that speaks English (United States) was given
@@ -613,7 +660,8 @@ def main(src):
          "    /** eutube: this TV's screen at YouTube, once it has one. */\n"
          "    private static String eutubeScreen() {\n"
          "        try {\n"
-         "            String id = com.liskovsoft.youtubeapi.service.internal.MediaServiceData.instance().getScreenId();\n"
+         "            com.liskovsoft.youtubeapi.lounge.models.bind.ScreenIdV2 screen = com.liskovsoft.youtubeapi.service.internal.MediaServiceData.instance().getScreenId(); // 32.99s: the id with its secret; only the id is named\n"
+         "            String id = screen == null ? null : screen.getScreenId();\n"
          "            return id == null || id.isEmpty() ? \"\" : \"  <additionalData><screenId>\" + escapeXml(id) + \"</screenId></additionalData>\\n\";\n"
          "        } catch (Exception e) { return \"\"; }\n"
          "    }\n\n"

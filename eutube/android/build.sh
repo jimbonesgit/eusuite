@@ -9,6 +9,8 @@
 #   build.sh --release  the same as a release build (not debuggable), signed with the
 #                       family's release key (keystore.properties): what a public
 #                       release and euinstaller carry, on the phone and on a TV
+#   Either ends by asking the built file whether it would keep, put on over the last release, everything
+#   that one holds (tests/update_keeps.py against keeps.list), and fails if not.
 #   EUTUBE_TESTS_ONLY=1 build.sh
 #                    lay the layer and run the JVM tests only (this compiles the whole
 #                    phone interface); no APK is built and out/ is left as it is
@@ -76,3 +78,9 @@ for f in "$APK_DIR"/eutube_*.apk; do
   else cp "$f" "$HERE/out/eutube-$arch.apk"; fi
 done
 echo "built:"; ls -l "$HERE/out"/eutube-*.apk
+# WOULD IT KEEP WHAT THE LAST ONE LEARNT? (Jim, 2026-12-27; docs/EUTUBE.md, "What an update must keep".) Read from
+# the built file against android/keeps.list, the layer and, where this computer has one, the last release's file:
+# the same id, a key the installed one leads to, a number that is not lower, every store still under its name.
+if [ "${EUTUBE_PHONE:-1}" = 0 ]; then echo "(built without the phone interface: not a build to put on over an earlier eutube, and not judged as one)"; exit 0; fi
+python3 -I "$HERE/tests/update_keeps.py" "$HERE/out/eutube-universal.apk" \
+  || { echo "NOT TO BE PUT ON OVER AN EARLIER eutube: see the lines above (eutube/android/tests/update_keeps.py)." >&2; exit 1; }

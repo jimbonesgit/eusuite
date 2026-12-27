@@ -1,7 +1,7 @@
 # eutube: what the layer changes, and why
 
-Everything here is done by `eutube/android/apply.py` over SmartTube 32.87
-(`81ddec7b24860f1720778c23683c5df1bea47042`). SmartTube's own tree is never
+Everything here is done by `eutube/android/apply.py` over SmartTube 32.99s
+(`c056940aa7074b767f610992f6b4c1b0c6f49c24`; 32.87 until 2026-12-27). SmartTube's own tree is never
 edited by hand (eutube/CLAUDE.md).
 
 ## The flavour
@@ -104,6 +104,43 @@ either): the sign-in and add-device screens (their theme is fixed in the
 manifest, `#131313`), the first frame before the scheme is applied, the
 search orbs' grey, text colours and fonts, the settings dialog's panel. The
 player's own background stays black, as it should under video.
+
+## Out of Android's backup (2026-12-26)
+
+Jim, 2026-12-25: "eutube out of Android backup". SmartTube's manifest says `allowBackup="true"`, so Android's
+backup to the person's Google account, and its transfer to a new phone or TV, carried eutube's files: the sign-in,
+what was watched, the person's sources, the keys of paired TVs. `apply.py` now sets `allowBackup="false"`,
+`fullBackupContent="false"` (Android 11 and earlier) and `dataExtractionRules` (Android 12 and later, where
+`allowBackup="false"` alone still lets a device-to-device transfer through), the rules being a file of ours that
+excludes every domain (`layer/smarttubetv/src/main/res/xml/eutube_no_backup.xml`). SmartTube's own "Backup and
+restore" (a folder the person chooses to write) is untouched. **Not built yet**: the next `android/build.sh` will
+show it; `scripts/release/check-apk-permissions.py --attributes eutube/android/out/eutube-universal.apk` must then
+print `allowBackup=false, fullBackupContent=false, dataExtractionRules=set` (it still fails that APK for
+`usesCleartextTraffic=true`, which is SmartTube's and is needed for a TV on the local network).
+
+Every permission the built eutube may list, and why, is `eutube/permissions.allow` (docs/PERMISSIONS.md); the
+install and the release refuse a build that lists one more.
+
+## Kept through an update (2026-12-27)
+
+Jim, 2026-12-27: "Make sure eutube updates don't throw out learned recs when not signed in, remember profile, smooth
+updating." What is kept, every way of losing it and the proof: `docs/EUTUBE.md`, "What an update must keep". The
+layer's part:
+
+- **The visitor is kept until YouTube gives another.** One line of `AppServiceCore.getAppInfo` (edit "the visitor is
+  kept until YouTube gives another"): SmartTube replaced the visitor cookies it keeps with whatever the answer to
+  each start's first request set, nothing included. Now `keep/VisitorKeep.merge(kept, answer)`
+  (`layer/MediaServiceCore/youtubeapi/…/keep/VisitorKeep.java`, the first file of ours laid in their service
+  module: it must stand where the service can reach it) lays the answer over what is kept, by cookie name.
+- **A restored backup leaves our stores.** `BackupAndRestoreManager.restoreData` and the two restores of
+  `GDriveBackupManager` emptied the whole preferences folder; `keep/OursStay.clear` (`layer/common/…/keep/`) empties
+  it of everything but the files named `eutube_…`, which their backups never hold.
+- **Read, not changed** (`must` in `apply.py`): what SmartTube resets on a changed version name (the client type
+  and the failed page, nothing else), where the visitor cookies are read back (field 22), and that its one call
+  that forgets the visitor is still commented out.
+- **`android/keeps.list`** names every store; `android/tests/update_keeps.py` reads it against the built file, the
+  layer and the last release's file at the end of every `build.sh`. A new store of the layer's goes on the list in
+  the same change, or the build fails and says which.
 
 ## No self-update
 

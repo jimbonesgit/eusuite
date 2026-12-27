@@ -207,6 +207,16 @@
  ],
  "new": [
   {
+   "date": "2026-12-26",
+   "items": [
+    "Nothing of eutube goes into Android's backup or into Android's copy to a new phone or TV: your sign-in, what you watched and your sources stay on the device. Backup and restore in the app's own settings is as before.",
+    "eutube is now built on SmartTube 32.99 (it was 32.87). SmartTube's own mends of December for videos that stopped playing after the first one, with a 403 error flashing by, are in. It asks for no new permission. Not yet tried on a TV.",
+    "Not signed in, eutube stays the same viewer to YouTube from one start to the next, and so through every update: what YouTube has learnt of your taste goes on. Before, a start could begin again as a stranger without saying so. It changes only when YouTube itself gives a new one.",
+    "An update keeps everything: your profile, where each video was left, the subscriptions and searches kept on the device, every setting, your sources and your paired TVs. Nothing is asked again and no first screen comes back. Every build is now checked for this before it may go on over the last one.",
+    "Restoring a backup in the TV's settings no longer takes away your sources, your paired TVs and your films key."
+   ]
+  },
+  {
    "date": "2026-12-23",
    "items": [
     "The subtitles button goes round three places: top, bottom, where you set them. The button beside it, Move subtitle position, lets you move them and see them move; where you leave them is the third place, kept for next time."
