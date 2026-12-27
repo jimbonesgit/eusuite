@@ -283,13 +283,18 @@
 			return t;
 		});
 	}
-	/* What stands in the document now, for the rules to tell a citation whose words a person changed (it is left as
-	   written): the text, or, of a document too long to be handed over, its file as last saved. */
+	/* What stands in the document now, for the rules to tell a citation whose words a person changed (it is left as written). A .docx:
+	   its file, where every citation's own text stands apart (nobody can type inside a live one here, the engine refuses it, so
+	   such words come from Word and are in the file since it was opened); and the open text beside it, for when the file cannot
+	   be read. Anything else: the text. */
+	function inFile(req) { if (/\.docx$/i.test(fileName()) && docPath()) req.path = docPath(); return req; }
+	/* The door hands on a path only of a document it knows to be open; where it does not know this one, the text alone is asked with. */
+	function askPresent(req) { return present(req).then(function (q) { return ask(q).then(function (a) { if (a.ok || !q.path || a.error !== 'not an open document') return a; delete q.path; return ask(q); }); }); }
 	function present(req) {
 		return readDocument().then(function (t) {
-			if (!t.truncated && t.text) req.md = t.text; else if (/\.docx$/i.test(fileName()) && docPath()) req.path = docPath();
-			return req;
-		}, function () { return req; });
+			if (!t.truncated && t.text) req.md = t.text;
+			return inFile(req);
+		}, function () { return inFile(req); });
 	}
 	function docPath() {
 		var u = map().options && map().options.doc || '';
@@ -419,7 +424,7 @@
 	function settle(style, always) {
 		return liveCodes().then(function (codes) {
 			if (!codes.length) return { none: true };
-			return present({ op: 'restyle', codes: codes, style: style, form: form() }).then(ask).then(function (a) {
+			return askPresent({ op: 'restyle', codes: codes, style: style, form: form() }).then(function (a) {
 				if (!a.ok) throw new Error(a.error);
 				if (always || a.changed > 0) {
 					if (form() === 'field') {
@@ -478,7 +483,7 @@
 			var b = e.target; b.disabled = true; watch();
 			liveCodes().then(function (codes) {
 				if (!codes.length) throw new Error(T.noLive);
-				return present({ op: 'restyle', codes: codes, style: chosenStyle(), form: form() }).then(ask);
+				return askPresent({ op: 'restyle', codes: codes, style: chosenStyle(), form: form() });
 			}).then(function (a) { if (!a.ok) throw new Error(a.error); writeList(a.list, true); b.textContent = T.done; })
 				.catch(function (err) { b.disabled = false; say(out, err.message, 'bad'); });
 		}));
