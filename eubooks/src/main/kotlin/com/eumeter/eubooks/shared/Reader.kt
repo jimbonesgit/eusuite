@@ -998,8 +998,8 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             }
             var wrong by remember { mutableStateOf(false) }
             host.Back(true) { goingTo = false }
-            AlertDialog(onDismissRequest = { goingTo = false }, title = { Text("Go to a page") },
-                text = { Column {
+            com.eumeter.look.EuFieldBox({ goingTo = false }, "Go to a page",
+                content = {
                     // (a number typed straight after Ctrl+G is whole: keys that came before the field had them are kept, Keys.kt)
                     OutlinedTextField(field, { field = it; wrong = false }, Modifier.fillMaxWidth().typedAtOnce { field = field.typed(it) }, singleLine = true, isError = wrong,
                         label = { Text(if (printed) "A page's number, or 40%" else "How far through, as in 40") },
@@ -1009,7 +1009,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                         ob.pictures -> "1 to ${ob.book.chapters.size}."
                         printed -> "The page numbers are the printed book's, ${ob.base.pages.first().label} to ${ob.base.pages.last().label}."
                         else -> "This book has no page numbers of its own." }, color = if (wrong) colors.error else colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                } },
+                },
                 confirmButton = { FilledTonalButton(onClick = { if (there()) goingTo = false else wrong = true }) { com.eumeter.look.EuLabel("Go") } },
                 dismissButton = { TextButton(onClick = { goingTo = false }) { com.eumeter.look.EuLabel("Cancel") } })
         }

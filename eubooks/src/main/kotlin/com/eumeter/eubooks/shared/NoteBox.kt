@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -76,26 +75,21 @@ internal fun NoteBox(n: Noting, book: String, store: Store, onLeave: () -> Unit,
     }
     fun dismiss() { if (field.text.isNotBlank() && field.text.trim() != a.note.trim()) keep(true) else leave() }
     host.Back(true) { dismiss() }
-    // WHERE THERE IS LITTLE HEIGHT (a phone on its side with its keyboard up leaves some 150 dp) the box is the field and
-    // its two buttons: no name over it, one line to begin with, and what is over it scrolls, so Keep and Cancel stay in sight
-    // (the page this stands over is what the keyboard leaves)
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) { val low = maxHeight < 320.dp
-    AlertDialog(onDismissRequest = { dismiss() },
-        title = if (low) null else ({ Text(if (a.note.isBlank()) "Note" else "Edit note") }),
-        text = { Column(Modifier.verticalScroll(rememberScrollState(), reverseScrolling = low)) {
+    // (where there is little height, a phone on its side with its keyboard up, the field and its buttons are what stays in sight: EuFieldBox)
+    com.eumeter.look.EuFieldBox({ dismiss() }, if (a.note.isBlank()) "Note" else "Edit note", fromEnd = true,
+        content = { little ->
             val focus = LocalFocusManager.current
             // the words the note is about
-            Text("“" + a.words.replace('\n', ' ').trim() + "”", Modifier.padding(bottom = 10.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            Text("“" + a.words.replace('\n', ' ').trim() + "”", Modifier.padding(bottom = if (little) 4.dp else 10.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = if (little) 1 else 4, overflow = TextOverflow.Ellipsis)
             if (a.apart) Text(APART, Modifier.padding(bottom = 10.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             // the field has the keys the moment it is there, and what was typed before they landed (Keys.kt)
             OutlinedTextField(field, { typed(it) }, Modifier.fillMaxWidth().onPreviewKeyEvent { e ->
                 // Tab goes on to Cancel and Keep, as in any box; it wrote a tab, and the buttons could not be reached by keys
                 if (e.key == Key.Tab) { if (e.type == KeyEventType.KeyDown) focus.moveFocus(if (e.isShiftPressed) FocusDirection.Previous else FocusDirection.Next); true } else false
-            }.typedAtOnce { typed(field.typed(it)) }, minLines = if (low) 1 else 3, placeholder = { Text("Your note") })
-        } },
+            }.typedAtOnce { typed(field.typed(it)) }, minLines = if (little) 1 else 3, maxLines = if (little) 2 else Int.MAX_VALUE, placeholder = { Text("Your note") })
+        },
         confirmButton = { FilledTonalButton(onClick = { keep(false) }) { Text("Keep") } },
         dismissButton = { TextButton(onClick = { leave() }) { Text("Cancel") } })
-    }
 }
 
 /** Said under a note that two devices wrote apart (core Marks). */

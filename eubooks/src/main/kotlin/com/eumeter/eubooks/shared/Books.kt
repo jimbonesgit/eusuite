@@ -536,14 +536,14 @@ fun LibraryScreen(
             naming = null
         }
         host.Back(true) { naming = null }
-        androidx.compose.material3.AlertDialog(onDismissRequest = { naming = null }, title = { Text(if (n.id != null) "Rename the collection" else "New collection") },
-            text = { Column {
+        com.eumeter.look.EuFieldBox({ naming = null }, if (n.id != null) "Rename the collection" else "New collection",
+            content = {
                 androidx.compose.material3.OutlinedTextField(box, { box = it }, Modifier.fillMaxWidth().typedAtOnce { box = box.typed(it) }, singleLine = true, label = { Text("Its name") },
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (name.isNotBlank()) keep() }),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done))
                 if (n.id == null) Text(if (n.books.isEmpty()) "A book can be in several collections. To put books in: hold a book (or right-click it) and choose Collections." else if (n.books.size == 1) "The book goes into it." else "The ${n.books.size} books go into it.",
                     Modifier.padding(top = 8.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            } },
+            },
             confirmButton = { FilledTonalButton(onClick = { keep() }, enabled = name.isNotBlank()) { EuLabel("Keep") } },
             dismissButton = { TextButton(onClick = { naming = null }) { EuLabel("Cancel") } })
     }

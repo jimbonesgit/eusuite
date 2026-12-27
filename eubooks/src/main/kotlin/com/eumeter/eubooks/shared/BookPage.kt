@@ -228,10 +228,9 @@ internal fun EditDetails(b: Shelved, onDismiss: () -> Unit, onKeep: (String, Lis
     var title by remember(b.id) { mutableStateOf(b.title) }
     var authors by remember(b.id) { mutableStateOf(b.authors.joinToString("; ")) }
     val colors = MaterialTheme.colorScheme
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("Edit details") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    com.eumeter.look.EuFieldBox(onDismiss, "Edit details",
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") })
                 OutlinedTextField(authors, { authors = it }, Modifier.fillMaxWidth(), label = { Text("Authors") }, supportingText = { Text("Several: with ; between them") })
                 if (b.readTitle != title || b.readAuthors.joinToString("; ") != authors)
@@ -250,9 +249,8 @@ internal fun BookPicker(title: String, books: List<Shelved>, onDismiss: () -> Un
     val colors = MaterialTheme.colorScheme
     val words = Fold.key(q).split(' ').filter { it.isNotEmpty() }
     val shown = books.filter { b -> b.trouble == null && Fold.key(b.title + " " + b.authors.joinToString(" ") + " " + b.file.name).let { t -> words.all { it in t } } }
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
+    com.eumeter.look.EuFieldBox(onDismiss, title,
+        content = {
             Column {
                 EuSearchField(q, { q = it }, Modifier.fillMaxWidth(), placeholder = "A title, an author, a file's name")
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {

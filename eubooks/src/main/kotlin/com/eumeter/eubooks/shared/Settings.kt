@@ -227,8 +227,8 @@ internal fun ReadingRows(store: Store, beforeTurn: () -> Unit = {}, fixed: Boole
         // straight away, or in the instant after that click, went nowhere: "vening")
         val field = remember { androidx.compose.ui.focus.FocusRequester() }
         androidx.compose.runtime.LaunchedEffect(Unit) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; runCatching { field.requestFocus() } }
-        androidx.compose.material3.AlertDialog(onDismissRequest = { naming = false }, title = { Text("Save this view") },
-            text = { androidx.compose.material3.OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().focusRequester(field), singleLine = true, label = { Text("A name for it") }) },
+        com.eumeter.look.EuFieldBox({ naming = false }, "Save this view",
+            content = { androidx.compose.material3.OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().focusRequester(field), singleLine = true, label = { Text("A name for it") }) },
             confirmButton = { androidx.compose.material3.FilledTonalButton(onClick = { view.savePreset(name); naming = false }, enabled = name.isNotBlank()) { EuLabel("Save") } },
             dismissButton = { TextButton(onClick = { naming = false }) { EuLabel("Cancel") } })
     }

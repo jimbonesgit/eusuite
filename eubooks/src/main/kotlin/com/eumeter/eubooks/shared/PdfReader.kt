@@ -696,14 +696,14 @@ private fun PdfBook(o: OpenPdf, shelved: Shelved, store: Store, prefs: PdfPrefs,
             var field by remember { mutableStateOf(fieldOf("")) }
             var none by remember { mutableStateOf(false) }
             val go = { val p = doc.pageNamed(field.text); if (p == null) none = true else jump(p) }
-            AlertDialog(onDismissRequest = { sheet = null }, title = { Text("Go to a page") },
-                text = { Column {
+            com.eumeter.look.EuFieldBox({ sheet = null }, "Go to a page",
+                content = {
                     // (a number typed straight after Ctrl+G is whole: keys that came before the field had them are kept, Keys.kt)
                     OutlinedTextField(field, { field = it; none = false }, Modifier.fillMaxWidth().typedAtOnce { field = field.typed(it); none = false }, singleLine = true, placeholder = { Text(doc.label(state.current)) },
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { go() }), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done))
                     Text(if (none) "This PDF has no page “${field.text.trim()}”." else if (doc.labels != null) "A page's own number (${doc.label(0)} to ${doc.label(doc.count - 1)}), or its count from 1 to ${doc.count}." else "1 to ${doc.count}.",
                         Modifier.padding(top = 8.dp), color = if (none) colors.error else colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                } },
+                },
                 confirmButton = { FilledTonalButton(onClick = go) { Text("Go") } }, dismissButton = { TextButton(onClick = { sheet = null }) { Text("Cancel") } })
         }
     }

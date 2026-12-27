@@ -354,8 +354,8 @@ class WalkThreeFixesTest {
         Stage(again = root).use { store.chooseCarrying(true); store.settle(); assertEquals(1, store.between!!.here); assertEquals(0, store.between!!.coming.size); assertTrue(File(data, "carried.txt").readText().contains(id)) }
     }
 
-    /** As low as a phone on its side leaves it over its keyboard (150 dp); what the phone itself does there is not in this window. */
-    @Test fun theNotesBoxKeepsItsButtonsInSightWhereThereIsLittleHeight() = Stage(w = 1000, h = 150) { Made.epub(File(it, "sample.epub")) }.use {
+    /** As low as a phone on its side leaves it over its keyboard (122 dp); that the box is no higher than that: LowBoxTest. */
+    @Test fun theNotesBoxKeepsItsButtonsInSightWhereThereIsLittleHeight() = Stage(w = 1000, h = 122) { Made.epub(File(it, "sample.epub")) }.use {
         store.chooseHinted(); until("the book is read") { store.shelf().any { it.title == "A Sample" && it.read != null } }; mark("h", "Paragraph 2 of chapter 1", 0)
         val a = store.mark("h")!!; store.typing(com.eumeter.eubooks.Draft(id(), a, "a thought", a.heads, false, emptyList())); pump(20); press("Go on"); until("the box") { has("Keep") }; shot("walk3-low-note-box")
         val keep = words().first { it.first == "Keep" }.second; assertTrue("Keep is whole and in sight: $keep", keep.bottom <= h && keep.top >= 0 && keep.height >= 16); press("Keep"); pump(10); assertEquals("pressed, it keeps", null, store.draft(id())); assertEquals("a thought", store.mark("h")!!.note)

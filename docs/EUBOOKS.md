@@ -1538,6 +1538,19 @@ hold one rule, with both out); 1,500 made-up runs of joining on two devices; the
 upgrade proof once more on these classes. Open when this was written: two older tests that count seconds, the speed
 figures and the phone by touch (`scripts/eu-run --alone`).
 
+### The phone by touch (2026-12-27)
+
+A guarded walk on the emulator, offline, from the app of 37869a54 to today's. Seen in pictures or in eubooks' own files:
+the highlights, note and place of the older app stand after the update; a page turned by a tap, a swipe, a swipe back, a
+slow corner drag and six quick taps; both volume keys; two highlights joined and taken apart by Undo; a PDF turned and
+highlighted; the share card; every row there after a kill; and the older app put back reads today's data.
+
+**It found one fault, called mended before from a drawing on the computer**: with the phone on its side and its keyboard
+up, a note's Keep and Cancel lay under the keyboard. 122 dp are left there, an `AlertDialog` with a field takes 190, and
+Android lets it run on, where a computer's test window squeezes it. eubooks' boxes with a field are now the family's
+`EuFieldBox` (docs/FAMILY_UI.md §7), whose buttons go beside the field; `LowBoxTest` measures them against what is left,
+and holds that no `AlertDialog` here has a field in it.
+
 ### Open for Jim
 
 - The desktop library's place: `~/Documents/eubooks/` proposed (taken unless Jim says otherwise).
