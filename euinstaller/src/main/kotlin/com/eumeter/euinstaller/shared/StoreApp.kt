@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
@@ -69,6 +68,7 @@ import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuNavRow
 import com.eumeter.look.EuOutlinedTextField
+import com.eumeter.look.EuSelectable
 import com.eumeter.look.EuSection
 import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitchRow
@@ -440,7 +440,7 @@ internal fun Modifier.seen(tv: Boolean): Modifier {
 /** Text that can be copied; on a TV something the remote can stop at instead, so a long page scrolls under it. */
 @Composable
 internal fun Copyable(tv: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    if (tv) Box(modifier.seen(true).focusable()) { content() } else SelectionContainer(modifier) { content() }
+    if (tv) Box(modifier.seen(true).focusable()) { content() } else EuSelectable(modifier) { content() }
 }
 
 /** A day as the family writes it: 2026/12/20. */
