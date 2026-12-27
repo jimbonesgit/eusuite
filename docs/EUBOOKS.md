@@ -1533,7 +1533,8 @@ over the shelf's buttons, and as the line went everything under it jumped up: of
 were lost. The line stands at the shelf's foot now. "Check details", opened while books are still being read, takes in
 those that come after. The shelf's order is made once and asks the disk nothing; it was made at every letter typed.
 
-Tried: a test for each, and each mend taken out makes one fail; 1,500 made-up runs of joining on two devices; the
+Tried: a test for each, and each mend taken out makes one fail (since 2026-12-27 the third walk's too: where two guards
+hold one rule, with both out); 1,500 made-up runs of joining on two devices; the
 upgrade proof once more on these classes. Open when this was written: two older tests that count seconds, the speed
 figures and the phone by touch (`scripts/eu-run --alone`).
 
