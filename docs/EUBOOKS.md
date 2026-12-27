@@ -1498,10 +1498,9 @@ reaches, H highlights, N writes a note, Escape lets go; it is in the list of key
 and each mend taken out makes its test fail. The upgrade was proved with 37869a54's own classes: its library opened by
 today's and by itself again, equal; two devices updated one after the other; and forty and sixty mixed runs of both
 versions beside each other, clocks up to a day apart, books put in and taken off. The one book lost there 37869a54 had
-thrown away itself (taken off and put back at once with its old date; its file is in the wastebasket). NOT MEASURED YET
-when this was written: how long one colour on thousands of highlights takes (the test waited for it in vain once, cause
-unknown), one press of twenty-two that took 148 ms, and the phone in hand (finger, volume keys, sharing, the note's box
-on its side). No real Kindle file in any language has been tried.
+thrown away itself (taken off and put back at once with its old date; its file is in the wastebasket). What was
+open then (the speed, and the phone by touch) is under "The phone by touch" and "How quick it is" below. No real Kindle
+file in any language has been tried.
 
 ### The fifth walk (2026-12-26)
 
@@ -1535,8 +1534,7 @@ those that come after. The shelf's order is made once and asks the disk nothing;
 
 Tried: a test for each, and each mend taken out makes one fail (since 2026-12-27 the third walk's too: where two guards
 hold one rule, with both out); 1,500 made-up runs of joining on two devices; the
-upgrade proof once more on these classes. Open when this was written: two older tests that count seconds, the speed
-figures and the phone by touch (`scripts/eu-run --alone`).
+upgrade proof once more on these classes.
 
 ### The phone by touch (2026-12-27)
 
@@ -1550,6 +1548,19 @@ up, a note's Keep and Cancel lay under the keyboard. 122 dp are left there, an `
 Android lets it run on, where a computer's test window squeezes it. eubooks' boxes with a field are now the family's
 `EuFieldBox` (docs/FAMILY_UI.md §7), whose buttons go beside the field; `LowBoxTest` measures them against what is left,
 and holds that no `AlertDialog` here has a field in it.
+
+A second walk saw it mended: Keep and Cancel over the keyboard for a note, a collection's name and a PDF's note, and the
+words standing when the phone is turned with the box open. A note half typed stood on the disk while it was typed and
+when eubooks was ended, came back in its box, and was kept; the same through turning, Home and a force-stop, where the
+shelf says it is kept. A swipe up or down left the page where it was; with the volume switch off, the keys are the volume's.
+
+### How quick it is (2026-12-27)
+
+Judged with nothing else running (load 1.4 to 2.5), 423 books and 5,010 highlights, against the version of 24 December
+(37869a54) on one stage, three rounds each in turn. Twenty-two presses together: 994, 957 and 873 ms then; 1,319, 875 and 866 now
+(the first run of the three was slower, cause unknown). Every press's median is under 80 ms in both but one, the first
+book of a session: 144 ms in both. More than half of that was Java loading the reading page's code on the window's own
+thread; it is loaded behind the shelf now, on another (`makeReaderReady`).
 
 ### The sixth walk (2026-12-27)
 
