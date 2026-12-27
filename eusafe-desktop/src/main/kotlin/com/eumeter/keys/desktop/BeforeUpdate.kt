@@ -111,8 +111,11 @@ internal class BeforeUpdate(private val dir: File) {
          * starts the engine's `firefox`, which is a few kilobytes and turns into `firefox-bin` beside it at once: that is
          * the file the kernel names for a running eubrowser, and the one a permission must be bound to (2026-12-26: bound
          * to the starter, the yes gave eubrowser nothing; seen with the real engine). An engine without the two is its `firefox`.
+         * [named]: the launcher's EUBROWSER_HOME, for the tests. NOT READ FROM EUSAFE'S OWN ENVIRONMENT (2026-12-27, the tenth read): whoever
+         * started eusafe wrote that, and so chose the program that the person's one yes would let fill. An eubrowser kept
+         * elsewhere is then not found here, gets no permission by this yes, and asks for itself, in a question that names it as it runs.
          */
-        fun eubrowser(home: String = System.getProperty("user.home"), named: String? = System.getenv("EUBROWSER_HOME")): String? = runCatching {
+        fun eubrowser(home: String = System.getProperty("user.home"), named: String? = null): String? = runCatching {
             val engine = File(named?.takeIf { it.isNotBlank() } ?: "$home/.local/share/eubrowser", "firefox")
             listOf("firefox-bin", "firefox").map { File(engine, it) }.firstOrNull { it.canExecute() }?.toPath()?.toRealPath()?.toString()
         }.getOrNull()

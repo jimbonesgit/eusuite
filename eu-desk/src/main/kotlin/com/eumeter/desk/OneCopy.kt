@@ -23,22 +23,54 @@ import java.nio.file.attribute.PosixFilePermissions
 object OneCopy {
     fun file(app: String): File = File(XdgPaths.config, "eu/$app.one")
 
-    /** Held until the process ends, or [release] (a start that finds an older program still running). */
-    class Claim internal constructor(private val channel: FileChannel?, private val lock: FileLock?) {
-        fun release() { runCatching { lock?.release() }; runCatching { channel?.close() } }
-    }
-    private val held = HashMap<String, Claim>()   // (never let go by the garbage collector: a closed channel is a lost lock)
+    /** The same claim in the session's folder: where the first file cannot be opened, this one still tells two starts apart. */
+    fun second(app: String): File = File(XdgPaths.familyRuntime(), "$app.one")
 
-    /** This process's for good, or null: another one has it. Where the disk knows no locks nobody is refused (the program runs, as before). */
-    @Synchronized fun claim(app: String, at: File = file(app)): Claim? {
-        val c = runCatching {
-            at.parentFile.mkdirs(); runCatching { Files.setPosixFilePermissions(at.parentFile.toPath(), PosixFilePermissions.fromString("rwx------")) }
-            FileChannel.open(at.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
-        }.getOrElse { return Claim(null, null) }
-        val l = try { c.tryLock() } catch (_: OverlappingFileLockException) { null } catch (_: java.io.IOException) { runCatching { c.close() }; return Claim(null, null) }
-        // (closing this channel would let go of a lock THIS process holds on the same file through another: kept open then)
-        if (l == null) { if (at.path !in held) runCatching { c.close() }; return null }
-        return Claim(c, l).also { held[at.path] = it }
+    /** Held until the process ends, or [release] (a start that finds an older program still running). [unlocked]: the places where no lock could be had, with why; empty: both hold. */
+    class Claim internal constructor(private val locks: List<Pair<FileChannel, FileLock>>, val unlocked: List<Pair<File, String>>) {
+        fun release() = locks.forEach { (c, l) -> runCatching { l.release() }; runCatching { c.close() } }
+    }
+    private val held = HashMap<String, FileChannel>()   // (never let go by the garbage collector: a closed channel is a lost lock)
+
+    /**
+     * This process's for good, or null: another one has it. IN TWO PLACES, AND BOTH MUST BE FREE (2026-12-27, the tenth read's finding 2): in a
+     * home where the first file cannot be opened (a folder of that name, a file another account made) every start had "the" claim and none was
+     * told; the second place then tells them apart. Where neither knows locks nobody is refused, as before, and [Claim.unlocked] says it.
+     */
+    @Synchronized fun claim(app: String, at: File = file(app), also: File? = if (at == file(app)) second(app) else null): Claim? {
+        val got = ArrayList<Pair<FileChannel, FileLock>>(); val not = ArrayList<Pair<File, String>>()
+        for (f in listOfNotNull(at, also)) {
+            val c = runCatching {
+                f.parentFile.mkdirs(); runCatching { Files.setPosixFilePermissions(f.parentFile.toPath(), PosixFilePermissions.fromString("rwx------")) }
+                FileChannel.open(f.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+            }.getOrElse { not += f to (it.message ?: it.javaClass.simpleName); null } ?: continue
+            val l = try { c.tryLock() } catch (_: OverlappingFileLockException) { null } catch (e: java.io.IOException) { runCatching { c.close() }; not += f to (e.message ?: e.javaClass.simpleName); continue }
+            // (closing this channel would let go of a lock THIS process holds on the same file through another: kept open then)
+            if (l == null) { if (held[f.path]?.isOpen != true) runCatching { c.close() }; Claim(got, not).release(); return null }
+            got += c to l; held[f.path] = c
+        }
+        return Claim(got, not)
+    }
+
+    /** Who has the claim, as far as this computer can tell ([holder]). */
+    class Holder(val file: File, val pid: Long, val program: String, val same: Boolean)
+
+    /**
+     * The process that holds [app]'s claim, asked of the kernel (`/proc/locks`, by the file's own number; tenth read, 3). Null: a lock is there and no
+     * process of this computer has it, as where the home is a folder on the network and the program is open on another computer.
+     * [Holder.same]: it runs the very file this program runs.
+     */
+    fun holder(app: String, files: List<File> = listOf(file(app), second(app)), locks: File = File("/proc/locks")): Holder? {
+        val lines = runCatching { locks.readLines() }.getOrDefault(emptyList()).map { it.trim().split(Regex("\\s+")) }
+        for (f in files) {
+            val ino = runCatching { (Files.getAttribute(f.toPath(), "unix:ino") as Number).toLong() }.getOrNull() ?: continue
+            val pid = lines.firstOrNull { l -> l.size > 5 && l[1] != "->" && l[5].substringAfterLast(':') == "$ino" }?.get(4)?.toLongOrNull()?.takeIf { it > 0 } ?: continue
+            if (pid == ProcessHandle.current().pid()) continue
+            // (a program whose file was replaced by an update while it runs is still that program)
+            fun exe(p: String) = runCatching { Files.readSymbolicLink(File("/proc/$p/exe").toPath()).toString().removeSuffix(" (deleted)") }.getOrNull()
+            val its = exe("$pid"); return Holder(f, pid, its ?: runCatching { File("/proc/$pid/comm").readText().trim() }.getOrDefault("a program"), its != null && its == exe("self"))
+        }
+        return null
     }
 
     /**

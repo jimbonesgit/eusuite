@@ -8133,3 +8133,25 @@ Of the half second now: 0.1 s until Java runs our first line, 0.06 s our claim a
 (the fonts are ready before it), 0.1 s until it is drawn. The stretch itself is 0.17 to 0.21 s of the Enter. On a busy machine all of it is two to four times as long, for the
 three alike: main took 4.8 to 6.3 s there, this 2.8 to 4.0. Not measured: Jim's own session, a disk that has not read eusafe since the computer started
 (the largest unknown, and likely the slowest of all), a vault of real size, a folder on a slow drive.
+
+### 14.57 The computer, after the tenth read: a claim in two places, and who holds it is named, 2026-12-27
+
+The tenth reader found no way to a secret, past a lock, or to a lost line. Three low findings on the computer's side:
+
+- **Where the claim's file could not be opened** (a folder of that name, a file another account made) every start had the claim; the second was
+  stopped only at the family socket, after it had cleared the first one's opened files. The claim is now taken in two places, in the home's settings
+  and in the session's folder (`OneCopy.claim`), and both must be free. Where neither can be locked eusafe runs, as before, and its window says
+  that it could not make sure of being the only one, with the two places and why (`OneEusafe.unkept`).
+- **Whoever held the claim, eusafe was blamed**: "It is running, but it does not react." The kernel is now asked who holds the lock (`/proc/locks`,
+  `OneCopy.holder`): eusafe itself, and those words stand; another program, and it is named with its process and the file; nobody on this
+  computer, and it says that eusafe may be open on another computer with the same home folder.
+- **The one question after the update** (§14.53) named the eubrowser that eusafe's own environment pointed to, which whoever starts eusafe writes. It is
+  now looked for only where eubrowser's own launcher puts it. One kept elsewhere gets no permission by that yes and asks for itself, in the question
+  that names a program as it runs.
+
+What stays: a program of the account can still hold the lock and so keep eusafe from starting; it could as well end eusafe. It is said now, and by name.
+
+**Proof of this and of §14.56 (2026-12-27).** One run on the commit itself: `:eusafe-desktop:test` 349 tests, 0 failed, 6 skipped (run only when asked for); `:eu-desk:test` 178, 0
+failed; `boxprobe` and `fillwalk` (45 checks) pass on the package with eubrowser's real engine; eubrowser's fill test passes. Ten parts of the two sections taken
+out one by one, each caught. The tenth reader's probe: a stranger is named, two starts are one, also where the first place cannot be opened. Never tried: Jim's
+own session, a home on the network.

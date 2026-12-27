@@ -76,12 +76,26 @@ class OneEusafeTest {
         val doors = listOf(File(home, "run/eu/eusafe.sock"), File(home, "run/eusafe/agent.sock")); val were = doors.map { java.nio.file.Files.getAttribute(it.toPath(), "unix:ino") }
         signal(first, "STOP")
         try {
-            val (second, r) = start(home, "--fill"); assertEquals("stuck", r.readLine()); assertEquals("handed on", r.readLine()); assertTrue(second.waitFor(20, java.util.concurrent.TimeUnit.SECONDS))
+            val (second, r) = start(home, "--fill"); assertEquals("stuck: eusafe does not answer", r.readLine()); assertEquals("handed on", r.readLine()); assertTrue(second.waitFor(20, java.util.concurrent.TimeUnit.SECONDS))
         } finally { signal(first, "CONT") }
         assertEquals("the same sockets", were, doors.map { java.nio.file.Files.getAttribute(it.toPath(), "unix:ino") })
         val (third, r) = start(home, "--fill"); assertEquals("handed on", r.readLine()); assertTrue(third.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)); assertTrue(first.isAlive)
         // killed, it leaves its sockets and no claim: the next one runs, in its place
         first.destroyForcibly().waitFor(); assertEquals("runs", start(home).second.readLine())
+    }
+
+    /** The words for a start that finds its place taken name who has it, and blame eusafe only where it is eusafe (tenth read, 3). */
+    @Test(timeout = 60_000) fun aStrangerInItsPlaceIsNamed() {
+        val home = tmp.newFolder("stranger"); val f = File(home, "config/eu/eusafe.one").apply { parentFile.mkdirs() }
+        val p = ProcessBuilder("python3", "-c", "import fcntl,sys,time; f=open(sys.argv[1],'w'); fcntl.lockf(f, fcntl.LOCK_EX); print('held', flush=True); time.sleep(60)", f.path).start().also { ps += it }
+        assertEquals("held", p.inputStream.bufferedReader().readLine())
+        val (s, r) = start(home, "--fill"); assertEquals("stuck: eusafe cannot start", r.readLine()); assertEquals("handed on", r.readLine()); assertTrue(s.waitFor(20, java.util.concurrent.TimeUnit.SECONDS))
+        val (title, text) = OneEusafe.words(OneCopy.holder("eusafe", listOf(f))); assertEquals("eusafe cannot start", title); assertTrue(text, "python" in text && "process ${p.pid()}" in text && f.path in text)
+        assertEquals("eusafe is open somewhere else", OneEusafe.words(null).first)
+        for (w in listOf(text, OneEusafe.words(null).second)) assertTrue(w, '\u2014' !in w)
+        // nothing could be locked at all: it runs, and says so
+        val c = OneCopy.claim("t", tmp.newFolder("a"), tmp.newFolder("b"))!!; assertTrue(OneEusafe.unkept(c)!!.startsWith("eusafe could not make sure that it runs only once"))
+        assertNull(OneEusafe.unkept(OneCopy.claim("t", File(home, "one"), File(home, "two"))!!))
     }
 
     @Test fun nothingIsReadOrMadeBeforeTheClaim() {
@@ -95,7 +109,7 @@ class OneEusafeTest {
 object OneEusafeProgram {
     @JvmStatic fun main(a: Array<String>) {
         fun say(s: String) { println(s); System.out.flush() }
-        val mine = OneEusafe.run(OneEusafe.wish(a), stuck = { say("stuck") }, clear = { 0 }, waitMs = if ("--fill" in a) 6_000 else 20_000)
+        val mine = OneEusafe.run(OneEusafe.wish(a), stuck = { say("stuck: " + OneEusafe.words(OneCopy.holder("eusafe")).first) }, clear = { 0 }, waitMs = if ("--fill" in a) 6_000 else 20_000)
         if (mine == null) { say("handed on"); return }
         check(com.eumeter.desk.FamilySocket("eusafe") { op, _ -> if (op in listOf("fill", "show")) com.eumeter.desk.FamilySocket.ok() else null }.start())
         val door = Peer.listen(Bridge.defaultSocket(), "filling"); say("runs"); Thread.sleep(100_000); door.close()

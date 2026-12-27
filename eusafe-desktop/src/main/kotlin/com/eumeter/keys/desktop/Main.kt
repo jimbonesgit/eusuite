@@ -619,7 +619,7 @@ fun main(args: Array<String>) {
     val hidden = AtLogin.ARG in args
     if (hidden && !AtLogin.wanted(BridgeSettings.kept())) return
     Early.begin()
-    OneEusafe.run(OneEusafe.wish(args)) ?: kotlin.system.exitProcess(0)
+    val claim = OneEusafe.run(OneEusafe.wish(args)) ?: kotlin.system.exitProcess(0)
     Steps.at("claimed")
     // then, before anything is read or made: eusafe was eulock until 2026-11-22. What that kept on this
     // computer (~/.config/eulock: how it opens here; ~/.local/share/eulock: the vault's private copy, the
@@ -691,7 +691,7 @@ fun main(args: Array<String>) {
         val platform = remember { DesktopPlatform().also { it.use = ComputerUse(SteadyClock::now)::now; it.seal = DeviceSeal(DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe")) } }
         // (ended last time by something other than the person's own Quit: said now, once)
         val ended = remember { SafeStay.EndedOutside(DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe")) }
-        val model = remember { LockModel(platform, scope, clock = SteadyClock::now).also { m -> platform.seal?.sealSoon = { Thread({ runCatching { platform.seal?.look(m) } }, "eusafe-device-seal").apply { isDaemon = true }.start() } }.also { it.start(); adopted.notice?.let(it::fail); Harden.envSays()?.let(it::fail); ended.said()?.let(it::fail); if (startWanted != null) it.wanted = startWanted } }
+        val model = remember { LockModel(platform, scope, clock = SteadyClock::now).also { m -> platform.seal?.sealSoon = { Thread({ runCatching { platform.seal?.look(m) } }, "eusafe-device-seal").apply { isDaemon = true }.start() } }.also { it.start(); adopted.notice?.let(it::fail); Harden.envSays()?.let(it::fail); OneEusafe.unkept(claim)?.let(it::fail); ended.said()?.let(it::fail); if (startWanted != null) it.wanted = startWanted } }
         Steps.once("model made")
         // THE UNLOCK ASKED FOR FROM OUTSIDE THE WINDOW (the tray's Unlock…, the key): the small box, where this computer has
         // a passphrase and the window is not up; else the window's own locked page (one place asks, never two). The box

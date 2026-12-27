@@ -49,6 +49,28 @@ class OneCopyTest {
         assertEquals(said.values.toString(), 1, said.values.count { it == "listens" })
     }
 
+    /** The tenth read's finding 2: the first place cannot be opened (a folder of that name), and one start has it all the same. */
+    @Test fun whereThePlaceCannotBeOpenedTheSessionsOwnTellsThemApart() {
+        val home = tmp.newFolder("home3"); File(home, "config/eu/eutest.one").mkdirs()
+        val said = together("claim", 8, home); assertEquals(said.values.toString(), 1, said.values.count { it == "mine" })
+        // and where neither can be: nobody is refused, and it is known
+        val both = OneCopy.claim("t", File(home, "config/eu/eutest.one"), File(home, "config/eu"))!!; assertEquals(2, both.unlocked.size)
+        assertEquals(1, OneCopy.claim("t", File(home, "config/eu/eutest.one"), File(home, "x/two"))!!.unlocked.size)
+    }
+
+    /** The tenth read's finding 3: who has it, by the kernel's word: this very program, another one, or none of this computer's. */
+    @Test fun whoHoldsItIsToldByTheKernel() {
+        val home = tmp.newFolder("home4"); File(home, "run").mkdirs(); File(home, "go").writeText("")
+        val a = start("claim", home); val r = a.inputStream.bufferedReader(); r.readLine(); assertEquals("mine", r.readLine())
+        val f = File(home, "config/eu/eutest.one"); val h = OneCopy.holder("eutest", listOf(f))!!
+        assertEquals(a.pid(), h.pid); assertEquals(true, h.same)
+        val other = File(home, "other.one").apply { writeText("") }
+        val p = ProcessBuilder("python3", "-c", "import fcntl,sys,time; f=open(sys.argv[1],'w'); fcntl.lockf(f, fcntl.LOCK_EX); print('held', flush=True); time.sleep(60)", other.path).start().also { ps += it }
+        assertEquals("held", p.inputStream.bufferedReader().readLine()); val o = OneCopy.holder("eutest", listOf(other))!!
+        assertEquals(p.pid(), o.pid); assertEquals(false, o.same); assertEquals(o.program, true, "python" in o.program)
+        assertNull("a lock no process here holds", OneCopy.holder("eutest", listOf(f), File(home, "go")))
+    }
+
     @Test fun aClaimLetGoIsFreeAndOneFileIsClaimedOnceInAProcess() {
         val f = File(tmp.root, "x/one"); val a = OneCopy.claim("t", f)!!
         assertNull(OneCopy.claim("t", f)); a.release(); assertNotNull(OneCopy.claim("t", f))

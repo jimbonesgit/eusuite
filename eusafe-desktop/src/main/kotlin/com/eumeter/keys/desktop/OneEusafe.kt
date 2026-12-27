@@ -39,8 +39,8 @@ internal object OneEusafe {
         ask: (JSONObject) -> JSONObject? = { FamilySocket.ask(com.eumeter.common.EuApps.EUSAFE, it, ANSWER_MS) },
         clear: () -> Int = { com.eumeter.desk.EndSure.clearLeftovers("eusafe") },
         say: (String) -> Unit = { println("eusafe: $it") },
-        /** No answer in all this time from an eusafe that lives: said on the screen, since the person sees nothing else happen. */
-        stuck: () -> Unit = { com.eumeter.desk.FamilyNotify.own("eusafe", "eusafe does not answer", "It is running, but it does not react. End it in the system monitor, or log out and in, then start it again.") },
+        /** No answer in all this time from whoever has eusafe's place: said on the screen, since the person sees nothing else happen, and WHO it is ([words]). */
+        stuck: () -> Unit = { words(OneCopy.holder("eusafe")).let { (title, text) -> com.eumeter.desk.FamilyNotify.own("eusafe", title, text) } },
         waitMs: Long = WAIT_MS, stepMs: Long = 200,
     ): OneCopy.Claim? {
         val until = System.nanoTime() + waitMs * 1_000_000
@@ -59,6 +59,21 @@ internal object OneEusafe {
             if (!cleared && System.nanoTime() > clearAt) { cleared = true; runCatching(clear) }
             Thread.sleep(stepMs)
         }
+    }
+
+    /**
+     * Why eusafe could not start, by who holds its place (the tenth read's finding 3): until 2026-12-27 it always said that eusafe
+     * itself did not answer, also where another program had the file, or an eusafe on another computer with the same home.
+     */
+    fun words(h: OneCopy.Holder?): Pair<String, String> = when {
+        h == null -> "eusafe is open somewhere else" to "Its place in your home folder is taken, and by no program on this computer. If this home folder is used on another computer too, close eusafe there, then start it here."
+        h.same -> "eusafe does not answer" to "It is running (process ${h.pid}), but it does not react. End it in the system monitor, or log out and in, then start it again."
+        else -> "eusafe cannot start" to "Another program holds its place: ${com.eumeter.keys.core.Shown.name(h.program, 120)} (process ${h.pid}) has ${com.eumeter.keys.core.Shown.name(h.file.path, 160)} locked. If you do not know that program, find out what it is. End it, then start eusafe again."
+    }
+
+    /** eusafe runs, and nothing on this computer could keep a second one from starting beside it: said in its window. Null: something does. */
+    fun unkept(c: OneCopy.Claim): String? = c.unlocked.takeIf { it.size > 1 }?.let { l ->
+        "eusafe could not make sure that it runs only once: ${l.joinToString("; ") { (f, why) -> "${f.path} cannot be opened (${com.eumeter.keys.core.Shown.name(why, 120)})" }}. Two at once can lose a change. Take away what stands there, then start eusafe again."
     }
 
     const val ANSWER_MS = 1_500L

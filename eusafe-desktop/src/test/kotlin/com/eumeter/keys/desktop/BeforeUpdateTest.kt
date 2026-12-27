@@ -179,6 +179,7 @@ class BeforeUpdateTest {
         val bin = File(fx.parentFile, "firefox-bin"); bin.writeText(""); bin.setExecutable(true)
         assertEquals(bin.toPath().toRealPath().toString(), BeforeUpdate.eubrowser(home.path, null)); assertEquals(bin.toPath().toRealPath().toString(), BeforeUpdate.eubrowser("/nowhere", File(home, ".local/share/eubrowser").path))
         val launcher = File("../eubrowser/desktop/eubrowser").readText()
+        assertFalse("whoever starts eusafe does not choose it", "getenv(\"EUBROWSER_HOME\")" in File("src/main/kotlin/com/eumeter/keys/desktop/BeforeUpdate.kt").readText())
         assertTrue("as the launcher says", "APP=\"\${EUBROWSER_HOME:-\$HOME/.local/share/eubrowser}\"" in launcher && "FX=\"\$APP/firefox\"" in launcher)
     }
 }
