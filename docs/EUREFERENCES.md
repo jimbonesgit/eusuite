@@ -1123,6 +1123,220 @@ them that no style of ours writes are the person's. It is left as it is and name
 (`Shelf.freshId`), so keeping it a second time, after a kill between the keeping and the clearing, changes nothing. A half file that
 is cut short is put aside as `half-unread.json` and named; a folder that cannot be written is said once, while the words are still on the screen.
 
+### The first meeting (2026-12-27)
+
+Three walks in a row found the first meeting of two devices wanting, each time beside the last mend, because the meeting
+compared two end states and each mend taught it one more way two states can differ. This is what the meeting is instead.
+Where a rule elsewhere in these notes says otherwise, this one holds.
+
+**A library is what its sources said, and what the person did since.** Zotero said things, files said things, and all of
+it is remembered apart from what stands (`brought.json`, above). Everything else was done by the person: a field
+changed, a tag, a folder, a note or a file put on a work or taken off it, a note's words changed, a work deleted, two
+works made one, an entry put right, a folder renamed, moved or deleted. What they did needs no list of its own: it is
+the difference between what the sources said and what stands (`LibrarySync.acts`, `Shelf.toldOf`). So it can be read
+out of any library that remembers what its sources said, however old.
+
+**A thing is named by its source, the same on every device, before any device has heard of another** (`Shelf.named`).
+
+| Thing | Its name |
+|---|---|
+| An item of Zotero's | Zotero's address for it (as before). |
+| A collection or a note of Zotero's | Made of Zotero's key (`Shelf.zoteroId`). Two collections of one name are two folders, also on one device alone. |
+| A work that came as an entry of a file | Made of the entry itself, letter for letter (`Shelf.entryId`): the same .bib on two devices gives the same works. A key is no part of it, so two smith2020 that say different things are still two. |
+| A group of a .bib | Made of its path: a .bib has names and nothing else (`Shelf.sourceId`). |
+| A note that came in a file (.bib, RIS) | Made of the name the file's reader gives it, which is its words as the file had them (`Shelf.noteName`). Changed here afterwards, it is that note still. |
+| A note that no source names | Made of its words (`Shelf.wordsId`). |
+| Typed or made here | By chance, as before: no other device has it. |
+
+A work brought in from now on has that name from the start. A library from before gets the names when it first meets
+another (works that came from files, folders, notes), and Undo and Redo read what they hold under the new names
+(`Shelf.turned`). A row a device has written already keeps its name for good.
+
+**At the meeting a device says two kinds of thing, and compares nothing.**
+
+- *What it holds as a source said it* is what it began with, written below every change (as before).
+- *What the person did before* is a change, made before every change since: above all that any device merely holds,
+  below everything changed after a meeting (`SyncFold.BEFORE`). A deletion is written one step lower.
+
+The lines then decide, key by key, as they always did, so the end is the same in whatever order the devices begin and
+their files arrive, also when two begin at the same moment:
+
+| Before they met | After |
+|---|---|
+| One device changed a field, the other holds what the source said | The change. |
+| A tag, a folder, a note or a file taken off on one | Off on both. (Before, the other device's copy put it back.) |
+| A note's words changed on one | That note, once, with the new words. |
+| A work deleted on one | In the bin of both, and the device that had deleted it says so when it joins ("1 work you had deleted on this device is deleted on your other devices too now. It is in the bin on each of them."). Deleted for good on one: gone on the other too, into its bin. |
+| Two works made one on one device | One on both; what the other device held of the second, and what it had typed on it, is in its bin. |
+| Two works made one on one device (or an entry put right into another) while another device, not knowing, changed the second | One on both. The second stays gone until somebody puts it back: a change made without knowing of the merge does not make it stand again beside the first (it did, twice the same work). That change is in the bin of the device that made it, with the second. |
+| A work changed and then deleted on one device, and put back after the meeting | It comes back as that device had it, with what was typed, not as the other device held it. |
+| A folder deleted on one device, and put back later | Its works are out of it everywhere because the folder is gone, not because each device took them out: put back, it has them again. A device never says a filing in a folder it does not have. |
+| A work deleted on one device, while a link to it from another work was rewritten elsewhere (that work was made one with a third) | Deleted: a link is no change of the work it points to. |
+| Three devices, and one device's file reaches the third before another's: of a folder it has only heard that it was moved in the list, not yet its name | The folder is not there yet, and comes with its name. (It was made a folder with no name, and that device then said so as news: the name its maker gave it was gone everywhere.) |
+| A file's question answered on one device (a field's value taken from the file, or an entry put right from a newer file), while another still holds what the older file said | The answer stands, also when the second entry is no longer known as one with the first (the work was made one with a third and put back). The library remembers which fields the person took from a file (`took`, beside what files said): they read as the file says and were merely held, so the older value of the device that began earlier stood over them and the answer was undone without a word. A question still open is held: nobody has said anything yet. |
+| An entry put right on one (its question answered) | Put right on both; the second entry is not there twice. |
+| Both changed the same field differently | One stands, the same on every device, and the other is listed in Settings with "Take the other". |
+| Both changed the same note differently | Both are kept. |
+| One deleted a work, the other changed it | It stands, with the change: words somebody typed outweigh a deletion made without knowing of them. |
+| One device joins a library that others have carried and changed for months | What was changed after they met stands over what the newcomer did before; where a field differs, the newcomer's is listed. |
+
+**The meeting is of things, not only of devices.** Two devices that carry one library already and each read the same
+Zotero or the same file, before the other's lines have come, meet over every work in it. So the same holds for
+anything no device has spoken of yet, whenever it comes: what the source said of it is held, below every change, and
+only what the person did to it since is a change (`LibrarySync.edits`, `heldOf`). Said as changes, the later of the
+two readings stood over what the other device's person had typed in between. What the person took off such a thing is
+said as taken off also where nothing of it is held any more (a tag taken off a work that another was then made one
+with: all of that work is what the person made it, and the tag stood on it again from the other devices' reading).
+
+**What cannot be known is held, not said.** A library from the version of 2026-12-25 remembers nothing of what its
+files said (it remembers the tags, folders and notes they gave, not the fields). A work the person changed there says
+so (its mark), and all its fields count as done; one they did not change is what the file said. Each is named by what
+it says now, which is the entry itself wherever its words were not changed (that version also marked the work that
+others were made one with, whose words are the entry's still). A work changed there in a way that makes it another entry (its
+title) has no name in common with the other device's copy: the two are found by likeness as before, and where they are
+only likely the same they stay two under Duplicates.
+
+A value that a source said on this device, where the carried library says another, is no difference to show: nobody
+typed it. Only where nothing is remembered of a source is such a field listed in Settings, since it may have been typed.
+
+**Beside a device of an older version** the older device says all it holds as held, under names of its own. What the newer
+device did before the meeting stands; what the older one did may not, as before; the works both have are found by
+likeness. Nothing is lost on either. Every device is updated before the switch is turned on (the Settings page says
+so already).
+
+**Libraries that earlier versions doubled** when they met: see "What earlier versions lost", and `oneOfEach` for folders
+and notes of Zotero's. Two collections of one name that an earlier version took for one folder are two again at the next
+reading of Zotero, each with its own works. And what the released version left twice when two devices had read one
+file (it named a file's groups and notes by chance on each device) is one again at the next round, on every device
+alike (`LibrarySync.onlyOne`, `Shelf.oneOfEach`): folders that stand at one place, the same names all the way up, are
+one folder with everything filed in either, but for those that some device holds as one of Zotero's collections; and
+of the notes of one work that say the same words one stays. The one a source names stays, else the smaller name.
+Nothing typed goes with the other: it said the same.
+
+**Proof** (`FirstMeetingTest`): generated cases, not the walks' examples. Two or three devices bring in the same .bib,
+the made-up Zotero, or both; then random acts before the meeting (edits, tags on and off, filing and unfiling, folders
+made, renamed and deleted, notes added, changed and deleted, works deleted and restored, two works made one, a newer
+export brought in and its questions answered either way, Undo and Redo of all of these); then the meeting in every
+order and timing (all at once, one after another, some seeing some, or already carrying an empty library and each
+bringing the source in before the other's lines come). Afterwards: every device shows the same library and a further
+round writes nothing; no work, note or folder stands twice; every word a device showed before is in the library, in its
+bin or in the list of fields that differ; where only one device acted on a work it is as that device had it; where one
+device alone acted, the library is that device's, and all of it taken back afterwards is the source again on every
+device, and done again is what it was (but where the library says that something stood in the way of doing one of
+them again, as it tells the person: then every device shows the same, without that one; a folder the act had made
+and that was changed since counts as such a thing now, it was passed over without a word). 300 seeds in the suite,
+and eleven that runs of 3000 found beside them (2026-12-27), kept; `-Deurefs.seeds=N` runs more, and a failure
+names its seed, what was done, and the lines of what came back.
+
+A device of the released version is in it too, as its own compiled classes driven beside this version's
+(`eureferences-core/older-version.sh` lays them out; `-Deurefs.old=<folder>`; without them that test is passed over
+and says so): one device does things under the released version, is brought up to this one and meets a device of
+this version; or meets it while still the released version and is brought up afterwards; or two devices of the
+released version meet under it and both are brought up. Afterwards: equal, quiet, nothing twice, nothing typed lost.
+
+### Whose words a citation's are (2026-12-27)
+
+A live citation holds two things: the works it cites, and the words it reads as. The program writes the words, and
+a person may type into them. The eighth walk found typed words written over in seven more forms, each a path
+beside the ones mended before. So the thing is said once here, and the code is that.
+
+**The rule.** A citation's words are the person's when the citation no longer reads as a program last wrote it.
+What a program last wrote is in the field itself (Zotero's `plainCitation`). What it reads as now is in the
+document. Where they differ (blanks and case apart), the citation is the person's: it is left exactly as it
+stands, it is named in the report with the words that stand there, and everything else about it (its works, its
+place in the numbering, its entries in the list) goes on as before. A citation marked by Zotero as kept
+(`dontUpdate`, `custom`) was the person's already.
+
+**What can be known.** That depends on what the editor hands over.
+
+| The editor gives | Then | Where |
+|---|---|---|
+| each citation's own text now (`now`) | the rule is exact | Word's add-on; a saved Word file in the desktop window; a .docx in euoffice (below) |
+| only the whole document's text (`md`, `text`) | the citations are looked for, as below | euoffice on an .odt, and on a .docx that has no file yet: its page gets each citation's code and the document's text, in which the fields' limits are gone (read in the engine's source, 2026-12-27) |
+| a part of the text (`cut`), or a citation in a footnote | not finding it says nothing: nothing is called changed | long documents in euoffice |
+
+**A .docx in euoffice: the file answers.** Nobody can type inside a live citation of a .docx in euoffice: its engine
+refuses it on purpose (found by the other helper, 2026-12-27, in `pam.cxx`). So words typed into one were typed in
+Word, and are in the file when it is opened, however old the last save is. The panel names the file with every
+"write the citations again" and "put in the list" (`path`, the text beside it), and each field's own text in the file
+is what the citation reads as now (`EditorDesk.answer`): exact. A citation that is not in the file was put in by a
+program since. One code standing twice (a citation copied) is taken in its order. A file that cannot be read (not
+saved yet, moved, no document) answers nothing, and the text does, as below. In an .odt a citation is a reference
+mark whose text can be typed in, so there the text is all there is. "Check the document" does not ask this question
+and still reads what was just typed: it is not given the file unless the document is too long to hand over.
+
+**Looking for them in the whole text** (`HandWords`):
+
+1. *The list is no place where a citation stands.* It is known by what it must hold, the titles of the cited works
+   one after another, each once, whatever its heading says or with no heading at all. ("Notes and references" was not a
+   heading the reader of lists knew, and "[1]" in the list stood for the "[1]" a person had typed into.)
+2. *The citations are looked for in their order*: each as it was last written, after the one before it and before
+   the one after it, as many as can be found so; among as many, in places that are not inside the words of a
+   longer citation ("[2]" typed over while "[2] for the coast" stands: the second is found, and the first is not
+   found inside the second's words and written over). One that cannot be found is the person's. Of several that read
+   alike and stand next to each other, with one too few in the text, nobody can say which was changed: all of
+   them are left.
+3. *A bracket that no program wrote*, between a citation's neighbours, that speaks of the same thing (one of its
+   numbers, unless it counts a figure or a table there; its year with one of its names, or with no name) may be
+   that citation with words typed into it, while what was found is the same words typed elsewhere: "[1, 45–47]"
+   where a typed "[1]" stands in another sentence. The text cannot say which is which. Writing over typed words
+   is a loss, leaving a citation is not: it is left and named. Where as many citations are found one way as
+   another, the one such a bracket speaks of is the one not found (also a bracket that reads as some citation was
+   written, where that form stands more often than there are citations of it). A bracket inside the words of a citation that
+   was found was written with it ("[2]" in "[1], [2], [3]"). A bracket that reads exactly as some citation was
+   written is such a bracket too when that form stands in the text more often than there are citations of it:
+   "(see Okoro 2020)" made "see Okoro (2020)" where "(2020)" is another citation. A citation by its number is one
+   with no name and no year in it, whatever "p." or "ch." it carries.
+
+**What this cannot see, said plainly.** From the whole text alone: a citation that is a raised number and nothing
+else (every digit of the text reads like it); one typed over with words that share nothing with it while its
+old words are typed by hand beside it; and words put before or after a citation that does not begin or end with a
+bracket ("see [4]" made "see [4], as I read it"), which read as the sentence going on. The editors that give each
+citation's text see all three, and so does a .docx in euoffice. And rule 3 leaves a
+citation that nobody touched when the person typed a bracket of their own with its number or its year next to it:
+it is named, and the person writes it again from the panel if they want it rewritten.
+
+**The reference list.** A line of the list changed by hand is asked about before the list is written again. A
+citation's field says what a program last wrote in it; Zotero's field for the list says nothing of the kind, which
+is why a changed line was written over without a word. So a list written here says what it was written as: a mark
+of eight letters for each line, beside Zotero's own three settings in the field's code (`LiveField.listMarks`). A
+line that stands in the list and has none of the marks was typed or changed by a person. Then the list is not
+written: the answer names the line, and the list is written only when the person says so ("Write the list again":
+their changes go, and the button says that). The citations are written either way. This holds in a saved Word file
+(the window: "Write it again, the list too", into another new file) and in Word's add-on, which also no longer
+writes the list over after every citation that goes in. A list that Zotero wrote last carries no marks (Zotero
+writes its own code): nothing is known of it, nothing is claimed, and it is written as before. Not yet in
+euoffice's panel, which writes the list without handing over its code.
+
+**One work is written once in a citation.** Two works cited together and then made one in the library read
+"(Berg, 2019; Berg, 2019, p. 4)". Of the items of one citation that are one work now, one that says nothing of
+its own gives way to the one with a page or words; two pages of one work stay two. The field keeps every item, so
+parting the two works again brings the old citation back.
+
+**A key is not an address.** A citation made from a plain file carries the key the work had in that file. A
+co-author's file calls another work by the same key. So a key alone never makes a citation mine: it is followed
+only where what the citation carries is certainly my work, or is my work as my own file once said it before I
+put it right (the library remembers the entries it was given: its other coats). Otherwise the citation is written
+as the document has it, and one line says so.
+
+What this costs, said plainly: someone who cites from a plain .bib with no library of ours, corrects a title in
+that file and cites the work again has two entries in the list until the first citation is made again, and the
+line says why. A library of ours does not have this: it remembers. (A name for the person's own file in the
+address, so that their own key can be followed and nobody else's, would mend it; not built.)
+
+**Proof.** `HandWordsTest`: documents are generated across the six styles of the short list (numbers and
+author-year; pages, chapters, words before and after, the name left out, several works, year letters), with the
+list under four headings or none, handed over three ways. Each is tried once as written (every citation
+rewritten, none left) and once with a person's words in one citation in each place (end, beginning, middle, a
+page, a colon, a year letter, the name taken out of the brackets, the year alone, all of it typed over), with the
+old words typed by hand before or after it besides: that citation is never written over, it is named, and no
+other is left that nothing put in doubt (none that shares no number and no word with it). The three things the text
+cannot see are passed over there and said above. 150 documents in the suite and the three that a run of 3000
+found beside them (2026-12-27), `-Deurefs.seeds=N` for more. The eighth
+walk's own examples are kept as a test, and the saved file's answer in euoffice is held in
+`WalkEightCoreTest.theSavedFileSaysWhoseWordsACitationsAreAndTheTextWhereItCannot` (one code standing twice, a
+citation put in since the save, a file that is not there or is no document).
+
 ### The sixth look: what a fifth reader found (2026-12-25)
 
 What was lost, mixed or doubled is the section above. The rest, each as its class:

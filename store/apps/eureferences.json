@@ -245,6 +245,25 @@
  ],
  "new": [
   {
+   "date": "2026-12-27",
+   "items": [
+    "Two devices that each did things before they first met (a title changed, a tag or a folder taken off, works deleted or made one, a note changed) end with all of it standing on both. Before, the other device's copy could put back what you had taken off, or keep a note twice.",
+    "A work you deleted on one device before your devices met is deleted on the others too, in the bin on each, and the device says so when it joins. If another device changed the work in the meantime, it stays.",
+    "The same holds when devices that already share a library each read the same Zotero or the same file: what you typed on one is no longer undone by the other reading it a moment later.",
+    "A question of a file that you answered on one device before your devices met (“take what the file says”) stays answered. And two works you made one on a device stay one when another device, not knowing, changed the second: that change is in its bin.",
+    "Two Zotero collections with one name are two folders. A saved search inside a folder that both devices had finds the same on each.",
+    "A library that an earlier version left with a folder or a note twice, after two devices had read the same file, is put right the next time they meet. Nothing you wrote goes.",
+    "Words you typed into a citation are kept in more cases when the citations are written again: a page added to a numbered citation with “p.” in it, a name taken out of the brackets where its year alone is another citation, and a list under a heading of your own.",
+    "In euoffice, a Word document's citations are judged by what each one reads as in the saved file, so words typed into one in Word are kept even when the same words stand elsewhere in the text.",
+    "A line of the reference list that you changed by hand is asked about before the list is written again, in Word and in a saved Word file. Before, it was written over without a word.",
+    "Two works cited together and later made one in the library are written once: “(Berg, 2019, p. 4)”, not “(Berg, 2019; Berg, 2019, p. 4)”.",
+    "A co-author's citation whose key your library uses for another work is left as they wrote it, and a line says so. Before, it could be written again as your work.",
+    "A preprint that Zotero and a file both have, under one DOI and one title, is one work and no longer two.",
+    "Pasted reference lists: an edition or a volume in brackets after a title, a thesis named in square brackets, and French, German and Japanese forms of these are read as what they are.",
+    "Smaller things: a style of your own saved again after the program ended in the middle is one style, not two; a half-written note whose work is gone for good says so as soon as it comes back; after Undo of “Put right” the questions are shown at the top again."
+   ]
+  },
+  {
    "date": "2026-12-26",
    "items": [
     "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it.",
