@@ -252,6 +252,15 @@ dots, LogoOrange to LogoAmber on `#0D0A08`. The music's mark S6 belongs to the m
 
 ## 9. Questions for Jim
 
+**Answered 2026-12-27:** *"all good on the studio qs, carry on"*. So every recommendation below stands: R first, Python
+in the same panes at the end of step 2; Electron first, the web build tried once in step 5; the agent board is
+eustudio's, on plain files, with a small reader in eu-common so euhome can show it; Claude's extension is not shipped
+inside, the person installs it the official way until Anthropic's terms are read; RStudio's keys for running code and
+panes, VS Code's elsewhere, one switch; Excalidraw for the sketchpad. Nothing is built before the checks of section 7
+(the first: Anthropic's terms for the extension and the Agent SDK on a fork) and before the music app's move to eucreate.
+
+The questions as they were asked:
+
 - **Q1. R first, or R and Python together?** *Recommended: R first (steps 1 and 2 judge themselves against RStudio,
   which he knows best), with Python in the same panes as the end of step 2, not a later product.*
 - **Q2. Electron, or the web build in eubrowser's engine?** *Recommended: Electron first, as every other fork does,
