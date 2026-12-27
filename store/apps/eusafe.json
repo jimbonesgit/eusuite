@@ -321,6 +321,7 @@
    "date": "2026-12-25",
    "items": [
     "On the computer only one eusafe runs, however often it is started: one icon in the tray, one place that asks for your passphrase. Unlock to fill in eubrowser always brings the box to the front, and a login eusafe filled itself is no longer offered for saving.",
+    "On the computer, the box for your passphrase now comes first when eubrowser or a link asks for eusafe, and takes your typing at once. Everything else loads behind it.",
     "On the computer, an app you close is gone. One close in some hundred left the program running with no window, and its update then waited for ever for it to be closed. Now it always ends, once what it had to save is saved.",
     "On the phone, anything you copy in eusafe by selecting it is now treated like a copied password: hidden from the phone's copy preview and cleared after your set time, in eusafe's questions too. Before, only eusafe's own copy button did that.",
     "The bar over selected text in eusafe on the phone offers Copy, Paste, Cut and Select all, and nothing that hands the text to another app.",

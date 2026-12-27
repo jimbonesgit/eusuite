@@ -141,6 +141,9 @@ export const Agent = {
 
   places() { return ["/opt/eusafe/bin/eusafe", PathUtils.join(Services.dirsvc.get("Home", Ci.nsIFile).path, ".local", "bin", "eusafe")]; },
 
+  /** It was started from here a moment ago and has not answered yet. */
+  starting() { return Date.now() - (this.launchedAt || 0) < LAUNCH_MS; },
+
   /** Whether eusafe's program is on this computer. */
   installed() {
     return this.places().some(path => {
@@ -154,7 +157,7 @@ export const Agent = {
    * way starts no second one; on Jim's computer two ran side by side. (eusafe itself lets only one stay; an older one did not.)
    */
   launch() {
-    if (Date.now() - (this.launchedAt || 0) < LAUNCH_MS) return true;
+    if (this.starting()) return true;
     for (const path of this.places()) {
       try {
         const f = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
@@ -559,7 +562,7 @@ async function statusUntil(good, ms, still = () => true) {
   do {
     s = await Agent.ask({ op: "status" }, 3000);
     if (good(s) || !still()) return s;
-    await wait(700);
+    await wait(150);   // (this computer's own socket: a look costs a millisecond or two, and the login should stand there as eusafe opens)
   } while (Date.now() < end);
   return s;
 }
@@ -851,9 +854,13 @@ export async function openMenu(win, opts) {
     const inUse = Services.prefs.getBoolPref(PREF_PAIRED, false) && Agent.installed();
     if (opts.screen && !inUse) return;
     if (!Agent.installed()) { render(el(doc, "p", "eulock-note", "eusafe isn't running on this computer.")); return show(); }
+    // ON ITS WAY, AND SAID (2026-12-27): the press closed this list, the login box had the keyboard again, and the list came back as it had
+    // been, offering to open eusafe, for as long as eusafe took to come up. It read as "nothing happened", and people pressed again.
+    const coming = () => render(el(doc, "p", "eulock-note", "eusafe is opening. The logins for " + (host || "this page") + " come up here once it is unlocked."));
+    if (Agent.starting()) { coming(); show(); goOnOnceOpen(win, Object.assign({}, opts, { actor })); return; }
     const open = el(doc, "button", "eulock-row", opts.screen ? "Open eusafe to fill" : "Open eusafe");
     open.setAttribute("data-act", "open");
-    open.onclick = () => { panel.hidePopup(); if (Agent.launch()) goOnOnceOpen(win, Object.assign({}, opts, { actor })); };
+    open.onclick = () => { if (!Agent.launch()) { panel.hidePopup(); return; } coming(); goOnOnceOpen(win, Object.assign({}, opts, { actor })); };
     render(...(opts.screen ? [] : [el(doc, "p", "eulock-note", "eusafe isn't running.")]), open);
     return show();
   }

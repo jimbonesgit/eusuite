@@ -133,6 +133,34 @@ class QuitTest {
         on { quitsHere("an easier way in") }
     }
 
+    /**
+     * THE SMALL UNLOCK BOX TAKES LETTERS BEFORE ANYTHING IS READ (docs/EUSAFE.md §14.56): with the record still on its way from the
+     * disk and the vault's own copy never answering, what is typed stands, the press is kept, and it opens as soon as it can. Held by
+     * what has to have happened and not by a clock: a box that waits for the vault's list again never gets past the first line here.
+     */
+    @Test fun theUnlockBoxTakesThePassphraseBeforeAnythingIsRead() {
+        val config = tmp.newFolder(); val data = tmp.newFolder(); opened(config, data); lock(); assertTrue(SafeTray.boxAtStart(config)); assertFalse("no vault yet: the window", SafeTray.boxAtStart(tmp.newFolder()))
+        val record = CountDownLatch(1); val folder = AtomicInteger()
+        newModel(config, data, wrap = { real -> object : LockPlatform by real {
+            override fun loadDevice(): com.eumeter.keys.core.DeviceRecord? { record.await(); return real.loadDevice() }
+            override fun localFolder(): VaultFolder { folder.incrementAndGet(); return real.localFolder() }
+        } })
+        on({ UnlockBox(model, 1, cancel = {}, inWindow = {}) }) {
+            type(0, "computer pass"); settle(LockModel.ASK_ARM_MS + 100)
+            assertTrue(model.screen is LockModel.Screen.Loading); press("Unlock"); assertTrue("it says that it works: ${words()}", "Opening" in words())
+            assertEquals("nothing of the vault was read for the box", 0, folder.get()); record.countDown()
+            until("the kept press opens it") { model.screen == LockModel.Screen.Open }
+        }
+    }
+
+    /** What eusafe makes at a start that begins with the box, in the order it is written: the box, and only after it what can wait. */
+    @Test fun nothingThatCanWaitStandsBeforeTheBox() {
+        val main = File("src/main/kotlin/com/eumeter/keys/desktop/Main.kt").readText().substringAfter("    application {")
+        val box = main.indexOf("title = \"Unlock eusafe\""); val gate = main.indexOf("if (made < 1) return@application"); assertTrue(box in 1 until gate)
+        for (later in listOf("FamilySocket(\"eusafe\"", "Bridge(model", "SshAgent(model", "SecretDoor(model", "StayTray(", "BeforeSleep(", "PassphraseWrap.wrap(", "title = \"eusafe\"", "title = \"eusafe quick find\"", "title = \"eusafe asks\""))
+            assertTrue(later, main.indexOf(later).let { it > gate || (later == "PassphraseWrap.wrap(" && it > box) })
+    }
+
     /** Only the page that already asks before it is left asks: with something half typed, in its own words. */
     @Test fun halfTypedWordsAreLeftOnlyAfterTheWordThatWasThere() {
         newModel(); waitFor("welcome") { model.screen == LockModel.Screen.Welcome }

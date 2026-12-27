@@ -115,7 +115,7 @@ class Page(http.server.BaseHTTPRequestHandler):
 
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page); threading.Thread(target=srv.serve_forever, daemon=True).start()
 site = f"http://127.0.0.1:{srv.server_address[1]}"
-EB, ENV = "/tmp/out/eb", dict(os.environ, EUBROWSER_HOME="/tmp/out/eb", MOZ_ENABLE_WAYLAND="1", MOZ_CRASHREPORTER_DISABLE="1", EUT_SAYS="/tmp/out/eb-state.json")
+EB, ENV = "/tmp/out/eb", dict(os.environ, EUBROWSER_HOME="/tmp/out/eb", MOZ_ENABLE_WAYLAND="1", MOZ_CRASHREPORTER_DISABLE="1", EUT_SAYS="/tmp/out/eb-state.json", EUSAFE_STEPS="1")
 
 pages = 0
 
@@ -140,6 +140,9 @@ with open(f"{EB}/profile/user.js", "w") as f:
 close_profile(f"{EB}/profile")
 for n in ("carry-over", "default-browser"): open(f"{EB}/{n}", "w").write("answered")
 
+# (the first key of a keyboard made new is lost in the desktop itself, whatever has the focus: a Shift now, so that no letter is it. 2026-12-27:
+# it read as "eusafe loses the first letter", in the first start of every run and in no other)
+shell("global.eutKeys ??= global.stage.context.get_backend().get_default_seat().create_virtual_device(1); for (const d of [1, 0]) global.eutKeys.notify_keyval(GLib.get_monotonic_time(), 0xffe1, d); 1"); time.sleep(0.5)
 shell("Main.overview.hide()"); time.sleep(2)
 shell(f"Main.extensionManager.enableExtension('{EXT}')"); time.sleep(3)
 who = "eubrowser from before the update" if OLDER else "eubrowser"
@@ -156,12 +159,13 @@ field("user"); until(lambda: row("Open eusafe"), 12); shot("1-offer")
 if pick("Open eusafe to fill", times=2):
     time.sleep(0.3); field("pass")
     if until(lambda: row("Open eusafe"), 2): mouse(*spot(row("Open eusafe")["at"]))
-check("eusafe comes up: its page to unlock is in FRONT", until(lambda: front() == "eusafe", 40), (front(), windows()))
+if not OLDER: check("pressed, it says that eusafe is opening, and offers no second press", "eusafe is opening" in (eb().get("text") or "eusafe is opening") and not row("Open eusafe"), eb())
+check("eusafe comes up: its page to unlock is in FRONT", until(lambda: front() in ("eusafe", "Unlock eusafe"), 40), (front(), windows()))
 time.sleep(10); shot("1-asks")
 print("starts", begun())
 check("ONE eusafe runs, however often it was pressed", len(eusafes()) == 1, eusafes())
 check("ONE icon in the tray", len(icons()) == 1, icons())
-check("one window of eusafe's, still in front", len(seen("eusafe")) == 1 and front() == "eusafe", windows())
+check("one window of eusafe's, still in front", len(seen("eusafe")) == 1 and front() in ("eusafe", "Unlock eusafe"), windows())
 keys(PASS)
 check("the passphrase typed ONCE, with nothing clicked first, unlocks it", until(lambda: tray() == ["unlocked"], 30), tray())
 check("its window goes and eubrowser is in front again", until(lambda: not seen("eusafe") and browser() and front() == browser()["title"], 15), (front(), windows()))

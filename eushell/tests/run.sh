@@ -5,6 +5,7 @@
 #   eushell/tests/run.sh [pictures' folder]        (EUT_PLAY=corners: only the windows' corners, corners.py; EUT_PLAY=tray: eusync in the bar, tray.py;
 #   EUT_PLAY=closes: closing a window closes the app, closes.py, after scripts/gb :eumessages-desktop:packageDeb, :eusafe-desktop:packageDeb and, for its made-up vault, :eusafe-desktop:test --tests "*SafeTrayTest*")
 #   EUT_PLAY=fillwalk: eusafe and eubrowser together as a person uses them, fillwalk.py;
+#   EUT_PLAY=boxspeed: how long until the passphrase box takes keys, boxspeed.py;
 #   EUT_PLAY=closesall: EVERY program closed in EVERY way, closesall.py (all fourteen packaged; EUT_DEBS=folder of packages,
 #   EUT_ONE="eutime eusync" and EUT_WAYS="xerror corpse": only those; the whole of it takes over an hour)
 # The home folder in there is EMPTY and in memory (nothing of the person's is seen, eumeter's record least of all), there
@@ -28,7 +29,7 @@ if [ -z "${EUT_IN:-}" ]; then
   [ "${EUT_PLAY:-}" = safesearch ] && which="eusafe:eusafe-desktop"
   # (EUT_PLAY=fillwalk, fillwalk.py: eusafe and eubrowser together, docs/EUSAFE.md §14.55. The real engine, a copy, with
   # eubrowser's layer from here or from EUT_FAMILY, an older checkout; only what the walk reads the screen by is added)
-  if [ "${EUT_PLAY:-}" = fillwalk ]; then
+  if [ "${EUT_PLAY:-}" = fillwalk ] || [ "${EUT_PLAY:-}" = boxspeed ]; then
     which="eusafe:eusafe-desktop"; F="${EUT_FAMILY:-$REPO}"; E="$OUT/eb"; rm -rf "$E"; mkdir -p "$E"
     python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from own_home import copy_engine; copy_engine(sys.argv[2], sys.argv[3])' "$REPO/eubrowser/desktop/tests" "${EUT_ENGINE:-$HOME/.local/share/eubrowser/firefox}" "$E/firefox"
     rm -rf "$E"/firefox/eubrowser*   # (the installed layer: the launcher lays the one asked for)
@@ -37,6 +38,7 @@ if [ -z "${EUT_IN:-}" ]; then
     cp "$HERE/FillWalkSays.sys.mjs" "$E/layer/eulock/"
     printf '\n// TEST ONLY (eushell/tests/fillwalk.py)\ntry { ChromeUtils.importESModule("resource://eubrowser-eulock/FillWalkSays.sys.mjs").start(getenv("EUT_SAYS")); } catch (e) { Components.utils.reportError(e); }\n' >> "$E/layer/eubrowser.cfg"
   fi
+  [ "${EUT_PLAY:-}" = boxprobe ] && which="eusafe:eusafe-desktop"
   [ -n "${EUT_APPS:-}" ] && which="$EUT_APPS"
   [ "${EUT_PLAY:-}" = closesall ] && which="eumeter:desktop eusync:eusync-desktop euhome:euhome-desktop euview:euview-desktop eufiles:eufiles-desktop euweather:euweather-desktop eumessages:eumessages-desktop eutime:eutime-desktop eusafe:eusafe-desktop eubooks:eubooks-desktop eustudio:eustudio-desktop euinstaller:euinstaller-desktop eureferences:eureferences-desktop eucalendar:eucalendar-desktop"
   apps=(); for a in $which; do
@@ -45,9 +47,11 @@ if [ -z "${EUT_IN:-}" ]; then
     [ -n "$deb" ] || { echo "$n is not built: see the top of this file" >&2; exit 1; }
     dpkg-deb -x "$deb" "$IN"
     apps+=(--ro-bind "$IN/opt/$n" "/tmp/opt/$n"); done
+  # (the shared Java, where an app's package names it: only read, and no app of its own)
+  [ -d /opt/euruntime ] && apps+=(--ro-bind /opt/euruntime /opt/euruntime)
   o="$REPO/euoffice/desktop/out/stage/opt/euoffice"; [ -d "$o" ] && apps+=(--ro-bind "$o" /tmp/opt/euoffice)
   # (/var/lib/dpkg is emptied in there: an app's launcher asks dpkg where its Java is, and dpkg knows only what is installed)
-  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 EUT_IN=1 ${EUT_ONE:+EUT_ONE="$EUT_ONE"} ${EUT_PLAY:+EUT_PLAY="$EUT_PLAY"} ${EUT_WAYS:+EUT_WAYS="$EUT_WAYS"} ${EUT_FAMILY:+EUT_FAMILY_OLDER=1} USER="$USER" HOME="$HOME" \
+  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 EUT_IN=1 ${EUT_ONE:+EUT_ONE="$EUT_ONE"} ${EUT_PLAY:+EUT_PLAY="$EUT_PLAY"} ${EUT_WAYS:+EUT_WAYS="$EUT_WAYS"} ${EUT_RUNS:+EUT_RUNS="$EUT_RUNS"} ${EUT_FAMILY:+EUT_FAMILY_OLDER=1} USER="$USER" HOME="$HOME" \
     unshare --user --map-current-user --keep-caps --net \
     sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --unshare-pid --die-with-parent --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" --tmpfs /run/dbus --tmpfs /run/systemd --tmpfs /var/lib/dpkg --tmpfs /opt $([ -d /var/lib/eu-updates ] && echo --tmpfs /var/lib/eu-updates) \
       --ro-bind "$REPO" "$REPO" --bind "$OUT" /tmp/out "${apps[@]}" \

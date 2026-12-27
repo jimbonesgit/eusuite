@@ -248,6 +248,12 @@ internal object SafeTray {
      */
     fun boxAsked(up: Boolean, shown: Int, raised: Int): Pair<Int, Int> = if (up) shown to raised + 1 else shown + 1 to raised
 
+    /**
+     * This computer opens the vault with a passphrase, as far as a look at the record's words goes: enough to put the box up before
+     * anything is read properly. Only a hint: where the record says otherwise once read, the window's page takes the box's place.
+     */
+    fun boxAtStart(config: java.io.File): Boolean = runCatching { Regex("\"quick\"\\s*:\\s*\\{").containsMatchIn(java.io.File(config, "device.json").readText()) }.getOrDefault(false)
+
     fun enterCounts(sinceFrontMs: Long): Boolean = sinceFrontMs >= ENTER_MS
     const val ENTER_MS = LockModel.ASK_ARM_MS
 
@@ -269,7 +275,13 @@ fun UnlockBox(model: LockModel, shown: Int, cancel: () -> Unit, inWindow: () -> 
     // what is said in the error colour is this box's own try and nothing else of eusafe's
     var tried by remember(shown) { mutableStateOf(false) }
     val c = MaterialTheme.colorScheme
-    val go = { if (secret.isNotEmpty() && !model.busy && SafeTray.enterCounts((System.nanoTime() - frontAt) / 1_000_000) && model.enterArmed()) { val s = secret.toCharArray(); secret = ""; model.notice = null; tried = true; model.unlockTyped(s) } }
+    // (Enter before the record is read, in the first moment of a start: kept, and done as soon as it is)
+    var early by remember(shown) { mutableStateOf(false) }
+    val go: () -> Unit = { if (model.screen is LockModel.Screen.Loading) early = secret.isNotEmpty() else if (secret.isNotEmpty() && !model.busy && SafeTray.enterCounts((System.nanoTime() - frontAt) / 1_000_000) && model.enterArmed()) { val s = secret.toCharArray(); secret = ""; model.notice = null; tried = true; model.unlockTyped(s) } }
+    androidx.compose.runtime.LaunchedEffect(model.screen, early) {
+        // (what keeps a stray Enter out, [SafeTray.ENTER_MS], is waited for here and not in vain)
+        if (early && model.screen is LockModel.Screen.Locked) { while (!SafeTray.enterCounts((System.nanoTime() - frontAt) / 1_000_000) || !model.enterArmed()) kotlinx.coroutines.delay(20); early = false; go() }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             EusafeMark(36.dp)
@@ -277,12 +289,13 @@ fun UnlockBox(model: LockModel, shown: Int, cancel: () -> Unit, inWindow: () -> 
         }
         // why it is asked, when another program asked (eubrowser for a login box, ssh, the terminal command)
         model.attention?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) } }
-        SecretField(secret, { secret = it; if (model.notice != null) model.notice = null }, model.typedLabel, focus = true, again = shown to model.busy, onGo = go)
+        androidx.compose.runtime.SideEffect { Steps.once("box composed") }
+        SecretField(secret, { if (secret.isEmpty()) Steps.at("first letter in the box"); secret = it; if (model.notice != null) model.notice = null }, model.typedLabel, focus = true, again = shown to model.busy, onGo = go)
         if (tried) model.notice?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.fillMaxWidth()) } }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             TextButton(onClick = cancel) { Label("Cancel") }
-            FilledTonalButton(onClick = go, enabled = secret.isNotEmpty() && !model.busy) { Label(if (model.busy) "Opening\u2026" else "Unlock") }
+            FilledTonalButton(onClick = go, enabled = secret.isNotEmpty() && !model.busy && !early) { Label(if (model.busy || early) "Opening\u2026" else "Unlock") }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = inWindow) { Label("Open eusafe") }

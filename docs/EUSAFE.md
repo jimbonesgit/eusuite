@@ -8080,3 +8080,56 @@ desktop, a made-up vault and page, a real mouse and real keys, nothing brought f
 eubrowser's own fill test passes with six new checks. Parts taken out one at a time are caught by tests that fail. The whole desktop suite: 343
 tests; three failed on a busy machine, one of them right (the list of what a stranger learns has two numbers more) and two by their own clocks, all three
 mended. Never tried: Jim's own desktop.
+
+### 14.56 The unlock box is the first thing there is, 2026-12-26
+
+Jim: "eusafe when browser or other program prompts to bring up should be very very snappy and immediate because it doesnt need to load
+much visually quite yet to start unlocking. its very slow now, should be snappiest, and keep loading in background other stuff."
+
+**What it waited for.** Started for a login box, eusafe made everything first: its doors, its tray icon, the bus, and four windows with their
+pages, the largest of them drawn whole. The box, or the page with the field, came after. Seen with a sampler beside the
+program, the three largest parts were:
+- fonts: the family's theme named no font, and the drawing library then looks through every font of the computer for the first line of each
+  weight, in each window (eu-look `EuFamilyTheme`, mended for every desktop app, 92470e3f);
+- the window's whole page, drawn though only a passphrase was wanted;
+- the rest, made in one go on the window's own thread: the box was on the screen and deaf for up to two and a half seconds.
+
+**Now** (`Main.kt`, `Early`, `Steps`), wherever a program waits for the unlock (`--fill`, a link to an entry) or a key asks for it, and this computer has a
+passphrase:
+1. the fonts are read by a thread of their own from the program's first moment, once for all its windows (`Early`);
+2. **the small box is the first window made**, with nothing of the vault read: whether there is a passphrase at all is told from the record's words
+   (`SafeTray.boxAtStart`, a hint; where the record says otherwise once read, the window's page takes the box's place). What is typed stands from
+   the first letter; an Enter before the record is read is kept and done when it is;
+3. once the box is drawn and has the keyboard, the rest is made in five pieces with a breath between them, so that letters are taken all the
+   while. The three other windows are made when first wanted, or after eusafe has been quiet for three seconds;
+4. behind the box the stretch of a passphrase is worked through once with nothing of anybody's, so that Java has made it quick by the time the real one
+   is typed. THE STRETCH ITSELF IS AS IT WAS (Argon2id, 64 MiB, three passes): it is what a thief of the file pays. From the Enter on the box says "Opening…";
+5. eubrowser looks every 150 ms, not every 700, whether eusafe is open: the login stands there as soon as it is.
+6. **the press is answered at once in eubrowser too**: "eusafe is opening. The logins for … come up here once it is unlocked." Until then the press
+   closed the list, the login box had the keyboard again, and the list came back as it had been, offering to open eusafe, for as long as eusafe
+   took. It read as if nothing had happened, and people pressed again (§14.55).
+Nothing about who may ask, or what is asked of them, is changed, and eusafe still ends when it is quit.
+
+`EUSAFE_STEPS=1` has eusafe say these steps with their times on its error output: names and times, never what is typed or anything of a vault.
+
+**Held by order, not by a clock** (a busy machine changes every time and no order): `QuitTest.theUnlockBoxTakesThePassphraseBeforeAnythingIsRead` has a record that does
+not come and a vault nobody may read, types, presses Unlock, and only then lets the record come; `nothingThatCanWaitStandsBeforeTheBox` reads the
+order in `Main.kt`; the `boxprobe` play sees on the packaged eusafe that doors and windows come after the box has the keyboard, and that
+every letter typed from that moment opens the vault.
+
+**Figures** (`boxspeed`, the whole way with eubrowser's real engine, three runs each, nothing of ours beside them; press to the
+moment the box has the keyboard; the first start of each on a desktop just made, then two more):
+
+| | the early version (37869a54) | main before this (b3f5161b) | now |
+|---|---|---|---|
+| eusafe not running: first start | 1.62 s | 1.23 s | 0.74 s |
+| the next two | 0.98 and 0.95 s | 0.98 and 0.98 s | 0.49 and 0.52 s |
+| locked in the tray: the first box after a start | 0.35 s | 0.38 s | 0.05 s |
+| the next two | 0.02 and 0.03 s | 0.03 and 0.03 s | 0.03 and 0.02 s |
+| Enter to the login standing in the page, after a start | 0.42 to 0.45 s | 0.41 to 0.43 s | 0.22 to 0.27 s |
+| the same, from the tray | 0.87 to 0.90 s | 0.86 to 0.90 s | 0.28 to 0.30 s |
+
+Of the half second now: 0.1 s until Java runs our first line, 0.06 s our claim and look, 0.06 s window system and model, 0.19 s the box composed
+(the fonts are ready before it), 0.1 s until it is drawn. The stretch itself is 0.17 to 0.21 s of the Enter. On a busy machine all of it is two to four times as long, for the
+three alike: main took 4.8 to 6.3 s there, this 2.8 to 4.0. Not measured: Jim's own session, a disk that has not read eusafe since the computer started
+(the largest unknown, and likely the slowest of all), a vault of real size, a folder on a slow drive.
