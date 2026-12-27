@@ -316,11 +316,8 @@ class MainActivity : ComponentActivity() {
 
     /** The volume keys turn pages while a book is open and the person left that on (View): only then are they taken. */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        val turn = host?.volumeKeys
-        if (turn != null && (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP)) {
-            if (event.action == android.view.KeyEvent.ACTION_DOWN) turn(event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
-            return true
-        }
+        val lower = event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN
+        if ((lower || event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) && host?.volumeKey(lower, event.action == android.view.KeyEvent.ACTION_DOWN, event.repeatCount) == true) return true
         return super.dispatchKeyEvent(event)
     }
 

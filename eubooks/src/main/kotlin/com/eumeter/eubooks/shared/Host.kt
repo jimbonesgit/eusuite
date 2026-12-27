@@ -69,6 +69,11 @@ interface BooksHost {
     var volumeKeys: ((Boolean) -> Unit)?
         get() = null
         set(_) {}
+    /**
+     * A volume key of the device: whether eubooks takes it. ONE PRESS IS ONE PAGE: a key held down repeats, and turned page
+     * after page by itself. [pressed]: down, not let go; [repeat]: how often it has repeated.
+     */
+    fun volumeKey(lower: Boolean, pressed: Boolean, repeat: Int): Boolean { val turn = volumeKeys ?: return false; if (pressed && repeat == 0) turn(lower); return true }
     /** Fills the whole screen with the window, and back; null where a window always does. */
     val fullScreen: (() -> Unit)? get() = null
 

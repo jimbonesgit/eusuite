@@ -313,6 +313,12 @@ fun PageTurner(
                     }
                 }
                 "drag" -> {
+                    // UP OR DOWN IS NOT A TURN (the sixth walk: a swipe straight down turned a page back): a finger that goes
+                    // more than twice as far up or down as to the side turns nothing, until it goes to the side
+                    fun upright(c: androidx.compose.ui.input.pointer.PointerInputChange) = (c.position - down.position).let { kotlin.math.abs(it.x) < maxOf(slop / 2, kotlin.math.abs(it.y) / 2) }
+                    var now = currentEvent.changes.firstOrNull { it.id == down.id }
+                    while (now != null && now.pressed && upright(now)) { now.consume(); now = awaitPointerEvent().changes.firstOrNull { it.id == down.id } }
+                    if (now == null || upright(now)) return@awaitEachGesture
                     // which way: the first movement says
                     val tracker = VelocityTracker()
                     tracker.addPosition(down.uptimeMillis, m(down.position))

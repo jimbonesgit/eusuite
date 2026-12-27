@@ -509,6 +509,7 @@ you did so i can correct small things") the ordinary ones are built on my best r
 | B2 | Watch Downloads by default on the desktop for people who chose a Kindle app? | Off until switched on. |
 | B3 | A helper you run in your own browser on your own notebook page, to save every book's highlights at once? | **Decided 19 Dec: built, off until switched on** (Jim: "yes build b3 behind a switch, off by default. include it in the transition guide as the usage"). Bring your Kindle › More › "All books at once from Kindle in a browser"; the transition guide's step 7 uses it. |
 | B4 | The library's place: `~/Documents/eubooks/`? | That place. |
+| B5 | A volume key held down in a book: one page, or page after page while it is held? | **Built 27 Dec:** one press is one page, however long it is held. |
 
 ### eumessages, eumail, euoffice
 
