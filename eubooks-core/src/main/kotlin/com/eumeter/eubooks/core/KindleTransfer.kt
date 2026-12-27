@@ -352,8 +352,8 @@ class KindleTransfer(val dir: File, private val device: String, /** The one way 
             for (o in rows.values) if (!o.deleted && o.uid !in fresh && o.own.isEmpty() && '-' !in o.uid && o.source.startsWith("kindle") && (o.kind == Kind.NOTE || o.kind == Kind.HIGHLIGHT && o.placement == Placement.UNPLACED)) {
                 // Kindle's word that the publisher's limit was reached, taken for a highlight
                 if (KindleWords.limit(o.quote)) { put(o.copy(deleted = true, says = setOf(Fact.GONE), by = BY, over = o.heads, updatedAt = now)); continue }
-                val at0 = clipOf(o).locStart ?: continue
-                val now1 = clips.entries.firstOrNull { (_, c) -> o.quote.trim() in c.notes && c.locStart?.let { at0 in it..(c.locEnd ?: it) } == true } ?: continue
+                val was = clipOf(o).copy(page = o.kindlePage)
+                val now1 = clips.entries.firstOrNull { (_, c) -> c.kind == Kind.HIGHLIGHT && o.quote.trim() in c.notes && KindleImport.reaches(c, was) } ?: continue
                 put(o.copy(deleted = true, says = setOf(Fact.GONE), by = BY, over = o.heads, into = now1.key, updatedAt = now))
             }
             append(JSONObject().put("t", "placed").put("keys", inc.keys.joinToString("\n")).put("book", home).put("print", p).put("rows", written).put("at", maxOf(at, now) + 1))

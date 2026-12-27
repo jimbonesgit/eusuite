@@ -60,7 +60,7 @@ object KindleImport {
         val groups = group(book.clips.filter { it.kind == Kind.HIGHLIGHT })
         for (g in groups) for (c in g.all) if (c.note.isNotBlank()) g.notes += c.copy(kind = Kind.NOTE, text = c.note, note = "")
         val loose = mutableListOf<KindleClip>()
-        for (n in book.clips.filter { it.kind == Kind.NOTE }) { val g = n.locStart?.let { on(groups, n, it) }; if (g == null) loose += n else g.notes += n }
+        for (n in book.clips.filter { it.kind == Kind.NOTE }) { val g = if (n.locStart != null) on(groups, n, n.locStart) else byPage(groups, n); if (g == null) loose += n else g.notes += n }
         val highlights = groups.map { g -> one(g, groups.count { o -> o.all.any { a -> g.all.any { b -> a.locStart != null && b.locStart != null && over(a, b) } } } == 1) }
         // what an earlier reading of the same words may have given a row: the notes and colours of all of them
         val same = highlights.groupBy { words(it.text) }
@@ -81,14 +81,42 @@ object KindleImport {
     private fun on(groups: List<Group>, n: KindleClip, at: Int): Group? {
         // AN EXPORT SAYS ONLY WHERE A HIGHLIGHT BEGINS, and its note stands at the end of it, named right after it: the
         // highlight before the note in the same export, where it is long enough to reach that far (a location is some 150
-        // letters of Latin text, a third of that in Japanese)
-        if (n.snapshot) { var best: Pair<Int, Group>? = null
-            for (g in groups) for (c in g.all) if (c.turn == n.turn && c.source == n.source && c.seq < n.seq && c.seq > (best?.first ?: -1)) best = c.seq to g
-            best?.let { (seq, g) -> val c = g.all.first { it.turn == n.turn && it.source == n.source && it.seq == seq }; val s = c.locStart; if (s != null && at in s..(c.locEnd ?: s) + reach(c.text)) return g } }
+        // letters of Latin text, a third of that in Japanese). A SHORT ONE NAMED BETWEEN A LONG ONE AND ITS NOTE does not
+        // take it (the sixth walk): one that has a note already gives way to one that has none, and one that hardly ends
+        // there to one that does
+        if (n.snapshot) { val before = before(groups, n).filter { (c, _) -> c.locStart.let { s -> s != null && at in s..(c.locEnd ?: s) + reach(c.text) } }
+            val free = before.filter { (_, g) -> g.notes.none { it.snapshot && it.turn == n.turn && it.source == n.source } }.ifEmpty { before }
+            if (free.isNotEmpty()) { val most = free.maxOf { (c, _) -> ends(c, at) }; return free.first { (c, _) -> ends(c, at) >= most * 0.8 }.second } }
         val there = groups.filter { g -> g.all.any { (it.locEnd ?: it.locStart) == at } }.ifEmpty { groups.filter { g -> g.all.any { val s = it.locStart; s != null && s <= at && at <= (it.locEnd ?: s) } } }
         if (there.size < 2) return there.firstOrNull()
         return there.mapNotNull { g -> g.all.filter { it.turn == n.turn && it.source == n.source && it.seq < n.seq }.maxOfOrNull { it.seq }?.let { it to g } }.maxByOrNull { it.first }?.second ?: there.last()
     }
+
+    /** The highlights named before [n] in its own export, the last first. */
+    private fun before(groups: List<Group>, n: KindleClip): List<Pair<KindleClip, Group>> =
+        groups.flatMap { g -> g.all.filter { it.turn == n.turn && it.source == n.source && it.seq < n.seq }.map { it to g } }.sortedByDescending { it.first.seq }
+
+    /** How likely [c], of which an export says only where it begins, ends in location [at]: where in its first location it begins is not told. */
+    private fun ends(c: KindleClip, at: Int): Double { val s = c.locStart ?: return 0.0; if (c.locEnd != null) return if (c.locEnd == at) 1.0 else 0.0
+        // (a location is 150 letters or so; how many it is just there is not told)
+        val size = words(c.text).toByteArray().size
+        return listOf(120.0, 150.0, 200.0).sumOf { val long = size / it; (minOf(s + 1 + long, at + 1.0) - maxOf(s + long, at.toDouble())).coerceIn(0.0, 1.0) } / 3 }
+
+    /**
+     * A NOTE OF AN EXPORT THAT NAMES PAGES AND NO LOCATIONS (the sixth walk: every one of them came loose): the highlight
+     * named right before it, on its page, or on the page before where it is long enough to go over. That an export names a
+     * note right after its highlight is what it does with locations; with pages alone no file of a real Kindle was seen.
+     */
+    private fun byPage(groups: List<Group>, n: KindleClip): Group? { if (!n.snapshot) return null
+        val (c, g) = before(groups, n).firstOrNull() ?: return null; if (c.locStart != null) return null
+        return g.takeIf { reaches(c, n) } }
+
+    /** Whether a note at [n]'s place can be on [c]: by locations where both have one, else by pages where neither has. */
+    internal fun reaches(c: KindleClip, n: KindleClip): Boolean { val s = c.locStart; val at = n.locStart
+        if (s != null && at != null) return at in s..(c.locEnd ?: (s + reach(c.text)))
+        if (s != null || at != null) return false
+        if (c.page == n.page) return true
+        val a = c.page.toIntOrNull(); val b = n.page.toIntOrNull(); return a != null && b != null && b in a..a + 1 + c.text.length / 1500 }
 
     /** How many locations [text] may go on over, generously. */
     private fun reach(text: String) = 1 + text.toByteArray().size / 100
@@ -104,9 +132,15 @@ object KindleImport {
         return groups
     }
 
-    /** Of the e-reader's notes at one location the newest: a highlight there has one note. */
-    private fun newest(ns: List<KindleClip>): List<KindleClip> { val last = ns.filter { !it.snapshot }.groupBy { it.locStart }.mapValues { (_, l) -> l.maxWith(compareBy({ it.turn }, { it.seq })) }
-        return ns.filter { it.snapshot || last[it.locStart] === it } }
+    /**
+     * Of the e-reader's notes at one location the newest: a highlight there has one note. ITS NOTE STANDS AT ITS END, and that
+     * moves when it is made longer (the sixth walk: the note as it was and as it is now came both): those at any end that
+     * [g], one highlight, has had are one note.
+     */
+    private fun newest(ns: List<KindleClip>, g: List<KindleClip>): List<KindleClip> {
+        val ends = g.filter { !it.snapshot }.mapNotNullTo(HashSet()) { it.locEnd ?: it.locStart }; fun at(n: KindleClip) = if (n.locStart in ends) -1 else n.locStart
+        val last = ns.filter { !it.snapshot }.groupBy(::at).mapValues { (_, l) -> l.maxWith(compareBy({ it.turn }, { it.seq })) }
+        return ns.filter { it.snapshot || last[at(it)] === it } }
 
     private fun one(o: Group, alone: Boolean): KindleClip { val g = o.all
         // the e-reader's newest version holds the words; the app export, the colour
@@ -118,7 +152,7 @@ object KindleImport {
         // (changed on the Kindle between two exports: as the newer one has it)
         return best.copy(colour = coloured.maxByOrNull { it.turn }?.colour ?: best.colour, maybeCut = fromReader == null && best.maybeCut,
             // (an e-reader's log has a note once more each time it was written again; where this is the only highlight there, the newest is the note)
-            note = standing(if (alone) newest(o.notes) else o.notes, true).map { it.text.trim() }.distinctBy { words(it) }.joinToString("\n\n"), nth = g.minOf { it.nth },
+            note = standing(if (alone) newest(o.notes, g) else o.notes, true).map { it.text.trim() }.distinctBy { words(it) }.joinToString("\n\n"), nth = g.minOf { it.nth },
             page = best.page.ifEmpty { g.firstOrNull { it.page.isNotEmpty() }?.page ?: "" },
             // Kindle's own date, from whichever copy of the highlight carries one (the e-reader's)
             added = best.added.ifEmpty { g.firstOrNull { it.added.isNotEmpty() }?.added ?: "" },
