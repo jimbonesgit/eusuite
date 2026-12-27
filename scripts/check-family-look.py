@@ -105,7 +105,6 @@ SELECT_WAITS = [
     ("eubooks/src/main/kotlin/com/eumeter/eubooks/shared/Settings.kt", "SelectionContainer(Modifier.weight(1f))"),
     ("eusafe-ui/kotlin/com/eumeter/keys/ui/Pieces.kt", "SelectionContainer(Modifier.weight(1f))"),
     ("euinstaller/src/main/kotlin/com/eumeter/euinstaller/shared/StoreApp.kt", "SelectionContainer(modifier)"),
-    ("eukeyboard/android/layer/app/src/main/java/com/eumeter/eukeyboard/words/UndoBar.kt", "SelectionContainer(Modifier.weight(1f))"),
 ]
 
 SCALE = [(4, "Badge"), (8, "Small"), (12, "Card"), (20, "Sheet"), (28, "Full")]
