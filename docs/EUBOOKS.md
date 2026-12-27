@@ -1528,6 +1528,11 @@ Eight causes, each a rule made whole:
 - **Undo of a joining** gives what another device wrote on one half to that half alone.
 - **Tab** goes on from the note to its buttons.
 
+**What goes on behind the shelf moves nothing** (2026-12-27). "Making N books ready" and "N books on their way here" stood
+over the shelf's buttons, and as the line went everything under it jumped up: of 25 presses made on purpose just then, six
+were lost. The line stands at the shelf's foot now. "Check details", opened while books are still being read, takes in
+those that come after. The shelf's order is made once and asks the disk nothing; it was made at every letter typed.
+
 Tried: a test for each, and each mend taken out makes one fail; 1,500 made-up runs of joining on two devices; the
 upgrade proof once more on these classes. Open when this was written: two older tests that count seconds, the speed
 figures and the phone by touch (`scripts/eu-run --alone`).
