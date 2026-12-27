@@ -4,6 +4,7 @@
 # own: no Zotero, no other computer. Private home, buses and an invisible GNOME; nothing is installed.
 #   scripts/gb :eureferences-core:jar   first
 #   euoffice/tests/references/run.sh [script.mjs]       default: panel.mjs
+#   EUR_HAND=1 euoffice/tests/references/run.sh "$PWD/hand.mjs"   live citations, one with words typed into it in Word
 #   EUR_LONG=1 euoffice/tests/references/run.sh "$PWD/long.mjs"   a paper past what the editor hands over at once
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../../.." && pwd)"
@@ -13,7 +14,7 @@ if [ -z "${EUR_NET:-}" ]; then
   export EUR_NET=1 EUR="$(mktemp -d "${TMPDIR:-/tmp}/eur.XXXXXX")" EUREF_GRADLE_HOME="$HOME/.gradle"
   trap 'rm -rf "$EUR"' EXIT
   mkdir -p "$EUR"/{home,run,tmp,data}; chmod 700 "$EUR/run"
-  cp "$HERE/library.json" "$EUR/data/"; python3 -I "$HERE/mkdoc.py" "$EUR/home/paper.docx" ${EUR_LONG:+long}
+  cp "$HERE/library.json" "$EUR/data/"; python3 -I "$HERE/mkdoc.py" "$EUR/home/paper.docx" ${EUR_LONG:+long} ${EUR_HAND:+hand}
   # the built page with this tree's layer in it (the built copy's appended gallery list kept); the stage is never written
   cp -a "$STAGE/share/coolwsd/browser/dist" "$EUR/dist"
   cp "$REPO/euoffice/branding/branding.js" "$EUR/dist/branding.js"; sed -n '/^\/\* euoffice build: /,$p' "$STAGE/share/coolwsd/browser/dist/branding.js" >> "$EUR/dist/branding.js"
