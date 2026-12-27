@@ -64,6 +64,7 @@ import com.eumeter.look.EuFamily
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuSection
+import com.eumeter.look.EuSelectable
 import kotlinx.coroutines.delay
 import com.eumeter.look.EuShapes
 
@@ -898,7 +899,7 @@ class MainActivity : ComponentActivity() {
                             Gap(8)
                             Text("Still on, and only Android's settings can switch these off:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             for (part in plan.android) Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                SelectionContainer(Modifier.weight(1f)) {
+                                EuSelectable(Modifier.weight(1f)) {
                                     Column {
                                         Text(part.label, style = MaterialTheme.typography.bodyMedium)
                                         Text(part.where, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

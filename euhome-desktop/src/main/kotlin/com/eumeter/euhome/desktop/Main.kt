@@ -51,6 +51,7 @@ import com.eumeter.desk.TabWire
 import com.eumeter.desk.XdgPaths
 import com.eumeter.look.EuGearMenu
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSelectable
 import com.eumeter.look.EuShapes
 import com.eumeter.look.EuTheme
 import com.eumeter.look.EuThemeChoice
@@ -237,7 +238,7 @@ private fun MemberCard(m: Member, changed: () -> Unit) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 familyIcon(m.app.name)?.let { Image(it, null, Modifier.size(28.dp)); Spacer(Modifier.width(12.dp)) }
-                SelectionContainer(Modifier.weight(1f)) {
+                EuSelectable(Modifier.weight(1f)) {
                     Column {
                         Text(m.app.name, style = MaterialTheme.typography.titleMedium)
                         Text(
@@ -260,13 +261,13 @@ private fun MemberCard(m: Member, changed: () -> Unit) {
                 if (here.size > 1) TextButton(onClick = { Thread({ here.forEach { bringHere(m.app.name, it.id) }; changed() }, "euhome-bring").start() }) { EuLabel("Bring its tabs here") }
             }
             for (w in m.windows) Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                SelectionContainer(Modifier.weight(1f)) {
+                EuSelectable(Modifier.weight(1f)) {
                     Text((if (w.minimized) "Minimised · " else "") + w.title.ifBlank { "Window" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                 }
                 TextButton(onClick = { Thread({ EuShell.raise(w.id) }, "euhome-raise").start() }) { EuLabel("Show") }
             }
             for (t in m.tabs) Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                SelectionContainer(Modifier.weight(1f)) {
+                EuSelectable(Modifier.weight(1f)) {
                     Text(t.title.ifBlank { "Tab" } + (t.host?.let { " · in $it" } ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
