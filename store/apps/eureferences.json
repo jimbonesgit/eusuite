@@ -255,6 +255,7 @@
     "A library that an earlier version left with a folder or a note twice, after two devices had read the same file, is put right the next time they meet. Nothing you wrote goes.",
     "Words you typed into a citation are kept in more cases when the citations are written again: a page added to a numbered citation with “p.” in it, a name taken out of the brackets where its year alone is another citation, and a list under a heading of your own.",
     "In euoffice, a Word document's citations are judged by what each one reads as in the saved file, so words typed into one in Word are kept even when the same words stand elsewhere in the text.",
+    "In euoffice, a citation that is left because you typed into it stays exactly as it stands when the others are written. Where euoffice cannot tell what it reads as now (a document that is not a Word file), it writes none of them and says so.",
     "A line of the reference list that you changed by hand is asked about before the list is written again, in Word and in a saved Word file. Before, it was written over without a word.",
     "Two works cited together and later made one in the library are written once: “(Berg, 2019, p. 4)”, not “(Berg, 2019; Berg, 2019, p. 4)”.",
     "A co-author's citation whose key your library uses for another work is left as they wrote it, and a line says so. Before, it could be written again as your work.",

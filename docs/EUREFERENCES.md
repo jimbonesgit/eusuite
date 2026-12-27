@@ -1296,6 +1296,21 @@ citation's text see all three, and so does a .docx in euoffice. And rule 3 leave
 citation that nobody touched when the person typed a bracket of their own with its number or its year next to it:
 it is named, and the person writes it again from the panel if they want it rewritten.
 
+**What is left is given as it stands, to whoever writes.** Word's add-on writes each citation by itself and passes
+over one that is left. euoffice cannot: its engine writes every live citation at once, in their order
+(`.uno:TextFormFields`, `.uno:UpdateFields`), the left ones too, and the answer gave for a left one what a program
+had last written. So "[2, my own words]" was named as left and stood as "[2]" afterwards (found in euoffice itself,
+2026-12-27, `euoffice/tests/references/hand.mjs`). The answer now gives for a citation that is left what stands
+there now (`shown`, `html`, `runs`), marks it (`left`), and says whether that is known (`known`): it is where the
+editor or the file told each citation's text. Where only the whole text was read it is not (the citation was not
+found as written, so what it reads as is exactly what nobody knows), and an editor that cannot pass over one then
+writes nothing at all and says so: on an .odt in euoffice, and on a .docx its door has no file for, one citation
+left holds back the writing of all of them. That is the careful side again, and it costs: rule 3's citation that
+nobody touched holds the others back too. The mend that takes the cost away is in euoffice's engine (an entry with
+no text is passed over: a few lines in each of the two commands, and a build of the engine); it is not made yet.
+Proof: `WalkEightCoreTest` (from the file, from `now`, from the text alone), `HandWordsTest` (every generated form
+is given back as it stands), and `hand.mjs` in the built euoffice.
+
 **The reference list.** A line of the list changed by hand is asked about before the list is written again. A
 citation's field says what a program last wrote in it; Zotero's field for the list says nothing of the kind, which
 is why a changed line was written over without a word. So a list written here says what it was written as: a mark
