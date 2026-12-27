@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +40,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuConfirm
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSelectable
 import com.eumeter.look.EuTopBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -91,7 +91,7 @@ fun PictureCropScreen(
             }
         }
         if (pic != null) {
-            SelectionContainer(Modifier.align(Alignment.CenterHorizontally)) {
+            EuSelectable(Modifier.align(Alignment.CenterHorizontally)) {
                 Text(
                     (if (frame.whole) "The whole picture: " else "Kept: ") + Crop.words(Crop.pixels(frame, pic.width, pic.height)) +
                         if (frame.whole) ". Drag a corner or an edge." else " of ${pic.width} × ${pic.height}",
