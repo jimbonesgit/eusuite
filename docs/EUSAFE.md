@@ -8152,6 +8152,6 @@ The tenth reader found no way to a secret, past a lock, or to a lost line. Three
 What stays: a program of the account can still hold the lock and so keep eusafe from starting; it could as well end eusafe. It is said now, and by name.
 
 **Proof of this and of §14.56 (2026-12-27).** One run on the commit itself: `:eusafe-desktop:test` 349 tests, 0 failed, 6 skipped (run only when asked for); `:eu-desk:test` 178, 0
-failed; `boxprobe` and `fillwalk` (45 checks) pass on the package with eubrowser's real engine; eubrowser's fill test passes. Ten parts of the two sections taken
+failed; `boxprobe` and `fillwalk` (45 checks) pass on the package with eubrowser's real engine; eubrowser's fill test passes. Eight parts of the two sections taken
 out one by one, each caught. The tenth reader's probe: a stranger is named, two starts are one, also where the first place cannot be opened. Never tried: Jim's
 own session, a home on the network.
