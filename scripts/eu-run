@@ -70,7 +70,9 @@ if [ "$HEAVY" = 1 ]; then
     [ "$(cat "$LC" 2>/dev/null)" = "$$" ] || echo $$ > "$LC"
   }
   exec 9>>"$LOCK"; said=0
-  until my_turn && shut && flock -n 9; do
+  # the lane is closed only while the heavy turn can really be taken: closed while another heavy job still ran (or one
+  # with EU_FIRST went ahead), it stood shut and empty for as long as that job took (2026-12-27, 09:10 to 09:33).
+  until my_turn && shut && { flock -n 9 || { [ "$(cat "$LC" 2>/dev/null)" = "$$" ] && rm -f "$LC"; false; }; }; do
     [ $said = 0 ] && echo "eu-run: another build is running; waiting for it to finish ($(ls "$QUEUE" | wc -l) in the queue)." >&2; said=1; sleep 3
   done
   rm -f "$T"; trap - EXIT TERM HUP INT
