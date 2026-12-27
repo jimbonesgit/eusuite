@@ -215,7 +215,18 @@ class WalkEightCoreTest {
         val text = "I typed (Berg, 2019) myself\\. (Berg, 2019)\n\nI typed (Lee, 2019) myself\\. (Lee, 2019)\n\nI typed (Berg, 2019) myself\\. (Berg, 2019, my own words)\n"
         again(listOf(x, y, x), "path" to doc.path, "md" to text).let { (left, shown) ->
             assertEquals(left.toString(), 1, left.size); assertTrue(left[0], left[0].startsWith("\"(Berg, 2019, my own words)\"") && "changed by hand" in left[0])
-            assertNotEquals("the first of the two is written again", "(Berg, 2019)", shown[0]); assertNotEquals("(Lee, 2019)", shown[1]); assertEquals("the second is left", "(Berg, 2019)", shown[2]) }
+            assertNotEquals("the first of the two is written again", "(Berg, 2019)", shown[0]); assertNotEquals("(Lee, 2019)", shown[1]); assertEquals("the second is left, and given as it stands", "(Berg, 2019, my own words)", shown[2]) }
+        // WHAT IS LEFT IS GIVEN AS IT STANDS NOW (euoffice writes every citation at once, the left ones too: "[2, my own words]" was named
+        // as left and stood as "[2]" afterwards). From the file, and from an editor that says what each reads as ("now"): its present words,
+        // marked as left and known. From the whole text alone: marked as not known, so that such an editor writes nothing over it.
+        fun fields(vararg more: Pair<String, Any?>) = (desk.answer(mapOf("op" to "restyle", "style" to "IEEE", "codes" to listOf(x, y, x).map { LiveField.code(it).trim() }) + more)["fields"] as List<*>).map { it as Map<*, *> }
+        for (f in listOf(fields("path" to doc.path, "md" to text), fields("now" to listOf("(Berg, 2019)", "(Lee, 2019)", "(Berg, 2019, <my> own words)")))) {
+            val mine = f[2]; val words = mine["shown"].toString(); assertTrue(words, words.startsWith("(Berg, 2019, ") && words.endsWith("own words)"))
+            assertEquals(true, mine["left"]); assertEquals(true, mine["known"]); assertEquals(true, mine["same"]); assertEquals(LiveField.code(x).trim(), mine["code"].toString().trim())
+            assertEquals(words.replace("<", "&lt;").replace(">", "&gt;"), mine["html"]); assertEquals(listOf(mapOf("t" to words)), mine["runs"])
+            assertTrue(f.take(2).none { it["left"] == true || it["same"] == true })
+        }
+        fields("md" to "Mud (Berg, 2019)\\. Maps (Lee, 2019)\\. Mud again (Berg, 2019, my own words)\\.").let { f -> assertEquals(true, f[2]["left"]); assertEquals(false, f[2]["known"]); assertTrue(f.take(2).none { it["left"] == true }) }
         // one put in since the file was saved is not in it: a program wrote it, and it is written again with the rest
         again(listOf(x, y, x, new), "path" to doc.path, "md" to text).let { (left, shown) -> assertEquals(left.toString(), 1, left.size); assertNotEquals("(Okoro, 2020)", shown[3]) }
         // a file that is not there, one that is no document, one the door would not name: the text answers

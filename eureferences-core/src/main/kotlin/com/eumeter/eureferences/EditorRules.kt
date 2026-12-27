@@ -278,6 +278,7 @@ class EditorRules(
         // the footnote each citation stands in, as the document counts them now; without them, what each says of itself
         val at = Json.list(req["at"]).map { (it as? Double)?.toInt() ?: 0 }.takeIf { it.size == all.size }
         val byHand = changedByHand(req, all)
+        val now = Json.list(req["now"]).map { Json.text(it) }.takeIf { it.size == all.size }
         val plan = LiveStyle.plan(readable.map { it.value.second!! }, style, numbersOf(req), at?.let { a -> readable.map { a[it.index] } }, library = library(req).first) { i -> if (readable[i].value.second!!.keep) "kept as it was written by hand" else if (readable[i].index in byHand) "changed by hand, left as written" else null }
         val left = ArrayList<String>()
         var changed = 0
@@ -286,7 +287,12 @@ class EditorRules(
             val o = if (i < 0) null else plan.out[i]
             if (o?.text == null) {
                 left += "\"${byHand[k]?.ifBlank { null } ?: c?.plain?.ifBlank { null } ?: "a citation"}\": ${o?.why ?: "another program's field, not read here"}"
-                mapOf("code" to code, "shown" to (c?.plain ?: ""), "html" to esc(c?.plain ?: ""), "same" to true)
+                // WHAT IS LEFT IS GIVEN AS IT STANDS NOW, never as a program last wrote it: an editor that can only write every citation at
+                // once (euoffice) writes this one too, and wrote "[2]" over "[2, my own words]" while naming it as left. "left" says it is
+                // not to be written at all where the editor can pass over one; "known" is false where what stands there cannot be told
+                // (only the whole text was given, and it is not in it as written): such an editor then writes nothing rather than over it.
+                val stands = now?.get(k)?.ifBlank { null }; val known = stands != null || (c != null && k !in byHand)
+                mapOf("code" to code, "shown" to (stands ?: c?.plain ?: ""), "html" to esc(stands ?: c?.plain ?: ""), "runs" to listOf(mapOf("t" to (stands ?: c?.plain ?: ""))), "same" to true, "left" to true, "known" to known)
             } else {
                 val same = o.text == c!!.plain && o.citation!!.items.map { it.json } == c.items.map { it.json }
                 if (!same) changed++

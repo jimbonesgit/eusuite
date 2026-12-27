@@ -91,7 +91,9 @@ class HandWordsTest {
             val typed = when (copy) { 0 -> emptyMap(); 1 -> mapOf(k to d.shown[k]); else -> mapOf(-1 to d.shown[k]) }
             val t = text(d, h, typed) { if (it == k) hand else d.shown[it] }
             val exact = restyle(other, d.codes, "now" to d.shown.indices.map { if (it == k) hand else d.shown[it] })
-            if (exact.left.count { "by hand" in it } != 1 || exact.codes[k] != d.codes[k] || exact.shown[k] != d.shown[k]) bad("exact", "$name, told by the editor: left ${exact.left}")
+            if (exact.left.count { "by hand" in it } != 1 || exact.codes[k] != d.codes[k]) bad("exact", "$name, told by the editor: left ${exact.left}")
+            // (and what is left is given as it stands now, never as it was written: an editor that writes every citation at once writes this too)
+            if (exact.shown[k] != hand) bad("stands", "$name (\"$hand\"), told by the editor: given back as \"${exact.shown[k]}\"")
             if (exact.left.count { "by hand" in it } == 1 && !exact.left.first { "by hand" in it }.startsWith("\"$hand\"")) bad("named", "$name: named as ${exact.left}")
             for (asMd in listOf(false, true)) {
                 val a = restyle(other, d.codes, (if (asMd) "md" else "text") to (if (asMd) md(t) else t))
