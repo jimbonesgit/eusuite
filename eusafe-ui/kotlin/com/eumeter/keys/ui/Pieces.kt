@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.eumeter.keys.core.Phrase
 import com.eumeter.keys.core.Pieces
+import com.eumeter.look.EuSelectable
 
 /**
  * TRUSTED PEOPLE (docs/EUSAFE.md §14.28): the 24 words cut into pieces, any k of n rebuilding them. Made here from
@@ -160,7 +161,7 @@ fun PiecesRebuild(open: Boolean = false, start: List<Pieces.Piece> = emptyList()
             Hint(PIECES_WHERE)
             held.forEach { p ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SelectionContainer(Modifier.weight(1f)) { Text("Piece ${p.x} of ${p.n} is here", style = MaterialTheme.typography.bodyMedium) }
+                    EuSelectable(Modifier.weight(1f)) { Text("Piece ${p.x} of ${p.n} is here", style = MaterialTheme.typography.bodyMedium) }
                     IconAction(Icons.Outlined.Close, "Take piece ${p.x} away again", onClick = { held = held - p; p.wipe(); done = false })
                 }
             }

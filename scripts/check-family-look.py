@@ -101,7 +101,6 @@ SKIP_DIRS = {"build", "out", "node_modules", ".gradle", ".git", "test", "android
 # Selectable words that lose their weight, in modules another hand is working in (2026-12-26): path, what is on the line.
 # Printed at every run, never counted. Take a line out when its place is mended (the check says when it finds nothing).
 SELECT_WAITS = [
-    ("eusafe-ui/kotlin/com/eumeter/keys/ui/Pieces.kt", "SelectionContainer(Modifier.weight(1f))"),
 ]
 
 SCALE = [(4, "Badge"), (8, "Small"), (12, "Card"), (20, "Sheet"), (28, "Full")]

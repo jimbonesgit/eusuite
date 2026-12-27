@@ -1,6 +1,10 @@
 package com.eumeter.keys.desktop
 
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.semantics.SemanticsOwner
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import com.eumeter.keys.core.Phrase
 import com.eumeter.keys.core.Pieces
@@ -54,6 +58,20 @@ class PiecesPageTest {
         }
         try { var t = 0L; repeat(6) { scene.render(t); t += 100_000_000; Thread.sleep(20) } } finally { scene.close() }
         return words
+    }
+
+    /** The × that takes a piece away again stands at the row's end, not right after the words (2026-12-27: selectable words had lost their weight). */
+    @Test fun whatTakesAPieceAwayStandsAtTheEndOfItsRow() {
+        val scene = ImageComposeScene(720, 1600, Density(2f)) { com.eumeter.keys.ui.EuLockTheme { androidx.compose.foundation.layout.Column { PiecesRebuild(open = true, start = Pieces.split(secret(), 3, 5).take(1)) {} } } }
+        try {
+            var t = 0L; repeat(6) { scene.render(t); t += 100_000_000 }
+            // (Compose 1.7 gives a scene's tree to no one outside its own test kit, so it is looked up by name)
+            fun Any.field(n: String): Any? = javaClass.getDeclaredField(n).apply { isAccessible = true }.get(this)
+            val nodes = (scene.field("scene")!!.field("mainOwner")!!.field("semanticsOwner") as SemanticsOwner).getAllSemanticsNodes(mergingEnabled = false)
+            val x = nodes.first { n -> n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { "Take piece" in it } }.boundsInRoot
+            val words = nodes.first { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { "is here" in it.text && it.text.startsWith("Piece ") } }.boundsInRoot
+            assertTrue("$words, then $x", x.width > 20f && x.left > 500f && x.right <= 720f && words.right <= x.left)
+        } finally { scene.close() }
     }
 
     @Test fun theRebuildComposesAndHandsOnTheWordsOnlyWhenEnoughPeopleAreHere() {
