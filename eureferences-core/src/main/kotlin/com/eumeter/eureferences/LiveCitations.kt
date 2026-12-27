@@ -51,8 +51,27 @@ object LiveField {
     /** The whole code of a Zotero citation field. */
     fun code(c: LiveCitation): String = ZOTERO + "ITEM CSL_CITATION " + Json.line(c.json) + " "
 
-    /** The code of a bibliography field with nothing added, left out or rewritten by hand. */
-    fun bibliographyCode(): String = ZOTERO + """BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY """
+    /** The code of a bibliography field with nothing added, left out or rewritten by hand. [wrote]: what it was written as ([listMarks]). */
+    fun bibliographyCode(wrote: List<String>? = null): String = ZOTERO + """BIBL {"uncited":[],"omitted":[],"custom":[]${if (wrote == null) "" else ",${wroteJson(wrote)}"}} CSL_BIBLIOGRAPHY """
+
+    /*
+     * WHAT THE LIST WAS WRITTEN AS (docs/EUREFERENCES.md "Whose words a citation's are"; the eighth walk, 3b). A citation's field says
+     * what a program last wrote in it (plainCitation); Zotero's field for the list says nothing of the kind, so a line changed by hand
+     * was written over without a word. A list written here carries a mark for each of its lines, eight letters, beside Zotero's own
+     * three settings in the field's code. A line that stands there and has none of the marks was typed or changed by a person. A
+     * list Zotero wrote last has no marks (it writes its own code): then nothing is known, and nothing is claimed.
+     */
+    private val WROTE = Regex(""","eureferences"\s*:\s*\{\s*"wrote"\s*:\s*\[([0-9a-f",\s]*)\]\s*\}""")
+    private fun wroteJson(marks: List<String>) = """"eureferences":{"wrote":[${marks.joinToString(",") { "\"$it\"" }}]}"""
+    fun listMarks(lines: List<String>): List<String> = lines.map(HandWords::squash).filter { it.isNotEmpty() }.map { l -> Platform.sha256(l).take(4).joinToString("") { ((it.toInt() and 0xff) + 0x100).toString(16).substring(1) } }
+    /** The marks a list's field carries, or null where it carries none. */
+    fun listWrote(code: String): List<String>? = WROTE.find(code)?.let { m -> Regex("[0-9a-f]{8}").findAll(m.groupValues[1]).map { it.value }.toList() }
+    /** The lines of [now], as the list reads at this moment, that a person typed or changed since it was written here; empty where that is not known. */
+    fun listByHand(code: String, now: String): List<String> { val wrote = listWrote(code)?.toSet() ?: return emptyList()
+        return now.split('\n', '\r', '\u000b').map { it.trim() }.filter { it.isNotEmpty() }.filter { listMarks(listOf(it)).firstOrNull()?.let { m -> m !in wrote } == true } }
+    /** [old], a list's code, saying that it was written as [lines] now. */
+    fun listCode(old: String, lines: List<String>): String { val marks = listMarks(lines); val bare = WROTE.replace(old, ""); val end = bare.lastIndexOf('}')
+        return if (end < 0 || kind(old) != Kind.BIBLIOGRAPHY) bibliographyCode(marks) else bare.substring(0, end) + "," + wroteJson(marks) + bare.substring(end) }
 
     /** [old] with its JSON replaced and whatever stood around it kept: a Mendeley field stays a Mendeley field. */
     fun recode(old: String, c: LiveCitation): String {
@@ -219,17 +238,26 @@ object ZoteroAddress {
     /** Whether [uri] names one item, for good. A DOI's page is shared by all that carry the DOI, and `…invalid/items/` was made of what the work said. */
     fun names(uri: String): Boolean = uri.isNotBlank() && !page.containsMatchIn(uri) && !uri.startsWith("http://eureferences.invalid/items/") && !uri.startsWith(KEYS)
     private val page = Regex("""^(?:https?://(?:dx\.)?doi\.org/|doi:|urn:doi:)""", RegexOption.IGNORE_CASE)
+    /** An address that only says the key a work had in the file it was cited from. */
+    internal fun keyed(uri: String): Boolean = uri.startsWith(KEYS)
     /** The work of [library] that a DOI's page or a key's address may mean ([agree] says whether it does). */
     internal fun said(uri: String, library: ReferenceLibrary): Work? = page.find(uri)?.let { library.byDoi(uri.substring(it.value.length)) }
         ?: if (uri.startsWith(KEYS)) library.byKey(Regex("%([0-9a-f]+)").replace(uri.substring(KEYS.length)) { it.groupValues[1].toInt(16).toChar().toString() }) else null
     /** One writing of an address of Zotero's, however a program spelled it. */
     fun plain(uri: String): String = whole.find(uri)?.let { "http://zotero.org/${it.groupValues[1]}/items/${it.groupValues[2]}" } ?: uri
 
-    /** Whether two items under one DOI, or under one made-up address of before, say the same work: certainly by what they say, or alike in all but a letter or a word of the title, which was corrected (more words behind it are another work's: "…: a reply"). */
-    internal fun agree(a: LiveItem, b: LiveItem): Boolean {
+    /**
+     * Whether two items under one DOI, or under one made-up address of before, say the same work: certainly by what they say, or alike in all but a letter or a word of the title, which was corrected (more words behind it are another work's: "…: a reply").
+     *
+     * A KEY IS NOT AN ADDRESS (the eighth walk, 3c). "berg2019" is what one person's file calls a work, and another person's file calls
+     * another work so: a co-author's "Mud in Gent" was rewritten as my "Mud in Kent". Where a key is all that [a] and [b] share ([byKey]),
+     * they are one only when what they say is certainly one work; a letter's difference in the title is then a difference.
+     */
+    internal fun agree(a: LiveItem, b: LiveItem, byKey: Boolean = false): Boolean {
         if (a.csl == b.csl) return true
         val x = Same.Side(a.csl ?: return false); val y = Same.Side(b.csl ?: return false)
-        return when (Same.judge(x, y, a.uris.any { it.startsWith(KEYS) && it in b.uris })) { Same.Is.SAME -> true; Same.Is.TWO -> false; Same.Is.MAYBE -> Same.entry(x.csl - "title") == Same.entry(y.csl - "title") && !x.title.startsWith(y.title) && !y.title.startsWith(x.title) && x.title.length < 400 && y.title.length < 400 && Names.distance(x.title, y.title) <= maxOf(2, minOf(x.title.length, y.title.length) / 6) }
+        val keyed = byKey || (a.uris.any { it.startsWith(KEYS) && it in b.uris } && a.uris.none { !it.startsWith(KEYS) && it in b.uris })
+        return when (Same.judge(x, y, a.uris.any { it.startsWith(KEYS) && it in b.uris })) { Same.Is.SAME -> true; Same.Is.TWO -> false; Same.Is.MAYBE -> !keyed && Same.entry(x.csl - "title") == Same.entry(y.csl - "title") && !x.title.startsWith(y.title) && !y.title.startsWith(x.title) && x.title.length < 400 && y.title.length < 400 && Names.distance(x.title, y.title) <= maxOf(2, minOf(x.title.length, y.title.length) / 6) }
     }
 
     /** Eight letters for a work that has none, always the same for the same work. */

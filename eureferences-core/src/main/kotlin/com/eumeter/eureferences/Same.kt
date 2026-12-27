@@ -216,6 +216,9 @@ object Same {
     private fun judged(a: Side, b: Side, sameKey: Boolean): Is {
         // two versions of one work ([Preprints]), never one entry; but where the other says nothing of where it appeared, it may be that same
         // preprint, from a file or a server that is not known here
+        // (the eighth walk, 6: a preprint's DOI names that preprint and no other version. One side showing no sign of being one, the server's
+        // name lost by a file, is the same preprint where DOI, title and first author are the same: it was kept twice and asked about)
+        if (a.preprint != b.preprint && both(a.doi, b.doi) > 0 && title(a, b) == Title.EQUAL && a.title.isNotEmpty() && a.first?.let { p -> b.first?.let { person(p, it) } } != false && years(a, b) >= 0 && a.kind != "book" && a.kind != "chapter" && b.kind != "book" && b.kind != "chapter") return Is.SAME
         if (a.preprint != b.preprint) { val o = if (a.preprint) b else a
             return if (title(a, b) == Title.EQUAL && a.title.isNotEmpty() && !bare(a) && years(a, b) >= 0 && o.kind != "book" && o.kind != "chapter" && o.work.container.isBlank() && o.work.volume.isBlank() && a.first?.let { p -> b.first?.let { person(p, it) } } != false && both(a.doi, b.doi) >= 0) Is.MAYBE else Is.TWO }
         val doi = both(a.doi, b.doi); val pmid = both(a.pmid, b.pmid)

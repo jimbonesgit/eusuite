@@ -246,8 +246,8 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
      * as they wrote it, as Zotero leaves it. A CSL style may cite in footnotes: then what stood in the text goes into
      * footnotes of its own, and back again when a style for the text is chosen ([Notes]).
      */
-    fun restyled(style: Hand, numbers: NumberForm? = null, /** The person's own, which knows what they made one ([LiveStyle]). */ library: ReferenceLibrary? = null): WordChange {
-        if (style is CslHand) return Restyle(style.numbered(numbers), library).go()
+    fun restyled(style: Hand, numbers: NumberForm? = null, /** The person's own, which knows what they made one ([LiveStyle]). */ library: ReferenceLibrary? = null, /** The person said to write the list though lines of it were changed by hand. */ listOver: Boolean = false): WordChange {
+        if (style is CslHand) return Restyle(style.numbered(numbers), library, listOver).go()
         style as Style
         val done = ArrayList<String>(); val left = ArrayList<String>()
         if (preferences?.bookmarks == true) return WordChange(this, done, listOf("This document keeps its citations as bookmarks. In Zotero's Document Preferences choose Fields first; nothing was changed."))
@@ -282,8 +282,10 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
             if (touched) left += "The list has works added, left out or rewritten by hand: left as it is (Zotero can refresh it)"
             else if (left.any { it.endsWith("its work is not in the document") }) left += "The list is left as it is: a citation's work is not in the document, and would be missing from it"
             else if (kept == null) left += "The list is built in a way not rewritten here: left as it is (Zotero can refresh it)"
+            else if (!listOver && typedInList(f).isNotEmpty()) left += listLeft(typedInList(f))
             else {
                 val lines = plan.lines
+                marked(f, lines.map { it.text })?.let { cuts += it }
                 cuts += Xml.Cut(f.resultFrom, f.resultTo, lines.joinToString("</$w:p><$w:p>${f.paragraphProperties}") { run(f.runProperties, it) } + kept)
                 done += "the reference list written in ${style.label} style (${lines.size} works)"
             }
@@ -292,6 +294,12 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
         val out = with(body.name, Xml.cut(body.xml, cuts)).withPreferences(preferences?.withStyle(style) ?: LivePreferences.of(style))
         return change(out, done, left)
     }
+
+    /** The lines of the live list a person typed or changed since it was written here ([LiveField.listByHand]). */
+    private fun typedInList(f: Field): List<String> = LiveField.listByHand(f.code.toString(), body.shown(f))
+    private fun listLeft(typed: List<String>) = "The list has ${if (typed.size == 1) "a line" else "${typed.size} lines"} changed by hand since it was written (\"${typed[0].take(70)}${if (typed[0].length > 70) "…" else ""}\"${if (typed.size > 1) " and ${typed.size - 1} more" else ""}): left as it is. Writing the list again takes ${if (typed.size == 1) "that change" else "those changes"} away, so it is done only when you say so."
+    /** The cuts that make the list's field say what it is written as now; null where its code is built in a way not rewritten here (the list is written all the same). */
+    private fun marked(f: Field, lines: List<String>): List<Xml.Cut>? = f.codePieces.takeIf { it.isNotEmpty() }?.let { p -> val code = LiveField.listCode(f.code.toString(), lines); p.mapIndexed { k, r -> Xml.Cut(r.first, r.last + 1, if (k == 0) Xml.escaped(code) else "") } }
 
     /**
      * Every live citation of a preprint whose published version [library] knows, pointed at that version and written
@@ -353,7 +361,7 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
     }
 
     /** [restyled] with a CSL style: the text and the notes together, in the order a reader meets them. */
-    private inner class Restyle(val hand: CslHand, val library: ReferenceLibrary?) {
+    private inner class Restyle(val hand: CslHand, val library: ReferenceLibrary?, val listOver: Boolean = false) {
         private val w = body.w
         private val done = ArrayList<String>(); private val left = ArrayList<String>()
         /** Where a note is called in the text. */
@@ -424,7 +432,8 @@ class WordFile private constructor(private val parts: List<Pair<String, ByteArra
                 else if (touched) left += "The list has works added, left out or rewritten by hand: left as it is (Zotero can refresh it)"
                 else if (left.any { it.endsWith("its work is not in the document") }) left += "The list is left as it is: a citation's work is not in the document, and would be missing from it"
                 else if (kept == null) left += "The list is built in a way not rewritten here: left as it is (Zotero can refresh it)"
-                else { cut(body, Xml.Cut(f.resultFrom, f.resultTo, plan.rich.joinToString("</$w:p><$w:p>${f.paragraphProperties}") { run(f.runProperties, it) } + kept)); done += "the reference list written in ${hand.label} (${plan.rich.size} works)" }
+                else if (!listOver && typedInList(f).isNotEmpty()) left += listLeft(typedInList(f))
+                else { marked(f, plan.rich.map { it.text })?.forEach { cut(body, it) }; cut(body, Xml.Cut(f.resultFrom, f.resultTo, plan.rich.joinToString("</$w:p><$w:p>${f.paragraphProperties}") { run(f.runProperties, it) } + kept)); done += "the reference list written in ${hand.label} (${plan.rich.size} works)" }
             }
             if (cuts.isEmpty()) return change(this@WordFile, done, left)
             var out: WordFile = this@WordFile

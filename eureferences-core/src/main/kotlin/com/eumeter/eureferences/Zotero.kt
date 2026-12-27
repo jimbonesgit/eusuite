@@ -61,6 +61,7 @@ class ZoteroLibrary private constructor(private val fetch: ZoteroFetch, private 
     override fun source(work: Work): Map<String, Any?>? = held.source(work)
     override fun at(address: String): Work? = held.at(address)
     override fun stoodFor(address: String): Boolean = held.stoodFor(address)
+    override fun wore(work: Work, csl: Map<String, Any?>): Boolean = held.wore(work, csl)
     override fun addresses(work: Work): List<String> = held.addresses(work)
 
     /** Reads the library again. Throws [ZoteroUnavailable] and keeps what it had when Zotero cannot be read. */

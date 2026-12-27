@@ -134,6 +134,49 @@ object RefList {
     /** One in brackets is taken out before the title is looked for: the full stops of "(3., vollst. überarb. Aufl.)" end no title. */
     private val inBrackets = Regex("""\s*[(\[]\s*(?:$EDITION|第?(\d+)版)\s*[)\]]""")
     private fun MatchResult.number() = groupValues[1].ifEmpty { groupValues[2] }
+
+    /**
+     * WHAT STANDS IN BRACKETS AFTER A TITLE AND IS NO PART OF IT (the eighth walk, 7): the edition and the volume of a book,
+     * "(2e éd., vol. 3)", "(3. Aufl., Bd. 2)", "（第2版）", and what kind of work it is, "[Thèse de doctorat, Université de
+     * Nantes]", "[Dissertation, Universität Kiel]". Taken out before the title is looked for: the full stops and commas in
+     * them end no title, and the brackets are nobody's publisher.
+     */
+    private class Aside(val rest: String, val edition: String = "", val volume: String = "", val thesis: String? = null)
+    private val bookAside = Regex("""\s*[(\[（［]\s*(?:(?:$EDITION|第?(\d+)版)\s*[,;，、]?\s*)?(?:(?:[Vv]ol(?:ume)?\.?|Bd\.|[Tt]\.|[Tt]ome)\s*(\d+[A-Za-z]?)|第?(\d+)巻)?\s*[)\]）］]""")
+    private val thesisAside = Regex("""\s*[\[［]\s*((?:Thèse|Mémoire|Dissertation|Doctoral dissertation|Doctoral thesis|PhD thesis|Ph\.D\. thesis|Master's thesis|Master’s thesis|Masterarbeit|Habilitationsschrift|Diplomarbeit|Tesis|博士論文|修士論文)[^\]］]{0,160})[\]］]""")
+    private fun asides(from: String): Aside {
+        var rest = from; var ed = ""; var vol = ""; var thesis: String? = null
+        bookAside.findAll(rest).firstOrNull { m -> (1..4).any { m.groupValues[it].isNotEmpty() } }?.let { m -> ed = m.groupValues[1].ifEmpty { m.groupValues[2] }; vol = m.groupValues[3].ifEmpty { m.groupValues[4] }; rest = rest.removeRange(m.range) }
+        thesisAside.find(rest)?.let { m -> thesis = m.groupValues[1].trim(); rest = rest.removeRange(m.range) }
+        return Aside(rest, ed, vol, thesis)
+    }
+    /** [w] with what its [Aside] said: a volume it has none of yet; a thesis is one, and the school it was written at is who gave it out. */
+    private fun Work.with(a: Aside): Work {
+        var x = if (a.volume.isNotEmpty() && volume.isEmpty()) copy(volume = a.volume) else this
+        a.thesis?.let { t -> val school = t.split(',', '，', limit = 2).getOrElse(1) { "" }.trim(); x = x.copy(type = "thesis", publisher = school.ifEmpty { x.publisher }) }
+        return x
+    }
+
+    /** "DURAND Claire, La mer inventée, Paris, Éditions du Rivage, 2019, 250 p.": the French way, the family name in capitals and every part closed by a comma. */
+    private const val FRENCH_NAME = """\p{Lu}[\p{Lu}'’\-]+(?:\s+\p{Lu}[\p{Lu}'’\-]+)*\s+\p{Lu}[\p{Ll}\p{M}][\p{L}\p{M}.\-]*(?:\s+\p{Lu}[\p{Ll}\p{M}.][\p{L}\p{M}.\-]*)?"""
+    private val FRENCH = Regex("""^($FRENCH_NAME(?:(?:\s*,\s*|\s+et\s+|\s+&\s+)$FRENCH_NAME)*)\s*(\((?:dir|éd|éds|eds?|coord)\.?\))?\s*,\s+(.+)$""")
+    private fun readFrench(body: String): Work? {
+        val m = FRENCH.find(body) ?: return null
+        if (m.groupValues[3].any { it in "«»“”\"" } || Regex("""[.?!]\s+\p{Lu}""").containsMatchIn(m.groupValues[3].replace(Regex("""\b(?:éd|coll|vol|t|p|n°)\.\s"""), " "))) return null
+        val people = m.groupValues[1].split(Regex("""\s*,\s*|\s+et\s+|\s+&\s+""")).map { n -> val given = Regex("""\s+(\p{Lu}[\p{Ll}\p{M}.].*)$""").find(n)!!; Person(n.substring(0, given.range.first).trim().lowercase().split(' ').joinToString(" ") { p -> p.split('-').joinToString("-") { it.replaceFirstChar(Char::uppercase) } }, given.groupValues[1].trim()) }
+        var parts = m.groupValues[3].split(Regex(""",\s+""")).map { it.trim().trimEnd('.') }.filter { it.isNotEmpty() }
+        var ed = ""; var vol = ""
+        parts = parts.filter { p -> when {
+            Regex("""^\d+\s*p$""").matches(p) || p.startsWith("coll.") || p.startsWith("ISBN") -> false     // how many pages it has, its series: not kept
+            Regex("""^$EDITION$""").matches(p) -> { ed = Regex("""^\d+""").find(p)!!.value; false }
+            Regex("""^(?:vol|t)\.\s*\d+$""").matches(p) -> { vol = Regex("""\d+""").find(p)!!.value; false }
+            else -> true } }
+        if (parts.size < 2) return null
+        fun place(p: String) = p.length <= 40 && p[0].isUpperCase() && p.none { it.isDigit() } && p.split(' ').size <= 4
+        val w = Work(authors = if (m.groupValues[2].isEmpty()) people else emptyList(), editors = if (m.groupValues[2].isEmpty()) emptyList() else people, edition = ed, volume = vol, type = "book")
+        return if (parts.size >= 3 && place(parts[parts.size - 2])) w.copy(title = tidyTitle(parts.dropLast(2).joinToString(", ")), place = parts[parts.size - 2], publisher = parts.last())
+        else w.copy(title = tidyTitle(parts.dropLast(1).joinToString(", ")), publisher = parts.last())
+    }
     private val quoteOpen = "“\"«‘'「『"
     private val quoteClose = mapOf('“' to "”\"", '"' to "\"”", '«' to "»", '‘' to "’'", '\'' to "'’", '「' to "」", '『' to "』")
 
@@ -189,14 +232,14 @@ object RefList {
         val suffix = y.groupValues[2].ifEmpty { y.groupValues[4] }
         var rest = s.substring(y.range.last + 1).trim().trimStart('.', ',', ':', '。', '，', '、').trim()
 
-        var ed = ""
-        inBrackets.find(rest)?.let { ed = it.number(); rest = rest.removeRange(it.range) }
+        val aside = asides(rest); rest = aside.rest
+        var ed = aside.edition
         val (title0, after0) = takeTitle(rest)
         var title = title0
         rest = after0
         edition.find(title)?.let { if (ed.isEmpty()) ed = it.number(); title = title.removeRange(it.range).trim() }
         var w = Work(authors = authors, etAl = cut, year = year, yearSuffix = suffix, title = tidyTitle(title), edition = ed)
-        w = readAfterTitle(w, rest)
+        w = readAfterTitle(w, rest).with(aside)
         return w to "author-date"
     }
 
@@ -235,6 +278,7 @@ object RefList {
         val year = yearAny.findAll(s).lastOrNull()
         var body = if (year != null) s.removeRange(year.range.first, year.range.last + (if (s.getOrNull(year.range.last + 1) == '年') 2 else 1)).trimEnd('，', '、', '。') else s
         body = body.replace(Regex("""\s+"""), " ").replace(Regex("""[;,]\s*(?=[.]|$)"""), "").trim()
+        readFrench(body.replace(Regex(""",\s*,"""), ","))?.let { w -> return w.copy(year = year?.groupValues?.get(1)?.toInt(), yearSuffix = year?.groupValues?.get(2) ?: "") to "plain" }
         var authorsText = ""
         var rest = body
         // IEEE writes a book as "J. A. Smith, Title of Book. City: Publisher, 2019": the names end at a comma
@@ -253,15 +297,15 @@ object RefList {
             if (cut > 0) { authorsText = body.substring(0, cut); rest = body.substring(cut + 1).trim() }
         }
         val (authors, etAl) = if (authorsText.isEmpty()) emptyList<Person>() to false else Names.parseList(authorsText)
-        var ed = ""
-        inBrackets.find(rest)?.let { ed = it.number(); rest = rest.removeRange(it.range) }
+        val aside = asides(rest); rest = aside.rest
+        var ed = aside.edition
         val (title0, after) = takeTitle(rest)
         var title = title0
         var tail = after
         edition.find(title)?.let { if (ed.isEmpty()) ed = it.number(); title = title.removeRange(it.range).trim() }
         edition.find(tail)?.let { if (ed.isEmpty()) ed = it.number(); tail = tail.removeRange(it.range).trim().trimStart('.', ',', '，', '、').trim() }
         var w = Work(authors = authors, etAl = etAl, year = year?.groupValues?.get(1)?.toInt(), yearSuffix = year?.groupValues?.get(2) ?: "", title = tidyTitle(title), edition = ed)
-        w = readAfterTitle(w, tail)
+        w = readAfterTitle(w, tail).with(aside)
         return w to (if (ieeeBook != null) "ieee" else "plain")
     }
 

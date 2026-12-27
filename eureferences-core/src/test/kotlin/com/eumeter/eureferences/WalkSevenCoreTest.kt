@@ -78,7 +78,9 @@ class WalkSevenCoreTest {
         val a = item(csl("Mud and memory"), z(1)); val b = item(csl("Another shore", "Lee, Bo"), z(2)); val list = "\n\n## References\n\n\\[1\\] A\\. Berg, Mud and memory\\.\n\n\\[2\\] B\\. Lee, Another shore\\.\n"
         val n = listOf(cited("[1]", a), cited("[2]", b))
         assertEquals("only in the list does [1] stand", 1, left("APA7", n, "Mud stays \\[1, my own words\\]\\. Maps lie \\[2\\]\\.$list").size); assertTrue(left("APA7", n, "Mud stays \\[1\\]\\. Maps lie \\[2\\]\\.$list").isEmpty())
-        assertTrue("more of them than were cited, and nothing written in one", left("APA7", n, "Mud stays \\[1\\], as \\[1\\] and \\[1, 2\\] say\\. Maps lie \\[2\\]\\.$list").isEmpty())
+        assertTrue("more of them than were cited, and nothing written in one", left("APA7", n, "Mud stays \\[1\\], as \\[1\\] and \\[1\\] say\\. Maps lie \\[2\\]\\.$list").isEmpty())
+        // (a bracket no program wrote that speaks of their numbers may be either of them with a number typed in: the text cannot say, and both are left; the eighth walk, 2)
+        assertEquals(2, left("APA7", n, "Mud stays \\[1\\], as \\[1\\] and \\[1, 2\\] say\\. Maps lie \\[2\\]\\.$list").size)
         val y = listOf(cited("(Berg, 2019)", a), cited("(Lee, 2019)", b))
         assertEquals("the same words stand in the text as typed", 1, left("IEEE", y, "As (Berg, 2019) said, mud stays (see Berg, 2019, on salt)\\. Maps lie (Lee, 2019)\\. And (Berg, 2019) again\\.").size); assertTrue(left("IEEE", y, "As (Berg, 2019) said, mud stays (Berg, 2019)\\. Maps lie (Lee, 2019)\\.").isEmpty())
         assertTrue("12 is not 1", left("APA7", listOf(cited("[1]", a)), "Mud \\[1\\]\\. In \\[1\\], and in \\[12, see there\\]\\.").isEmpty())
@@ -103,6 +105,8 @@ class WalkSevenCoreTest {
             if (how == "zotero") s.bringIn(listOf(csl("Mud and memry", id = z(1))), now) else s.g("a.bib", bib("berg", "Mud and memry", more = more)); val id = s.all().single().id
             fun lib(): ReferenceLibrary = if (how == "zotero" || how == "ours") s.library() else ListLibrary.of("x.bib", bib("berg", s.item(id)!!.work.title, year = s.item(id)!!.work.year!!, more = more))
             val doc = lib().let { l -> listOf(cited("(Berg, 2019)", LiveItem.of(l.works().single(), l))) }; s.keep(id, s.item(id)!!.work.copy(title = "Mud and memory"), now)
+            // (a key is only a file's name for a work, the eighth walk, 3c: with nothing but the key to go by, the citation is left as the document has it, and that is said)
+            if (how == "key") { val p = LiveStyle.plan(doc, Style.APA7, library = lib()); assertTrue(p.lines[0].text, "Mud and memry" in p.lines[0].text); assertEquals(p.said.toString(), 1, p.said.size); assertTrue(p.said[0], "same key" in p.said[0]); continue }
             val p = LiveStyle.plan(doc, Style.APA7, library = lib()); assertTrue(how + p.lines[0].text + doc[0].items[0].uris + lib().let { l -> l.byDoi("10.5555/m")?.let { w -> ZoteroAddress.agree(LiveItem.of(w, l), doc[0].items[0]) } }, "Mud and memory" in p.lines[0].text); assertEquals("$how ${p.said}", listOf("1 citation of “Mud and memry” says what your library says now: “Mud and memory” (title changed there)."), p.said)
             // it is carried by the citation from now on, and is no news the next time, with or without the library
             val again = p.out.map { it.citation!! }; assertEquals(how, "Mud and memory", again[0].items[0].work!!.title); assertTrue(LiveStyle.plan(again, Style.APA7, library = lib()).said.isEmpty()); assertTrue("Mud and memory" in LiveStyle.plan(again, Style.APA7).lines[0].text)

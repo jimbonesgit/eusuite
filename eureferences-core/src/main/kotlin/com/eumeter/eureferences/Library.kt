@@ -29,6 +29,8 @@ interface ReferenceLibrary {
     fun stoodFor(address: String): Boolean = false
     /** The addresses a citation of [work] carries: its own first, then those of the works made one with it. */
     fun addresses(work: Work): List<String> = ZoteroAddress.all(work, source(work))
+    /** Whether [csl] is [work] as a file of the person's once said it, before it was put right: another coat of the same work. A library that does not remember says no. */
+    fun wore(work: Work, csl: Map<String, Any?>): Boolean = false
 }
 
 /** A library held as a list: the "homebrew" library, and what every importer gives back. */
@@ -40,6 +42,8 @@ class ListLibrary(
     private val known: Boolean = false,
     /** Ids of works that were made one with another here, and the id of that other ([Arrangement.same]). */
     private val merged: Map<String, String> = emptyMap(),
+    /** Whether the work of this id was once said as this entry by a file ([Shelf]). */
+    private val coats: ((String, Map<String, Any?>) -> Boolean)? = null,
 ) : ReferenceLibrary {
     private val given = published
     private val stated: Map<Work, Published> by lazy(LazyThreadSafetyMode.NONE) {
@@ -47,7 +51,8 @@ class ListLibrary(
     }
     override fun published(work: Work): Published? = given[work] ?: stated[work]
     /** The same library with [more] works beside its own. */
-    fun with(more: List<Pair<Work, Map<String, Any?>>>) = ListLibrary(all + more.map { it.first }, sources + more, given, known, merged)
+    fun with(more: List<Pair<Work, Map<String, Any?>>>) = ListLibrary(all + more.map { it.first }, sources + more, given, known, merged, coats)
+    override fun wore(work: Work, csl: Map<String, Any?>): Boolean = coats != null && Json.text(sources[work]?.get("id")).let { it.isNotEmpty() && coats.invoke(it, csl) }
     private val all = works.toList()
     private val keys = all.filter { it.key.isNotEmpty() }.associateBy { it.key.lowercase() }
     private val dois = all.filter { it.doi.isNotEmpty() }.associateBy { normalDoi(it.doi) }

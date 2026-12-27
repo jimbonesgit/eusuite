@@ -242,7 +242,10 @@ class WalkSixCoreTest {
             fun lib(): ReferenceLibrary = if (plain) ListLibrary.of("x.bib", bib("berg", s.item(id)!!.work.title)) else s.library()
             fun cite() = lib().let { l -> LiveItem.of(l.works().single(), l) }
             val a = cite(); s.keep(id, s.item(id)!!.work.copy(title = "Tidal memory of the made-up coast"), now); val b = cite()
-            for (h in hands) { val p = LiveStyle.plan(listOf(cited(a), cited(b)), h, library = lib()); assertEquals("${h.label} $plain", 1, p.lines.size); assertEquals(p.out[0].text, p.out[1].text); assertFalse(p.out[0].text!!, "a)" in p.out[0].text!!) } }
+            for (h in hands) { val p = LiveStyle.plan(listOf(cited(a), cited(b)), h, library = lib())
+                // (from a plain file there is only the key to go by, and a key is a file's name for a work and nobody else's: the two stay two, and it is said. The eighth walk, 3c)
+                if (plain) { assertEquals("${h.label} $plain", 2, p.lines.size); assertTrue(p.said.toString(), p.said.any { "same key" in it }); continue }
+                assertEquals("${h.label} $plain", 1, p.lines.size); assertEquals(p.out[0].text, p.out[1].text); assertFalse(p.out[0].text!!, "a)" in p.out[0].text!!) } }
         // two people's files that share a key and nothing else are two
         val l1 = ListLibrary.of("x.bib", bib("berg", "Tidal memory of the made-up coast")); val l2 = ListLibrary.of("y.bib", bib("berg", "Counting gulls by ear"))
         assertEquals(2, LiveStyle.plan(listOf(cited(LiveItem.of(l1.works()[0], l1)), cited(LiveItem.of(l2.works()[0], l2))), Style.APA7).lines.size)
