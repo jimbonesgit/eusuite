@@ -96,9 +96,20 @@
             </intent-filter>
             <!-- A long press on the icon: Search, Codes (res/xml/shortcuts.xml). -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
-            <!-- A one-time-code key as a link (what a 2FA QR code holds): the
-                 phone's scanner, a camera or a browser can hand it to eusafe.
-                 Arriving saves nothing — see MainActivity.takeCode. -->
+        </activity>
+
+        <!-- A one-time-code key as a link (what a 2FA QR code holds): the
+             phone's scanner, a camera or a browser can hand it to eusafe.
+             Arriving saves nothing. A screen of its own, never among the recent
+             apps: the link is a secret, and Android keeps what started an app
+             that is (MainActivity.kt CodeActivity; docs/EUSAFE.md §14.54). -->
+        <activity
+            android:name=".CodeActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

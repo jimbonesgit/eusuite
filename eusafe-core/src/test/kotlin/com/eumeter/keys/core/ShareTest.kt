@@ -521,7 +521,13 @@ class ShareTest {
         assertTrue(t.a.view(t.cid)!!.newer)
         assertEquals("edited", t.a.s.state.entry(t.sid)!!.current.password)
         assertTrue(runCatching { t.a.s.save(t.sid, login("router", "no")) }.exceptionOrNull()!!.message!!.contains("newer eusafe"))
-        assertTrue(t.b.local.walkTopDown().filter { it.isFile && it.name.endsWith(".eushare") }.any { it.readText().contains("ESL2 ${t.cid} abc def") })
+        // (they stay where they are carried, whoever looks and however often, and are copied to nobody: §14.54)
+        assertTrue(File(room, "${t.cid}/${t.a.id}.7.eushare").readText().contains("ESL2 ${t.cid} abc def")); assertTrue(t.b.view(t.cid)!!.newer)
+        assertTrue(t.b.local.walkTopDown().filter { it.isFile && it.name.endsWith(".eushare") }.none { it.readText().contains("ESL2") })
+        assertTrue(t.a.s.state.problems.toString(), t.a.s.state.problems.any { "newer eusafe" in it && "not changed until" in it })
+        // gone from there again (somebody else's hand, not a newer eusafe): it is written as before
+        File(room, "${t.cid}/${t.a.id}.7.eushare").let { f -> f.writeText(f.readLines().filter { "ESL2" !in it && "ESK7" !in it }.joinToString("\n", postfix = "\n")) }
+        t.b.sync(); assertFalse(t.b.view(t.cid)!!.newer)
         // the people and the record of a collection are nobody's entries, in any list
         val s = t.a.s.state
         assertTrue((s.kept + s.archived + s.binShown + s.logins + s.made).none { Sharing.inner(it.current.kind) })

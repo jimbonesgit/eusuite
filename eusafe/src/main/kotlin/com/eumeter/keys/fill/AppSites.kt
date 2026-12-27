@@ -153,7 +153,7 @@ object AppSites {
     /** The words for why a login is suggested, said on the card. */
     fun words(why: Why, site: String): String = when (why) {
         Why.VERIFIED -> "Android has checked with $site that this app may open its links: the site vouches for the app."
-        Why.BARE -> "This login was saved for an app with this id, before eusafe kept who signed the app. An id proves nothing, and another app can carry it: check it is the app you installed. Here it is filled once at a time."
+        Why.BARE -> "This login was saved for an app with this id, before eusafe kept who signed the app. An id proves nothing, and another app can carry it: check it is the app you installed. Here it is filled once at a time. To be asked no more: sign in there once by hand and let eusafe save it; the new login is for this very app, and the old one can go."
         Why.PACKAGE -> "The app's id reads as $site. Anyone can choose an id: check it is the app you installed."
         Why.NAME -> "The app's name is the same as this login's. A name proves nothing: check it is the app you installed."
     }

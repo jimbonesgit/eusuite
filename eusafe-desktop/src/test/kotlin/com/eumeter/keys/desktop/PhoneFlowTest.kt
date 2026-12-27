@@ -95,9 +95,13 @@ class PhoneFlowTest {
             return JSONObject().put("type", "fake").put("blob", Base64.getEncoder().encodeToString(entropy))
         }
 
+        /** The phone's screen is dark: Android refuses the prompt. And a prompt that stands until it is answered. */
+        @Volatile var dark = false
+        @Volatile var stands: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         override suspend fun unlockQuick(quick: JSONObject, deviceId: String, secret: CharArray?): ByteArray? {
-            if (keyGone) return null
+            if (keyGone || dark) return null
             prompts++
+            stands?.await()
             return if (fingerOk) Base64.getDecoder().decode(quick.getString("blob")) else null
         }
 
@@ -766,13 +770,59 @@ class PhoneFlowTest {
         val (m, _) = setUp(phone("linked"), accept = false)
         m.offerCode(link)
         assertNull("the person's own scan", m.codeFrom)
+        val other = "otpauth://totp/Example:me%40example.org?secret=JBSWY3DPEHPK3PXP&issuer=Example"
         m.offerCode(link, from = "the app net.madeup.evil")
-        assertEquals("the app net.madeup.evil", m.codeFrom)
-        assertNotNull(m.scannedCode)
+        assertNull("the same key again changes nothing", m.codeFrom); assertNull(m.notice)
+        // 2026-12-26, §14.54: a link that slips in while one waits takes nobody's place, and it is said
+        m.offerCode(other, from = "the app net.madeup.evil")
+        assertEquals(link, m.scannedCode!!.text); assertNull(m.codeFrom); assertEquals(com.eumeter.keys.ui.CodeWords.SECOND, m.notice)
+        m.notice = null; m.dropCode()
+        m.offerCode(other, from = "the app net.madeup.evil")
+        assertEquals("the app net.madeup.evil", m.codeFrom); assertEquals(other, m.scannedCode!!.text)
+        assertTrue("nothing is saved by arriving", m.vault.live.none { it.current.totp.isNotEmpty() })
+        // broken, foreign and far too long: said or passed over, never thrown, and what waits stays
+        for (bad in listOf("", "otpauth:", "otpauth://", "otpauth://totp", "otpauth://totp/?secret=%", "otpauth://totp/%ZZ?secret=0189",
+            "otpauth://totp/x?secret=", "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&period=99999999999", "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=-1",
+            "otpauth-migration://offline?data=%%%", "otpauth://totp/" + "A".repeat(500_000))) { m.offerCode(bad, from = "the app net.madeup.evil"); assertEquals(other, m.scannedCode!!.text) }
+        m.notice = null
+        m.offerCode(link); assertEquals("the person's own new scan does take its place", link, m.scannedCode!!.text); assertNull(m.codeFrom)
         m.offerCode("WIFI:S:madeup;T:WPA;P:madeup-pass;;", from = "the app net.madeup.evil")
         assertNull("a link is taken for a one-time-code key only", m.scannedWifi)
         lock(m)
         assertNull(m.scannedCode); assertNull(m.scannedBatch); assertNull(m.codeFrom)
+    }
+
+    /** 2026-12-27, docs/EUSAFE.md §14.54, found on the walk: the screen went off, eusafe locked and asked for the finger in the dark, and never again. */
+    @Test fun theFingerIsAskedForAgainWhenThePersonComesBackAndNeverTwiceAtOnce() {
+        val p = phone("dark").apply { hasFinger = true }; val (m, _) = setUp(p, accept = true); waitFor("a finger") { m.hasFinger }
+        val scene = androidx.compose.ui.ImageComposeScene(720, 1560, androidx.compose.ui.unit.Density(2f)) { com.eumeter.keys.ui.EuLockTheme { if (m.screen == LockModel.Screen.Locked) com.eumeter.keys.ui.LockedScreen(m) } }
+        var t = 0L; fun look(n: Int = 5) = repeat(n) { scene.render(t); t += 100_000_000; Thread.sleep(40) }
+        try {
+            look(); val before = p.prompts
+            p.dark = true; m.hidden(); lock(m); look(); assertEquals("refused in the dark", before, p.prompts)
+            // back: asked by itself, once, however often the page is drawn or eusafe is said to be in front
+            p.stands = kotlinx.coroutines.CompletableDeferred(); p.dark = false; m.shown(); look(); m.shown(); look(); assertEquals(before + 1, p.prompts)
+            p.fingerOk = false; p.stands!!.complete(Unit); p.stands = null; look(8); assertEquals("a no is a no while they stay", before + 1, p.prompts); assertEquals(LockModel.Screen.Locked, m.screen)
+            p.fingerOk = true; m.hidden(); m.shown(); look(); waitFor("open") { look(1); m.screen == LockModel.Screen.Open }; assertEquals(before + 2, p.prompts)
+        } finally { scene.close() }
+    }
+
+    /** 2026-12-26, the ninth read's finding 3: a stranger's key that came while eusafe was locked stood there days later and kept the person's own out. */
+    @Test fun aKeyThatCameWhileLockedWaitsAMinuteAndTheNewestWins() {
+        fun link(s: String) = "otpauth://totp/Google:jim?secret=$s&issuer=Google"
+        val theirs = link("JBSWY3DPEHPK3PXP"); val own = link("GEZDGNBVGY3TQOJQ")
+        val (m, words) = setUp(phone("while-locked"), accept = false)
+        fun open() { m.unlockPhrase(words); waitFor("open") { if (m.screen is LockModel.Screen.Quick) m.skipQuick((m.screen as LockModel.Screen.Quick).phrase); m.screen == LockModel.Screen.Open } }
+        lock(m); m.offerCode(theirs, from = "a link"); m.offerCode(own, from = "a link")
+        assertEquals("nobody has seen a page yet: the one just opened", own, m.scannedCode!!.text); assertNull(m.notice?.takeIf { it == com.eumeter.keys.ui.CodeWords.SECOND })
+        now.addAndGet(LockModel.CODE_WAITS_MS - 1_000); open()
+        assertEquals(own, m.scannedCode!!.text); assertTrue(m.codeAt > 0)
+        assertTrue(Regex("by a link at \\d\\d:\\d\\d\\.").containsMatchIn(com.eumeter.keys.ui.CodeWords.linked(m.codeFrom!!, m.codeAt)))
+        now.addAndGet(10 * LockModel.CODE_WAITS_MS); assertEquals("on the page of an open vault it stays until answered", own, m.scannedCode!!.text)
+        m.dropCode(); lock(m); m.notice = null
+        m.offerCode(theirs, from = "a link"); now.addAndGet(LockModel.CODE_WAITS_MS + 1); open()
+        assertNull(m.scannedCode); assertNull(m.codeFrom); assertEquals(com.eumeter.keys.ui.CodeWords.LATE, m.notice)
+        m.offerCode(own, from = "a link"); assertEquals(own, m.scannedCode!!.text)
     }
 
     @Test fun aScannedKeyWaitsToBePlacedAndARefusalIsSaid() {

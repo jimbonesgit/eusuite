@@ -110,8 +110,8 @@ fun LockedScreen(model: LockModel) {
     var words by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
     val c = MaterialTheme.colorScheme
-    // The phone asks for the fingerprint as soon as eusafe opens.
-    LaunchedEffect(finger) { if (finger) model.unlockQuick(null) }
+    // The phone asks for the fingerprint as soon as eusafe opens, and each time the person comes back to it locked.
+    LaunchedEffect(finger, model.timesShown) { if (finger) model.askQuick() }
     Box(Modifier.fillMaxSize().background(c.background), contentAlignment = Alignment.Center) {
         Column(
             Modifier.widthIn(max = 400.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
@@ -1032,9 +1032,14 @@ internal object CodeWords {
     const val MAX_LINES = 6
 
     /** [from]: who handed it over, in words ([LockModel.codeFrom]). */
-    fun linked(from: String) = "eusafe did not read this code itself: it was handed to eusafe by $from. " +
+    fun linked(from: String, at: Long = 0L) = "eusafe did not read this code itself: it was handed to eusafe by $from" +
+        (if (at <= 0L) "" else " at " + java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).let { "%02d:%02d".format(it.hour, it.minute) }) + ". " +
         "Another app or a page can hand over any key it likes. If you did not ask for it just now, or it is not the code you expected, don't take it."
 
+    /** Said when a link comes from outside while another key waits for its answer. */
+    const val SECOND = "Another one-time-code key was handed to eusafe and was not taken, because one is already waiting. Answer that one first, then open the other again."
+    /** Said at the unlock, where a key came while eusafe was locked and waited too long. */
+    const val LATE = "A one-time-code key was handed to eusafe while it was locked, more than a minute before you unlocked it. It was let go, in case it was not yours. If you asked for it, open it again now."
     fun offered(named: String) = if (named.isEmpty()) "It is a key for an authenticator code, with no name." else "It names itself: $named."
 
     /** The lines of what was not taken, at most [MAX_LINES] of them and the rest counted; null where there are none. */
@@ -1055,7 +1060,7 @@ fun PlaceCodeScreen(model: LockModel, key: OtpScan.Result.Key, into: (uid: Strin
         if (model.readOnly) { Warning("This vault was written by a newer eusafe; update eusafe to add to it."); return@Page }
         // (a key that came by a link: said to be one, and from whom; the safe answer is the button, FAMILY_UI §10)
         model.codeFrom?.let { from ->
-            Warning(CodeWords.linked(from))
+            Warning(CodeWords.linked(from, model.codeAt))
             FilledTonalButton(onClick = cancel, modifier = Modifier.fillMaxWidth()) { Label("Don't take it") }
         }
         Hint("Which login does it belong to? Nothing is saved until you press Save there.")
@@ -1086,7 +1091,7 @@ fun PlaceBatchScreen(model: LockModel, batch: OtpScan.Result.Many, done: () -> U
             Text("• " + k.shown.ifBlank { "(no name)" } + if (here) "  (already here)" else "",
                 style = MaterialTheme.typography.bodyMedium, color = if (here) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
         }
-        model.codeFrom?.let { Warning(CodeWords.linked(it)) }
+        model.codeFrom?.let { Warning(CodeWords.linked(it, model.codeAt)) }
         CodeWords.notTaken(batch.skipped)?.let { Warning(it) }
         if (fresh.isEmpty()) {
             Hint("Nothing new: every code in it is already in eusafe.")
@@ -1152,6 +1157,7 @@ fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) 
         h.share?.let { model.vault.share(it) }?.let { v ->
             val by = c.json.optString("by").let { k -> v.keyLines.values.flatMap { it.members }.firstOrNull { it.eKey == k } }
             Hint("Shared in \u201c${v.name}\u201d" + (by?.let { ". Last changed by ${model.nameOf(it)}" } ?: "") + ".")
+            if (uid in model.vault.unsure) Warning("Another collection you left claimed this entry too, and you have not said yet that this is the right one: it is not filled, and it cannot be changed. The front page shows who made each.")
         }
         val shown = if (h.deleted) h.versions.lastOrNull { !it.deleted } ?: c else c
         val kind = com.eumeter.keys.core.Kinds.of(shown.kind)?.takeIf { tabledKind(it.id) }
@@ -1425,7 +1431,7 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
             // What came from outside while this editor stood open: offered, never taken unasked.
             val linkedFrom = model.codeFrom
             if (scanned != null && linkedFrom != null) {
-                Warning(CodeWords.linked(linkedFrom) + " " + CodeWords.offered(scanned.shown))
+                Warning(CodeWords.linked(linkedFrom, model.codeAt) + " " + CodeWords.offered(scanned.shown))
                 FilledTonalButton(onClick = { model.dropCode() }, modifier = Modifier.fillMaxWidth()) { Label("Don't take it") }
                 TextButton(onClick = {
                     totp = scanned.text

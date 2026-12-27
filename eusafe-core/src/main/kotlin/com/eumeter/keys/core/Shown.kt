@@ -26,6 +26,25 @@ object Shown {
     fun host(address: String?): String? = address?.let { Import.hostOf(it) }?.let { hostShown(it) }?.takeIf { it.isNotEmpty() }
 
     /**
+     * THE HOST A PAGE IS AT, FOR SHOWING ONLY (2026-12-26, docs/EUSAFE.md §14.54): [Import.hostOf], and where that has none
+     * because the host is no name of the web ("localhost", "router", an address in brackets), that host. Such a page
+     * was named as if it were the browser's own screen, `the app "(no name)"`. NEVER USED TO MATCH: no login is
+     * offered or saved for one. Null: the address names no host at all.
+     */
+    fun page(address: String?): String? {
+        val a = address?.trim()?.lowercase() ?: return null
+        Import.hostOf(a)?.let { return it }
+        val rest = if (a.startsWith("https://") || a.startsWith("http://")) a.substringAfter("://") else if ("://" in a) return null else a
+        // ("about:blank", "data:…": no page's host; a bare name may have a port)
+        if (rest === a && ':' in a && !a.startsWith("[") && a.substringAfter(':').substringBefore('/').let { p -> p.isEmpty() || !p.all { it in '0'..'9' } }) return null
+        val host = rest.substringBefore('/').substringBefore('\\').substringBefore('?').substringBefore('#').substringAfterLast('@').let { h ->
+            if (h.startsWith("[")) h.substringBefore(']', "").let { if (it.isEmpty()) "" else "$it]" } else h.substringBefore(':') }.removeSuffix(".")
+        val ok = if (host.startsWith("[")) host.length in 4..60 && host.substring(1, host.length - 1).all { it in '0'..'9' || it in 'a'..'f' || it == ':' || it == '.' }
+            else host.length in 1..63 && host.all { it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }
+        return host.takeIf { ok }
+    }
+
+    /**
      * THE SITE OF A HOST: its registrable domain (the public suffix and one label more), which is the part its
      * owner had to register and nobody else can write; the host itself for a number address, a single name or a
      * public suffix. Never cut, wherever it is shown.

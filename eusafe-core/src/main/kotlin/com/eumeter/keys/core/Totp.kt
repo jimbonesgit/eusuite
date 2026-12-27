@@ -108,12 +108,14 @@ object OtpScan {
         /** [text] is what goes into an entry's "totp" (the link as scanned, trimmed). */
         class Key(val text: String, val spec: Totp.Spec) : Result {
             /** A name for a new login: the issuer, else the account. */
-            val title: String get() = spec.issuer?.takeIf { it.isNotBlank() } ?: spec.account.orEmpty()
-            val account: String get() = spec.account.orEmpty()
+            val title: String get() = clean(spec.issuer).ifBlank { account }
+            val account: String get() = clean(spec.account)
+            /** WHAT GOES INTO A LOGIN'S NAME AND USER IS CLEANED AS WHAT IS SHOWN IS (2026-12-26, the ninth read's finding 6): marks nobody sees are the code's writer's. */
+            private fun clean(s: String?): String = Shown.kept(s, 512)
             /**
              * The two as a screen shows them before the person has said anything: whoever wrote the code, or the
              * LINK, chose them, and a link can come from any page, so they are made fit to show ([Shown];
-             * 2026-12-24, docs/EUSAFE.md §14.45). What is SAVED is the name as it came, the person's to edit.
+             * 2026-12-24, docs/EUSAFE.md §14.45).
              */
             val shown: String get() = listOf(title, account).filter { it.isNotBlank() }.distinct().joinToString(" · ") { Shown.name(it, 80) }
         }

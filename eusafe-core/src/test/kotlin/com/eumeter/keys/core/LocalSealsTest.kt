@@ -43,13 +43,13 @@ class LocalSealsTest {
         s.save(null, EntryDraft(title = "Bank", user = "me", password = "pw"))
         LocalSeals.raise(s, "bridge.json", 2)
         val e = s.state.entry(LocalSeals.uid(s.deviceId))!!.current
-        assertEquals(LocalSeals.KIND, e.kind); assertTrue(Sharing.inner(e.kind)); assertTrue(Sharing.reserved(e.uid)); assertFalse(Sharing.mayBeShared(e))
+        assertEquals("a kind the released eusafe hides too (§14.54)", Breach.KIND, e.kind); assertTrue(Sharing.inner(e.kind)); assertTrue(Sharing.reserved(e.uid)); assertFalse(Sharing.mayBeShared(e))
         assertEquals("not among what the person keeps", listOf("Bank"), s.state.kept.map { it.current.title })
         assertEquals(listOf("Bank"), s.state.logins.map { it.current.title })
         assertEquals("nor among what the vault holds at all", listOf("Bank"), s.state.live.map { it.current.title })
         // a count that is not a plain number is no count
         s.save(LocalSeals.uid(s.deviceId), EntryDraft(kind = LocalSeals.KIND, title = "x", fields = listOf(EntryVersion.Field("bridge.json", "-5", false), EntryVersion.Field("device.json", "9".repeat(30), false))))
-        assertEquals(0L, LocalSeals.last(s.state, s.deviceId, "bridge.json")); assertEquals(0L, LocalSeals.last(s.state, s.deviceId, "device.json"))
+        assertEquals("and takes nothing from what was counted", 2L, LocalSeals.last(s.state, s.deviceId, "bridge.json")); assertEquals(0L, LocalSeals.last(s.state, s.deviceId, "device.json"))
     }
 
     /** 2026-12-25, the seventh read (docs/EUSAFE.md §14.50): once per vault, "could not" is an answer, and a trip takes the count along. */

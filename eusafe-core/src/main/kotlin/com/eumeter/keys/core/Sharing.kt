@@ -41,6 +41,8 @@ object Sharing {
     const val F_E = "Signing key"
     const val F_CHECKED = "Checked"
     const val F_STATE = "State"
+    /** In what was said of a collection: the ids of the collections that are right over it, where both claim an entry ([VaultSession.vouch]). */
+    const val F_UNDER = "Under"
     /** On a person: the tag of the eusync room this vault's owner shares with them (EUSAFE_FORMAT §21); absent: none. */
     const val F_ROOM = "Room"
     /** [F_ROOM]'s value for "asked, and it goes as a file": so the person is not asked again. */
@@ -361,11 +363,14 @@ class ShareView(
     val problems: List<String>,
     /** Key lines this reader was not handed and no line it holds opens. After a removal, the new key's. */
     val notForMe: Int,
-    /** Lines of a later eusafe, or a tip that says so: read as far as it goes, never written. */
-    val newer: Boolean,
+    newer: Boolean,
     val lines: Set<String>,
     private val me: String,
 ) {
+    /** Lines of a later eusafe, here or where it is carried ([Shares]), or a tip that says so: read as far as it goes, never written. */
+    var newer: Boolean = newer; internal set
+    /** The signing key of whoever reads it: this person's. */
+    val reader: String get() = me
     class Accepted(val hash: String, val by: String, val dev: String, val prev: String, val gen: Int, val version: EntryVersion)
 
     /** The key line that says what the collection is now: the head with the largest generation, then the largest hash. */
@@ -531,6 +536,9 @@ object ShareReader {
     /** A line of a form this eusafe does not know, by its first word. */
     internal fun isLater(line: String): Boolean = line.trim().substringBefore(' ').let { it != Sharing.KEY_LINE && it != Sharing.ENTRY_LINE && LATER.matches(it) }
 
+    /** How one line stands with a collection: its own; one that cannot be judged yet (under a key that is not here, or a later eusafe's); neither. */
+    internal enum class Line { HOLDS, UNKNOWN, BAD }
+
     /**
      * Whether a line is [v]'s collection's: a key line that holds or that the collection's own key signed (one made
      * after this reader was removed), or an entry line that a key of the collection opens. [v] must have been read
@@ -538,34 +546,31 @@ object ShareReader {
      * whoever holds the storage can write any number of others. A LATER EUSAFE'S LINE ("ESL2 …") counts only where the
      * collection's own signed key line says that format is used (§14.51): the word alone is anyone's to write.
      */
-    internal fun holds(v: ShareView): (String) -> Boolean {
+    internal fun judge(v: ShareView): (String) -> Line {
         val cid = v.cid
         val csigns = v.keyLines.values.mapNotNull { Sharing.unb64u(it.csign) }.distinctBy { it.toHex() }
         val byKid = HashMap<String, KeyLine>().also { m -> for (k in v.keyLines.values) m.putIfAbsent(k.kid, k) }
         val accepted = v.accepted.mapTo(HashSet()) { it.hash }
         val later = (v.tip?.v ?: 0) > Sharing.FORMAT
-        return holds@{ l ->
+        return judge@{ l ->
             val p = l.split(' ')
             when {
-                p[0] == Sharing.KEY_LINE && p.size == 6 -> p[1] == cid && (Sharing.lineHash(l) in v.keyLines || RawKey(l, p[1], p[2], p[3], p[4], p[5]).let { r -> csigns.any { r.outerHolds(it) } })
+                p[0] == Sharing.KEY_LINE && p.size == 6 -> if (p[1] != cid) Line.BAD
+                    else if (Sharing.lineHash(l) in v.keyLines || RawKey(l, p[1], p[2], p[3], p[4], p[5]).let { r -> csigns.any { r.outerHolds(it) } }) Line.HOLDS
+                    else if (csigns.isEmpty()) Line.UNKNOWN else Line.BAD
                 p[0] == Sharing.ENTRY_LINE && p.size == 4 -> {
-                    if (p[1] != cid) return@holds false
-                    if (Sharing.lineHash(l) in accepted) return@holds true
-                    val kl = byKid[p[2]] ?: return@holds false
-                    val raw = Sharing.unb64(p[3])?.takeIf { it.size >= 12 + 16 + 64 } ?: return@holds false
+                    if (p[1] != cid) return@judge Line.BAD
+                    if (Sharing.lineHash(l) in accepted) return@judge Line.HOLDS
+                    val kl = byKid[p[2]] ?: return@judge Line.UNKNOWN
+                    val raw = Sharing.unb64(p[3])?.takeIf { it.size >= 12 + 16 + 64 } ?: return@judge Line.BAD
                     val plain = Sharing.gcm(Cipher.DECRYPT_MODE, kl.key.lineKey, raw.copyOf(12), "${Sharing.ENTRY_LINE} $cid ${p[2]}".toByteArray(Charsets.US_ASCII), raw, 12)
                     plain?.fill(0)
-                    plain != null
+                    if (plain != null) Line.HOLDS else Line.BAD
                 }
-                else -> later && LATER.matches(p[0])
+                LATER.matches(p[0]) -> if (later) Line.HOLDS else Line.UNKNOWN
+                else -> Line.BAD
             }
         }
-    }
-
-    /** Whether [text] holds at least ONE line that is the collection's ([holds]). A file with none is not the collection's. */
-    internal fun holdsAny(v: ShareView, text: String): Boolean {
-        val holds = holds(v)
-        return text.lineSequence().any { l0 -> l0.trim().removePrefix("\uFEFF").trim().let { it.isNotEmpty() && holds(it) } }
     }
 
     /** The key this reader was handed in a key line, or null when no slot is theirs. */

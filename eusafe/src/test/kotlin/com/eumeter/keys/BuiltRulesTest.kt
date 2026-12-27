@@ -58,11 +58,12 @@ class BuiltRulesTest {
         }
         assertEquals(mapOf(
             ".MainActivity" to "",
+            ".CodeActivity" to "",   // a one-time-code link's own way in, decided and argued in docs/EUSAFE.md §14.54
             ".fill.FillService" to "android.permission.BIND_AUTOFILL_SERVICE",
             ".LockTileService" to "android.permission.BIND_QUICK_SETTINGS_TILE",
             ".passkey.PasskeyProviderService" to "android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE",
         ), open)
-        // (these four are the SOURCE's; the built app has two more, brought by the family door and WorkManager: the
+        // (these five are the SOURCE's; the built app has two more, brought by the family door and WorkManager: the
         // written list eusafe/exported.allow, judged on the built file by check-apk-permissions.py --exported; §14.46)
         // no internet, in the source at least (the built file is read by scripts/release/check-apk-permissions.py)
         val uses = doc.getElementsByTagName("uses-permission")

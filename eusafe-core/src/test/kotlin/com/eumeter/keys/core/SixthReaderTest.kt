@@ -142,6 +142,7 @@ class SixthReaderTest {
         t.a.s.leaveShare(cidB)
         assertEquals(t.cidA, t.a.s.state.entry(bens)!!.share)
         assertEquals("p1", t.a.s.state.entry(bens)!!.current.password)
+        assertTrue("shown, and not trusted before she says so (§14.54)", bens in t.a.s.state.unsure)
     }
 
     /**
@@ -183,7 +184,7 @@ class SixthReaderTest {
     @Test fun theVaultsMovedLineNamesItsCollectionAndAnOlderReaderLosesNothing() {
         val t = Scene()
         val line = t.a.s.state.bin.single { it.current.json.optString("moved") == t.sid }.current
-        assertEquals(t.cidA, line.json.getString("to"))
+        assertEquals("${t.cidA}:${t.sid}", line.json.getString("to"))
         assertEquals("the format's number is as it was", EntryVersion.FORMAT, line.json.getInt("v"))
         // the next version of that entry does not carry the word on
         t.a.s.undelete(line.uid)
@@ -359,12 +360,12 @@ class SixthReaderTest {
         val a = Dev(ADA, tmp.newFolder()); val b = Dev(ADA, a.folder)
         b.s.save(null, login("from-b"))
         val name = "cccccccccccccccc.eulock"
-        val real = FileFolder(a.folder).readVault(Layout.ownFile(b.id))!!
+        val real = Seal.seal(a.keys, Edits.next(null, "e".repeat(32), "cccccccccccccccc", 1, now, login("from-c"), false).toString().toByteArray(), Hard.Seeded(3)) + "\n"
         File(File(a.folder, Layout.VAULT), name).writeText(real + "x\n".repeat(Layout.MAX_FILE_LINES + 1))
         a.sync()
         assertEquals(real, FileFolder(a.local).readVault(name))
         assertTrue(a.s.state.problems.toString(), a.s.state.problems.any { name in it && "do not open" in it })
-        assertEquals("what is not past it is read as ever", 1, a.s.state.kept.size)
+        assertEquals("what is not past it is read as ever", 2, a.s.state.kept.size)
         // by size: nothing past the ceiling is held
         val big = "dddddddddddddddd.eulock"
         java.io.RandomAccessFile(File(File(a.folder, Layout.VAULT), big), "rw").use { it.setLength(3 * Layout.MAX_FILE_BYTES) }
@@ -383,7 +384,7 @@ class SixthReaderTest {
         t.a.sync(); t.a.sync()
         assertFalse(junkName in FileFolder(t.a.local).shareFiles(t.cidA))
         assertEquals("old-pw", t.a.s.state.entry(t.sid)!!.current.password)
-        assertTrue("it is said to a member: " + t.a.s.state.problems, t.a.s.state.problems.any { "${t.cidA}/$junkName" in it && "no line of its collection" in it })
+        assertTrue("it is said to a member: " + t.a.s.state.problems, t.a.s.state.problems.any { "${t.cidA}/$junkName" in it && "under a key this device does not have" in it && "deleted" !in it })
         // someone who was never in the collection and has its files copies none of them, and is told nothing
         val cy = Dev(3, tmp.newFolder()); cy.sync(); cy.sync()
         assertTrue(FileFolder(cy.local).shareFiles(t.cidA).isEmpty())
@@ -408,7 +409,7 @@ class SixthReaderTest {
         val big = "9999999999999999.eushare"
         java.io.RandomAccessFile(File(dir, big), "rw").use { it.setLength(Layout.MAX_FILE_BYTES + 1) }
         t.a.sync()
-        assertTrue(t.a.s.state.problems.toString(), t.a.s.state.problems.any { big in it && "no line of their collection" in it })
+        assertTrue(t.a.s.state.problems.toString(), t.a.s.state.problems.any { big in it && "no line of its collection" in it })
         assertEquals("by-ben", t.a.s.state.entry(t.sid)!!.current.password)
     }
 

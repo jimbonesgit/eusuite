@@ -345,7 +345,10 @@ class LockModel(
         data object Damaged : Screen
     }
 
-    var screen by mutableStateOf<Screen>(Screen.Loading); private set
+    private var screenNow by mutableStateOf<Screen>(Screen.Loading)
+    var screen: Screen
+        get() = screenNow
+        private set(v) { val opens = v == Screen.Open && screenNow != Screen.Open; screenNow = v; if (opens) oldCodeGoes() }
     var record by mutableStateOf<DeviceRecord?>(null); private set
     var vault by mutableStateOf(VaultState.EMPTY); private set
     var folderStatus by mutableStateOf<VaultSession.FolderStatus>(VaultSession.FolderStatus.NotChosen); private set
@@ -1164,15 +1167,27 @@ class LockModel(
     /** The platform's quick unlock: the phone's fingerprint, or (with [secret]) the desktop's passphrase. */
     fun unlockQuick(secret: CharArray?) {
         if (secret != null) { unlockTyped(secret); return }
-        work {
+        quickAsked = true
+        work { try {
             val r = record?.let(::withoutDeadQuick)?.also { record = it } ?: return@work
             val q = r.quick ?: return@work
             if (platform.quickNeedsSecret) return@work
             // A cancelled prompt says nothing (the person did that); a finger the phone refused, the phone itself has said.
             val e = platform.unlockQuick(q, r.deviceId, null) ?: return@work
             openWith(e)
-        }
+        } finally { quickAsked = false } }
     }
+    @Volatile private var quickAsked = false
+
+    /**
+     * THE FINGERPRINT ASKED FOR BY ITSELF, WHENEVER THE LOCKED PAGE IS IN FRONT OF SOMEBODY (2026-12-27, docs/EUSAFE.md §14.54).
+     * It was asked for once, as the page came up; and where eusafe locked because the phone's screen went off, that was with
+     * the screen dark: Android refused it, and whoever came back found the page without the question. So it is asked again
+     * each time eusafe comes into sight ([timesShown]), and never twice at once.
+     */
+    fun askQuick() { if (!quickAsked) unlockQuick(null) }
+    /** How many times eusafe's screen has come into sight ([shown]); not [cameFront], which is a computer's window and holds an Enter back. */
+    var timesShown by mutableStateOf(0); private set
 
     /** A typed PIN or passphrase. */
     fun unlockTyped(secret: CharArray) = work {
@@ -2381,13 +2396,36 @@ class LockModel(
      * come from outside, and taken only by a yes; and it never takes the place of an editor that is open.
      */
     var codeFrom by mutableStateOf<String?>(null)
+    /** When it came, by the device's clock: said on the page, since a key that comes while eusafe is locked is met later. */
+    var codeAt by mutableStateOf(0L); private set
+    private var codeSince = 0L
+    private var codeWhileLocked = false
+    /**
+     * A KEY THAT CAME WHILE EUSAFE WAS LOCKED WAITS A MINUTE, NOT FOR EVER (2026-12-26, the ninth read's finding 3): a
+     * stranger's link lay there until the next unlock, days later, stood on the page as the person's own would, and kept
+     * their own from being taken. Asked as the vault opens.
+     */
+    private fun oldCodeGoes() {
+        if (codeWhileLocked && codeFrom != null && clock() - codeSince !in 0..CODE_WAITS_MS) { dropCode(); fail(CodeWords.LATE) }
+        codeWhileLocked = false
+    }
 
     /** What a scan of ours read ([from] null), or what a link handed over from outside ([from]: who, in words). */
     fun offerCode(text: String, from: String? = null) {
         // the same scan takes a network's "join" code: it becomes a new Wi-Fi entry, saved only by Save
         // (never from outside: a link is taken for a one-time-code key only)
         if (from == null) com.eumeter.keys.core.WifiQr.parse(text)?.let { scannedWifi = it; return }
-        when (val r = com.eumeter.keys.core.OtpScan.read(text)) {
+        val r = com.eumeter.keys.core.OtpScan.read(text)
+        // NOTHING FROM OUTSIDE TAKES THE PLACE OF WHAT WAITS (2026-12-26, docs/EUSAFE.md §14.54): another app's link could
+        // slip in between the reading of the page and the press on it. What is on the page is answered first; the
+        // person's own new scan still takes its place.
+        // (WHILE LOCKED nobody has seen a page: the newest is the one just opened, and takes the place of any before it)
+        if (from != null && isOpen && (scannedCode != null || scannedBatch != null) && r !is com.eumeter.keys.core.OtpScan.Result.No) {
+            if ((r as? com.eumeter.keys.core.OtpScan.Result.Key)?.text != scannedCode?.text) fail(CodeWords.SECOND)
+            return
+        }
+        if (r !is com.eumeter.keys.core.OtpScan.Result.No) { codeAt = System.currentTimeMillis(); codeSince = clock(); codeWhileLocked = !isOpen }
+        when (r) {
             is com.eumeter.keys.core.OtpScan.Result.Key -> { scannedCode = r; scannedBatch = null; codeFrom = from }
             is com.eumeter.keys.core.OtpScan.Result.Many -> { scannedBatch = r; scannedCode = null; codeFrom = from }
             is com.eumeter.keys.core.OtpScan.Result.No -> fail(r.why)
@@ -2395,7 +2433,7 @@ class LockModel(
     }
 
     /** What waited to be placed is dropped (placed, or said no to). */
-    fun dropCode() { scannedCode = null; scannedBatch = null; codeFrom = null }
+    fun dropCode() { scannedCode = null; scannedBatch = null; codeFrom = null; codeAt = 0L; codeWhileLocked = false }
 
     /** The keys of [scannedBatch] that no login here holds yet (by the key itself, whatever it is named). */
     fun newInBatch(b: com.eumeter.keys.core.OtpScan.Result.Many): List<com.eumeter.keys.core.OtpScan.Result.Key> {
@@ -2934,6 +2972,7 @@ class LockModel(
         // Also here: a sleeping phone runs no timers, so the one above may not have had its turn.
         if (at != null && unlocked && (clock() - at).let { it > grace || it < 0 }) lock(AWAY)
         touched()
+        timesShown++
     }
 
     /**
@@ -3153,6 +3192,8 @@ class LockModel(
         /** How long eusafe waits for eusync's pass before writing nothing into eusync's place ([freshEusync]). */
         internal var EUSYNC_WAIT_MS = 30_000L
         internal var EUSYNC_POLL_MS = 1_000L
+        /** How long a key handed over while eusafe was locked waits for the unlock. */
+        const val CODE_WAITS_MS = 60_000L
         const val HIDDEN_GRACE_MS = 30_000L
         /** How long after a question came in front its giving answers stay dead ([askArmed]). */
         const val ASK_ARM_MS = 600L

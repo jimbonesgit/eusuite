@@ -7865,6 +7865,155 @@ yes had bound the permission to the engine's `firefox`, which only starts `firef
 each of the ten parts of this section is caught by a test that fails. Never tried: a real
 window, or Jim's computer.
 
+### 14.54 The heart and the phone, read an eighth time by somebody hostile: news that could be forged, rubbish a little at a time, beside the released eusafe, a code link that stayed, 2026-12-26
+
+An eighth fresh reader put the released build of 25 December and this one side by side: 17 395 versions over 240
+mixed runs of four devices, none lost, both showing the same lists. Its findings 1, 3, 4 and 5 are closed here, each as
+its class; 2 and 6 are the computer's (§14.53). Kept as `EighthReaderTest` in eusafe-core and on the phone.
+
+**The phone, updated** (walked first; the emulator, offline proved twice). The released `eusafe-2026-12-25.apk` as signed,
+a vault written by the released core (315 entries of every kind, a kept file, passkeys, an SSH key, two collections)
+opened from a folder with a PIN and a finger, filling and passkeys switched on; then this build, built as a release
+and signed the family's way, over it. Every page said the same counts and settings, the folder was byte for byte the
+same, finger, PIN and words opened, a passkey written by the released core signed, a new one was kept beside it, filling
+worked (the released build's own fill after an unlock did not land on that Android). What it found is in 5.
+
+**1. News that could be forged** (medium). A collection's name is its owner's to change. A claimant that took the
+real one's name read exactly like it, in the sentence and on both "Leave" buttons; the real one left, its stand-in was
+shown, filled and saved to with nothing hidden any more. *Two classes.*
+- *A collection is told from another by what its owner cannot write:* who made it, by THIS person's own name for them
+  ("made by Ben"; "somebody not among your people" where they are none), and since when this person is in it. Both stand
+  under every such sentence, and who made it on every button, so no two buttons read alike. "Look at what each holds"
+  shows the name, user, site, writer and date under each, and whether the passwords are the same, before anything is left.
+- *What comes out of a contest is shown and not trusted.* An entry that a collection the person LEFT holds too is `unsure`
+  until their own hand (the "moved" line, a version they signed) or their word is on it: it stands in the lists and is
+  never offered at a login box or form, never saved to, never taken into the vault. One card says so with "They are right"
+  and "Join … again". The word (`VaultSession.vouch`) is one press for the whole pair, is kept in the vault's own record of
+  the collection that is not right (a field, "Under"), holds on every device and for what is claimed later, and is taken
+  back by saying the opposite. A collection only OFFERED to the person can put nothing in doubt.
+- *What stays:* someone whose collection the person once left can put entries of another in doubt that only its other
+  members wrote; they stay in sight and one press ends it.
+
+**3. Rubbish a little at a time** (medium, availability). Up to a thousand lines that open with nothing came along with each
+file, at each look, and one real line copied into any number of files made each of them worth copying. *The class: a
+file gives the lines that open, and NOTHING ELSE, however little.*
+- what does not open stays where it is and is said from there ("….eulock: 3 lines damaged or cut off"), no longer
+  copied to be counted here; the same in a collection, where a line under a key that has not come is taken the day it comes;
+- lines of a later eusafe beside a collection's own, in a member's file, are not copied either; while they stand where the
+  collection is carried it is read on this device and not written, and that is said;
+- a file new here whose every line is held already (a sync tool's copy, or a planted one) is read and not copied;
+- another phrase's lines and a later format's are never taken into this device's own file. While few they are left standing
+  in the folder's copy of it, and once gone from there they are not written back;
+- put back, where another device's file is gone: only what opens, and only if the folder has some of it nowhere else;
+- the ceilings hold for THE WHOLE FOLDER together, with a thousand lines for each file whatever the others took;
+- the good files go first (this device's own, those it holds, those named as devices name theirs), and a file that cannot
+  be read is passed over and said, where it stopped the look and with it this device's own saves;
+- what an earlier eusafe took into its copy of another device's file is let go.
+*What stays:* the number of files is not bounded, and each costs a look, once per content and opening.
+
+**4. Beside the released eusafe** (low). A computer's count of its sealed files was an entry of a kind the released build
+does not know, so it showed it in the lists of the person's phone. It is written under the breach check's kind now,
+which that build hides everywhere, and is told by its id. And the released build carries the word "to" of a moved entry
+into its own next move of it, where it named the wrong collection: the word names the move it belongs to now,
+`"<collection>:<moved id>"`, and beside any other id it says nothing.
+
+**5. The phone.** A page whose host is no name of the web ("localhost", a router's single name) was named `the app "(no
+name)"`; it is named as the page it is (`Shown.page`, for showing only: nothing is matched or saved by it), and the save
+sheet says why nothing can be kept there. A login the released build saved for an APP asks at every fill, because the
+line does not say who signed the app: the card now says what ends that (sign in once by hand and let eusafe save it).
+*Found on the walk: A CODE LINK THAT STAYED.* An `otpauth://` link that started eusafe became what Android keeps of
+eusafe's place among the recent apps: the key stood in Android's own record, and was offered again after "Don't take it"
+whenever eusafe was opened from there with its process gone. Links come in through a screen of their own now
+(`CodeActivity`): nothing on it, never among the recent apps, removed as it ends; the link goes on in memory alone.
+(So the built app has seven parts others can reach, and `eusafe/exported.allow` names the new one.)
+
+**The code link's door, for whoever attacks it next** (`CodeActivity`, `CodeDoor`, both in `MainActivity.kt`; `LockModel.offerCode`).
+- *Why it is none of the six that were there.* Five of the six are open only to who holds a permission of Android's or the
+  family's own (filling, the tile, passkeys, the family door, the timetable): a scanner or a browser holds none of them. The
+  sixth is `MainActivity`, which took these links until now: Android keeps what STARTED a screen in its record of the
+  recent apps, nothing an app does later takes it out, and `MainActivity` cannot be left out of the recent apps without
+  eusafe itself going from there. So the link needs a screen that is never in that record. It is a way in MOVED, not added:
+  `MainActivity` answers no link any more, and one sent to it by name is not read. NOR KEPT (found on the walk, 2026-12-27): asked for by
+  name with "tell me the answer", Android built a second `MainActivity` in the asking app's task, and its record held the link, key and all. A
+  start of `MainActivity` that carries anything but what a launcher or eusafe's shortcuts say (`MainDoor`), or that lands in another's task, ends
+  before it touches the vault and is started anew, clean, in a task of eusafe's own.
+- *What it takes.* A VIEW of exactly `otpauth:`, 1 to 2,000 characters, not from Android's own record. An app that names the
+  screen outright is held to no filter, so the screen checks for itself (`CodeDoor.takes`). It reads the action, the
+  link, and on Android 14 and later the sender as Android gives it; never the extras.
+- *What it gives back.* Nothing: no result is ever set, so an app that asks for one gets "cancelled" and no data. That is
+  the same for a good link, a bad one, and an open or a locked vault. eusafe's own screen comes up after a link it takes.
+- *What it can do without the person.* Bring eusafe's screen up, and put one key in memory. It opens nothing: a locked vault
+  asks for the unlock as always and says nothing of the vault. After the unlock the key is OFFERED on a page that says it came
+  from outside; it is saved by the person's press. A lock drops it, and so does a minute in which eusafe's screen did not come.
+- *A second link never takes the place of one that waits* (found while writing this down): it could have slipped in between
+  the reading of the page and the press. It is refused and said; only the person's own new scan replaces what waits. WHILE
+  EUSAFE IS LOCKED it is the other way round (the ninth read, below): nobody has seen a page, and the newest wins.
+- *Where the key is not:* eusafe writes no log, puts nothing in saved state, and hands the link to its own screen in memory.
+  What Android itself writes of a link as it starts ANY screen is Android's; what was seen of it is under "Seen".
+- *What stays.* Any app in front of the person can bring this page up, again and again, with a name of its own choosing in
+  the link; before Android 14, or where the sender does not share its identity, the page can only say "another app or a page".
+  A key an EARLIER eusafe left in Android's record stays there until eusafe is next opened from the recent apps, which takes it out.
+
+**What a ninth reader found in this, and is closed with it.** (Its 1, 4 and 5 are the computer's.)
+- *2. Two at once lowered the vault's count of a sealed file.* Each eusafe wrote every count from what it had read itself, so
+  the later one put the other's back, and an OLDER sealed file (with a browser the person had taken away) was believed again. The
+  count is the HIGHEST any version of that entry says now, and every writing says the highest of each.
+- *3. A key that came while eusafe was locked waited without end*, stood on the page as the person's own would, and kept theirs from
+  being taken. While locked the newest wins; one that came more than a minute before the unlock is let go, and that is said; the page
+  says at what time a key came.
+- *6. A linked key's name went into a login's name and user as it came.* It is cleaned by the rule for what is kept (`Shown.kept`),
+  in the code itself, so for every way a code comes in.
+
+**One writer at a time between processes** (`OneWriter`, `VaultFolder.alone`). Seen by the computer's helper: three eusafes on one
+made-up vault, 150 saves each, lost 3 entries of 450 and an edit, and nothing said so. Every save ends in joining this device's own
+file with the folder's copy and writing the whole of it; a line another eusafe added between the reading and the writing was gone.
+- *Whatever reads a file of this device's copy and writes it again does both in one turn, and every save takes the turn*: in `vault/`
+  and in `shared/`, the torn end's removal, the letting go of rubbish, a trip's cut. The folder, which may be slow, is read BEFORE
+  the turn and what is here read again IN it. Sending to the folder is a turn of its own (`.sending`), so no save waits for a slow drive.
+- *A save reads first what another eusafe on this device saved meanwhile*, so it takes a free number and builds on the newest.
+- *The lock is the system's own*, on an empty file (`.writing`) in the device's private copy, never in the synced folder. It goes with
+  the process that holds it, killed or crashed; nothing left behind keeps anyone out, and quitting takes no lock.
+- *It is never waited for without end.* After five seconds (a fifth of a second after that, while the other still hangs) a save is kept
+  all the same, IN A FILE OF ITS OWN beside this device's (`<device>-<32 hex>.eulock`; in a collection `.eushare`): the one that
+  hangs may have read this device's file long ago and yet write it over, however late it looked again (seen by the computer's helper: 3
+  entries gone where no folder was chosen). Whoever has the turn next adds the line to this device's own file and then removes that one. Any
+  eusafe reads such a file as it is (one from before the lock carries it to the folder under its long name; there it goes once all it
+  says stands in this device's own file, but for a folder chosen through Android, where it does no harm). It does not go to the folder before that, and "changes wait on this device" says so. A trip's cut is refused instead. Where no file can be locked or made, eusafe saves as it did before.
+- *An eusafe from before this asks for no lock.* So each session remembers the lines it added and puts back what is missing, at the
+  next look and whenever it writes the file. Not into a copy made anew: that begins with another line, and what was taken off stays off.
+- *What stays:* a line this session saved is lost if an older eusafe writes over it AND this one ends before it looks again.
+  Two eusafes that seal the same file under the same count at the same moment are both believed; the computer lets only one run.
+
+**The finger, after the screen was off** (found on the walk, in the released eusafe too). eusafe locks as the phone's screen goes
+off, and asked for the finger in that moment: Android refuses it ("caller is not foreground"), and whoever came back found the locked page with
+no question on it. It is asked for each time eusafe comes to the front locked (`LockModel.askQuick`, `timesShown`), never twice at once, and not
+where nobody is looking. The fill prompt the same.
+
+**Shared files, exactly.** eusafe-core: `OneWriter.kt` (new), `Totp.kt` (`OtpScan.Key`), `LineTake.kt`, `Vault.kt` (`refresh`, `mergedOwn`, `clearRubbish`, `placeShared`, `vouch`,
+`VaultState.unsure`/`writtenBy`/`logins`, `HiddenEntries`, `save`, `moveToVault`, `movedTo`), `ShareBook.kt`, `Sharing.kt` (`ShareReader.judge`,
+`F_UNDER`), `LocalSeals.kt`, `Forms.kt` (`offered`), `Shown.kt` (`page`). eusafe-ui: `ShareScreens.kt` (`HiddenAsk`), `VaultScreens.kt`, `Model.kt` (`offerCode`, `oldCodeGoes`, `screen`).
+
+**Seen on an emulator** (Android 17, proved offline, 2026-12-27; the pages read as text, since eusafe allows no picture). The released
+eusafe of 25 December, the early test build over it, this one over that: the vault's folder byte for byte what was put there, finger, PIN and
+words open, a wrong PIN refused, filling and passkeys still on. Fourteen starts by name from a made-up app signed with a key of its own: the four
+that hold a usable key are offered, the ten others not; none of the 13 sent to the code screen gave the sender anything; nothing saved, nothing
+crashed; no key in Android's log or its record of tasks, nor the one the earlier build had left there. `MainActivity` sent a link by name in four
+ways: a clean one in a task of its own, no key kept, and nothing of eusafe comes forward again once the person has gone home. The launcher,
+the shortcut Codes, a fill and a new passkey arrive. The finger is asked for by itself after the screen was off. Two collections of one name:
+told apart, looked into, the wrong one left, joined again, said to be right. *Seen from outside only:* without root on that image, eusafe's own
+files and Android's saved tasks could not be searched. *Once, not explained:* in an earlier walk, before the finger was asked for by itself, a press
+on "Unlock with fingerprint" brought no prompt for half a minute; the same steps did not do it again.
+
+**The suites, on the code of this commit:** core 529, phone 107, computer 345 (6 skipped: four need a real eubrowser, two run only when asked for), `VaultToPhoneTest` 4;
+none failed. **Never tried:** a real phone; a collection between two real people; Android 11 to 16; a folder a real sync service carries
+while two eusafes run.
+
+**Taken out one by one**, each of 51 parts of this section is caught by a test that fails: 37 in the core, 9 on the phone, 5 in
+the shared model. Four of them no test noticed at first, and those tests were sharpened. The lock was judged by the computer's
+helper with real processes: thirty runs of three eusafes saving 150 entries each, thirty more with a stop put between the reading
+and the writing, a holder stopped and one killed, an older eusafe beside two of these. A save with some 300 entries takes about a fifth
+longer (47 and 55 ms on a busy computer).
+
 ### 14.55 One eusafe, one unlock, and nothing asked about what eusafe itself filled, 2026-12-26
 
 Jim, after the early version was installed: "the unlock eusafe button didnt bring eusafe up properly, i ahd to enter my

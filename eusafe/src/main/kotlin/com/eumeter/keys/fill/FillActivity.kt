@@ -441,7 +441,7 @@ private fun UnlockCard(model: LockModel, where: String, id: String?, onOpenEusaf
     val finger = model.hasFinger
     val typed = model.hasTyped && !model.pinDead
     var secret by remember { mutableStateOf("") }
-    LaunchedEffect(finger) { if (finger) model.unlockQuick(null) }
+    LaunchedEffect(finger, model.timesShown) { if (finger) model.askQuick() }
     val go = { if (secret.isNotEmpty() && !model.busy) { val s = secret.toCharArray(); secret = ""; model.notice = null; model.unlockTyped(s) } }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -939,7 +939,10 @@ private fun SaveScreen(model: LockModel, p: SaveStash.Pending, edits: androidx.c
         Hint(if (existing != null) "\"${existing.current.title}\" gets the new password; the old one stays in its history."
             else "For $where.")
         if (!p.unproven && p.webDomain == null) IdLine("App id: ${p.packageName}")
-        if (!p.unproven && FillPlan.plain(p.webDomain)) Warning("This page is not secure (http): the login is saved for its http address, and what you typed there could be read on its way.")
+        // (a page at no name of the web, §14.54: until now the button was grey and nothing said why)
+        if (!p.unproven && p.webDomain != null && here == null) Warning("eusafe keeps no login for $where: it is this device's own name, or a name only one network knows, and whatever answers there could ask for it. " +
+            "To keep this one, add it in eusafe by hand.")
+        else if (!p.unproven && FillPlan.plain(p.webDomain)) Warning("This page is not secure (http): the login is saved for its http address, and what you typed there could be read on its way.")
         if (p.unproven) {
             val app = "\"${FillPlan.appName(p.label) ?: "(no name)"}\" (${p.packageName})"
             IdLine("App id: ${p.packageName}")

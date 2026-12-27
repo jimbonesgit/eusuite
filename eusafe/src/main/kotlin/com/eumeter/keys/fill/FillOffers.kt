@@ -198,19 +198,20 @@ object FillPlan {
      * title above it names the site only ([title]); the line is never cut.
      */
     fun siteLine(webDomain: String?): String? {
-        val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) } ?: return null
+        val host = com.eumeter.keys.core.Shown.page(webDomain) ?: return null
         val site = com.eumeter.keys.core.Shown.site(host)
         return if (host == site && host.length <= 28) null else "Site: $site"
     }
 
     /** A sheet's title, which is one line and cut at its end: for a believed browser's page it names the site alone, so the cut never takes it. */
     fun title(where: String, webDomain: String?, unproven: Boolean): String {
-        val host = if (unproven) null else webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }
+        val host = if (unproven) null else com.eumeter.keys.core.Shown.page(webDomain)
         return "Fill " + (if (host != null) com.eumeter.keys.core.Shown.site(host) else where)
     }
 
     fun whereWords(webDomain: String?, pkg: String, label: String?, unproven: Boolean, named: Boolean, claimed: String?, browser: Boolean = false): String {
-        val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }?.let { com.eumeter.keys.core.Shown.hostShown(it) }
+        // (a page at a host that is no name of the web, "localhost", is still a page and never "the app": [Shown.page])
+        val host = com.eumeter.keys.core.Shown.page(webDomain)?.let { com.eumeter.keys.core.Shown.hostShown(it) }
         if (host != null && !unproven) return if (plain(webDomain)) "$host, $PLAIN" else host
         // (the name is someone else's to choose: cleaned and cut by the one rule, [com.eumeter.keys.core.Shown]; the id is ALSO shown on a line of its own, [idLine])
         val app = "the app \"${com.eumeter.keys.core.Shown.name(label).ifBlank { "(no name)" }}\" ($pkg)"
@@ -237,7 +238,7 @@ object FillPlan {
      * in a few words, then the id on its own line.
      */
     fun promptWords(webDomain: String?, pkg: String, label: String?, unproven: Boolean, claimed: String?): String {
-        val host = webDomain?.let { com.eumeter.keys.core.Import.hostOf(it) }?.let { com.eumeter.keys.core.Shown.hostShown(it, 60) }
+        val host = com.eumeter.keys.core.Shown.page(webDomain)?.let { com.eumeter.keys.core.Shown.hostShown(it, 60) }
         if (host != null && !unproven) return "To fill " + (if (plain(webDomain)) "$host, $PLAIN" else host) + (siteLine(webDomain)?.let { "\n$it" } ?: "")
         val says = claimed?.let { com.eumeter.keys.core.Shown.host(it) }
         return "To fill " + (if (unproven) "a page in " else "") + "the app \"${com.eumeter.keys.core.Shown.name(label).ifBlank { "(no name)" }}\"" +

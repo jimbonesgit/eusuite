@@ -382,31 +382,83 @@ fun PersonPage(model: LockModel, uid: String, back: () -> Unit) {
 @Composable
 fun HiddenAsk(model: LockModel, list: List<com.eumeter.keys.core.HiddenEntries> = model.vault.hiddenNews, go: ((Route) -> Unit)? = null) {
     for (h in list) androidx.compose.runtime.key(h.why, h.from.joinToString { it.cid }, h.shownIn?.cid) {
-        var asking by remember { mutableStateOf<com.eumeter.keys.core.HiddenEntries.Place?>(null) }
+        // (asked in place, one at a time: leave this one, join that one again, or say that the shown ones are right)
+        var leaving by remember { mutableStateOf<com.eumeter.keys.core.HiddenEntries.Place?>(null) }
+        var joining by remember { mutableStateOf<com.eumeter.keys.core.HiddenEntries.Place?>(null) }
+        var trusting by remember { mutableStateOf(false) }
         var more by remember { mutableStateOf(false) }
+        var look by remember { mutableStateOf(false) }
         val on = MaterialTheme.colorScheme.onSecondaryContainer
+        val small = MaterialTheme.typography.bodySmall
+        val can = !model.busy && !model.readOnly
+        val unsure = h.why == com.eumeter.keys.core.HiddenEntries.Why.UNSURE
+        val places = h.from + listOfNotNull(h.shownIn)
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, EuShapes.Card).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SelectionContainer { Text(h.said, style = MaterialTheme.typography.titleSmall, color = on) }
-            val a = asking
-            if (a != null) {
-                SelectionContainer { Text("Leave ${a.quoted}? Its entries go from your lists and nothing more is written to it from here. " +
-                    (if (h.why == com.eumeter.keys.core.HiddenEntries.Why.EITHER) "The other collection's entries are back at once. " else "Yours stay as they are. ") +
-                    "Nothing is deleted: you can join it again on its page, under Sharing.", style = MaterialTheme.typography.bodySmall, color = on) }
-                FilledTonalButton(onClick = { asking = null }, modifier = Modifier.fillMaxWidth()) { Label("Stay in it") }
-                TextButton(onClick = { asking = null; model.change { it.leaveShare(a.cid) } }, enabled = !model.busy && !model.readOnly) {
-                    Text("Leave ${a.quoted}", color = MaterialTheme.colorScheme.error, maxLines = 2) }
-            } else {
-                if (more) SelectionContainer { Text(h.whatToDo + (if (h.titles.isEmpty()) "" else " Among them: " + h.titles.joinToString(", ") + (if (h.count > h.titles.size) ", …" else "") + "."),
-                    style = MaterialTheme.typography.bodySmall, color = on) }
-                // (a name is somebody else's to choose and may be long: each button has a line of its own)
-                h.from.filter { !it.mine }.forEach { p -> TextButton(onClick = { asking = p }, enabled = !model.readOnly) { Text("Leave ${p.quoted}…", maxLines = 2) } }
-                if (go != null) h.from.filter { it.mine }.forEach { p -> TextButton(onClick = { go(Route.Collection(p.cid)) }) { Text("Who is in ${p.quoted}", maxLines = 2) } }
-                TextButton(onClick = { more = !more }) { Label(if (more) "Less" else "What this means") }
+            // WHO MADE EACH, AND SINCE WHEN (2026-12-26, §14.54): a collection's name is its owner's to change, to the other's too
+            SelectionContainer { Column { places.forEach { Text(it.full, style = small, color = on) } } }
+            val l = leaving; val j = joining
+            when {
+                l != null -> {
+                    SelectionContainer { Text("Leave ${l.full}? Its entries go from your lists and nothing more is written to it from here. " +
+                        (if (h.why == com.eumeter.keys.core.HiddenEntries.Why.EITHER) "The other collection's entries are back at once, and are filled once you say they are right. " else "Yours stay as they are. ") +
+                        "Nothing is deleted: you can join it again on its page, under Sharing.", style = small, color = on) }
+                    FilledTonalButton(onClick = { leaving = null }, modifier = Modifier.fillMaxWidth()) { Label("Stay in it") }
+                    TextButton(onClick = { leaving = null; model.change { it.leaveShare(l.cid) } }, enabled = can) { Text("Leave ${l.short}", color = MaterialTheme.colorScheme.error, maxLines = 3) }
+                }
+                j != null -> {
+                    SelectionContainer { Text("Join ${j.full} again? Then neither collection's entries of these are shown until you leave one of the two.", style = small, color = on) }
+                    FilledTonalButton(onClick = { joining = null }, modifier = Modifier.fillMaxWidth()) { Label("Leave it as it is") }
+                    TextButton(onClick = { joining = null; model.change { it.acceptShare(j.cid) } }, enabled = can) { Text("Join ${j.short} again", maxLines = 3) }
+                }
+                trusting -> {
+                    SelectionContainer { Text("These are right, in ${h.shownIn?.full}? From then on they are filled like any other, and what you change in them goes to everyone in it.", style = small, color = on) }
+                    FilledTonalButton(onClick = { trusting = false }, modifier = Modifier.fillMaxWidth()) { Label("Not yet") }
+                    TextButton(onClick = { trusting = false; model.change { it.vouch(h.shownIn!!.cid, h.from.map { f -> f.cid }) } }, enabled = can) { Label("They are right") }
+                }
+                else -> {
+                    if (more) SelectionContainer { Text(h.whatToDo + (if (h.titles.isEmpty()) "" else " Among them: " + h.titles.joinToString(", ") + (if (h.count > h.titles.size) ", …" else "") + "."), style = small, color = on) }
+                    if (look) HiddenLook(model, h, on)
+                    // (a name is somebody else's to choose and may be long: each button has a line of its own)
+                    if (h.ids.isNotEmpty()) TextButton(onClick = { look = !look }) { Label(if (look) "Hide what each holds" else "Look at what each holds") }
+                    if (unsure) {
+                        TextButton(onClick = { trusting = true }, enabled = can) { Label("They are right…") }
+                        h.from.forEach { p -> TextButton(onClick = { joining = p }, enabled = can) { Text("Join ${p.short} again…", maxLines = 3) } }
+                    } else {
+                        h.from.filter { !it.mine }.forEach { p -> TextButton(onClick = { leaving = p }, enabled = can) { Text("Leave ${p.short}…", maxLines = 3) } }
+                        if (go != null) h.from.filter { it.mine }.forEach { p -> TextButton(onClick = { go(Route.Collection(p.cid)) }) { Text("Who is in ${p.short}", maxLines = 3) } }
+                    }
+                    TextButton(onClick = { more = !more }) { Label(if (more) "Less" else "What this means") }
+                }
             }
         }
     }
 }
+
+/** What each of the collections holds under the first few of the ids they both claim: enough to know one's own by. No password is shown, only whether they are the same. */
+@Composable
+private fun HiddenLook(model: LockModel, h: com.eumeter.keys.core.HiddenEntries, on: androidx.compose.ui.graphics.Color) {
+    val places = (listOfNotNull(h.shownIn) + h.from)
+    SelectionContainer { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        h.ids.take(LOOK).forEach { id ->
+            val held = places.map { p -> p to (if (p.cid.isEmpty()) null else model.vault.share(p.cid)?.entries?.firstOrNull { it.uid == id }) }
+            Column {
+                held.forEach { (p, e) ->
+                    val c = e?.current
+                    Text("In ${p.short}: " + (if (c == null) "nothing" else listOf(com.eumeter.keys.core.Shown.name(c.title.ifBlank { "(no name)" }), com.eumeter.keys.core.Shown.name(c.user),
+                        c.urls.firstOrNull()?.let { com.eumeter.keys.core.Import.hostOf(it) }?.let { com.eumeter.keys.core.Shown.hostShown(it, 40) }.orEmpty(),
+                        model.vault.writtenBy(e).let { w -> if (w.isEmpty()) "" else "last changed by $w, ${madeWhen(c.at)}" }).filter { it.isNotBlank() }.joinToString(" · ")),
+                        style = MaterialTheme.typography.bodySmall, color = on)
+                }
+                val pw = held.mapNotNull { it.second?.current?.password }
+                if (pw.size > 1) Text(if (pw.distinct().size == 1) "Their passwords are the same." else "Their passwords differ.", style = MaterialTheme.typography.bodySmall, color = on)
+            }
+        }
+        if (h.ids.size > LOOK) Text("and ${h.ids.size - LOOK} more", style = MaterialTheme.typography.bodySmall, color = on)
+    } }
+}
+private const val LOOK = 6
 
 @Composable
 fun CollectionPage(model: LockModel, cid: String, back: () -> Unit, go: (Route) -> Unit) {

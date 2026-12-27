@@ -224,7 +224,7 @@ object Forms {
      * Shared ones are among them ([EntryHistory.share]): whoever shows one says so, with whom, and nothing typed on
      * a page goes into one unless the person says that knowingly ([check], [save]; docs/EUSAFE.md §14.13).
      */
-    fun offered(state: VaultState, kind: String): List<EntryHistory> = state.kept.filter { it.current.kind == kind }
+    fun offered(state: VaultState, kind: String): List<EntryHistory> = state.kept.filter { !(it.share != null && it.uid in state.unsure) && it.current.kind == kind }
 
     /**
      * The line under the entry's name in a list of things to fill: a card's

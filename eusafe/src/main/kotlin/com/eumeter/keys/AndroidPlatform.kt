@@ -391,6 +391,8 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
 
     private suspend fun authenticate(cipher: Cipher, title: String, leave: String): Cipher? = withContext(Dispatchers.Main) {
         val activity = activity ?: return@withContext null
+        // (nobody is looking: Android refuses the prompt then, and it is asked for when the person is back; [LockModel.askQuick])
+        if (!activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) || !activity.getSystemService(android.os.PowerManager::class.java).isInteractive) return@withContext null
         val about = promptAbout
         suspendCancellableCoroutine { cont ->
             val cancel = CancellationSignal()

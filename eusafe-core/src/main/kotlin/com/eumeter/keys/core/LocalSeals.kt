@@ -16,20 +16,30 @@ package com.eumeter.keys.core
  * not this device's. (Whoever can put back BOTH an old file and the vault's own files of the same day puts back the
  * whole of an earlier eusafe; nothing kept on the same disk can tell that from the truth.)
  *
- * Kept as one entry per device, of a kind of eusafe's own like a site's settings ("seals", uid "seals-<device>"),
- * never listed, exported or shared: one field per sealed file ([label] to its count). It holds nothing of the
- * person's.
+ * Kept as one entry per device (uid "seals-<device>"), never listed, exported or shared: one field per sealed file
+ * ([label] to its count). It holds nothing of the person's. ITS KIND IS THE BREACH CHECK'S (2026-12-26, the eighth read's
+ * finding 4): the released eusafe passes over that kind everywhere, and took a kind of its own ("seals", written for a
+ * day and never released) for an entry a newer eusafe made, and showed it among the person's. What it is, is said by
+ * its id, which only the vault can write ([Sharing.reserved]).
  */
 object LocalSeals {
+    /** The kind first written, still read. */
     const val KIND = "seals"
-    fun uid(deviceId: String) = "seals-$deviceId"
+    private const val PREFIX = "seals-"
+    fun uid(deviceId: String) = "$PREFIX$deviceId"
+    fun isOne(uid: String) = uid.startsWith(PREFIX)
 
-    private fun entry(state: VaultState, deviceId: String): EntryVersion? =
-        state.own(uid(deviceId))?.takeIf { !it.deleted }?.current?.takeIf { it.kind == KIND }
 
-    /** The last count kept for [label] on [deviceId]; 0 where none ever was. */
+    private fun labels(state: VaultState, deviceId: String): List<String> = state.own(uid(deviceId))?.versions.orEmpty().flatMap { it.fields }.map { it.name }.distinct()
+    private fun count(v: EntryVersion, label: String): Long = v.field(label).takeIf { it.length in 1..18 && it.all(Char::isDigit) }?.toLongOrNull() ?: 0L
+
+    /**
+     * The last count kept for [label] on [deviceId]; 0 where none ever was. THE HIGHEST ANY VERSION SAYS, not what the
+     * newest says (2026-12-26, the ninth read's finding 2): two eusafes on one computer each wrote every count from what it
+     * had read itself, the later put the other's back to what it was, and an older sealed file was believed again.
+     */
     fun last(state: VaultState, deviceId: String, label: String): Long =
-        entry(state, deviceId)?.field(label)?.takeIf { it.length in 1..18 && it.all(Char::isDigit) }?.toLongOrNull() ?: 0L
+        state.own(uid(deviceId))?.versions.orEmpty().filter { it.kind == KIND || it.kind == Breach.KIND }.maxOfOrNull { count(it, label) } ?: 0L
 
     /**
      * Whether ANY device of this vault ever counted [label]: a file sealed before there was a count is believed once
@@ -37,7 +47,7 @@ object LocalSeals {
      * words is a new device, and believed a kept old file once more).
      */
     fun ever(state: VaultState, label: String): Boolean =
-        state.entries.any { it.share == null && it.uid.startsWith("$KIND-") && it.versions.any { v -> v.kind == KIND && v.field(label).isNotEmpty() } }
+        state.entries.any { it.share == null && isOne(it.uid) && it.versions.any { v -> v.field(label).isNotEmpty() } }
 
     /**
      * The vault's count for [label] is [n] now: raised where it was lower. False: the vault could not be written, or it
@@ -53,14 +63,15 @@ object LocalSeals {
      * person's: a count a file, of this device alone.
      */
     fun carry(from: VaultState, to: VaultSession) {
-        for (f in entry(from, to.deviceId)?.fields.orEmpty()) last(from, to.deviceId, f.name).takeIf { it > 0 }?.let { reached(to, f.name, it) }
+        for (l in labels(from, to.deviceId)) last(from, to.deviceId, l).takeIf { it > 0 }?.let { reached(to, l, it) }
     }
 
     /** Keeps [n] for [label] where it is higher than what is kept; true when it was written. Never lowers a count. */
     fun raise(s: VaultSession, label: String, n: Long): Boolean {
         if (n <= last(s.state, s.deviceId, label)) return false
-        val before = entry(s.state, s.deviceId)?.fields.orEmpty().filter { it.name != label }
-        s.save(uid(s.deviceId), EntryDraft(kind = KIND, title = "What this device seals", fields = before + EntryVersion.Field(label, n.toString(), false)))
+        val names = labels(s.state, s.deviceId).filter { it != label }
+        val before = names.map { EntryVersion.Field(it, last(s.state, s.deviceId, it).toString(), false) }
+        s.save(uid(s.deviceId), EntryDraft(kind = Breach.KIND, title = "What this device seals", fields = before + EntryVersion.Field(label, n.toString(), false)))
         return true
     }
 }

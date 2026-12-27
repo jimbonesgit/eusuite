@@ -121,6 +121,7 @@ class CarryFolder(val root: File, override val label: String = "eusync") : Vault
     override fun openVault(name: String): InputStream? = lines.open(name)
     override fun vaultSize(name: String): Long = lines.size(name)
     override fun writeVault(name: String, text: String) = lines.write(name, text)
+    override val removes get() = true
     override fun deleteVault(name: String) = lines.delete(name)
     override fun appendVaultLines(name: String, lines: List<String>) = this.lines.append(name, lines)
 

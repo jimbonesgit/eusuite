@@ -18,6 +18,32 @@ import com.eumeter.keys.ui.LockModel
 import kotlinx.coroutines.MainScope
 
 /**
+ * WHERE A ONE-TIME-CODE LINK COMES IN (otpauth://…: from the phone's QR scanner, a camera, or a link tapped on a page), a
+ * screen with nothing on it that is gone at once (2026-12-26, docs/EUSAFE.md §14.54). It was [MainActivity] itself, and a
+ * link that STARTED eusafe became what Android keeps of eusafe's place among the recent apps: the key stood in
+ * Android's own record of them, and was offered again, after "Don't take it" too, whenever eusafe was opened from
+ * there with its process gone. This screen has a place of its own that is left out of the recent apps and removed as
+ * it ends; what it was handed goes on in memory alone, and eusafe's own screen is started with nothing in hand. It
+ * is only held until the vault is open and the person says which login it belongs to; nothing is saved by arriving.
+ */
+class CodeActivity : android.app.Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val data = intent?.data; val text = data?.toString().orEmpty()
+        // (made again by Android from its own record, it brings nothing: a link is taken once)
+        if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 && CodeDoor.takes(intent.action, data?.scheme, text.length)) {
+            // WHO SENT IT, only where Android itself says so (the sender's own word for it, the "referrer", is whatever the
+            // sender likes and is not read): Android 14 and later, and only for an app that shares its identity.
+            val sender = runCatching { if (android.os.Build.VERSION.SDK_INT >= 34) launchedFromPackage else null }.getOrNull()
+            // It waits for onStart: a vault that was out of sight too long locks there first, and a lock drops what waited.
+            CodeDoor.leave(text, CodeDoor.from(sender, packageName), SystemClock.elapsedRealtime())
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        finishAndRemoveTask()
+    }
+}
+
+/**
  * eusafe's one screen. FLAG_SECURE: no screenshots, no recent-apps
  * thumbnail, nothing on a screen share. Config changes don't recreate the
  * activity (manifest), so turning the phone doesn't lock the vault; going
@@ -47,6 +73,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // OPENED WITH SOMETHING IN HAND, OR IN SOMEBODY ELSE'S TASK: not this screen, a clean one ([MainDoor]). Before anything of
+        // the vault is touched; and gone first, or Android would hand the clean start to this very screen.
+        if (!MainDoor.clean(intent) || (!isTaskRoot && MainDoor.once(SystemClock.elapsedRealtime()))) {
+            val action = intent?.action?.takeIf { it == ACTION_SEARCH || it == ACTION_CODES }
+            if (isTaskRoot) finishAndRemoveTask() else finish()
+            startActivity(Intent(this, MainActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
         Obscured.hide(this)
         com.eumeter.look.euBarsAtStart(this)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
@@ -54,7 +88,6 @@ class MainActivity : ComponentActivity() {
         com.eumeter.look.EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         model = Held.attach(this)
         ProtectWorker.schedule(applicationContext)
-        takeCode(intent, first = true)
         takeDoor(intent)
         setContent {
             // Back on a page with a "‹ Back" goes back a page; on the list it leaves eusafe.
@@ -77,7 +110,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); takeCode(intent, first = false); takeDoor(intent) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); takeDoor(intent) }
 
     /**
      * A launcher shortcut (a long press on eusafe's icon: "Search", "Codes").
@@ -90,39 +123,13 @@ class MainActivity : ComponentActivity() {
         setIntent(Intent(this, MainActivity::class.java))
     }
 
-    /**
-     * A one-time-code link (otpauth://…) opened with eusafe — from the
-     * phone's QR scanner, a camera, or a link tapped on a page. It is only
-     * held, in memory, until the vault is open and the person says which
-     * login it belongs to; nothing is saved by arriving. Taken once: the
-     * intent is emptied so a later re-creation doesn't bring it back.
-     */
-    private fun takeCode(intent: Intent?, first: Boolean) {
-        val data = intent?.data ?: return
-        val text = data.toString()
-        if (!CodeDoor.takes(intent.action, data.scheme, text.length)) return
-        // WHO SENT IT, only where Android itself says so (the sender's own word for it, the "referrer", is whatever the
-        // sender likes and is not read): Android 14 and later, and only for an app that shares its identity.
-        val sender = runCatching {
-            if (android.os.Build.VERSION.SDK_INT >= 35 && !first) currentCaller.`package`
-            else if (android.os.Build.VERSION.SDK_INT >= 34 && first) launchedFromPackage else null
-        }.getOrNull()
-        // It waits for onStart: a vault that was out of sight too long locks there first, and a lock drops what waited.
-        linked = text to CodeDoor.from(sender, packageName)
-        intent.data = null
-        setIntent(Intent(this, MainActivity::class.java))
-    }
-
-    /** A code link that came with this start, until [onStart] hands it to the model. */
-    private var linked: Pair<String, String>? = null
-
     // (eusafe's own screen is up: what a fill in another app had opened is locked; fill/FillOpen)
     override fun onStart() {
         super.onStart(); com.eumeter.keys.fill.FillOpen.close(); model.shown()
-        linked?.let { (text, from) -> linked = null; model.offerCode(text, from) }
+        CodeDoor.take(SystemClock.elapsedRealtime())?.let { (text, from) -> model.offerCode(text, from) }
     }
     // (a link that comes while eusafe is in front: there is no onStart after it)
-    override fun onResume() { super.onResume(); linked?.let { (text, from) -> linked = null; model.offerCode(text, from) } }
+    override fun onResume() { super.onResume(); CodeDoor.take(SystemClock.elapsedRealtime())?.let { (text, from) -> model.offerCode(text, from) } }
     // (a tap that came through another app's window is not taken: [Obscured])
     // (and on the unlock itself, also one that came while another app's window lay anywhere over eusafe: there the words
     // decide, as on the prompts. Another app's see-through screen on top is not among the windows Android hides.)
@@ -210,12 +217,45 @@ object ScreenOff {
 }
 
 /**
+ * EUSAFE'S OWN SCREEN IS OPENED WITH NOTHING IN HAND (2026-12-27, docs/EUSAFE.md §14.54). Its door is open, as every
+ * launcher needs it to be, and an app that names it outright can hand it whatever it likes. eusafe reads none of that; but
+ * ANDROID keeps what started a screen for as long as the screen lives, and in its record of the recent apps: a
+ * one-time-code link sent that way stood there, key and all. And asked for with "tell me the answer", the screen was
+ * built in the ASKING app's task, under its name. Such a start is answered by a clean one, in a task of eusafe's own, and
+ * what was built goes at once. (So does a link that an EARLIER eusafe left in that record: it starts this screen the next
+ * time eusafe is opened from there.)
+ */
+internal object MainDoor {
+    private val ACTIONS = setOf(null, "android.intent.action.MAIN", MainActivity.ACTION_SEARCH, MainActivity.ACTION_CODES)
+    private val CATEGORIES = setOf("android.intent.category.LAUNCHER", "android.intent.category.INFO", "android.intent.category.DEFAULT")
+
+    /** On plain values: only what a launcher, a shortcut or eusafe itself says, and nothing beside it that Android would write down. */
+    fun clean(action: String?, data: Boolean, type: String?, clip: Boolean, identifier: String?, categories: Set<String>?, selector: Boolean): Boolean =
+        action in ACTIONS && !data && type == null && !clip && identifier == null && !selector && categories.orEmpty().all { it in CATEGORIES }
+
+    fun clean(i: Intent?): Boolean = i == null || clean(i.action, i.data != null, i.type, i.clipData != null, if (android.os.Build.VERSION.SDK_INT >= 29) i.identifier else null, i.categories, i.selector != null)
+
+    private var at = Long.MIN_VALUE
+    /** A clean start that still lands in another's task is asked for once more and then left as it is: never a ring. */
+    @Synchronized fun once(now: Long): Boolean = (at == Long.MIN_VALUE || now - at !in 0..5_000).also { if (it) at = now }
+}
+
+/**
  * THE CODE DOOR'S RULE, on plain values (2026-12-24, docs/EUSAFE.md §14.46). The manifest names one scheme, "otpauth";
  * but an app that names eusafe's screen outright is held to no filter, and until this date anything whose scheme
  * BEGAN with "otpauth" was read: an "otpauth-migration:" export of any length, whose names then stood in eusafe's
  * own warning after the unlock. Now: a VIEW of exactly "otpauth", no longer than a code link is.
  */
 internal object CodeDoor {
+    /** The link that came, in this process's memory alone, until eusafe's screen shows ([CodeActivity]), and no longer than [KEPT_MS]. */
+    private var waiting: Pair<String, String>? = null
+    private var since = 0L
+    @Synchronized fun leave(text: String, from: String, now: Long) { waiting = text to from; since = now }
+    @Synchronized fun take(now: Long): Pair<String, String>? = waiting?.takeIf { now - since in 0..KEPT_MS }.also { waiting = null }
+
+    /** eusafe's screen comes right after the link; one that never came (Android ended it on the way) leaves nothing for a later day. */
+    const val KEPT_MS = 60_000L
+
     /** No one-time-code link is near this long (a key, a name, an issuer). */
     const val MAX = 2_000
 

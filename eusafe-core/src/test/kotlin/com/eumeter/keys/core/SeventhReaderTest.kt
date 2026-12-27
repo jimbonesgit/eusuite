@@ -94,6 +94,9 @@ class SeventhReaderTest {
         try { t.a.s.delete(ids[0]); fail("deleted") } catch (_: VaultSession.MovedSinceOpened) {}
         assertEquals(before, tree(t.a.local))
         t.a.s.leaveShare(t.cidB)
+        // (back at once, and filled once she says they are the right ones: §14.54)
+        assertEquals(n + 1, t.a.s.state.kept.size); assertEquals(1, t.a.s.state.logins.size); assertEquals(HiddenEntries.Why.UNSURE, t.a.s.state.hidden.single().why)
+        t.a.s.vouch(t.cidA, listOf(t.cidB))
         assertEquals(n + 1, t.a.s.state.logins.size); assertTrue(t.a.s.state.hidden.isEmpty())
         t.a.s.save(ids[0], login("site0", "new"), openedIn = t.cidA)
         assertTrue(t.b.also { it.sync() }.s.shares.views.values.flatMap { it.entries }.flatMap { it.versions }.none { it.password == "new" })
@@ -177,6 +180,7 @@ class SeventhReaderTest {
             assertTrue("released=$released: the old entry is under Deleted again", st.binShown.any { it.uid == own })
             assertNull("the shadow has no history of hers", st.before(st.entry(moved)!!))
             val versions = st.entry(own)!!.versions.size
+            assertTrue("in doubt until she says it is right (§14.54)", moved in st.unsure); t.a.s.vouch(t.cidB, listOf(t.cidA))
             val taken = t.a.s.moveToVault(moved)
             assertNotEquals(own, taken)
             assertEquals("nothing was written into her entry", versions, t.a.s.state.entry(own)!!.versions.size)
@@ -207,10 +211,10 @@ class SeventhReaderTest {
         // what an earlier eusafe took of such a file stays on this device (it may be a newer eusafe's), and is not put back
         FileFolder(a.local).writeVault(names[0], junk(a.keys, 20, 9, "EL2")); a.sync()
         assertTrue(names[0] in FileFolder(a.local).vaultFiles()); assertFalse(names[0] in f.vaultFiles())
-        // among lines that open, a few are carried along as ever
+        // among lines that open, not even a few are carried along (§14.54): they stay in the folder
         val b = Dev(ADA, a.folder); b.s.save(null, login("from-b"))
         f.writeVault(Layout.ownFile(b.id), f.readVault(Layout.ownFile(b.id)) + junk(a.keys, 3, 10, "EL7")); a.sync()
-        assertEquals(4, FileFolder(a.local).readVault(Layout.ownFile(b.id))!!.lineSequence().count { it.isNotBlank() })
+        assertEquals(1, FileFolder(a.local).readVault(Layout.ownFile(b.id))!!.lineSequence().count { it.isNotBlank() }); assertEquals(4, f.readVault(Layout.ownFile(b.id))!!.lineSequence().count { it.isNotBlank() })
     }
 
     /** The reader's `r7_junkInOwnFile`: the folder's copy of this device's own file adds nothing but lines that open, and is put right at once. */
@@ -261,8 +265,8 @@ class SeventhReaderTest {
         val honest = (0 until n).asSequence().map { "good $it\n" }
         fun stream(s: Sequence<String>) = java.io.SequenceInputStream(java.util.Collections.enumeration(s.chunked(5_000).map { it.joinToString("").byteInputStream() as java.io.InputStream }.toList()))
         val judge = { l: String -> if (l.startsWith("good")) LineTake.Judged.OPENS else LineTake.Judged.DAMAGED }
-        LineTake.take(stream(honest), emptySet(), judge = judge).let { assertEquals(n, it.good); assertFalse(it.stopped); assertTrue(it.asWritten); assertEquals(0, it.left) }
-        LineTake.take(stream((0 until n).asSequence().map { "bad $it\n" } + honest.take(5)), emptySet(), judge = judge).let { assertTrue(it.stopped); assertEquals(0, it.good); assertTrue(it.lines.isEmpty()) }
+        LineTake.take(stream(honest), emptySet(), judge = judge).let { assertEquals(n, it.lines.size); assertFalse(it.stopped); assertTrue(it.asWritten); assertEquals(0, it.strays) }
+        LineTake.take(stream((0 until n).asSequence().map { "bad $it\n" } + honest.take(5)), emptySet(), judge = judge).let { assertTrue(it.stopped); assertTrue(it.lines.isEmpty()) }
         // one real line repeated without end is not honest either
         LineTake.take(stream((0 until n).asSequence().map { "good 1\n" }), emptySet(), judge = judge).let { assertTrue(it.stopped); assertEquals(1, it.lines.size) }
         // and by size: one line longer than any file may be is never gathered
