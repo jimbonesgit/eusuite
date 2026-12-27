@@ -367,7 +367,9 @@ class WalkThreeFixesTest {
         runBlocking { val one = async(kotlinx.coroutines.Dispatchers.IO) { k.receive(listOf("slow.txt" to { gate.await(); "x".byteInputStream() })) }
             while (!k.busy) Thread.sleep(5)
             val two = async(kotlinx.coroutines.Dispatchers.IO) { k.receive(listOf("b.epub" to { from.inputStream() }), forKindle = false) }
-            var t = 0; while (k.waitingTurn == 0 && t++ < 400) Thread.sleep(5); assertEquals(1, k.waitingTurn); gate.countDown(); one.await(); two.await(); assertEquals(0, k.waitingTurn) }
+            var t = 0; while (k.waitingTurn == 0 && t++ < 400) Thread.sleep(5); val waited = k.waitingTurn
+            // (let go before anything is held against it: a failure here waited for the gate for ever)
+            gate.countDown(); one.await(); two.await(); assertEquals(1, waited); assertEquals(0, k.waitingTurn) }
         assertNotNull(store.shelf().firstOrNull { it.title == "Harbour Nights" })
     }
 
