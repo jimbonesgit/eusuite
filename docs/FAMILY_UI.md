@@ -15,6 +15,7 @@ Shared code, so the values are not copied by hand:
 | Bar, settings rows, confirm dialog, one-line label, icon names (`EuTopBar`, `EuSection`, `EuSwitchRow`, `EuNavRow`, `EuConfirm`, `EuLabel`, `EuDeleteIcon`, `EuIcons`, `EuGearMenu`, `EuGearMenuItems`, `Modifier.euBarBleed`) | `eu-look/kotlin/com/eumeter/look/EuFamilyParts.kt` | the same; eumeter (phone and desktop) uses `EuLabel`, `EuNavRow`, `EuSwitchRow`, `EuGearMenuItems` and `euBarBleed` on its own theme |
 | The tide: grounds follow the day and the seasons (`EuTide`; applied by `EuFamily` and eumeter's two themes). Each app keeps its own switch (`EuTones` + `EuTonesRow` in its appearance settings, stored by eu-seam / eu-desk `TonesPref`, bound before the first frame); eumeter's "Apply to all family apps" sets every app's switch once (seam method / socket op `tones`, eumeter only; `TonesFamily` in eu-common) | `eu-look/kotlin/com/eumeter/look/EuTide.kt`, `EuTones.kt` | every family app but eumaps and eubrowser |
 | A list's order and view (`EuSortButton`, `EuSortHead`, `EuViewToggle`, `EuViewPick`, `EuListBar`, gear `Sort` / `View`, `EuSortRow` / `EuViewRow`, remembered per screen by `rememberEuSort` / `rememberEuListView`) — §12 | `eu-look/kotlin/com/eumeter/look/EuListControls.kt` | eumeter phone and desktop (cabinet lists, quick notes, Cabinets page); the rest adopting (§12) |
+| A box with a field in it, whose buttons stay over a phone's keyboard (`EuFieldBox`) — §7 | `eu-look/kotlin/com/eumeter/look/EuFieldBox.kt` | eubooks |
 | Picking several rows of a list (`EuSelection`, `rememberEuSelection`, `EuSelectionBar`), an icon action with its name on demand (`EuIconAction`), the tooltip itself (`EuTooltipBox`, `EuTouchTooltip`, `EuMouseTooltip`; eumeter's `LabelTooltip` draws with it) — §5 | `eu-look/kotlin/com/eumeter/look/EuSelection.kt` | eufiles (folders, record pages), eumessages phone and desktop (inbox) |
 | The hold that throws a sitting away (`HoldToDiscardDialog`) | `ui-core/…/ui/util/HoldToDiscard.kt` | eumeter phone and desktop |
 | The roles as Firefox's accent variables | `eubrowser/desktop/layer/chrome/*.css`; Android: the "home ground, dark" edits in `eubrowser/android/apply.py` | eubrowser |
@@ -267,6 +268,17 @@ Material `AlertDialog` on `surfaceContainerHigh`. Title is the question
 the confirm button (right), Cancel the dismiss button (left of it); both
 `TextButton`. A destructive action's word is in `error`. Long content
 scrolls inside the dialog; shown text is selectable.
+
+**A box with a field in it is `EuFieldBox`** (`EuFieldBox.kt`, 2026-12-27), never an
+`AlertDialog`. A phone on its side with its keyboard up leaves some 122 dp, an
+`AlertDialog` with a field takes 190, and Android lets it run on under the
+keyboard with its buttons (seen in eubooks' note on the emulator). `EuFieldBox`
+is drawn as the material box where there is room; under 320 dp it is the field
+with its buttons beside it, never higher than what is left, and the rest
+scrolls. The field stays the same field, so the keyboard stays up. A computer's
+test window squeezes an `AlertDialog` and hides the fault: a drawn test says
+what the keyboard covers with `LocalEuCovered` and measures the box against
+what is left (eubooks-desktop `LowBoxTest`). First used by eubooks.
 
 A dialog that is a small editor (not a question) has its main act — "Save",
 "Done" — as a `FilledTonalButton`; one whose confirm is a weighty commit
