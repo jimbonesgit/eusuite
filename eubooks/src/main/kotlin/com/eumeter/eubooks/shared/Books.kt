@@ -386,6 +386,8 @@ fun LibraryScreen(
         // collection, to more than a third of the screen at seven): it is the first thing IN the grid, so the first
         // push on the shelf gives its room to the books, and the shelf's top has it again.
         val head: (@Composable () -> Unit)? = if (sh == null || sh.books.isEmpty() || words.isNotEmpty()) null else ({ Column {
+            // (books that are not carried any more are said where the person looks, not on an empty shelf and in Settings alone)
+            if (store.away) LibraryAway(store, Modifier.widthIn(max = 560.dp).padding(bottom = 12.dp))
             // how the books stand: one line that fits a phone's width, clear of the bar's line above it
             ChipLine { for (f in ShelfFilter.entries) androidx.compose.material3.FilterChip(view.filter == f, onClick = { view.filter = f }, label = { EuLabel(f.label) }) }
             // under it, on lines that wrap and never run off the side (on a phone "All highlights" was cut and "Check

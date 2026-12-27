@@ -76,6 +76,8 @@ class Marks {
         if (of.getValue(uid).rows.all { r -> r.updatedAt < l.updatedAt || r.colour == s.colour && r.note.trim() == s.note.trim() && r.deleted == s.deleted && r.anchor == s.anchor && r.placement == s.placement }) null
         else s.copy(says = emptySet(), by = "", over = s.heads, into = l.into.takeIf { s.deleted }.orEmpty(), updatedAt = l.updatedAt + 1)
     }
+    /** Where [uid] stood before it was last given a place by hand or grew over another; null when it only ever stood in one. */
+    fun placeBefore(uid: String): Anchor? = of[uid]?.let { o -> sorted(o.rows).filter { it.anchor != null && (it.says == null || Fact.PLACE in it.says) }.map { it.anchor!! }.distinct().let { l -> l.getOrNull(l.size - 2) } }
     /** The devices whose newest row names no facts: an older eubooks is what last wrote there. */
     fun olderWriters(): Set<String> {
         val last = HashMap<String, Annotation>()

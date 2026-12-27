@@ -207,7 +207,7 @@ internal fun ReadingRows(store: Store, beforeTurn: () -> Unit = {}, fixed: Boole
         Quiet(if (view.brightness < 0f) "As the phone sets it." else "Only while a book is open in eubooks. The phone's own setting is not changed.")
     }
     if (host.keepsAwake) EuSettingAnchor("Keep the screen on") { EuSwitchRow("Keep the screen on", view.keepAwake, { view.chooseKeepAwake(it) }, about = "While a book is open.") }
-    if (host.hasVolumeKeys) EuSettingAnchor("Volume keys turn pages") { EuSwitchRow("Volume keys turn pages", view.volumeTurns, { view.chooseVolumeTurns(it) }, about = "While a book is open: the lower key goes on, the upper one back. Off: they are the volume's.") }
+    if (host.hasVolumeKeys) EuSettingAnchor("Volume keys turn pages") { EuSwitchRow("Volume keys turn pages", view.volumeTurns, { view.chooseVolumeTurns(it) }, about = "While a book is open: the lower key goes on, the upper one back, a page a press. Off: they are the volume's.") }
 
     EuSettingAnchor("Shown while reading") {
         Text("Shown while reading", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
@@ -308,7 +308,8 @@ internal fun Quiet(text: String, modifier: Modifier = Modifier) = SelectionConta
 internal fun LibraryAway(store: Store, modifier: Modifier = Modifier) {
     val host = LocalHost.current; val scope = androidx.compose.runtime.rememberCoroutineScope()
     Column(modifier) {
-        SelectionContainer { Text("Your library's folder is not there just now, or none of the books that stood in it is: ${host.libraryDir.path}. If it is on a disk or a network folder that is away, your books are back when it is. Nothing is concluded from it: nothing is taken off your other devices, and nothing is brought here meanwhile.", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
+        SelectionContainer { Text((when { store.between?.emptied == true -> "There is no book in your library's folder any more"; host.libraryDir.isDirectory -> "The folder that is your library now is not the one your books stood in"; else -> "Your library's folder is not there just now" }) + ": ${host.libraryDir.path}. " +
+            (if (store.between?.emptied == true) "" else "If it is on a disk or a network folder that is away, your books are back when it is. ") + "Until then books are not carried between this ${host.device} and your others: nothing is taken off there, and nothing is brought here.", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
         androidx.compose.material3.FilledTonalButton(onClick = { scope.launch(kotlinx.coroutines.Dispatchers.IO) { store.bringAll() } }) { EuLabel("Bring my books here again") }
     }
 }

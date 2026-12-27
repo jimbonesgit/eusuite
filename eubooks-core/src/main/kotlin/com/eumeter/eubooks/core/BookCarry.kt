@@ -24,10 +24,15 @@ import java.security.MessageDigest
  * docs/EUBOOKS.md, "A book taken off, put back, replaced"). Three things are written ([Row]): ADDED, TAKEN OFF, and
  * REPLACED by another file of the same book. Taking off and replacing name every adding they knew of ([Row.over]); an
  * adding none of them knew of stands. So no clock decides between a removal and a book, and no date of a file counts.
- * What lies in the folder says little by itself:
+ * What lies in the folder says little by itself.
+ *
+ * AWAY IS THE DISK GONE, NOT THE BOOKS CHANGED (the sixth walk: a folder tidied by hand was called away for good, and books
+ * stopped being carried). The folder is known by itself: by a book that stood in it, by being the same folder on the disk
+ * as when one did ([place]), or by another file of the same book. So:
+ *
  *
  *   a file that is not there      nothing: its disk may be away, or it was lost. It is brought back, never taken off elsewhere
- *   an empty or missing folder, or one with none of the books that stood in it (of two or more)    nothing at all: nothing is read out of it and nothing is brought into it ([Standing.away])
+ *   the folder itself is not the one the books stood in ([place]), or is empty    nothing at all: nothing is read out of it and nothing is brought into it ([Standing.away])
  *   a file that this device had and that was taken off elsewhere    leaves, whatever its date
  *   a file that this device did not have, or had taken off itself   was put there by the person: added
  *   a file that was here and is not, while another file of the same book is   was replaced by that one
@@ -89,6 +94,7 @@ class BookCarry(private val root: File, private val data: File, private val devi
     /** [here]: books in the library. [coming]: on another device and not whole here yet, with how much of each has come. */
     class Standing(val here: Int, val coming: List<Pair<Row, Int>>, /** Came and were not what they said. */ val broken: Int, /** Something in the library or the notes changed. */ val changed: Boolean,
         /** The library's folder is empty or not there, though books stood in it: nothing is concluded from that, and nothing brought into it. */ val away: Boolean = false,
+        /** It is the very folder they stood in, and there is no book in it: it is there, and takes a book. */ val emptied: Boolean = false,
         /** Taken off on another device, and so here now: their names. */ val left: List<String> = emptyList(),
         /** Why books that came whole could not be put into the library, in words; null when they could. They wait, whole. */ val shut: String? = null,
         /** Files that lie here still and were replaced by another of the same book: each with that one. */ val replaced: Map<String, String> = emptyMap())
@@ -101,6 +107,14 @@ class BookCarry(private val root: File, private val data: File, private val devi
         .groupBy { it.id }.mapValues { (_, r) -> How(r, device) }
     /** The newest row of each book. */
     fun rows(): Map<String, Row> = all().mapValues { it.value.row }
+
+    /**
+     * Which folder on the disk the library is: its number in the file system, so a folder of the same name that stands there
+     * while the disk is away is another. Not the disk's own number, which changes when it is put in again. Null: not told.
+     */
+    private fun place(): String? = runCatching { java.nio.file.Files.readAttributes(library.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java).fileKey()?.toString()?.let { INO.find(it)?.groupValues?.get(1) } }.getOrNull()
+    private val placeFile = File(data, "library-place.txt")
+    private fun placeWas(): String? = runCatching { placeFile.readText().trim().ifEmpty { null } }.getOrNull()
 
     /** What this device had: once in it, an id stays until its file leaves by a person's doing. A folder that is away changes nothing in it. */
     private fun known(): Set<String> = runCatching { mine.readLines().filter { it.isNotEmpty() }.toSet() }.getOrDefault(emptySet())
@@ -127,7 +141,14 @@ class BookCarry(private val root: File, private val data: File, private val devi
         var changed = journals("notes") or journals("places") or journals("state")
         val how = all().toMutableMap(); val known = known()
         val were = known.filter { how[it]?.stands == true }
-        if (!anyway && were.isNotEmpty() && (empty || were.size > 1 && books.none { hashOf(it) in known })) return Standing(0, emptyList(), 0, changed, away = true)
+        val here = place(); val same = here != null && here == placeWas()
+        if (!anyway && were.isNotEmpty()) {
+            val ids = books.mapTo(LinkedHashSet()) { hashOf(it) }
+            // (of one single book: another in its place is another book, not another folder)
+            val ours = ids.any { it in known } || same || were.size == 1 && ids.isNotEmpty() || ids.isNotEmpty() && were.any { sameAs(it, ids)?.let { n -> n != it } == true }
+            if (empty || !ours) return Standing(0, emptyList(), 0, changed, away = true, emptied = empty && same)
+        }
+        if (here != null && !same && books.isNotEmpty()) { data.mkdirs(); SafeFile.writeText(placeFile, here) }
         val have = LinkedHashMap<String, File>(); val old = LinkedHashMap<String, String>(); val stuck = HashSet<String>(); val off = HashSet<String>()
         val fresh = LinkedHashMap<String, Row>(); val left = ArrayList<String>()
         for (f in books) {
@@ -241,6 +262,7 @@ class BookCarry(private val root: File, private val data: File, private val devi
     }
 
     companion object {
+        private val INO = Regex("""ino=(\d+)""")
         private val ID = Regex("[0-9a-f]{32}")
         private val PART = Regex("""([A-Za-z0-9_-]+)\.(\d{3})\.jsonl""")
         internal fun part(name: String): Pair<String, Int>? = PART.matchEntire(name)?.let { it.groupValues[1] to it.groupValues[2].toInt() }

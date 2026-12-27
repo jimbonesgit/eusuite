@@ -467,8 +467,8 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
      */
     fun add(name: String, sides: List<Pair<String, () -> java.io.InputStream>>, open: () -> java.io.InputStream): String {
         // THE LIBRARY'S FOLDER IS AWAY (its disk): it is not made anew in that place for one book, or the whole library would
-        // be fetched into it from the other devices
-        if (!emptyMeant && (gone() || between?.away == true)) { away = true; libraryVersion++; return "$name was not added: your library's folder is away just now (${host.libraryDir.path}). Add it again when its disk is there, or press Bring my books here again on the shelf." }
+        // be fetched into it from the other devices. A folder that is there takes a book, whatever was done in it by hand
+        if (!emptyMeant && (gone() || between?.let { it.away && !it.emptied } == true && bookFiles().isEmpty())) { away = true; libraryVersion++; return "$name was not added: your library's folder is away just now (${host.libraryDir.path}). Add it again when its disk is there, or press Bring my books here again on the shelf." }
         host.libraryDir.mkdirs()
         val given = name.substringAfterLast('/')
         if (KindleParts.isSide(given)) return "$given: ${KindleParts.SIDE}"
@@ -682,7 +682,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
     fun bringAll() { emptyMeant = true; host.libraryDir.mkdirs(); away = false; settle(); libraryVersion++ }
     /** The folder that had books is not there. */
     private fun gone() = !host.libraryDir.isDirectory && synchronized(lock) { !index.isEmpty }
-    /** The library's folder is away, or none of its books is in it: said on the shelf and in Settings, and nothing is concluded from it. */
+    /** The library's folder is away, or is empty, or is another one than the books stood in: said on the shelf and in Settings, and nothing is concluded from it. */
     var away by mutableStateOf(false)
         private set
     /** A book on its way here that the person doesn't want: taken off all devices' lists. */
@@ -844,7 +844,12 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
             // (what was written on the one since is not lost with it: each line goes to the highlight whose note it stood in)
             val typed = mark(a.uid)?.note.orEmpty(); val theirs = com.eumeter.eubooks.core.Merge3.share(notes, merged, typed)
             val rows = from.map { (mark(it.uid) ?: it).copy(deleted = false, into = "", says = setOf(Fact.GONE), over = it.heads, by = "") }
-            put(listOfNotNull(mark(a.uid)?.let { it.copy(deleted = true, says = setOf(Fact.GONE), over = it.heads, by = "") }) + rows)
+            // (another device had made it longer too, and the two became one: only what this one added goes, and the other's
+            // words stay marked. Where the other's was the longer of the two, that one goes back to its own words)
+            val ids = from.mapTo(HashSet()) { it.uid }; val said = mark(a.uid); val one = said?.takeIf { it.deleted && it.into.isNotEmpty() }?.let { mark(it.into) }?.takeIf { !it.deleted }
+            val theirsToo = synchronized(notesLock) { fresh().ofBook(a.book) }.filter { it.deleted && it.into == a.uid && it.uid !in ids }.map { it.copy(deleted = false, into = "", says = setOf(Fact.GONE), over = it.heads, by = "") }
+            val own = one?.let { o -> synchronized(notesLock) { fresh().placeBefore(o.uid) }?.takeIf { w -> within(w, o.anchor) && !within(said.anchor, w) }?.let { o.copy(anchor = it, says = setOf(Fact.PLACE), over = o.heads, by = "") } }
+            put(listOfNotNull(said?.let { it.copy(deleted = true, says = setOf(Fact.GONE), over = it.heads, by = "", into = "") }, own) + theirsToo + rows)
             // (what another device wrote on one of them is on that one again by itself, and on no other)
             if (typed.isNotBlank() && typed.trim() != merged.trim()) { val now = from.map { mark(it.uid)?.note.orEmpty() }; val there = now.flatMapTo(HashSet()) { n -> n.lines().map { it.trim() } }
                 for ((i, f) in from.withIndex()) { val was = notes[i].trim(); val got = theirs[i].trim(); if (got == was) continue
@@ -853,6 +858,8 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
                     if (text.isNotEmpty() && text != now[i].trim()) mark(f.uid)?.let { note(it, text) } } }
         })
     }
+
+    private fun within(a: com.eumeter.eubooks.core.Anchor?, b: com.eumeter.eubooks.core.Anchor?) = a != null && b != null && a.chapter == b.chapter && a.start >= b.start && a.end <= b.end
 
     /** [work] on many rows at once, off the window's thread, with a word that it goes on; a few are done at once. */
     fun many(n: Int, words: String, work: () -> Unit) {
