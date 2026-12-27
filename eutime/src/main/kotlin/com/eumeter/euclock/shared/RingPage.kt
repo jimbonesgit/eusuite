@@ -1,5 +1,6 @@
 package com.eumeter.euclock
 
+import com.eumeter.look.EuSelectable
 import com.eumeter.look.EuShapes
 import com.eumeter.look.LocalEuOpen
 import androidx.compose.foundation.background
@@ -125,7 +126,7 @@ fun ColumnScope.RingPage(uid: String, line: Int?, listing: FamilyClock.Listing?,
                 Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).clip(EuShapes.Card)
                     .then(if (asked) Modifier.background(c.secondaryContainer) else Modifier).padding(horizontal = 8.dp, vertical = 6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        SelectionContainer(Modifier.weight(1f)) {
+                        EuSelectable(Modifier.weight(1f)) {
                             Column {
                                 Text(l.text.ifBlank { "Reminder" }, style = MaterialTheme.typography.bodyLarge, color = if (l.armed) c.onSurface else c.onSurfaceVariant)
                                 val over = if (l.next == null) Upcoming.overdueAt(l.time, now) else null

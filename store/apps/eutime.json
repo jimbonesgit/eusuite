@@ -187,6 +187,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-26",
+   "items": [
+    "A reminder with long words keeps its switch, and an entry with a long note keeps Change and Delete, at the end of the row. Before, long words took the whole row and they were gone."
+   ]
+  },
+  {
    "date": "2026-12-25",
    "items": [
     "On the computer, an app you close is gone. One close in some hundred left the program running with no window, and its update then waited for ever for it to be closed. Now it always ends, once what it had to save is saved.",

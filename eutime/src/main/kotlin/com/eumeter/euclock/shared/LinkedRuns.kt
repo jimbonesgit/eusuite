@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
@@ -40,6 +39,7 @@ import com.eumeter.look.EuConfirm
 import com.eumeter.look.EuDeleteIcon
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSelectable
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -137,7 +137,7 @@ internal fun LinkedRuns(clocks: Clocks, tie: Tie, exclude: String = "", refresh:
                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 for (r in rows) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SelectionContainer(Modifier.weight(1f)) {
+                        EuSelectable(Modifier.weight(1f)) {
                             Column {
                                 Text(LinkedRows.value(r, p.type, tie.unit), style = TabularFigures.merge(MaterialTheme.typography.bodyLarge))
                                 Text(com.eumeter.look.EuClock.fullDate(r.at, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(r.at))) +
