@@ -23,6 +23,23 @@ class AskingTest {
         assertEquals(Asks.NOTHING, asks(36, app, me, me, 35))
     }
 
+    @Test fun `the daily check leaves an app that is in use, and before Android 14 any app while sound plays`() {
+        // Android 14 on: Android's own answer decides, whatever is heard
+        assertTrue(leftForLater(34, gentle = true, soundPlaying = false))
+        assertTrue(leftForLater(36, gentle = true, soundPlaying = true))
+        assertEquals(false, leftForLater(34, gentle = false, soundPlaying = true))    // another app's music does not hold an idle app back
+        assertEquals(false, leftForLater(35, gentle = false, soundPlaying = false))
+        // Android could not say: what is heard decides
+        assertTrue(leftForLater(34, gentle = null, soundPlaying = true))
+        assertEquals(false, leftForLater(34, gentle = null, soundPlaying = false))
+        // Android 12 and 13 have no answer to give: a film playing is not ended, silence lets the update on
+        for (sdk in 31..33) {
+            assertTrue(leftForLater(sdk, gentle = null, soundPlaying = true))
+            assertEquals(false, leftForLater(sdk, gentle = null, soundPlaying = false))
+            assertTrue(leftForLater(sdk, gentle = false, soundPlaying = true))        // (an answer that cannot exist there counts for nothing)
+        }
+    }
+
     @Test fun `before Android 12 every update asks`() {
         assertEquals(Asks.EVERY_TIME, asks(30, app, me, null, 35))
         assertEquals(Asks.EVERY_TIME, asks(28, me, me, null, 35))

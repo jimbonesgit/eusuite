@@ -180,7 +180,8 @@
     "Settings has a new switch, Try early builds, off unless you switch it on. It offers you builds that are newer, less tested and may have faults, for people who help try them out. Each is marked as early.",
     "An early build and a public one can never be mistaken for each other: each list says which it is, under the family's signature, and is believed only in its own place.",
     "Switched off again, nothing goes back by itself: an app already on an early build stays on it until a newer public one comes, and then takes that. On the computer the switch asks for your password.",
-    "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it."
+    "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it.",
+    "On Android 12 and 13 the daily update leaves an app alone while sound is playing on the device, so a film on a TV is not ended in the middle by an update. It goes on the next day, or when you press Update. On newer Android the app in use was already left alone."
    ]
   },
   {

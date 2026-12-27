@@ -58,6 +58,16 @@ fun asks(sdk: Int, pkg: String, installer: String?, updateOwner: String?, target
     return if (installer == self) Asks.NOTHING else Asks.THIS_ONCE
 }
 
+/**
+ * Does the daily check leave an app for another day? An update ends the app it replaces. From Android 14 Android
+ * itself says whether the app is being used ([gentle]: true, it is; null, Android could not say). On Android 12 and
+ * 13 nothing says so to an installer, and an update went on in the middle of a film (found 2026-12-27, eutube on a
+ * TV). What any app may hear, with no permission, is whether sound is playing on the device ([soundPlaying]): then
+ * the film or the music may be this app's, and it is left; the next day's check, or Update on the page, puts it on.
+ */
+fun leftForLater(sdk: Int, gentle: Boolean?, soundPlaying: Boolean): Boolean =
+    if (sdk >= 34) gentle ?: soundPlaying else soundPlaying
+
 /** Said once, the first time an update waits because the app came another way. */
 const val ONCE_WORDS = "Android asks once for each app that was put on another way (from a computer, or by an older euinstaller). " +
     "Allow it, and from then on that app's updates go on by themselves."

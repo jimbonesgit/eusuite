@@ -30,6 +30,7 @@ import com.eumeter.euinstaller.core.StoreShelf
 import com.eumeter.euinstaller.core.asks
 import com.eumeter.euinstaller.core.decide
 import com.eumeter.euinstaller.core.everyTimeWhy
+import com.eumeter.euinstaller.core.leftForLater
 import com.eumeter.euinstaller.core.newPermissions
 import com.eumeter.euinstaller.core.offered
 import com.eumeter.euinstaller.core.olderThanHere
@@ -361,16 +362,24 @@ object Updater {
      * Is [pkg] being used right now (on the screen, playing, ringing, recording)? Android 14 on says so to an app's
      * installer of record. An update ends the app it replaces, so the daily check leaves such an app for the next
      * day: an alarm that is ringing is never cut off by an update nobody asked for.
+     * Before Android 14, and where Android cannot say, an app is left while sound plays on the device (core/Asking.kt,
+     * [leftForLater]): a film on a TV is not ended by an update nobody asked for.
      */
     private suspend fun inUse(ctx: Context, pkg: String): Boolean {
-        if (Build.VERSION.SDK_INT < 34 || pkg == ctx.packageName) return false
-        val said = CompletableDeferred<Boolean>()
-        try {
-            ctx.packageManager.packageInstaller.checkInstallConstraints(listOf(pkg), PackageInstaller.InstallConstraints.GENTLE_UPDATE, { it.run() }) {
-                said.complete(!it.areAllConstraintsSatisfied())
-            }
-        } catch (e: Exception) { return false }   // (not its installer of record: Android will ask the person anyway)
-        return withTimeoutOrNull(10_000L) { said.await() } ?: false
+        if (pkg == ctx.packageName) return false
+        // (Android 12 and 13 have no such question to ask: there, sound playing on the device is what can be heard)
+        val sound = runCatching { (ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).isMusicActive }.getOrDefault(false)
+        var gentle: Boolean? = null
+        if (Build.VERSION.SDK_INT >= 34) {
+            val said = CompletableDeferred<Boolean>()
+            try {
+                ctx.packageManager.packageInstaller.checkInstallConstraints(listOf(pkg), PackageInstaller.InstallConstraints.GENTLE_UPDATE, { it.run() }) {
+                    said.complete(!it.areAllConstraintsSatisfied())
+                }
+                gentle = withTimeoutOrNull(10_000L) { said.await() }
+            } catch (e: Exception) { }   // (not its installer of record: Android will ask the person anyway)
+        }
+        return leftForLater(Build.VERSION.SDK_INT, gentle, sound)
     }
 
     /** The archive's package must be the list's, and its signer the family's. Returns what Android reads of it. */

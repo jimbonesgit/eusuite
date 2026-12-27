@@ -352,7 +352,10 @@ install that is not from Play or the Galaxy Store, euinstaller's too; euinstalle
   euinstaller refuses a lower one before making a session, and Android refuses it itself;
 - an update ends the app it replaces. From Android 14 the daily check asks Android first whether the app is being used
   (`checkInstallConstraints`, `GENTLE_UPDATE`) and leaves it for the next day if so: a ringing alarm is not cut off by
-  an update. On Android 12 and 13 there is no such question to ask, and the update goes on;
+  an update. On Android 12 and 13 there is no such question to ask: there the daily check leaves every app while
+  sound is playing on the device (any app may hear that, with no permission), so a film on a TV is not ended in the
+  middle, and puts the update on when it is silent (2026-12-27, found for eutube; `leftForLater` in `core/Asking.kt`,
+  tested; never run on an Android 12 or 13). A silent app in front there can still be ended;
 - an update that asks Android for something the build before did not says so in its line under Lately (ordinary
   permissions are given at install with no question; the ones Android asks the person for are still asked by the app);
 - a TV: the same rules, Android TV 12 or newer for "no"; it shows only eutube, itself and what the TV has.
