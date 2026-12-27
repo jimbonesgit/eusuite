@@ -137,8 +137,8 @@ class WalkFiveCoreTest {
     @Test fun theSameWordsOnTwoPagesAreTwo() {
         fun p(c: String, n: Int) = "Highlight (<span class=\"highlight_$c\">$c</span>) - Page $n"
         val a = Kin(lib("B")); a.give("n.html", export(p("yellow", 3) to "So it goes.")); a.rows.say(a.rows.alive("B")[0].copy(note = "mine"), Fact.NOTE)
-        a.give("n2.html", export(p("yellow", 3) to "So it goes.", p("blue", 9) to "So it goes.", "Note - Page 9" to "on the second")); assertEquals(2, a.rows.alive("B").count { it.kind == Kind.HIGHLIGHT }); assertEquals(setOf("yellow" to "mine", "blue" to ""), a.rows.alive("B").filter { it.kind == Kind.HIGHLIGHT }.map { it.colour to it.note }.toSet())
-        assertTrue("the note without a location is kept", a.rows.alive("B").any { it.note == "on the second" })
+        a.give("n2.html", export(p("yellow", 3) to "So it goes.", p("blue", 9) to "So it goes.", "Note - Page 9" to "on the second")); assertEquals(2, a.rows.alive("B").count { it.kind == Kind.HIGHLIGHT }); assertEquals(setOf("yellow" to "mine", "blue" to "on the second"), a.rows.alive("B").filter { it.kind == Kind.HIGHLIGHT }.map { it.colour to it.note }.toSet())
+        assertTrue("the note without a location is kept, on the highlight named before it (the sixth walk)", a.rows.alive("B").any { it.note == "on the second" })
     }
     @Test fun aWordInsideAMarkedSentenceIsASecondHighlight() {
         val s = "The blue lamp number 7 stood on the quay"; val a = Kin(lib("B")); a.give("c.txt", clips(at("Highlight", "61-61") to s, at("Highlight", "61-61") to "number")); assertEquals(setOf(s, "number"), a.rows.alive("B").map { it.quote }.toSet())
@@ -152,5 +152,44 @@ class WalkFiveCoreTest {
     @Test fun theLimitsOwnLineIsNoHighlight() {
         val s = "The blue lamp number 7 stood on the quay"; val limit = " <You have reached the clipping limit for this item>"; val c = MyClippings.parse(clips(at("Highlight", "30-30") to s, at("Highlight", "50-50") to limit, at("Highlight", "60-60") to "<b>words</b> of the person's")).single(); assertEquals(2, c.clips.size); assertEquals(1, c.withheld)
         val d = Kin(lib("B")); d.rows.write(Annotation("0".repeat(24), "B", Kind.HIGHLIGHT, null, Placement.UNPLACED, quote = limit.trim(), source = "kindle-clippings", kindleLocation = "50", says = setOf(Fact.PLACE), by = "kindle")); d.give("a.txt", clips(at("Highlight", "30-30") to s)); assertEquals("one taken for a highlight before goes", listOf(s), d.rows.alive("B").map { it.quote })
+    }
+
+    // ── the sixth walk (docs/EUBOOKS.md, "The sixth walk"), on the same devices and the same Kindle ──
+
+    /** Away is the disk gone, not the books changed. */
+    @Test fun aLibraryTidiedByHandIsNotAway() {
+        fun three(): Pair<Dev, Dev> { val a = Dev("a"); val b = Dev("b"); for (n in listOf("whale one", "lamp one", "tide one")) a.put(n.substringBefore(' ') + ".epub", n); sync(a, b); return a to b }
+        three().let { (a, b) -> b.files().forEach { it.delete() }; b.put("new.epub", "rope one"); sync(a, b); assertFalse("its folder is there, with a book in it", b.last!!.away)
+            for (d in listOf(a, b)) assertEquals("${d.name}: the new one is carried; those deleted by hand come back, taken off nowhere", setOf("whale one", "lamp one", "tide one", "rope one"), d.shelf()) }
+        three().let { (a, b) -> b.files().forEach { it.delete() }; for (n in listOf("whale two", "lamp two", "tide two")) b.put(n.substringBefore(' ') + ".epub", n); sync(a, b); assertFalse(b.last!!.away)
+            for (d in listOf(a, b)) assertEquals("${d.name}: every one was replaced by its newer edition", setOf("whale two", "lamp two", "tide two"), d.shelf()) }
+        three().let { (a, b) -> b.files().forEach { it.delete() }; sync(a, b); assertTrue("empty, nothing is concluded", b.last!!.away); assertTrue("but it is there", b.last!!.emptied); assertEquals(0, b.files().size); assertEquals(3, a.files().size)
+            // the disk away: another folder of its name, or none, is not told from it by being empty
+            b.library.delete(); assertFalse(b.settle(t++).emptied); assertTrue(b.last!!.away) }
+        // a tool that made the folder anew, with every book in a newer edition
+        three().let { (a, b) -> assertTrue(b.library.renameTo(File(b.home, "before"))); b.library.mkdirs(); for (n in listOf("whale two", "lamp two", "tide two")) b.put(n.substringBefore(' ') + ".epub", n); sync(a, b); assertEquals(setOf("whale two", "lamp two", "tide two"), a.shelf()) }
+    }
+    private fun page(n: Int) = "Highlight (<span class=\"highlight_yellow\">yellow</span>) - Page $n"
+    @Test fun anExportWithPagesOnlyKeepsItsNotesOnTheirHighlights() {
+        val a = Kin(lib("B")); a.give("n.html", export(page(5) to "The blue lamp number 7 stood on the quay", "Note - Page 5" to "first", page(5) to "The blue lamp number 9 stood on the quay", "Note - Page 5" to "second", page(9) to "The green lamp number 3 stood on the quay", page(10) to "The green lamp number 5 stood on the quay", "Note - Page 11" to "third", "Note - Page 40" to "on none"))
+        assertEquals(listOf("first", "second", "", "third"), a.rows.alive("B").filter { it.kind == Kind.HIGHLIGHT }.map { it.note }); assertEquals(listOf("on none"), a.rows.alive("B").filter { it.kind == Kind.NOTE }.map { it.note })
+    }
+    /** An update: the notes an eubooks before took in loose go into their highlights, and are not there twice; one the person wrote on stays as it is. */
+    @Test fun notesThatStoodLooseAreOneWithTheirHighlights() {
+        fun loose(note: String, p: String, l: String) = Annotation(Annotation.importUid("B", Kind.NOTE, l.toIntOrNull(), note), "B", Kind.NOTE, null, Placement.UNPLACED, quote = note, note = note, source = "kindle-notebook", kindlePage = p, kindleLocation = l, says = setOf(Fact.PLACE, Fact.NOTE), by = "kindle")
+        val s = "The blue lamp number 7 stood on the quay"; val s2 = "The blue lamp number 9 stood on the quay"
+        val a = Kin(lib("B")); for (n in listOf("first", "second")) a.rows.write(loose(n, "5", "")); a.rows.say(a.rows.alive("B").first { it.note == "second" }.copy(note = "second, and mine"), Fact.NOTE)
+        a.give("n.html", export(page(5) to s, "Note - Page 5" to "first", page(5) to s2, "Note - Page 5" to "second")); assertEquals(mapOf(s to "first", s2 to "second", "second" to "second, and mine"), a.rows.alive("B").associate { it.quote to it.note })
+        // with locations too, where the note stood at a long one's end
+        val long = fill(6, "blue").trim(); val b = Kin(lib("B")); b.rows.write(loose("on the long one", "3", "32")); b.give("n.html", export(hi("yellow", 30) to long, "Note - Page 3 · Location 32" to "on the long one")); assertEquals(mapOf(long to "on the long one"), b.rows.alive("B").associate { it.quote to it.note })
+    }
+    @Test fun aShortHighlightDoesNotTakeTheLongOnesNote() {
+        val long = fill(6, "blue").trim(); val short = "The blue lamp number 5"
+        for (own in listOf(true, false)) { val a = Kin(lib("B")); val e = listOfNotNull(hi("yellow", 30) to long, hi("pink", 31) to short, if (own) "Note - Page 3 · Location 31" to "on the short one" else null, "Note - Page 3 · Location 32" to "on the long one")
+            a.give("n.html", export(*e.toTypedArray())); assertEquals(mapOf(long to "on the long one", short to if (own) "on the short one" else ""), a.rows.alive("B").associate { it.quote to it.note }) }
+    }
+    @Test fun aNoteWrittenAgainOnALongerHighlightIsOne() {
+        val a = Kin(lib("B")); val s = "The blue lamp number 7 stood"; a.give("c.txt", clips(at("Highlight", "30-30") to s, at("Note", "30") to "Why", at("Highlight", "30-31") to "$s on the quay and nobody lit it that evening.", at("Note", "31") to "Why indeed"))
+        assertEquals(listOf("Why indeed"), a.rows.alive("B").map { it.note })
     }
 }

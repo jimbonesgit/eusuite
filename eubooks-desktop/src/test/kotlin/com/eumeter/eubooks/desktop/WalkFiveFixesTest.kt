@@ -126,4 +126,39 @@ class WalkFiveFixesTest {
     }
     @Test fun whatCameLeavesItsButtonsOnTheCard() { for (n in listOf(1, 80)) Stage(w = 400, h = 700, card = { com.eumeter.eubooks.ArrivedCard((1..n).map { "Book number $it: 3 highlights, in your copy." }, {}, {}) }).use {
         pump(10); for (t in listOf("Open eubooks", "Next book")) { val r = words().first { it.first == t }.second; assertTrue("$t with $n lines: $r", r.height > 8f && r.width > 40f && r.bottom <= h && r.right <= w) } } }
+
+    // ── the sixth walk (docs/EUBOOKS.md, "The sixth walk") ──────────────────
+
+    // (three books of different words: with the same words they are one book in three files)
+    private val boats = { c: Int, p: Int -> "Section $p of part $c: nobody at the harbour had seen the grey boat leave, and the nets were still wet when the bell rang for the second time that week." }
+    private val trees = { c: Int, p: Int -> "Entry $p of year $c: the orchard gave little fruit and the well was low, yet the children learned their letters by the stove all winter long." }
+
+    /** B's books deleted in the file manager, and one added through eubooks: the folder is there, and takes it; books are carried again. */
+    @Test fun aFolderEmptiedByHandTakesABook() = two({ Made.epub(File(it, "sample.epub")); Made.epub(File(it, "other.epub"), title = "Another Book", text = boats) }) { a, b, sync ->
+        sync(); val from = File(b.root, "new.epub"); Made.epub(from, title = "Harbour Nights", text = trees); b.lib.listFiles()!!.filter { !it.name.startsWith(".") }.forEach { assertTrue(it.delete()) }
+        b.s.settle(); assertTrue(b.s.away); assertEquals("nothing is brought into it by itself", 0, b.names().size); val said = b.s.add("new.epub") { from.inputStream() }; assertTrue(said, said.startsWith("Added")); sync(); sync()
+        assertFalse(b.s.away); for (d in listOf(a, b)) assertTrue("${d.name}: ${d.titles()}", "new.epub" in d.titles() && d.titles().size == 3)
+    }
+    /** Books that are not carried are said on the shelf that has books on it. */
+    @Test fun anotherFolderIsSaidOverTheBooks() = Stage { Made.epub(File(it, "sample.epub")); Made.epub(File(it, "other.epub"), title = "Another Book", text = boats) }.use {
+        until("both") { has("A Sample") && has("Another Book") }; for (f in lib.listFiles()!!) f.setLastModified(System.currentTimeMillis() - 600_000); store.chooseCarrying(true); store.settle(); assertFalse(store.away)
+        assertTrue(lib.renameTo(File(root, "before"))); lib.mkdirs(); Made.epub(File(lib, "third.epub"), title = "Harbour Nights", text = trees); File(lib, "third.epub").setLastModified(System.currentTimeMillis() - 600_000); store.settle()
+        until("the book that is there") { has("Harbour Nights") }; assertTrue(store.away); assertTrue("${words().map { it.first }}", hasPart("not the one your books stood in") && has("Bring my books here again")); shot("walk6-another-folder")
+        press("Bring my books here again"); until("over") { !store.away && !has("Bring my books here again") }; assertTrue(has("Harbour Nights"))
+    }
+    /** Longer on both devices, met, then one's own lengthening taken back: the other device's words stay marked, one's own go. */
+    @Test fun undoOfALengtheningLeavesTheOthersWords() { for (longer in listOf(false, true)) two { a, b, sync ->
+        val id = a.s.shelf().single().id; val t = texts(a.s, id)[0]; fun on(u: String, s: Int, e: Int) = Annotation(u, id, Kind.HIGHLIGHT, Anchor.of(0, t, s, e), Placement.PLACED, quote = t.substring(s, e), note = "a thought", colour = "yellow")
+        a.s.make(on("h", 40, 60)); sync(); a.s.make(on("a1", if (longer) 10 else 35, 60), listOf(a.s.mark("h")!!)); val undo = a.s.board.undo!!; b.s.make(on("b1", 40, 75), listOf(b.s.mark("h")!!)); sync()
+        assertEquals(if (longer) 10 to 75 else 35 to 75, a.s.notes(id).single().anchor!!.let { it.start to it.end }); undo.back(); sync()
+        for (d in listOf(a, b)) { val n = d.s.notes(id).single(); assertEquals("${d.name}, own the longer: $longer", 40 to 75, n.anchor!!.let { it.start to it.end }); assertEquals("a thought", n.note) } } }
+    /** A finger up or down the page turns nothing; to the side, and by the corner, it does. */
+    @Test fun aSwipeUpOrDownTurnsNothing() = Stage(w = 420, h = 900, touch = true) { Made.epub(File(it, "sample.epub"), chapters = 4) }.use {
+        store.chooseHinted(); until("the shelf") { has("A Sample") }; press("A Sample"); until("open") { store.myPlace(id()) != null && !has("Search your books") }; pump(20); drag(380f, 450f, 60f, 450f); drag(380f, 450f, 60f, 450f); val was = place(); assertNotEquals(0 to 0, was)
+        for ((y, y2) in listOf(250f to 650f, 650f to 250f)) for (dx in listOf(0f, 20f, -20f)) { drag(210f, y, 210f + dx, y2); assertEquals("from $y to $y2, $dx to the side", was, place()) }
+        drag(390f, 860f, 60f, 440f); val on = place(); assertNotEquals("the corner, slantwise", was, on); drag(60f, 450f, 380f, 470f); assertEquals("and back", was, place())
+    }
+    /** A volume key held down is one press. */
+    @Test fun aHeldVolumeKeyIsOnePage() { val h = DeskHost(DeskBack()); assertFalse("the volume's, with no book open", h.volumeKey(true, true, 0)); var on = 0; var back = 0; h.volumeKeys = { if (it) on++ else back++ }
+        for (n in 0..12) assertTrue(h.volumeKey(true, true, n)); assertTrue(h.volumeKey(true, false, 0)); assertEquals(1, on); assertTrue(h.volumeKey(false, true, 0)); assertEquals(1, back) }
 }

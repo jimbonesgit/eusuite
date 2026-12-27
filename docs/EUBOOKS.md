@@ -93,7 +93,7 @@ The Kindle phone and desktop apps default to a slide and offer a curl; Apple Boo
 As the Kindle phone and desktop apps do it (Jim, 2026-11-27), so a Kindle reader's hands already know it:
 
 - **Press and drag = highlighted on release**, in the last colour used; no menu step first. A small bar appears by
-  it with the **colours first** (change it right there), then Note · Copy · Share · Remove. Handles to extend or trim.
+  it with the **colours first** (change it right there), then Note · Copy · Remove. Handles to extend or trim.
   An undo chip, as the family does.
 - **Tap a highlight** → the same bar. **Note** opens a field under the text; a highlight with a note carries a small
   mark in the margin; tapping the mark shows the note in place.
@@ -1429,7 +1429,7 @@ clock decides between a removal and a book, and no file's date counts.
 | What stands in the folder | What is concluded |
 |---|---|
 | a file is not there | nothing. It is brought back when another device has it, and is taken off nowhere |
-| the folder is empty or not there, and books stood in it | nothing at all. Nothing is read out of it and nothing is brought into it; the shelf and Settings say so, with "Bring my books here again" for whoever emptied it on purpose. The folder is not made anew in the place of a disk that is away |
+| the folder is empty, not there, or another one than the books stood in | nothing at all. Nothing is read out of it and nothing is brought into it; the shelf and Settings say so, with "Bring my books here again" for whoever emptied it on purpose. The folder is not made anew in the place of a disk that is away |
 | a file this device had, taken off on another | it goes (the wastebasket on a computer), whatever its date, and the shelf says which |
 | a file this device did not have, or had taken off itself | a person put it there: added |
 | a file that was here and is not, while another file of the same book is | replaced by that one. Which file is the same book is known by its words, a moment after they are read, or the person is asked; until then the missing one is not brought back beside the new one |
@@ -1521,8 +1521,8 @@ Eight causes, each a rule made whole:
   counted and said, and is no highlight.
 - **Books that come while the library cannot be written wait, whole**, and Settings names the disk; they were called
   damaged and fetched again and again.
-- **A library with none of its books in it is away** (of two or more), also when something else lies there; a folder that
-  is gone is not made anew for one book given to eubooks: that is said, and the book is not added.
+- **A library with none of its books in it is away**, also when something else lies there (made narrower by the sixth
+  walk, below); a folder that is gone is not made anew for one book given to eubooks: that is said, and the book is not added.
 - **One highlight made longer on two devices at once is one** (`Marks.toJoin`): the longest stays, over all the words
   either had, with the note once. The same for one put back on one device after the other had made it a part of a longer one.
 - **Undo of a joining** gives what another device wrote on one half to that half alone.
@@ -1550,6 +1550,28 @@ up, a note's Keep and Cancel lay under the keyboard. 122 dp are left there, an `
 Android lets it run on, where a computer's test window squeezes it. eubooks' boxes with a field are now the family's
 `EuFieldBox` (docs/FAMILY_UI.md §7), whose buttons go beside the field; `LowBoxTest` measures them against what is left,
 and holds that no `AlertDialog` here has a field in it.
+
+### The sixth walk (2026-12-27)
+
+It found nothing typed lost, and one fault made by the fifth's own mend.
+
+- **Away is the disk gone, not the books changed.** A folder tidied by hand (its books deleted and another put there, or
+  every one replaced by a newer edition) was called away for good, and books stopped being carried without a word on the
+  shelf. The folder is known by itself now: by a book that stood in it, by being the same folder on the disk as when one
+  did (its number in the file system, kept in `library-place.txt`), or by newer editions of its books. So a tidied folder is there: its
+  new books are carried, the editions are read as replacements, and those deleted in a file manager come back, as ever.
+  An emptied folder is there too: nothing is concluded from it, and it takes a book. Another folder of its name is
+  not: that is said on the shelf, over the books in it, with "Bring my books here again".
+- **A Kindle export with pages and no locations** keeps each note on the highlight named before it (its page, or the
+  next where the highlight is long). This rests on the order an export has where it names locations, and on made-up
+  files: no real export with pages alone was seen.
+- **Of a long highlight and a short one named after it, the long one's note goes to the long one.** One that has its note
+  already gives way, and one that hardly ends at the note's location gives way to one that does. In My Clippings, a note
+  written again after its highlight was made longer is the one note, the newest.
+- **A finger up or down the page turns nothing**; to the side, or slantwise by the corner, it turns.
+- **A held volume key is one page.**
+- **Undo of one's own lengthening**, after another device had made the same highlight longer and the two became one, takes
+  one's own words back and leaves the other's.
 
 ### Open for Jim
 
