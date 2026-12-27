@@ -46,7 +46,8 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
      * What FILES said of one work of ours, whatever file it was: apart from what Zotero says, always, so that Zotero can never take
      * back what came in a file. [zotero]: what Zotero had said of it, where a file of our own told ([ThreeWay.told]).
      */
-    private data class FromFiles(val said: List<Said> = emptyList(), val folders: Set<String> = emptySet(), val tags: Set<String> = emptySet(), val notes: Map<String, String> = emptyMap(), val files: Map<String, String> = emptyMap(), val related: Set<String> = emptySet(), val zotero: Map<String, Any?>? = null)
+    private data class FromFiles(val said: List<Said> = emptyList(), val folders: Set<String> = emptySet(), val tags: Set<String> = emptySet(), val notes: Map<String, String> = emptyMap(), val files: Map<String, String> = emptyMap(), val related: Set<String> = emptySet(), val zotero: Map<String, Any?>? = null,
+        /** The fields the person took from a file by answering its question ([answer]): theirs from then on, though they read as the file says. */ val took: Set<String> = emptySet())
     private data class HeardFolder(val id: String, val name: String, val parent: String)
 
     /** Everything as it stood at one moment. */
@@ -159,7 +160,7 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
                 if (form >= 2) works[k] = h else { fun z(m: Map<String, String>) = m.filterKeys { it.startsWith("zotero/") }
                     works[k] = h.copy(notes = z(h.notes), files = z(h.files), gaveFolders = if (mixed) emptySet() else h.folders.toSet(), gaveRelated = if (mixed) emptySet() else h.related.toSet())
                     if (mixed || h.notes.size + h.files.size > z(h.notes).size + z(h.files).size) files[k] = FromFiles(emptyList(), h.folders.toSet(), h.tags.toSet(), h.notes - z(h.notes).keys, h.files - z(h.files).keys, h.related.toSet()) } }
-            fun came(from: Map<*, *>?) = from?.entries?.associateTo(LinkedHashMap()) { (k0, v) -> val k = k0.toString(); val m = Json.obj(v)!!; k to FromFiles(Json.list(m["said"]).mapNotNull { Json.obj(it) }.map { Said(Json.text(it["key"]), csl(k, it["work"]).orEmpty(), Arrangement.texts(it["seen"])) }, Arrangement.texts(m["folders"]).toSet(), Arrangement.texts(m["tags"]).toSet(), map(m["notes"]), map(m["files"]), Arrangement.texts(m["related"]).toSet(), csl(k, m["zotero"])) } ?: LinkedHashMap<String, FromFiles>()
+            fun came(from: Map<*, *>?) = from?.entries?.associateTo(LinkedHashMap()) { (k0, v) -> val k = k0.toString(); val m = Json.obj(v)!!; k to FromFiles(Json.list(m["said"]).mapNotNull { Json.obj(it) }.map { Said(Json.text(it["key"]), csl(k, it["work"]).orEmpty(), Arrangement.texts(it["seen"])) }, Arrangement.texts(m["folders"]).toSet(), Arrangement.texts(m["tags"]).toSet(), map(m["notes"]), map(m["files"]), Arrangement.texts(m["related"]).toSet(), csl(k, m["zotero"]), Arrangement.texts(m["took"]).toSet()) } ?: LinkedHashMap<String, FromFiles>()
             val said = LinkedHashMap<String, Map<String, Any?>>(); Json.obj(o["said"])?.forEach { (k, v) -> csl(k.toString(), v)?.let { said[k.toString()] = it } }
             fun each(f: File, take: (Map<*, *>) -> Unit) { if (f.exists()) runCatching { f.bufferedReader().use { r -> LibraryStream.items(r) { v -> Json.obj(v)?.let(take) } } } }
             if (form >= 2) each(saidFile) { m -> val id = Json.text(m["id"]); csl(id, m)?.let { said[id] = it } }
@@ -181,7 +182,7 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
 
     /** The whole of it as a library to match against, made once and held until something changes. A live citation of a work that was merged into another finds that other. */
     fun library(): ListLibrary = held ?: ListLibrary(items.values.map { it.work }, items.values.associate { it.work to it.csl },
-        published = if (!preferPublished) emptyMap() else versions().filter { !it.version.citePreprint }.associate { it.preprint.work to Published(it.published.work, Preprints.reason(it.preprint.work, it.published.work, it.preprint.csl)) }, known = true, merged = arranged.same).also { held = it }
+        published = if (!preferPublished) emptyMap() else versions().filter { !it.version.citePreprint }.associate { it.preprint.work to Published(it.published.work, Preprints.reason(it.preprint.work, it.published.work, it.preprint.csl)) }, known = true, merged = arranged.same, coats = { id, csl -> mark(Same.entry(csl)).let { m -> heard.files[id]?.said?.any { s -> m in s.marks || Same.entry(s.csl) == Same.entry(csl) } == true } }).also { held = it }
 
     /**
      * Whether a document that cites a preprint is told of its published version (the general choice; a work's own is
@@ -246,6 +247,8 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
         val works = back(b.items, a.items, items); val stays = a.items.keys.filter { it !in b.items && it in works }
         // and what the act did to it is taken off it field by field, where nobody has changed that same field since ([Meanwhile])
         var left = 0
+        // (a folder the act had made, changed since: it stays, and that is said as every other thing left is)
+        left += folders.count { f -> ba.folders.none { it.id == f.id } && aa.folders.any { it.id == f.id } }
         val fields = LinkedHashMap<String, Item>(); val abouts = LinkedHashMap<String, About>(); val dropped = stays.toSet()
         for ((k, x) in a.items) { val v = b.items[k] ?: continue; if (v === x || v == x) continue; val at = standing(k, works); val n = works[at]; if (n == null) { left++; continue }; if (n === v || n == v) continue
             val f = Meanwhile.fields(x.csl, v.csl, n.csl); left += f.clash.size; if (f.csl != n.csl) fields[at!!] = Item(f.csl) }
@@ -275,21 +278,37 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
     internal fun lasting(id: String): Boolean = addressOf(id) != null
     /** Every name a work had in this run of the program, and the identity it has instead; and each such work as it stood, with what it is now. */
     private val moved = HashMap<String, String>(); private val turned = java.util.IdentityHashMap<Item, Item>()
-    /** [s] with every work under the name it has now. The same work gives the same one each time, so what was not changed since is known for that. */
+    /** The same of folders, and of notes (by the work they are on and the name they had; a note of no work under ""): [named]. */
+    private val movedFolders = HashMap<String, String>(); private val movedNotes = HashMap<String, String>()
+    /** [s] with everything under the name it has now. What has no other name is the very same object as before, so what was not changed since is known for that. */
     private fun turned(s: State): State {
-        if (moved.isEmpty() || (s.items.keys + s.bin.keys + s.removed + s.arrangement.about.keys + s.arrangement.same.keys + s.arrangement.versions.keys).none { it in moved }) return s
+        if (moved.isEmpty() && movedFolders.isEmpty() && movedNotes.isEmpty()) return s
         fun n(i: String) = moved[i] ?: i
+        fun f(i: String) = movedFolders[i] ?: i
         fun item(i: Item): Item { val x = moved[i.id] ?: return i; return turned.getOrPut(i) { val key = keyOf(i.id); Item((if (key.isEmpty() || key.startsWith(OWN) || Json.text(i.csl["citation-key"]).isNotEmpty()) i.csl else i.csl + ("citation-key" to key)) + ("id" to x)) } }
-        fun about(x: About) = if (x.related.any { it in moved }) x.copy(related = x.related.map(::n)) else x
+        fun l(x: List<String>, to: (String) -> String) = if (x.none { to(it) != it }) x else x.map(to).distinct()
+        fun notes(work: String, x: List<Note>) = if (movedNotes.isEmpty() || x.none { "$work\t${it.id}" in movedNotes }) x else x.map { o -> movedNotes["$work\t${o.id}"]?.let { o.copy(id = it) } ?: o }
+        fun about(work: String, x: About): About { val r = l(x.related, ::n); val fo = l(x.folders, ::f); val no = notes(work, x.notes); return if (r === x.related && fo === x.folders && no === x.notes) x else x.copy(related = r, folders = fo, notes = no) }
+        fun <V> keys(m: Map<String, V>, key: (String) -> String, value: (String, V) -> V): Map<String, V> { if (m.all { (k, v) -> key(k) == k && value(k, v) === v }) return m; return m.entries.associateTo(LinkedHashMap()) { (k, v) -> key(k).let { it to value(it, v) } } }
         val a = s.arrangement
-        return State(s.items.entries.associateTo(LinkedHashMap()) { (k, i) -> n(k) to item(i) }, a.copy(about = a.about.entries.associateTo(LinkedHashMap()) { (k, x) -> n(k) to about(x) },
-            same = a.same.entries.associate { (k, v) -> n(k) to n(v) }, versions = a.versions.entries.associateTo(LinkedHashMap()) { (k, v) -> n(k) to (if (v.of in moved) v.copy(of = n(v.of)) else v) }, apart = a.apart.mapTo(LinkedHashSet()) { p -> p.split('\t').let { if (it.size == 2) Version.apart(n(it[0]), n(it[1])) else p } }),
-            s.bin.entries.associateTo(LinkedHashMap()) { (k, b) -> n(k) to (binned.getOrPut(b) { Binned(item(b.item), b.at, about(b.about)) }) }, s.removed.mapTo(LinkedHashSet(), ::n), s.heard)
+        val folders = if (movedFolders.isEmpty() || a.folders.none { it.id in movedFolders || it.parent in movedFolders || it.find?.folder in movedFolders }) a.folders else a.folders.map { x -> x.copy(id = f(x.id), parent = f(x.parent), find = x.find?.let { q -> if (q.folder in movedFolders) q.copy(folder = f(q.folder)) else q }) }
+        val loose = if (a.loose.none { x -> "\t${x.note.id}" in movedNotes || x.folders.any { it in movedFolders } }) a.loose else a.loose.map { x -> x.copy(note = movedNotes["\t${x.note.id}"]?.let { x.note.copy(id = it) } ?: x.note, folders = l(x.folders, ::f)) }
+        val abouts = keys(a.about, ::n, ::about); val same = if (a.same.none { (k, v) -> k in moved || v in moved }) a.same else a.same.entries.associate { (k, v) -> n(k) to n(v) }
+        val versions = keys(a.versions, ::n) { _, v -> if (v.of in moved || v.gaveFolders.any { it in movedFolders }) v.copy(of = n(v.of), gaveFolders = l(v.gaveFolders, ::f)) else v }
+        val apart = if (moved.isEmpty() || a.apart.none { p -> p.split('\t').any { it in moved } }) a.apart else a.apart.mapTo(LinkedHashSet()) { p -> p.split('\t').let { if (it.size == 2) Version.apart(n(it[0]), n(it[1])) else p } }
+        val arr = if (folders === a.folders && abouts === a.about && same === a.same && loose === a.loose && versions === a.versions && apart === a.apart) a else a.copy(folders = folders, about = abouts, same = same, loose = loose, versions = versions, apart = apart)
+        val items = keys(s.items, ::n) { _, i -> item(i) }
+        val bin = keys(s.bin, ::n) { k, b -> val i = item(b.item); val x = about(k, b.about); if (i === b.item && x === b.about) b else binned.getOrPut(b) { Binned(i, b.at, x) } }
+        val removed = if (s.removed.none { it in moved }) s.removed else s.removed.mapTo(LinkedHashSet(), ::n)
+        return if (items === s.items && arr === a && bin === s.bin && removed === s.removed) s else State(items, arr, bin, removed, s.heard)
     }
     private val binned = java.util.IdentityHashMap<Binned, Binned>()
     /** Works that get an identity of their own in place of the name they stood under ([LibrarySync] asks for it before a library first goes to other devices). Everything about them follows. */
     internal fun renamed(ids: Collection<String>): Map<String, String> {
         val to = LinkedHashMap<String, String>(); for (i in ids) if (i in items || i in bin) to[i] = generateSequence { newWork() }.first { it !in to.values }
+        return renamedTo(to)
+    }
+    private fun renamedTo(to: Map<String, String>): Map<String, String> {
         if (to.isEmpty()) return to
         for ((k, v) in moved.entries.toList()) to[v]?.let { moved[k] = it }; moved += to
         val now = turned(state())
@@ -297,6 +316,78 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
         change(now.items, now.arrangement, now.bin, now.removed, heard.copy(said = heard.said.mapKeys { to[it.key] ?: it.key }, mine = heard.mine.mapTo(HashSet()) { to[it] ?: it }, came = Came(heard.files.mapKeys { to[it.key] ?: it.key }), asked = heard.asked.map { q -> q.copy(old = to[q.old] ?: q.old, new = to[q.new] ?: q.new) }))
         return to
     }
+
+    /**
+     * EVERYTHING GETS THE NAME ITS SOURCE GIVES IT, before a library first goes to other devices (docs/EUREFERENCES.md "The first
+     * meeting"): then two devices that brought in the same file, or read the same Zotero, speak of the same works, folders and notes
+     * without asking each other, and what either did to one before they met is said of that one.
+     *
+     * - A work that came as an entry of a file: by that entry ([entryId]). One from before works had identities (it stands under
+     *   the file's key) is named by what it says now, which is the entry where nobody changed it. Else it gets a name by chance, as before.
+     * - A folder: by Zotero's key for the collection, or by its path where a .bib named it ([sourceId]).
+     * - A note: by Zotero's key; one that no source names, by its words ([wordsId]).
+     *
+     * [stays]: a row (`w/…`, `d/…`) that keeps its name, because this device has written it already or the carried library knows the
+     * very same thing under it. Undo and Redo read what they hold under the new names ([turned]).
+     */
+    internal fun named(stays: (String) -> Boolean) {
+        val to = LinkedHashMap<String, String>(); val taken = HashSet<String>()
+        fun free(x: String) = x !in items && x !in bin && x !in removed && x !in arranged.same && x !in taken
+        for (id in (items.keys + bin.keys + removed + arranged.same.keys + heard.files.keys).toList()) {
+            if (id in to || ZoteroAddress.key(id) != null || "://" in id || stays("w/$id")) continue
+            val i = items[id] ?: bin[id]?.item
+            val mark = heard.files[id]?.said?.lastOrNull()?.marks?.lastOrNull() ?: i?.takeIf { !lasting(id) }?.let { mark(Same.entry(it.csl)) }   // (also one marked as changed that says what the entry said: the released version marked the work others were made one with)
+            val want = mark?.let { entryId(it) }; if (want == id) continue
+            val x = if (want != null && free(want)) want else if (lasting(id) || i == null) continue else generateSequence { newWork() }.first { it !in taken }
+            to[id] = x; taken += x
+        }
+        renamedTo(to)
+        val fto = LinkedHashMap<String, String>(); val have = arranged.folders.mapTo(HashSet()) { it.id }
+        fun names(key: String): List<String> { val out = ArrayList<String>(); var k: String? = key; while (k != null && out.size < 60) { val h = heard.folders[k] ?: break; out += h.name; k = h.parent.ifEmpty { null } }; return out.reversed() }
+        for ((key, h) in heard.folders.entries.sortedBy { !it.key.startsWith("zotero/") }) { if (h.id !in have || h.id in fto || stays("d/${h.id}")) continue
+            val want = sourceId(key, names(key)); if (want.isEmpty() || want == h.id || want in have || want in fto.values) continue; fto[h.id] = want }
+        val nto = LinkedHashMap<String, String>()
+        fun want(n: Note, work: String = "") = noteName(sourceName(n.from, heard.files[work]?.notes?.get(n.from) ?: mark(n.text)), n.text)
+        fun notes(work: String, l: List<Note>) { val used = l.mapTo(HashSet()) { it.id }; for (n in l) { val w = want(n, work); if (w.isNotEmpty() && w != n.id && used.add(w)) nto["$work\t${n.id}"] = w } }
+        for ((id, x) in arranged.about) if (!stays("w/$id")) notes(id, x.notes)
+        for ((id, b) in bin) if (!stays("w/$id")) notes(id, b.about.notes)
+        run { val used = arranged.loose.mapTo(HashSet()) { it.note.id }; for (x in arranged.loose) { val w = want(x.note); if (w.isNotEmpty() && w != x.note.id && !stays("l/${x.note.id}") && used.add(w)) nto["\t${x.note.id}"] = w } }
+        if (fto.isEmpty() && nto.isEmpty()) return
+        fun f(i: String) = fto[i] ?: i
+        for ((k, v) in movedFolders.entries.toList()) fto[v]?.let { movedFolders[k] = it }; movedFolders += fto
+        for ((k, v) in movedNotes.entries.toList()) nto[k.substringBefore('\t') + "\t" + v]?.let { movedNotes[k] = it }; movedNotes += nto
+        val now = turned(state())
+        fun h(x: Heard) = if (x.folders.none { it in fto } && x.gaveFolders.none { it in fto }) x else x.copy(folders = x.folders.map(::f).distinct(), gaveFolders = x.gaveFolders.mapTo(LinkedHashSet(), ::f))
+        change(now.items, now.arrangement, now.bin, now.removed, if (fto.isEmpty()) heard else heard.copy(folders = heard.folders.mapValues { (_, x) -> if (x.id in fto) x.copy(id = f(x.id)) else x }, works = heard.works.mapValues { h(it.value) },
+            came = Came(heard.files.mapValues { (_, x) -> if (x.folders.none { it in fto }) x else x.copy(folders = x.folders.mapTo(LinkedHashSet(), ::f)) })))
+    }
+
+    // ── what the sources said, for the first meeting ([LibrarySync]) ─────
+
+    /**
+     * What Zotero and files said of one work, as far as it is remembered ([AllHeard]): each field as any of them said it, the keys
+     * files gave it, and the folders, tags, notes (by the id each has, or would have, here; with the twelve letters of its words),
+     * files and related works they put on it. THE DIFFERENCE TO WHAT STANDS IS WHAT THE PERSON DID.
+     */
+    internal class Told(val fields: List<Map<String, Any?>>, val keys: Set<String>, val folders: Set<String>, val tags: Set<String>, val notes: Map<String, String>, val files: Map<String, String>, val related: Set<String>,
+        /** Fields the person took from a file by answering its question, and fields a file's question is still open about. */ val took: Set<String> = emptySet(), val asked: Set<String> = emptySet())
+    /** Null where nothing is remembered of what a source said of [id]: typed here, or brought in by a version that kept none of it. */
+    internal fun toldOf(id: String): Told? {
+        val i = items[id] ?: bin[id]?.item; val x = if (id in items) arranged.of(id) else bin[id]?.about ?: About()
+        val z = heard.works[ZoteroKnown.address(i) ?: id]; val zs = heard.said[id]; val g = heard.files[id]
+        if (z == null && zs == null && g == null) return null
+        val notes = LinkedHashMap<String, String>()
+        for ((from, m) in z?.notes.orEmpty() + g?.notes.orEmpty()) notes[if (from.startsWith(WORDS)) "n-e" + from.substring(WORDS.length) else x.notes.firstOrNull { it.from == from || it.id == from }?.id ?: noteName(sourceName(from, m), "")] = m
+        return Told(listOfNotNull(zs, g?.zotero) + g?.said.orEmpty().map { it.csl }, g?.said.orEmpty().mapNotNullTo(HashSet()) { it.key.ifEmpty { null } }, z?.folders.orEmpty().toSet() + g?.folders.orEmpty(), z?.tags.orEmpty().toSet() + g?.tags.orEmpty(), notes, z?.files.orEmpty() + g?.files.orEmpty(), z?.related.orEmpty().toSet() + g?.related.orEmpty(),
+            g?.took.orEmpty(), heard.asked.filter { it.old == id && it.new.isEmpty() }.flatMapTo(HashSet()) { it.says.keys })
+    }
+    /** What a source called each folder it gave, and the folder it put it in: by the folder's id here. One that is not here any more was deleted here. */
+    internal class ToldFolder(val id: String, val name: String, val parent: String)
+    internal fun toldFolders(): List<ToldFolder> = heard.folders.values.map { ToldFolder(it.id, it.name, heard.folders[it.parent]?.id.orEmpty()) }
+    /** The notes of no work that a source gave, by the id each has or would have here, with the twelve letters of its words. */
+    internal fun toldLoose(): Map<String, String> { val out = LinkedHashMap<String, String>(); for ((from, m) in heard.loose + heard.looseFiles) out[arranged.loose.firstOrNull { it.note.from == from || it.note.id == from }?.note?.id ?: zoteroId("n-", from).ifEmpty { from }] = m; return out }
+    /** The twelve letters a note's words are remembered by. */
+    internal fun wordsOf(text: String): String = mark(text)
 
     /** Folders, tags, notes, files: whatever [with] makes of the arrangement. */
     fun arrange(with: (Arrangement) -> Arrangement): Change {
@@ -580,7 +671,7 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
                 } else if (i == null && !again && ((address != null && address in removed) || (given in removed && files[given] == null) || (address != null && key.isNotEmpty() && key in removed && files[key] == null) || listOf(address, given, key).any { it != null && thereGone[it]?.isEmpty() == true })) { goneT += label(w); continue }
                 if (i == null) {
                     // a work of its own. What the file calls it stays with it as the key it is cited by; its identity is made here
-                    val id = address?.takeIf { it !in items && it !in bin } ?: newWork(); removed = removed - id
+                    val id = address?.takeIf { it !in items && it !in bin } ?: entryId(seen[n]).takeIf { it !in items && it !in bin && it !in removed && it !in arranged.same } ?: newWork(); removed = removed - id
                     val csl = (if (key.isNotEmpty() && "citation-key" !in raw && !key.startsWith(OWN)) raw + ("citation-key" to key) else raw)
                     val told = ThreeWay.told(raw); val x = put(csl + ("id" to id) + ("custom" to custom(raw, now, Json.obj(Json.obj(raw["custom"])?.get(OURS))?.get("edited") == true)))
                     remember(id, key, raw, null, told, seen[n]); added++; fresh += id; taken[id] = one; index(x, me); at(id, one)
@@ -684,7 +775,8 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
         fun folder(h: Gathered.Holder, depth: Int = 0): String? {
             own[h.key]?.let { return it.ifEmpty { null } }
             val parent = by[h.parent]?.takeIf { depth < 60 }?.let { p -> folder(p, depth + 1) }
-            val known = hf[h.key]; val at = known?.let { k -> folders.indexOfFirst { it.id == k.id } } ?: -1
+            // (two of Zotero's collections that an earlier version took for one folder, having one name, are two again: the second gets its own)
+            val known = hf[h.key]?.takeIf { k -> !(h.key.startsWith("zotero/") && own.any { (o, i) -> i == k.id && o != h.key && o.startsWith("zotero/") }) }; val at = known?.let { k -> folders.indexOfFirst { it.id == k.id } } ?: -1
             val id: String? = when {
                 at >= 0 -> {
                     val f = folders[at]
@@ -701,7 +793,8 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
                 h.key.startsWith("f-") && folders.any { it.id == h.key } -> h.key
                 // deleted on another device before this one ever read that Zotero: the same
                 !again && zoteroId("f-", h.key).let { it.isNotEmpty() && folders.none { f -> f.id == it } && elsewhere("d/$it", "") } -> null
-                else -> (Arrangement(folders).byPath(path(h))?.takeIf { h.find == null } ?: Folder(h.key.takeIf { it.startsWith("f-") } ?: zoteroId("f-", h.key).takeIf { i -> i.isNotEmpty() && folders.none { it.id == i } } ?: newId("f-") { i -> folders.any { it.id == i } }, h.name, parent ?: "", h.find).also { folders += it; made++; madeNames += path(h).joinToString(" / ") }).id
+                // (a folder that stands there under that name is that folder, unless this place itself calls it something else: two collections of one name are two)
+                else -> (Arrangement(folders).byPath(path(h))?.takeIf { f -> h.find == null && own.none { (_, i) -> i == f.id } && hf.none { (k, x) -> x.id == f.id && k != h.key && sourceOf(k) == sourceOf(h.key) } } ?: Folder(h.key.takeIf { it.startsWith("f-") } ?: sourceId(h.key, path(h)).takeIf { i -> i.isNotEmpty() && folders.none { it.id == i } } ?: newId("f-") { i -> folders.any { it.id == i } }, h.name, parent ?: "", h.find).also { folders += it; made++; madeNames += path(h).joinToString(" / ") }).id
             }
             own[h.key] = id ?: ""; if (id != null || known != null || h.key.startsWith("zotero/")) hf[h.key] = HeardFolder(id ?: known?.id ?: zoteroId("f-", h.key), h.name, h.parent)
             return id
@@ -727,7 +820,7 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
             val tags = was.tags.filter { x -> !whole || !x.zotero || x.name !in z.tags || x.name in t } + one.tags.filter { x -> !was.tagged(x.name) && !heardOf(z.tags, g.tags, x.name, "t") && echo.none { e -> e.tags.any { it.name == x.name } } }
             val notes = ArrayList(was.notes); val hn = LinkedHashMap(if (whole) z.notes else g.notes)
             for (n in one.notes) {
-                val mark = mark(n.text); val named1 = n.from.startsWith("zotero/") || n.id.isNotEmpty() && n.from == n.id
+                val mark = mark(n.text); val named1 = n.from.startsWith("zotero/") || n.id.isNotEmpty() && n.from == n.id; val words = WORDS + mark(flat(n.text))
                 val i = if (n.from.isEmpty()) -1 else notes.indexOfFirst { it.from == n.from || (named1 && it.id == n.from) }
                 val before = hn[n.from] ?: if (whole && i >= 0 && notes[i].html.isNotEmpty() && NoteText.plain(notes[i].html) == notes[i].text) mark(notes[i].text) else null
                 if (i >= 0) {
@@ -735,8 +828,8 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
                     if (mark(notes[i].text) == mark) {} else if (mark != before && mark(notes[i].text) == before) notes[i] = notes[i].copy(text = n.text, html = n.html, changed = n.changed)
                     else if (!whole && before == null && n.changed > notes[i].changed && notes.none { flat(it.text) == flat(n.text) }) notes += n.copy(id = newId("n-") { x -> notes.any { it.id == x } }, from = "", changed = n.changed.ifEmpty { now })
                 }
-                else if ((n.from.isEmpty() || !heardOf(z.notes.keys, g.notes.keys, n.from, "-") && !(!again && id !in fresh && zoteroId("n-", n.from).let { it.isNotEmpty() && elsewhere("w/$id", "n/$it") })) && notes.none { flat(it.text) == flat(n.text) } && echo.none { e -> e.notes.any { flat(it.text) == flat(n.text) } }) notes += n.copy(id = n.id.ifEmpty { zoteroId("n-", n.from) }.takeIf { x -> x.isNotEmpty() && notes.none { it.id == x } } ?: newId("n-") { x -> notes.any { it.id == x } }, changed = n.changed.ifEmpty { now })
-                if (n.from.isNotEmpty()) hn[n.from] = mark
+                else if ((if (n.from.isEmpty()) whole || !heardOf(emptySet(), g.notes.keys, words, "-") && !(!again && id !in fresh && elsewhere("w/$id", "n/" + wordsId(n.text))) else !heardOf(z.notes.keys, g.notes.keys, n.from, "-") && !(!again && id !in fresh && elsewhere("w/$id", "n/" + noteName(n.from, n.text)))) && notes.none { flat(it.text) == flat(n.text) } && echo.none { e -> e.notes.any { flat(it.text) == flat(n.text) } }) notes += n.copy(id = n.id.ifEmpty { noteName(n.from, n.text) }.takeIf { x -> x.isNotEmpty() && notes.none { it.id == x } } ?: newId("n-") { x -> notes.any { it.id == x } }, changed = n.changed.ifEmpty { now })
+                if (n.from.isNotEmpty()) hn[n.from] = mark else if (!whole) hn[words] = mark
             }
             if (whole) { val there = one.notes.map { it.from }.toSet(); notes.removeAll { it.from in hn && it.from !in there && mark(it.text) == hn[it.from] }; hn.keys.retainAll { it in there } }
             val linked = ArrayList(was.files); val hp = LinkedHashMap(if (whole) z.files else g.files)
@@ -791,6 +884,16 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
      * Zotero name it alike without asking each other, as its works are (the seventh walk, 1: ids made by chance on each
      * doubled 31 folders the first time both had read it). "" for what is not Zotero's.
      */
+    /** The id of a folder by the key its source has for it: Zotero's collection by Zotero's key, a .bib's group (which has a name and nothing else) by its path; "" for any other. */
+    internal fun sourceId(key: String, path: List<String>): String = if (key.startsWith("path/")) "f-p" + hex(Platform.sha256("path\n" + path.joinToString("\n")), 8) else zoteroId("f-", key)
+    private fun sourceOf(key: String): String = when { key.startsWith("zotero/") -> "zotero"; key.startsWith("path/") -> "path"; key.startsWith("f-") -> "ours"; else -> key.substringBefore('/') }
+    /** The id of a note that no source names: made of its words, so two devices that each hold it name it alike. */
+    internal fun wordsId(text: String): String = "n-e" + mark(flat(text))
+    /** The id of a note as its source names it: Zotero's key, the name a file gave it (a .bib's or a RIS file's note is named by the words it came with), or its words. The same on every device that reads the same source. */
+    internal fun noteName(from: String, text: String): String = zoteroId("n-", from).ifEmpty { if (from.isEmpty()) wordsId(text) else "n-s" + hex(Platform.sha256("note\n$from"), 8) }
+    /** The name a file's reader gives a note today, for one read by the released version, which called every note of a .bib alike ("bib/annotation"): by its words as the file had them ([words]: their mark). */
+    private fun sourceName(from: String, words: String): String = if (from == "bib/annotation") "bib/$words" else from
+    private fun hex(b: ByteArray, n: Int): String = b.take(n).joinToString("") { ((it.toInt() and 0xff) + 0x100).toString(16).substring(1) }
     internal fun zoteroId(letter: String, key: String): String = if (!key.startsWith("zotero/") || key.length < 8) "" else letter + "z" + Platform.sha256(key).take(8).joinToString("") { ((it.toInt() and 0xff) + 0x100).toString(16).substring(1) }
     /** Works another device deleted or merged that are not here, by id, each with what it was (empty where nobody kept that) ([LibrarySync] sets it). */
     internal var goneThere: () -> Map<String, Map<String, Any?>> = { emptyMap() }
@@ -817,8 +920,11 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
                 val sorted = g.sortedWith(compareBy({ plain(note(it)) }, { note(it).id != zoteroId("n-", note(it).from) }, { note(it).id })); val stay = sorted.first()
                 if (x === stay) out += x else if (!plain(note(x)) && g.none { it !== x && flat(note(it).text) == flat(note(x).text) && sorted.indexOf(it) < sorted.indexOf(x) }) out += own(x) }
             return out }
+        // (and what says the same words twice on one work, from before notes of a file were named alike on every device: the one a source names stays, else the smaller name)
+        fun once(l: List<Note>): List<Note> { if (l.size < 2 || l.map { mark(it.text) }.let { it.size == it.toSet().size }) return l
+            val stay = l.groupBy { mark(it.text) }.values.mapTo(HashSet()) { g -> g.minWith(compareBy({ it.id != noteName(it.from, it.text) }, { it.id })).id }; return l.filter { it.id in stay } }
         var notes = 0; val about = LinkedHashMap<String, About>(a.about.size)
-        for ((id, x) in a.about) { val n = if (x.notes.size < 2) x.notes else twice(x.notes, { it }, { it.copy(from = "") }) { k -> heard.works[id]?.notes?.get(k) }; notes += x.notes.size - n.size
+        for ((id, x) in a.about) { val n = if (x.notes.size < 2) x.notes else once(twice(x.notes, { it }, { it.copy(from = "") }) { k -> heard.works[id]?.notes?.get(k) }).let { if (it == x.notes) x.notes else it }; notes += x.notes.size - n.size
             about[id] = if (n === x.notes && l(x.folders) === x.folders) x else x.copy(folders = l(x.folders), notes = n) }
         val loose = twice(a.loose, { it.note }, { it.copy(note = it.note.copy(from = "")) }) { heard.loose[it] }.map { if (l(it.folders) === it.folders) it else it.copy(folders = l(it.folders)) }; notes += a.loose.size - loose.size
         if (gone.isEmpty() && notes == 0 && about.all { (k, v) -> a.about[k] === v } && loose == a.loose) { val hf = heard.folders.mapValues { (_, h) -> if (h.id in into) h.copy(id = f(h.id)) else h }; if (hf != heard.folders) change(heard = heard.copy(folders = hf)); return 0 to 0 }
@@ -840,7 +946,7 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
         fun work(folders: Collection<String>, tags: Collection<String>, notes: Map<String, String>, files: Map<String, String>, related: Collection<String>) = LinkedHashMap<String, Any?>().also { o ->
             if (folders.isNotEmpty()) o["folders"] = folders.toList(); if (tags.isNotEmpty()) o["tags"] = tags.toList(); if (notes.isNotEmpty()) o["notes"] = notes; if (files.isNotEmpty()) o["files"] = files; if (related.isNotEmpty()) o["related"] = related.toList() }
         // (last the one that says the others are there: a stop in between leaves what was heard before, not half of what is heard now)
-        if (cameKept !== heard.came) { cameKept = heard.came; if (heard.files.isNotEmpty() || cameFile.exists()) saveLong(cameFile) { to -> Json.write(heard.files.entries.asSequence().map { (id, h) -> linkedMapOf<String, Any?>("id" to id) + work(h.folders, h.tags, h.notes, h.files, h.related).also { o -> if (h.said.isNotEmpty()) o["said"] = h.said.map { linkedMapOf("key" to it.key, "work" to it.csl, "seen" to it.marks) }; h.zotero?.let { o["zotero"] = it } } }, to) } }
+        if (cameKept !== heard.came) { cameKept = heard.came; if (heard.files.isNotEmpty() || cameFile.exists()) saveLong(cameFile) { to -> Json.write(heard.files.entries.asSequence().map { (id, h) -> linkedMapOf<String, Any?>("id" to id) + work(h.folders, h.tags, h.notes, h.files, h.related).also { o -> if (h.said.isNotEmpty()) o["said"] = h.said.map { linkedMapOf("key" to it.key, "work" to it.csl, "seen" to it.marks) }; h.zotero?.let { o["zotero"] = it }; if (h.took.isNotEmpty()) o["took"] = h.took.toList() } }, to) } }
         if (saidKept !== heard.said) { saidKept = heard.said; if (heard.said.isNotEmpty() || saidFile.exists()) saveLong(saidFile) { to -> Json.write(heard.said.entries.asSequence().map { (id, c) -> if (Json.text(c["id"]) == id) c else c + ("id" to id) }, to) } }
         saveLong(heardFile) { Json.write(linkedMapOf("form" to 2, "read" to heard.wasRead, "old" to heard.old, "mine" to heard.mine.toList(), "notes" to heard.loose, "file-notes" to heard.looseFiles, "folders" to heard.folders.mapValues { (_, f) -> linkedMapOf("id" to f.id, "name" to f.name, "in" to f.parent) },
             "asked" to heard.asked.map { q -> linkedMapOf<String, Any?>("old" to q.old).also { o -> if (q.new.isNotEmpty()) o["new"] = q.new; if (q.says.isNotEmpty()) o["says"] = q.says; if (q.maybe) o["maybe"] = true } },
@@ -959,7 +1065,11 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
             else arranged = arranged.copy(apart = arranged.apart + pairs.map { Version.apart(it.old, it.new) })
         } finally { quiet = false }
         val after = state(); items = before.items; arranged = before.arrangement; bin = before.bin; removed = before.removed; val h = after.heard as AllHeard; heard = before.heard as AllHeard
-        return change(after.items, after.arrangement, after.bin, after.removed, h.copy(asked = h.asked.filter { it !in said }))
+        // (what the person took from the file is theirs from now on: it reads as the file says, and at the first meeting of devices it must
+        // stand over what another device still holds from the older file, as everything the person did does)
+        val took = if (!take) emptyMap() else fields.filter { it.old in after.items && it.old in h.files }.groupBy({ it.old }, { it.question.says.filterValues { v -> v != null }.keys })
+        val came = if (took.isEmpty()) h.came else Came(HashMap(h.files).also { m -> for ((id, l) in took) m[id] = m.getValue(id).let { f -> f.copy(took = f.took + l.flatten()) } })
+        return change(after.items, after.arrangement, after.bin, after.removed, h.copy(asked = h.asked.filter { it !in said }, came = came))
     }
 
     /** What the entry [now] makes of the work [was], as a file that comes again does: what was changed here stays. */
@@ -975,7 +1085,9 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
         try { for ((o, w) in pairs) { val a = items[o] ?: continue; val b = items[w] ?: continue; if (o == w) continue
             val csl = corrected(files, a, b).csl; merge(o, listOf(w), now); items = LinkedHashMap(items).also { it[o] = Item(csl) }; bin = bin - w
             files.remove(w)?.let { x -> val f = files[o] ?: FromFiles(); val keys = x.said.map { it.key }.toSet()
-                files[o] = f.copy(said = (x.said.map { s -> s.copy(marks = (s.marks + f.said.filter { it.key == s.key }.flatMap { it.marks }).distinct().take(6)) } + f.said.filter { it.key !in keys }).take(6)) } } }
+                files[o] = f.copy(said = (x.said.map { s -> s.copy(marks = (s.marks + f.said.filter { it.key == s.key }.flatMap { it.marks }).distinct().take(6)) } + f.said.filter { it.key !in keys }).take(6)) }
+            // (what the answer changed in the first is what the person took from the file: theirs, as in [answer], also once the second is no longer known as one with it)
+            val took = csl.keys.filter { k -> k != "id" && k != "custom" && csl[k] != a.csl[k] }; if (took.isNotEmpty()) files[o]?.let { f -> files[o] = f.copy(took = f.took + took) } } }
         finally { quiet = outer }
         val after = state(); items = before.items; arranged = before.arrangement; bin = before.bin; removed = before.removed
         return change(after.items, after.arrangement, after.bin, after.removed, heard.copy(came = Came(files)))
@@ -1120,6 +1232,16 @@ class Shelf(private val dir: File, /** Writes a file that may be long, as it is 
         private const val OURS = Carried.OURS
         /** How the identities made here begin; what follows is sixteen letters by chance ([newWork]), or, from before 2026-12-25, eight made of what a file said. */
         internal const val OWN = "eureferences/"
+        /** How what a file said of a note without a name of its own is kept ([FromFiles.notes]): by its words. */
+        private const val WORDS = "text/"
+        /**
+         * THE IDENTITY OF A WORK THAT CAME AS AN ENTRY OF A FILE: made of the entry itself ([mark], the twelve letters every entry a
+         * file gave is remembered by), so two devices that bring in the same file name its works alike without asking each other, as
+         * Zotero's address does for Zotero's. Sixteen letters like one made by chance; nothing of it is read back.
+         */
+        internal fun entryId(mark: String): String { val b = Platform.sha256("entry $mark"); var bits = 0L; var have = 0; var at = 0; val out = StringBuilder(OWN)
+            while (out.length < OWN.length + 16) { if (have < 5) { bits = (bits shl 8) or (b[at++].toLong() and 0xff); have += 8 }; out.append("23456789abcdefghijkmnpqrstuvwxyz"[((bits shr (have - 5)) and 31).toInt()]); have -= 5 }
+            return out.toString() }
         /** From before works had an identity: a second work of one key stood under the key and a number. */
         private val BESIDE = Regex("/\\d+$")
         private val COUNTED = Regex("-\\d+$")

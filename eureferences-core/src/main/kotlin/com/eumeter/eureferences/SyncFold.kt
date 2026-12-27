@@ -23,6 +23,10 @@ package com.eumeter.eureferences
  * - WHAT A DEVICE HELD WHEN IT BEGAN is not a change. It is written with a time below every real one ([SyncFold.FLOOR]),
  *   the earlier a device began the higher: so any change made anywhere stands over it, and of two devices that each
  *   began with a library the one that began first is the one that stands, in whatever order their files arrive.
+ * - WHAT A DEVICE DID BEFORE IT MET THE OTHERS is a change, made before every change since ([SyncFold.BEFORE]): what it holds
+ *   that is not what its sources said (docs/EUREFERENCES.md "The first meeting"). It stands over all that any device merely
+ *   held, and under every change made after a meeting. A deletion is written one lower ([SyncFold.BEFORE_GONE]): a work one
+ *   device deleted and another changed, neither knowing of the other, stands.
  * - A deleted row keeps its keys and gets `~gone`. A key of it changed LATER than the deletion brings it back: an edit
  *   made on one device after another deleted the work is not lost ([SyncFold.gone]).
  */
@@ -87,6 +91,8 @@ class SyncFold {
     }
 
     fun top(row: String, key: String): Reg? = rows[row]?.get(key)?.let(::top)
+    /** Whether [by] has said [key] of [row] at the very time [at] already. */
+    fun said(row: String, key: String, at: Long, by: String): Boolean = rows[row]?.get(key)?.any { it.at == at && it.by == by } ?: false
     private fun top(l: List<Reg>): Reg { var t = l[0]; for (i in 1 until l.size) if (l[i].after(t)) t = l[i]; return t }
     fun keys(row: String): Set<String> = rows[row]?.keys ?: emptySet()
 
@@ -94,7 +100,11 @@ class SyncFold {
     fun gone(row: String): Boolean {
         val r = rows[row] ?: return false; val g = r[GONE]?.let(::top) ?: return false
         if (g.value != true) return false
-        return r.none { (k, l) -> !k.startsWith("~") && top(l).let { it.at > g.at && it.value != null } }
+        // (a work made one with another stays gone until somebody puts it back: what another device did to it without knowing is in
+        // that device's bin with it, and does not make it stand again beside the one it was made one with)
+        if (row.startsWith("w/") && rows["s/" + row.substring(2)]?.get("into")?.let(::top)?.value != null) return true
+        // (a link to it from another work, rewritten when that work was made one with a third, is no change of it: nobody typed anything in it)
+        return r.none { (k, l) -> !k.startsWith("~") && !k.startsWith("r/") && top(l).let { it.at > g.at && it.value != null } }
     }
     /** When it was deleted, by whom; null when it stands. */
     fun goneBy(row: String): Reg? = if (gone(row)) rows[row]?.get(GONE)?.let(::top) else null
@@ -129,7 +139,8 @@ class SyncFold {
         val r0 = rows[row] ?: return null; val l = r0[key] ?: return null; if (l.size < 2) return null
         val x = top(l); val known = HashSet<String>(); val todo = ArrayDeque(x.was)
         while (todo.isNotEmpty()) { val h = todo.removeFirst(); if (known.add(h)) for (r in l) if (r.id == h) todo += r.was }
-        val others = l.filter { it.by != x.by }.groupBy { it.by }.values.map(::top).filter { it.hash != x.hash && it.id !in known && x.id !in it.was && r0[OK + it.id]?.let(::top)?.value != true }
+        // (what another device merely held when it began is no change of anybody's: it is shown only beside what was merely held too)
+        val others = l.filter { it.by != x.by }.groupBy { it.by }.values.map(::top).filter { it.hash != x.hash && it.id !in known && x.id !in it.was && r0[OK + it.id]?.let(::top)?.value != true && (it.at >= BEFORE_GONE || x.at < BEFORE_GONE) }
         return if (others.isEmpty()) null else x to others.sortedWith(compareBy<Reg> { -it.at }.thenBy { it.by })
     }
     /** The change of [key] that stands and the latest of each other device: what a line that settles all of it says it knew. */
@@ -143,9 +154,13 @@ class SyncFold {
         const val OK = "~ok/"
         /** Every time a change is written with is above this; what a device held when it began is written below it. */
         const val FLOOR = 1L shl 40
+        /** The time of what a device did before it met the others: above all that any device held, below every change made since. */
+        const val BEFORE = FLOOR
+        /** The same for a deletion: one lower, so that what another device did to the deleted thing before the meeting brings it back ([gone]). */
+        const val BEFORE_GONE = FLOOR - 1
         /** No line says a later time than this (a whole number a JSON reader keeps whole); one that does is not read. */
         const val LAST = 1L shl 52
         /** The time of what a device held when it began carrying at [since] (its clock, milliseconds): the earlier, the higher. */
-        fun began(since: Long): Long = FLOOR - 1 - (since / 1000).coerceIn(0, FLOOR / 2)
+        fun began(since: Long): Long = FLOOR - 1 - (since / 1000).coerceIn(1, FLOOR / 2)
     }
 }

@@ -216,13 +216,15 @@ class LibrarySyncTest {
         p.s.arrange { a -> a.with("t://salt", About(listOf(g.id, own.id), listOf(Tag("mine")), listOf(Note("n-7", "Ask about the cores"), Note("n-8", "Thought on the train")))) }
         p.s.remove(listOf("t://tides"))
         c.step(); carry(listOf(c, p)); val n = p.step()!!; settle(listOf(c, p))
-        assertEquals(listOf("This device now holds the library your other devices carry: 1 work came, 1 work of this device was added to it.", "1 field was different here: the carried one is kept, and yours is shown."), n.lines)
+        assertEquals(listOf("This device now holds the library your other devices carry: 1 work came, 1 work of this device was added to it.", "1 work you had deleted on this device is deleted on your other devices too now. It is in the bin on each of them."), n.lines)
         assertEquals(shown(c), shown(p))
-        assertEquals("Salt", p.s.item("t://salt")!!.work.title); assertEquals("12", p.field("Salt", "volume")); assertNotNull("what the carried library has stands, though it was in the bin here", p.s.item("t://tides")); assertNotNull(c.s.item("t://herons"))
+        assertEquals("Salt", p.s.item("t://salt")!!.work.title); assertEquals("12", p.field("Salt", "volume")); // (what a person deleted before the devices met was said, and holds: it is in the bin on both, to be put back. The eighth walk, 1)
+        assertNull("deleted here before they met", p.s.item("t://tides")); assertNull(c.s.item("t://tides")); assertTrue(c.s.bin().any { it.item.id == "t://tides" }); assertTrue(p.s.bin().any { it.item.id == "t://tides" }); assertNotNull(c.s.item("t://herons"))
         val a = c.about("Salt"); assertEquals(setOf("wet", "mine"), a.tags.map { it.name }.toSet()); assertEquals(listOf("Ask about the cores", "Thought on the train"), a.notes.map { it.text })
         assertEquals("one Thesis, not two", listOf("Thesis", "Phone only"), c.s.arrangement.folders.map { it.name }); assertEquals(setOf("Thesis", "Phone only"), a.folders.map { c.s.arrangement.folder(it)!!.name }.toSet())
-        val d = p.sync.conflicts().single(); assertTrue(d.joined); assertEquals("Salt", d.kept); assertEquals("Salt (draft)", d.other); assertTrue(c.sync.conflicts().isEmpty())
-        p.sync.settle(d, takeOther = true); settle(listOf(c, p)); assertEquals("Salt (draft)", c.s.item("t://salt")!!.work.title); assertTrue(p.sync.conflicts().isEmpty())
+        // (the first meeting, 2026-12-27: "Salt (draft)" is what an older file said, nobody typed it: the carried library's word stands and nothing is asked.
+        // What a person typed before the meeting is another matter, and FirstMeetingTest holds it)
+        assertTrue(p.sync.conflicts().isEmpty()); assertTrue(c.sync.conflicts().isEmpty())
         p.again(); assertTrue(p.sync.conflicts().isEmpty()); assertNull(p.step())
     }
 

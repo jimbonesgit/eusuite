@@ -173,7 +173,8 @@ class LibrarySync(
             val t = l.text() + "\n"; val n = t.toByteArray().size
             if (bytes > 0 && bytes + n > SEGMENT) { flush(); segment++; current = StringBuilder(); bytes = 0 }
             current.append(t); bytes += n; dirty = true
-            fold.add(l); ownLines++; if (!l.row.startsWith("dev/")) ownAts += l.at
+            // (kept in their order: what a source said of a new work is written below every change, after changes were)
+            fold.add(l); ownLines++; if (!l.row.startsWith("dev/")) { if (ownAts.isEmpty() || l.at >= ownAts.last()) ownAts += l.at else ownAts.add(ownAts.binarySearch(l.at).let { if (it < 0) -it - 1 else it }, l.at) }
         }
         flush(); persist(); refresh(lines.map { it.row }.toSet())
     }
@@ -183,6 +184,10 @@ class LibrarySync(
     /** A folder that was deleted stands again when a work was put into it after that: the filing is not lost. */
     private fun rowOf(row: String): Map<String, Any?>? {
         val r = fold.row(row) ?: return null
+        // A FOLDER OF WHICH ONLY A PART HAS COME IS NOT THERE YET. One device's file can arrive before another's: the line that moves a
+        // folder in the list before the line that names it. Made of that, it was a folder with no name, and this device then said
+        // "its name is nothing" as news of its own, which stood over the name its maker had given it.
+        if (row.startsWith("d/") && "name" !in r && SyncFold.GONE !in r) return null
         if (!row.startsWith("d/") || SyncFold.GONE !in r) return r
         val g = fold.goneBy(row) ?: return r; val key = "f/" + row.substring(2)
         val filed = fold.rows().any { w -> (w.startsWith("w/") || w.startsWith("l/")) && fold.top(w, key).let { it != null && it.value == true && it.at > g.at } && !fold.gone(w) }
@@ -240,27 +245,65 @@ class LibrarySync(
     }
 
     /** What the library holds that the lines do not say yet, as lines. */
+    private var toldSeen: Arrangement? = null
     private fun edits(local: Flat, restored: MutableList<String>): List<SyncLine> {
         val out = ArrayList<SyncLine>()
         tooLarge = 0
         fun line(row: String, set: Map<String, Any?>) { out += asLines(row, set) { next() } }
+        val a by lazy(LazyThreadSafetyMode.NONE) { shelf.arrangement }; val tags by lazy(LazyThreadSafetyMode.NONE) { TagNames(a.names) }; val live by lazy(LazyThreadSafetyMode.NONE) { a.folders.mapTo(HashSet()) { it.id } }; val merged by lazy(LazyThreadSafetyMode.NONE) { a.same.values.toSet() }
+        val told by lazy(LazyThreadSafetyMode.NONE) { shelf.toldFolders().groupBy { it.id } }; val toldLoose by lazy(LazyThreadSafetyMode.NONE) { shelf.toldLoose() }
+        /**
+         * A THING NO DEVICE HAS SPOKEN OF YET, as a source said it here (docs/EUREFERENCES.md "The first meeting": the meeting is of
+         * things, not only of devices). Two devices that carry one library and each read the same Zotero or file before the other's
+         * lines have come each say the same things: what the source said is held, below every change, and only what the person did
+         * to it since is a change. Said as changes, the later reading stood over what the other's person had typed. The part that is held.
+         */
+        fun heldOf(row: String, l: Map<String, Any?>): Map<String, Any?> = when {
+            fold.has(row) -> emptyMap()
+            row.startsWith("w/") -> row.substring(2).let { id -> if (shelf.toldOf(id) == null) emptyMap() else acts(id, l, tags, live, merged).let { did -> l.filter { (k, _) -> k !in did && k != SyncFold.GONE && k != SyncFold.GONE_AT } } }
+            row.startsWith("d/") -> told[row.substring(2)].orEmpty().let { said -> if (said.isEmpty()) emptyMap() else l.filter { (k, v) -> !(k == "name" && said.none { it.name == v } || k == "parent" && said.none { it.parent == v }) && k != SyncFold.GONE && k != SyncFold.GONE_AT } }
+            row.startsWith("l/") -> toldLoose[row.substring(2)].let { was -> if (was == null || was != shelf.wordsOf(Json.text(l["text"]))) emptyMap() else l.filter { (k, _) -> k != SyncFold.GONE && k != SyncFold.GONE_AT } }
+            else -> emptyMap()
+        }
         for ((row, l) in local) {
             // a folder that stands again because a work was put into it after it was deleted is said to stand, once:
             // else it would go again the day that work is taken out of it
             if (row.startsWith("d/") && SyncFold.GONE !in l && fold.top(row, SyncFold.GONE)?.value == true && base[row]?.containsKey(SyncFold.GONE) == false) line(row, mapOf(SyncFold.GONE to null, SyncFold.GONE_AT to null))
             val b = base[row]; if (b == l) continue
+            if (b == null && !fold.has(row)) { val held = heldOf(row, l)
+                // (and what the person took off it: a tag a source gave, taken off a work that others were then made one with, is all acts and
+                // nothing held, and the taking off is still to be said, or the tag stands on it for the other devices that read the source)
+                val off = if (row.startsWith("w/") && shelf.toldOf(row.substring(2)) != null) acts(row.substring(2), l, tags, live, merged).filterValues { it == null } else emptyMap()
+                if (held.isNotEmpty() || off.isNotEmpty()) { out += asLines(row, held) { began() }; val done = LinkedHashMap<String, Any?>(l.filter { it.key !in held }); done.putAll(off)
+                    if (done.isNotEmpty()) line(row, done); continue } }
             // A WORK IN THE BIN SAYS NOTHING BUT THAT IT IS THERE. What the bin here holds of it may be older than what
             // another device wrote before it was deleted; said as this device's news, it would take that back.
             val binned = SyncFold.GONE in l; val gone = b != null && SyncFold.GONE in b
             if (binned && gone) continue
             if (binned && b != null) { line(row, l.filterKeys { it == SyncFold.GONE || it == SyncFold.GONE_AT }); continue }
             // put back here: only that is said, and the work then stands as the lines have it ([note])
-            if (gone) { line(row, mapOf(SyncFold.GONE to null, SyncFold.GONE_AT to null)); restored += row; continue }
+            // (and what the person had done to it before it went, where no line says so yet: a work made one with another before the devices met
+            // is in no bin, and put back it would be what the other device holds, without the volume typed here)
+            if (gone) { val back = LinkedHashMap<String, Any?>(); back[SyncFold.GONE] = null; back[SyncFold.GONE_AT] = null
+                if (row.startsWith("w/") && shelf.toldOf(row.substring(2)) != null) for ((k, v) in acts(row.substring(2), l, tags, live, merged)) if (fold.top(row, k).let { it == null || it.at < SyncFold.BEFORE_GONE }) back[k] = v
+                // (and what no line has ever said of it: an entry put right into another before the devices met was in no bin, so only its going was said)
+                l.filter { (k, _) -> k !in back && fold.top(row, k) == null }.let { if (it.isNotEmpty()) out += asLines(row, it) { began() } }
+                line(row, back); restored += row; continue }
+            // WHAT IS FILED IN A FOLDER THAT IS NOT HERE IS NOT THIS DEVICE'S TO SAY. A folder deleted elsewhere takes its works out here, and
+            // that is the deletion, not a filing taken off by this device: said as one, it stood against the folder being put back, and
+            // the works were out of it for good. Nor is a filing in a folder that is gone here said: it would make the folder stand again.
+            fun moot(k: String) = k.startsWith("f/") && k.substring(2) !in live
             val set = LinkedHashMap<String, Any?>()
-            for ((k, v) in l) if (b?.get(k) != v) set[k] = v
-            if (b != null) for (k in b.keys) if (k !in l) set[k] = null
+            for ((k, v) in l) if (b?.get(k) != v && !moot(k)) set[k] = v
+            if (b != null) for (k in b.keys) if (k !in l && !moot(k)) set[k] = null
             line(row, set)
         }
+        // a folder or a note of no work that a source gave and the person deleted before any device spoke of it: said, or another
+        // device that read the same source would put it back (looked at when the arrangement has changed, not at every round)
+        if (a !== toldSeen) { toldSeen = a
+            for (id in told.keys) if (id !in live && "d/$id" !in local && !fold.has("d/$id")) line("d/$id", mapOf(SyncFold.GONE to true))
+            for (id in a.same.keys) if ("w/$id" !in local && !fold.has("w/$id")) line("w/$id", mapOf(SyncFold.GONE to true))
+            if (toldLoose.isNotEmpty()) a.loose.mapTo(HashSet()) { it.note.id }.let { here -> for (id in toldLoose.keys) if (id !in here && "l/$id" !in local && !fold.has("l/$id")) line("l/$id", mapOf(SyncFold.GONE to true)) } }
         for ((row, b) in base) if (row !in local && !row.startsWith("dev/") && SyncFold.GONE !in b) {
             // what was emptied out of the bin here is gone HERE; elsewhere it is still in the bin, which is that device's to empty
             if (row.startsWith("w/") || row.startsWith("d/") || row.startsWith("l/")) line(row, mapOf(SyncFold.GONE to true)) else line(row, b.keys.associateWith { null })
@@ -272,9 +315,9 @@ class LibrarySync(
      * [set] of [row] as lines: one, or several when it is long, so no file of lines outgrows what one file may be on
      * its way through the phone's door. One value too large for any line is left out and counted ([tooLarge]).
      */
-    private fun asLines(row: String, set: Map<String, Any?>, at: () -> Long): List<SyncLine> {
+    private fun asLines(row: String, set: Map<String, Any?>, /** What was done before the meeting knew only what had been held, whatever is in the folder by now. */ before: Boolean = false, at: () -> Long): List<SyncLine> {
         val out = ArrayList<SyncLine>(1); var part = LinkedHashMap<String, Any?>(); var size = 0
-        fun flush() { if (part.isNotEmpty()) out += SyncLine(row, at(), me, part, part.keys.mapNotNull { k -> fold.top(row, k)?.let { k to listOf(it.id) } }.toMap()); part = LinkedHashMap(); size = 0 }
+        fun flush() { if (part.isNotEmpty()) out += SyncLine(row, at(), me, part, part.keys.mapNotNull { k -> fold.top(row, k)?.takeIf { !before || it.at < SyncFold.BEFORE_GONE }?.let { k to listOf(it.id) } }.toMap()); part = LinkedHashMap(); size = 0 }
         for ((k, v) in set) {
             val n = big(v)
             if (n > VALUE) { tooLarge++; continue }
@@ -331,6 +374,13 @@ class LibrarySync(
         val into = HashMap<String, String>()
         for ((k, ids) in by) { if (ids.size < 2) continue; val stay = shelf.zoteroId("f-", k).takeIf { it in ids } ?: ids.min(); for (i in ids) if (i != stay) into[i] = stay }
         // (a folder that is two collections' at once, adopted by its name, is left as it is)
+        // WHAT EARLIER VERSIONS LEFT TWICE (the first meeting, 2026-12-27): before folders were named by their source, two devices that
+        // read one file each made a folder of each group, under names of their own. Folders at one place (the same names all the way
+        // up) are one, but for those some device holds as one of Zotero's collections (two of those of one name are two). The one a
+        // source names here stays, else the smaller name: every device finds the same.
+        val claimed = by.values.flatMapTo(HashSet()) { it }; val a = shelf.arrangement; val told = shelf.toldFolders().mapTo(HashSet()) { it.id }
+        for ((_, g) in a.folders.filter { it.find == null && it.id !in claimed && it.id !in into }.groupBy { a.path(it.id) }) { if (g.size < 2) continue
+            val stay = g.map { it.id }.filter { it in told }.minOrNull() ?: g.minOf { it.id }; for (f in g) if (f.id != stay) into[f.id] = stay }
         for (k in into.keys.toList()) { var x = into.getValue(k); var n = 0; while (x in into && n++ < 40) x = into.getValue(x); if (n >= 40 || x == k) into.remove(k) else into[k] = x }
         return shelf.oneOfEach(into)
     }
@@ -434,25 +484,16 @@ class LibrarySync(
         val v = shelf.syncView(); if (v.items.isEmpty()) return 0
         val by = HashMap<String, ArrayList<Shelf.Item>>(); for (i in v.items.values) for (n in names.getOrPut(i) { Same.Side(i.csl, i.work).names() }) by.getOrPut(n) { ArrayList(1) } += i
         if (names.size > v.items.size * 2 + 64) names.keys.retainAll(v.items.values.toSet())
-        var first = 0
-        // WHAT THIS DEVICE DID TO A WORK BEFORE THE LIBRARIES MET holds when the other brings the same work of the same file (the seventh walk, 8).
-        // Deleted here: the other's copy, held since before and with nothing written on it, goes to the bin as well, where it can be put
-        // back. Changed here: it is known by what the file had said of it, and is one work with what was changed here on it.
-        fun met(csl: Map<String, Any?>) = Same.Side(csl).let { x -> x.names().flatMap { by[it].orEmpty().let { l -> if (l.size > 200) emptyList() else l } }.distinct().filter { "w/${it.id}" in touched && fold.maker("w/${it.id}") != me && fold.begun("w/${it.id}") && Same.judge(x, Same.Side(it.csl, it.work)) == Same.Is.SAME } }
-        val bye = v.bin.values.filter { ZoteroKnown.address(it.item) == null && it.item.id !in v.arranged.same }.flatMap { met(it.item.csl) }.filter { fold.untouched("w/${it.id}") && v.arranged.of(it.id).let { a -> a.notes.isEmpty() && a.files.isEmpty() } }.map { it.id }.distinct()
-        if (bye.isNotEmpty()) shelf.remove(bye, stamp())
-        for (i in v.items.values) { if (!i.edited || ZoteroKnown.address(i) != null || i.id in bye) continue
-            for (said in shelf.saidOf(i.id)) { val o = met(said).singleOrNull { it.id != i.id && it.id !in bye } ?: continue; val f = Meanwhile.fields(said, i.csl, o.csl); if (f.clash.isNotEmpty() || Same.judge(Same.Side(i.csl, i.work), Same.Side(o.csl, o.work)) == Same.Is.SAME) continue
-                shelf.keepCsl(o.id, f.csl, stamp()); shelf.merge(minOf(o.id, i.id), listOf(maxOf(o.id, i.id)), stamp()); shelf.item(minOf(o.id, i.id))?.let { x -> shelf.keepCsl(x.id, f.csl + ("id" to x.id), stamp()) }; first++; break } }
         val near = LinkedHashSet<Shelf.Item>(); for ((n, l) in by) if (l.size > 1 && !Same.crowded(n, l.size) && l.any { "w/${it.id}" in touched }) near += l
-        if (near.isEmpty()) return first
+        if (near.isEmpty()) return 0
         var n = 0
         for (g in Doubles.groups(near.sortedBy { it.id }.map { Placed(it.csl, it.work, About()) }, v.arranged.apart)) {
             if (!g.sure) continue
             // one that was made one with another before and stands again was put back by the person: it is left alone
             val items = shelf.syncView().items; val here = g.works.map { it.id }.filter { it in items && !fold.has("s/$it") }
             if (here.size < 2 || here.none { "w/$it" in touched } || here.mapNotNull { ZoteroKnown.address(items[it]) }.distinct().size > 1 || here.map { fold.maker("w/$it") }.distinct().size < here.size) continue
-            val into = here.filter { ZoteroKnown.address(items[it]) != null }.minOrNull() ?: here.min()
+            // (of two where one alone was changed by hand, that one: what a person typed is not listed as a difference beside what a file said)
+            val into = here.filter { ZoteroKnown.address(items[it]) != null }.minOrNull() ?: here.filter { items.getValue(it).edited }.singleOrNull() ?: here.min()
             val keep = items.getValue(into)
             for (o in here - into) { val other = items.getValue(o); if (!other.edited) continue
                 var listed = 0
@@ -461,7 +502,7 @@ class LibrarySync(
             }
             shelf.merge(into, here - into, stamp()); n += here.size - 1
         }
-        return n + first
+        return n
     }
     private val names = java.util.IdentityHashMap<Shelf.Item, List<String>>()
 
@@ -527,10 +568,18 @@ class LibrarySync(
     // ── the first time ───────────────────────────────────────────────────
 
     /**
-     * This device begins (or begins again, its library put back from an earlier day). What it holds is written as what
-     * it began with, below every real change ([SyncFold.began]) and only where it would stand: so what the other
-     * devices changed stands over it, what only this device has is added, and the end is the same in whatever order the
-     * others' files arrive. Then the library is made to say what the lines say.
+     * THE FIRST MEETING (docs/EUREFERENCES.md "The first meeting"). This device begins (or begins again, its library put back
+     * from an earlier day). Nothing is compared with what the others hold. What it holds is said, each thing under the name its
+     * source gives it ([identities]), in two kinds:
+     *
+     * - WHAT IT HOLDS AS ITS SOURCES SAID IT (or as nobody knows any more who said it) is what it began with: below every change
+     *   ([SyncFold.began]), and only where it would stand.
+     * - WHAT THE PERSON DID HERE BEFORE ([acts]: the difference between what the sources said and what stands; a deletion; two
+     *   works made one) is a change, made before every change since ([SyncFold.BEFORE]). It stands over all that any device
+     *   merely held, so a tag taken off here stays off the work the other device still holds as Zotero gave it.
+     *
+     * The lines do the rest, so the end is the same in whatever order the devices begin and their files arrive. Then the
+     * library is made to say what the lines say.
      */
     private fun join(): News? {
         val (fresh, upTo) = read()
@@ -539,73 +588,149 @@ class LibrarySync(
         base = Flat(); for (r in fold.rows()) rowOf(r)?.let { base[r] = it }
         identities()
         val mine = local(); for (r in shelf.syncView().removed) if (shelf.lasting(r) && "w/$r" !in mine) mine["w/$r"] = mapOf(SyncFold.GONE to true)
-        val a = shelf.arrangement; val at = began(); val low = Reg(null, at, me, emptyList())
-        // a folder here that stands where one of the carried library stands is that folder
+        // (an entry that was put right into another, or made one with it, and is in no bin: it is gone, or the copy another device holds of it stands beside the one)
+        for (id in shelf.arrangement.same.keys) if ("w/$id" !in mine) mine["w/$id"] = mapOf(SyncFold.GONE to true)
+        val a = shelf.arrangement; val at = began(); val low = Reg(null, at, me, emptyList()); val tags = TagNames(a.names)
+        val told = shelf.toldFolders(); val toldLoose = shelf.toldLoose(); val sourced = told.mapTo(HashSet()) { it.id }; val live = a.folders.mapTo(HashSet()) { it.id }; val merged = a.same.values.toSet()
+        // A folder the person made here that stands where one of the carried library stands is that folder. One a source named is
+        // known by that name and never by where it stands (two of Zotero's collections of one name are two), and where two carried
+        // folders stand at one place nobody can say which is meant.
         val theirs = base.filter { it.key.startsWith("d/") && SyncFold.GONE !in it.value }
         fun path(id: String): List<String> { val out = ArrayList<String>(); var x: String? = id; while (x != null && out.size < 60) { val r = theirs["d/$x"] ?: break; out += Json.text(r["name"]); x = Json.text(r["parent"]).ifEmpty { null } }; return out.reversed() }
-        val byPath = theirs.filter { it.value["find"] == null }.keys.map { it.substring(2) }.associateBy { path(it) }
-        val to = a.folders.filter { it.find == null && "d/${it.id}" !in base }.mapNotNull { f -> byPath[a.path(f.id)]?.let { f.id to it } }.toMap()
+        val byPath = theirs.filter { it.value["find"] == null }.keys.map { it.substring(2) }.groupBy { path(it) }.filterValues { it.size == 1 }.mapValues { it.value[0] }
+        val to = a.folders.filter { it.find == null && it.id !in sourced && "d/${it.id}" !in base }.mapNotNull { f -> byPath[a.path(f.id)]?.let { f.id to it } }.toMap()
         fun key(k: String) = if (k.startsWith("f/")) to[k.substring(2)]?.let { "f/$it" } ?: k else k
-        var added = 0; val came = base.count { (k, r) -> k.startsWith("w/") && SyncFold.GONE !in r && mine[k]?.containsKey(SyncFold.GONE) != false }
+        // (a saved search asks in the folder that stays: the eighth walk, 5)
+        fun value(k: String, v: Any?): Any? = if (k == "parent") to[v] ?: v else if (k == "find") Json.obj(v)?.let { q -> to[q["folder"]]?.let { SyncJson.norm(q.entries.associate { (x, y) -> x.toString() to y } + ("folder" to it)) } } ?: v else v
+        val binned = ArrayList<String>(); var added = 0; val came = base.count { (k, r) -> k.startsWith("w/") && SyncFold.GONE !in r && mine[k]?.containsKey(SyncFold.GONE) != false }
         val looseTexts = base.filter { it.key.startsWith("l/") }.values.map { it["text"] }.toSet()
         fun wins(row: String, k: String) = fold.top(row, k).let { it == null || low.after(it) }
+        // (a work nobody changed by hand is what its source said, also where an earlier version did not remember the saying)
+        fun remembered(id: String) = shelf.toldOf(id) != null || shelf.item(id)?.edited != true
         val out = ArrayList<SyncLine>(); tooLarge = 0
+        /** What was done before, as lines; what this device said so already (it begins again) is not said twice. */
+        fun before(row: String, done: Map<String, Any?>, /** What the person had done to a work before they deleted it: said with the deletion, so it is what comes back with it. */ under: Map<String, Any?> = emptyMap()) {
+            val gone = (under + done.filter { (k, _) -> k == SyncFold.GONE || k == SyncFold.GONE_AT }).filter { (k, _) -> !fold.said(row, k, SyncFold.BEFORE_GONE, me) }; val rest = done.filter { (k, _) -> k != SyncFold.GONE && k != SyncFold.GONE_AT && !fold.said(row, k, SyncFold.BEFORE, me) }
+            // (a work made one with another stays gone whatever another device did to it before they met, [SyncFold.gone]: that is in that device's bin)
+            out += asLines(row, gone, true) { SyncFold.BEFORE_GONE }; out += asLines(row, rest, true) { SyncFold.BEFORE }
+        }
         for ((row0, m0) in mine) {
             val row = if (row0.startsWith("d/")) to[row0.substring(2)]?.let { "d/$it" } ?: row0 else row0
-            val m = if (to.isEmpty()) m0 else m0.entries.associate { (k, v) -> key(k) to (if (k == "parent") to[v] ?: v else v) }
-            val t = base[row]; val known = fold.has(row); val set = LinkedHashMap<String, Any?>()
+            // (a filing in a folder that is not here any more is not said: it would make the folder stand again on every device)
+            val m1 = if (row0.startsWith("w/") && m0.keys.any { it.startsWith("f/") && it.substring(2) !in live }) m0.filterKeys { !it.startsWith("f/") || it.substring(2) in live } else m0
+            val m = if (to.isEmpty()) m1 else m1.entries.associate { (k, v) -> key(k) to value(k, v) }
+            val t = base[row]; val known = fold.has(row); val set = LinkedHashMap<String, Any?>(); val done = LinkedHashMap<String, Any?>(); var under: Map<String, Any?> = emptyMap()
             when {
-                // the carried library knows it, deleted or standing, and here it is the other: the carried one stands
-                known && row.startsWith("w/") && ((t != null && SyncFold.GONE in t) != (SyncFold.GONE in m)) -> {}
-                known && row.startsWith("w/") && SyncFold.GONE in m -> {}
+                // deleted here before: that is said; and what it was, where nobody else knows the work
+                row.startsWith("w/") && SyncFold.GONE in m -> { for ((k, v) in m) if (k == SyncFold.GONE || k == SyncFold.GONE_AT) done[k] = v else if (!known) set[k] = v; if (t != null && SyncFold.GONE !in t) binned += row.substring(2)
+                    // (a title typed and the work then deleted: put back after the meeting, it has that title, not the one the other device held)
+                    if (m.size > 2) under = acts(row.substring(2), m.filterKeys { it != SyncFold.GONE && it != SyncFold.GONE_AT }, tags, live, merged).filterValues { it != null } }
                 row.startsWith("w/") -> {
+                    val did = acts(row.substring(2), m, tags, live, merged)
                     val texts = t.orEmpty().filter { it.key.startsWith("n/") }.values.map { Json.obj(it)?.get("text") }.toSet()
                     for ((k, v) in m) when {
+                        // (a note that stands there in the same words under another name, from before notes were named alike, is that note)
+                        k.startsWith("n/") && (t == null || k !in t) && Json.obj(v)?.get("text") in texts -> {}
+                        k in did -> done[k] = v
                         t != null && v == t[k] -> {}
-                        k.startsWith("n/") -> if (Json.obj(v)?.get("text") !in texts) { if (wins(row, k)) set[k] = v else if (wins(row, "$k~j")) set["$k~j"] = v }
                         wins(row, k) -> set[k] = v
-                        k.startsWith("c/") && k != "c/custom" && t != null && k in t && fold.top(row, k)?.by != me -> Differ(row, k, t[k], v, fold.top(row, k)?.by.orEmpty(), deviceName, true).let { had[it.name] = it }
+                        // (what a source said here and the carried library says otherwise is no difference to show: nobody typed it. Where nothing is remembered of a source, it may have been typed)
+                        k.startsWith("c/") && k != "c/custom" && t != null && k in t && fold.top(row, k)?.by != me && !remembered(row.substring(2)) -> Differ(row, k, t[k], v, fold.top(row, k)?.by.orEmpty(), deviceName, true).let { had[it.name] = it }
                     }
-                    if (!known && SyncFold.GONE !in m) added++
+                    for ((k, v) in did) if (v == null) done[k] = null
+                    if (!known) added++
                 }
-                row.startsWith("l/") -> if (m["text"] !in looseTexts) { if (!known) set.putAll(m) else if (m["text"] != t?.get("text") && !fold.has("$row~j")) out += asLines("$row~j", m) { at } }
+                row.startsWith("d/") -> { val said = told.filter { it.id == row0.substring(2) }
+                    for ((k, v) in m) if (said.isNotEmpty() && (k == "name" && said.none { it.name == v } || k == "parent" && said.none { it.parent == v })) done[k] = v else if ((t == null || v != t[k]) && wins(row, k)) set[k] = v
+                    if (said.isNotEmpty() && "parent" !in m && said.none { it.parent.isEmpty() }) done["parent"] = null }
+                row.startsWith("l/") -> { val was = toldLoose[row.substring(2)]
+                    if (was != null && was != shelf.wordsOf(Json.text(m["text"]))) { for ((k, v) in m) if (k == "text" || k == "html" || k == "changed") done[k] = v else if ((t == null || v != t[k]) && wins(row, k)) set[k] = v; if ("html" !in m) done["html"] = null }
+                    else if (was != null) { for ((k, v) in m) if ((t == null || v != t[k]) && wins(row, k)) set[k] = v }
+                    else if (m["text"] !in looseTexts) { if (!known) set.putAll(m) else if (m["text"] != t?.get("text") && !fold.has("$row~j")) out += asLines("$row~j", m) { at } } }
+                // two works made one, a preprint with its article, two works said to be two: the person said so
+                row.startsWith("s/") || row.startsWith("v/") || row.startsWith("x/") -> done.putAll(m)
                 else -> for ((k, v) in m) if ((t == null || v != t[k]) && wins(row, k)) set[k] = v
             }
-            out += asLines(row, set) { at }
+            out += asLines(row, set) { at }; before(row, done, under)
         }
+        // what a source gave and the person deleted here: a folder, a note of no work
+        for (f in told) if (f.id !in live && "d/${f.id}" !in mine && f.id !in to) before("d/${f.id}", mapOf(SyncFold.GONE to true))
+        a.loose.mapTo(HashSet()) { it.note.id }.let { here -> for (id in toldLoose.keys) if (id !in here) before("l/$id", mapOf(SyncFold.GONE to true)) }
         joined = true; pending = upTo
         if (!fold.has("dev/$me")) out += SyncLine("dev/$me", next(), me, mapOf("name" to deviceName))
         val alone = fold.size == 0 && to.isEmpty()
         write(out); persist()
         if (!alone) apply(base.keys + mine.keys, mine, base, true)
-        // a library this device had made for itself (a file opened here before): the works both have are one, not two
+        // a note both had changed is kept once for each; a library this device had made for itself (a file opened here before): the works both have are one, not two
+        if (!alone && copies(base.keys.toList()) > 0) apply(base.keys.toList(), local(), base, false)
         val one = if (alone) 0 else twins(base.keys + mine.keys); claim(); onlyOne()
         applied.putAll(upTo); pending = null
         noted(); acks(fresh)
         val back = returned(off)
-        if (fresh.isEmpty() && came == 0 && had.isEmpty() && back == null && one == 0) { persist(); return null }
+        // what was deleted here before and stood in the carried library: deleted there too now (in every device's bin), unless another device changed it since
+        val went = binned.count { shelf.item(it) == null }; val stayed = binned.size - went
+        if (fresh.isEmpty() && came == 0 && had.isEmpty() && back == null && one == 0 && binned.isEmpty()) { persist(); return null }
         val lines = ArrayList<String>()
         if (back != null) lines += back
         lines += "This device now holds the library your other devices carry" + (if (came > 0) ": ${if (came == 1) "1 work came" else "$came works came"}" else "") + (if (added - one > 0) ", ${if (added - one == 1) "1 work of this device was added to it" else "${added - one} works of this device were added to it"}" else "") + "."
         if (one > 0) lines += if (one == 1) "A work that two devices each had is one now." else "$one works that two devices each had are one now."
+        if (went > 0) lines += if (went == 1) "1 work you had deleted on this device is deleted on your other devices too now. It is in the bin on each of them." else "$went works you had deleted on this device are deleted on your other devices too now. They are in the bin on each of them."
+        if (stayed > 0) lines += if (stayed == 1) "1 work you had deleted on this device was changed on another device since: it is here again." else "$stayed works you had deleted on this device were changed on another device since: they are here again."
         if (had.isNotEmpty()) lines += (if (had.size == 1) "1 field was different here: the carried one is kept, and yours is shown." else "${had.size} fields were different here: the carried ones are kept, and yours are shown.")
         news = News(stamp(), lines); persist(); return news
     }
 
     /**
-     * A WORK GOES TO OTHER DEVICES UNDER AN IDENTITY OF ITS OWN (docs/EUREFERENCES.md "What a work is"). A library from
-     * before 2026-12-25 calls a work from a file by the file's key, and two people's files, or two of one person's
-     * devices, both have a smith2020. So before anything of this library is written for the others, each such work gets an
-     * identity made by chance, unless the carried library has a work under that very name that is certainly the same one,
-     * or that this device wrote itself: then the name is what the devices have agreed on, and it stays. Works both have
-     * under two identities are found by what they are ([twins]).
+     * WHAT THE PERSON DID TO ONE WORK BEFORE THIS DEVICE MET THE OTHERS: the keys of its row ([m]) that are not what a source
+     * said, each with what stands; and, with null, what a source had put on the work and is no longer there (a tag, a folder, a
+     * note, a file taken off). What Zotero and files said is remembered apart from what stands ([Shelf.toldOf]), so this needs
+     * no list of what was done, and holds for a library of any age that remembers it. Where nothing is remembered (typed here, or
+     * from the version of 2026-12-25), a work the person changed is theirs field by field, and one they did not is held.
+     */
+    private fun acts(id: String, m: Map<String, Any?>, tags: TagNames, live: Set<String>, merged: Set<String>): Map<String, Any?> {
+        val out = LinkedHashMap<String, Any?>(); val t = shelf.toldOf(id); val edited = (shelf.item(id) ?: shelf.syncView().bin[id]?.item)?.edited == true
+        // (a work others were made one with, or an entry was put right into, is as the person made it)
+        if (t == null || id in merged) { if (edited || id in merged) for ((k, v) in m) if (k.startsWith("c/")) out[k] = v; if (t == null) return out }
+        val said = t!!.fields.map { f -> f.mapValues { SyncJson.norm(it.value) } }
+        for ((k, v) in m) {
+            val held = when {
+                k == "c/custom" -> !edited
+                // (where the tags, folders and notes a source gave are remembered and its fields are not, as in a library from the released
+                // version: a work nobody changed by hand is what the source said, and one they changed is theirs field by field)
+                k == "c/citation-key" -> v in t.keys || said.any { it["citation-key"] == v } || said.isEmpty() && !edited
+                // (what a file's open question is about, on a work nobody changed by hand, is what the older file said: held. What the person took
+                // from a file by answering is theirs, though it reads as the file says)
+                k.startsWith("c/") -> k.substring(2).let { f -> f in t.asked && !edited || f !in t.took && (said.any { it[f] == v } || said.isEmpty() && !edited) }
+                k.startsWith("f/") -> k.substring(2) in t.folders
+                k.startsWith("t/") -> k.substring(2).let { it in t.tags || tags.name(it) in t.tags }
+                k.startsWith("n/") -> t.notes[k.substring(2)].let { it != null && it == shelf.wordsOf(Json.text(Json.obj(v)?.get("text"))) }
+                k.startsWith("file/") -> t.files[k.substring(5)].let { it != null && it == Json.text(Json.obj(v)?.get("path")) }
+                k.startsWith("r/") -> k.substring(2) in t.related
+                else -> true
+            }
+            if (!held) out[k] = v
+        }
+        for (f in t.folders) if ("f/$f" !in m && f in live) out["f/$f"] = null
+        val shown = m.keys.filter { it.startsWith("t/") }.mapTo(HashSet()) { tags.name(it.substring(2)) }
+        for (n in t.tags) if ("t/$n" !in m && n !in shown) out["t/$n"] = null
+        for (n in t.notes.keys) if ("n/$n" !in m) out["n/$n"] = null
+        for (f in t.files.keys) if ("file/$f" !in m) out["file/$f"] = null
+        for (r in t.related) if ("r/$r" !in m) out["r/$r"] = null
+        return out
+    }
+
+    /**
+     * EVERYTHING GOES TO OTHER DEVICES UNDER THE NAME ITS SOURCE GIVES IT (docs/EUREFERENCES.md "What a work is", "The first
+     * meeting"; [Shelf.named]): a work of a file by the entry it came as, a folder and a note of Zotero's by Zotero's key. So
+     * two devices that hold the same source speak of the same things before they have heard of each other. A row this device
+     * wrote already keeps its name, and so does a work from before works had identities that the carried library knows under
+     * that very name as certainly the same one: that name is what the devices have agreed on. What only looks alike under two
+     * names is found by what it is ([twins]).
      */
     private fun identities() {
         val v = shelf.syncView(); val tags = TagNames(emptyMap())
-        shelf.renamed((v.items.values + v.bin.values.map { it.item }).filter { i ->
-            if (shelf.lasting(i.id)) false else if (fold.wrote("w/${i.id}", me)) false else {
-                val t = base["w/${i.id}"]; t == null || SyncShape.work(i.id, t, null, null, emptySet(), tags).first.let { o -> Same.entry(o.csl) != Same.entry(i.csl) && Same.judge(Same.Side(o.csl, o.work), Same.Side(i.csl, i.work), sameKey = true) != Same.Is.SAME } }
-        }.map { it.id })
+        shelf.named { row -> fold.wrote(row, me) || row.startsWith("w/") && row.substring(2).let { id -> !shelf.lasting(id) && (v.items[id] ?: v.bin[id]?.item)?.let { i -> base[row]?.let { t ->
+            SyncShape.work(id, t, null, null, emptySet(), tags).first.let { o -> Same.entry(o.csl) == Same.entry(i.csl) || Same.judge(Same.Side(o.csl, o.work), Same.Side(i.csl, i.work), sameKey = true) == Same.Is.SAME } } } == true } }
     }
 
     // ── for the screens ──────────────────────────────────────────────────

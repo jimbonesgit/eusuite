@@ -177,10 +177,10 @@ class WalkFiveCoreTest {
         a.s.arrange { x -> x.each(some) { o -> o.copy(notes = o.notes.map { n -> if (n.id.startsWith("mine-")) n.copy(from = n.id) else n }) } }; a.sync.step(); clock += 60_000; val whole = mine(a.s)
         // what the reading of a version from before did, all at one moment
         val f = a.s.arrangement.folders.single { it.name == "My folder" }.id
-        a.s.arrange { x -> x.each(some) { o -> o.copy(notes = o.notes.filter { !it.id.startsWith("mine-") }, folders = o.folders - f) } }; a.sync.note(); clock += 60_000
+        a.s.arrange { x -> x.each(some) { o -> o.copy(notes = o.notes.filter { "MY NOTE" !in it.text }, folders = o.folders - f) } }; a.sync.note(); clock += 60_000   // (a note is named by its source when the devices meet: by its words here, not by the name it was given)
         // one note I took off myself since is among them: it cannot be told apart, so it is asked and not done
         val st = File(a.home, "sync.json"); st.writeText(st.readText().replace(Regex("\"mended\": \\d+"), "\"mended\": ${clock}")); a.again()
-        val l = a.sync.lost(); assertEquals(6, l.size); assertEquals(6, l.sumOf { it.notes.size }); assertEquals(6, l.sumOf { it.folders.size })
+        val l = a.sync.lost(); assertEquals(mine(a.s) + " " + File(a.home, "carry/log").listFiles().orEmpty().flatMap { it.readLines() }.filter { "\"f/$f\"" in it }.joinToString(" | ") { it.take(260) }, 6, l.size); assertEquals(6, l.sumOf { it.notes.size }); assertEquals(6, l.sumOf { it.folders.size })
         val c = a.sync.settleLost(true)!!; assertEquals(whole, mine(a.s)); assertTrue(a.sync.lost().isEmpty()); a.s.undo(c); assertFalse(whole == mine(a.s))
         a.again(); assertTrue(a.sync.lost().isEmpty())
     }
