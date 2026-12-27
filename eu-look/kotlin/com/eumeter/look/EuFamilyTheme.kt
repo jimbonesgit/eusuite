@@ -80,13 +80,17 @@ object EuFamilyTheme {
         error = WarmError,
     )
 
+    // THE FONT IS NAMED, ALWAYS (2026-12-26). With no family named, a computer's drawing library looks through every font
+    // there is for the first line of each weight, in each window, and then takes this same one: a third of a second a weight, measured
+    // on a computer with 1592 families, against three hundredths. The same letters, pixel for pixel (33 screens of four programs). On a phone the two are one.
+    private val PLAIN = androidx.compose.ui.text.font.FontFamily.Default
     val typography = Typography(
-        titleLarge = TextStyle(fontWeight = FontWeight.W500, fontSize = 22.sp, lineHeight = 28.sp),
-        titleMedium = TextStyle(fontWeight = FontWeight.W500, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp),
-        bodyLarge = TextStyle(fontWeight = FontWeight.W400, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.5.sp),
-        bodyMedium = TextStyle(fontWeight = FontWeight.W400, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.25.sp),
-        labelLarge = TextStyle(fontWeight = FontWeight.W500, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
-        labelSmall = TextStyle(fontWeight = FontWeight.W500, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
+        titleLarge = TextStyle(fontFamily = PLAIN, fontWeight = FontWeight.W500, fontSize = 22.sp, lineHeight = 28.sp),
+        titleMedium = TextStyle(fontFamily = PLAIN, fontWeight = FontWeight.W500, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp),
+        bodyLarge = TextStyle(fontFamily = PLAIN, fontWeight = FontWeight.W400, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.5.sp),
+        bodyMedium = TextStyle(fontFamily = PLAIN, fontWeight = FontWeight.W400, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.25.sp),
+        labelLarge = TextStyle(fontFamily = PLAIN, fontWeight = FontWeight.W500, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
+        labelSmall = TextStyle(fontFamily = PLAIN, fontWeight = FontWeight.W500, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
     )
 
     val shapes = Shapes(
