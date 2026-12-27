@@ -309,7 +309,7 @@ internal fun LibraryAway(store: Store, modifier: Modifier = Modifier) {
     val host = LocalHost.current; val scope = androidx.compose.runtime.rememberCoroutineScope()
     Column(modifier) {
         SelectionContainer { Text((when { store.between?.emptied == true -> "There is no book in your library's folder any more"; host.libraryDir.isDirectory -> "The folder that is your library now is not the one your books stood in"; else -> "Your library's folder is not there just now" }) + ": ${host.libraryDir.path}. " +
-            (if (store.between?.emptied == true) "" else "If it is on a disk or a network folder that is away, your books are back when it is. ") + "Until then books are not carried between this ${host.device} and your others: nothing is taken off there, and nothing is brought here.", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
+            (if (store.between?.emptied == true) "Add one, or bring yours here again. " else "If it is on a disk or a network folder that is away, your books are back when it is. ") + "Until then books are not carried between this ${host.device} and your others: nothing is taken off there, and nothing is brought here.", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
         androidx.compose.material3.FilledTonalButton(onClick = { scope.launch(kotlinx.coroutines.Dispatchers.IO) { store.bringAll() } }) { EuLabel("Bring my books here again") }
     }
 }
