@@ -829,6 +829,126 @@ as the line passed the middle.
 **Never seen:** a real TV and a real remote; real subtitles moving in SmartTube's player over a playing
 video (only the sample line was seen there); whether 30 % is the start Jim wants.
 
+## What an update must keep (2026-12-27)
+
+Jim, 2026-12-27: "Make sure eutube updates don't throw out learned recs when not signed in, remember profile, smooth
+updating." He uses eutube without a Google sign-in. What SmartTube and our layer then keep on the device is all there
+is of him in it, and an update must find it as it was: the same profile, nothing asked again, no first-run screen.
+
+**What is kept, and where.** Everything is in the app's own folder, under the app's id `com.eumeter.eutube`. The
+written list, name by name, is `eutube/android/keeps.list`; in short:
+
+| Kept | Where | What loses it |
+|---|---|---|
+| **Who YouTube takes the device for, not signed in** (the visitor cookies its TV page sets; the recommendations of someone not signed in are learnt against them on YouTube's side), this device's id, the screen id a linked phone knows | `files/global_prefs/media_service_data` (fields 22, 3 and 2) | until 2026-12-27, **any start**: see below. Clearing the app's data, an uninstall, a restored backup that holds another |
+| A sign-in, where there is one: the accounts and the one chosen | `files/global_prefs/media_service_account_data` | the same three |
+| **The profile.** SmartTube keeps history and (when "each account its own settings" is on) settings per account; the name in use is `last_profile_name` in `shared_prefs/com.eumeter.eutube_preferences.xml`, with `multi_profiles`. Someone who never signed in has no name there and the plain files; after a sign-in and a sign-out the name is `anonymous`. The service's own files are always per profile (`anonymous_…` while not signed in) | that file, and the files named by it | a changed app id (the file is named by it) |
+| Where each video was left, the history kept on the device (300 videos) | `files/app_prefs/state_updater_data` | "Clear history" |
+| Subscriptions, channel groups and playlists kept on the device; what was searched for | `files/yt_service_prefs/<profile>_channel_group_data`, `…_playlist_group_data`, `…_search_tag_data` | their own "clear" |
+| SmartTube's settings: general, the player (quality, speed, subtitles), the look, parts skipped, blocked channels, pinned sections, the remote switch | `files/app_prefs/general_data`, `video_player_data`, `video_player_tweaks_data`, `main_ui_data2`, `content_block_data`, `blocked_channel_data`, `sidebar_data`, `device_link_data`, `accounts_data`, `search_data` | |
+| Language, country, the kind of recommendations | `shared_prefs/com.liskovsoft.sharedutils.prefs.GlobalPreferences.xml` (named by the class) | the class moved or renamed |
+| The phone interface: the person's sources, how home is arranged, hidden videos, the TVs linked and paired with this phone's keys for them | `shared_prefs/eutube_phone.xml` | until 2026-12-27, restoring a SmartTube backup |
+| The TV's side of pairing: its switch, its key, the phones paired | `shared_prefs/eutube_carrier.xml` | the same |
+| Films and series (the key entered, the country, the services ticked); where the subtitles stand; that the notification question was asked | `shared_prefs/eutube_films.xml`, `eutube_subtitle_place.xml`, `eutube_phone_asked.xml` | the same |
+| The TV home's rows; that the TV was put in phones' cast lists once | `files/app_prefs/eutube_tv_home_rows`, `eutube_tv_in_cast_list` | |
+
+Nothing that matters is in the cache folder, in a database or in a WebView (the one WebView SmartTube uses has the
+network blocked and is emptied each time).
+
+**Every way an update could lose it, and whether it can today.**
+
+- *Another id, another key, a lower number* (Android then refuses the update, and a person uninstalls to get it on,
+  which takes everything): **no.** The release of 2026-12-26 is `com.eumeter.eutube`, number 2026122303, not
+  debuggable, signed with the release key carrying the move from the debug key. Main builds the same id with the
+  family's number (2026122601 today, never edited down); `build.sh --release` signs with the release key and the
+  release is signed the family's way, `install-phone.sh` signs whatever `build.sh` last made the family's way too, a
+  debug build included. Held now by the build itself (below).
+- *SmartTube or the layer clearing something because the version changed*: **no.** SmartTube has no first-run
+  screen, no "what's new" (its changelog is shown only by its own updater, which is off), no listener for its own
+  update. The one thing it does on a changed version NAME (so when the pin moves, not at a rebuild) is forget which
+  client it speaks as and which page failed. The layer has no code that asks the version at all. Stores are found by
+  the app id and by class names (the build does not shorten names).
+- *A start that forgets who the device is*: **yes, and at every start, not only after an update. Mended.** SmartTube
+  sends the visitor cookies it keeps with the first request of each start (and every ten hours) and then kept ONLY
+  what that answer set. An answer that set none of them left nothing kept, an answer that set one left one: the next
+  start was a stranger's, with a stranger's recommendations. Whether YouTube sets them again each time cannot be
+  known here (nothing here asks YouTube); the code left it to chance either way. Ours lays the answer over what is
+  kept, name by name (`keep/VisitorKeep.java`): a cookie set again takes the new value, one not named stays, one the
+  service takes back goes.
+- *Something the stored identity depends on changing with the build*: **no.** The client names and versions sent to
+  YouTube are constants of SmartTube's, not the build's number; the processes and the user id are compared by the
+  build check.
+- *An update while something unsaved is in memory*: **small, and narrowed.** SmartTube writes a change ten seconds
+  after it happens (five for subscriptions and searches). An update ends the app at once. From the page of
+  euinstaller the app has long been left by then. The daily check leaves an app that is in use (Android 14 on, Android
+  says so); on Android 12 and 13 it now leaves any app while sound is playing (`leftForLater`, euinstaller's
+  `core/Asking.kt`): before, a film on such a TV was ended in the middle. A silent, paused video in front on Android
+  12 or 13 can still be ended; its place is kept as of the last time it was saved.
+- *Restoring one of SmartTube's own backups*: **yes for our stores. Mended.** The restore emptied the whole
+  preferences folder, ours with it, and its backups never held ours: the paired TVs, the sources and the films key
+  were gone. Ours stay now (`keep/OursStay.java`).
+- *A new phone, a reinstall, "clear data"*: **yes, by decision.** eutube is out of Android's backup since 2026-12-26
+  (Jim: the sign-in and the history do not go to an account or a computer), so it starts empty. What can carry it
+  over is SmartTube's own Backup and restore, on the TV face only (Settings, Backup and restore): it writes
+  SmartTube's stores (the visitor cookies, a sign-in, history, subscriptions, settings) to
+  `Android/media/com.eumeter.eutube/` and a zip in `Documents/SmartTubeBackup` (Android 11 on, no permission; older,
+  the storage permission), and reads them back; our own stores are not in it, and the phone interface exports only
+  its sources and arrangement to a file (`docs/sources.md` §7). **It also writes that backup by itself once a day
+  wherever the TV face has been opened**, which nobody decided: put to Jim as a question.
+- *euinstaller*: **no.** It never uninstalls: one session of Android's own, a full install over the app in place,
+  after the list's signature, the file's size and sum, its id and its signer were checked. It does not start the
+  app after an update, and nothing else does: it is opened by the person (Open on euinstaller's page, or its icon).
+- *A TV*: the same file, the same stores, the same answers. On Android TV 11 and earlier Android asks at each
+  update and nothing goes on by itself.
+
+**What holds it now.**
+- `eutube/android/keeps.list`: every store by name.
+- `eutube/android/tests/update_keeps.py`, run by `android/build.sh` on what it built: the id; against the last
+  release's file where the computer has one (`~/eusuite-release`), a key that one leads to and a number not lower,
+  the same user and process names; every listed name still a name the built code uses; in the layer, no store
+  opened that is not listed, none emptied or deleted, nothing that asks the version number or listens for its own
+  update. A build that fails it is not to be put on over an earlier eutube, and says why. Its own test,
+  `tests/test_update_keeps.sh` (made-up apps and made-up keys, 45), fails for each of those taken out.
+- `apply.py` reads what SmartTube does on a changed version, where the visitor cookies are read back, and that its
+  one call that forgets the visitor is still switched off: a new pin that changes any of them stops the build.
+- `VisitorKeepTest` (6) and `OursStayTest` (3), in the phone interface's JVM tests, run by every build.
+- `eutube/android/tests/update_walk.sh` with `tests/stores.py`: the proof on an emulator, to be run again whenever
+  the pin moves.
+
+**What the emulator showed (2026-12-27; Android 17, network proven closed, never signed in, nothing asked of YouTube).**
+`update_walk.sh`, 23 lines ok; its 6 FAIL lines were all its own reading of Android's "Viewing full screen" window
+over the TV face, mended in the script since and not run again.
+- The released 2026122303 put on, three settings pressed on the phone's settings page, the TV face opened. Then the
+  build over SmartTube 32.99s put on over it as `install-phone.sh` does (the family-signed file, `adb install -r`):
+  Android took it as an update of the same install; the app was not started by it; the three settings read as they
+  were set; no first screen, nothing asked again.
+- Written by hand into the app's folder, because their screens need YouTube: visitor cookies and a device id (field
+  21 and 2 of `media_service_data`), a video's place, two searches, one source of the phone interface. After the new
+  build's first start, after the next build put on (number raised), and after that one's first start: every one of
+  the 9 files says the same, and across the update itself each is the same byte for byte.
+- The released kind of file (not debuggable, so judged by its screens): through euinstaller's page, Update pressed
+  once, **Android asked nothing**, the page then said "Up to date" and Open; the settings read as before; both faces
+  drew; no crash in the log of the whole run.
+- An update ends the app if it is running and nothing starts it again (close means close).
+- SmartTube's own daily backup did write by itself once the TV face had been opened: a folder under
+  `Android/media/com.eumeter.eutube/` and a zip in `Documents/SmartTubeBackup`.
+
+**What it could not show.** Offline, the request whose answer replaced the visitor cookies never gets an answer, so
+the mend itself is proven by its tests only (`VisitorKeepTest`), not by a run. Whether YouTube goes on giving the same
+recommendations to cookies that are kept, and whether its answer sets the visitor cookie again each time, can only be
+seen against YouTube. The daily check putting an update on by itself was not walked this time (its rule is tested in
+euinstaller). No TV and no Android 12 or 13 was run.
+
+**What a person sees from "an update is there" to "eutube open again".**
+- Phone, Android 12 on, eutube put on by euinstaller: by itself, 0 presses, 0 questions, at the daily check while
+  eutube is not in use (Android 14 on: left alone while in use; 12 and 13: left alone while sound plays). By hand: open
+  euinstaller, Update, Open: 3 presses, 0 questions. An app that came another way (a cable) is asked for once, by
+  Android, the first time.
+- TV with Android TV 11 or earlier: Android asks at every update (Update, then Install: its own two presses), and
+  nothing goes on by itself. Newer Android TV: as the phone.
+- Afterwards eutube opens where it always opens, with every setting, the video's place as last saved (SmartTube
+  saves it ten seconds after a change), and nothing asked.
+
 ## The pin moved to 32.99s (2026-12-27)
 
 **Why.** Jim, from his projector, not signed in: eutube played the day before; that day the first video played and

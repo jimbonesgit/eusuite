@@ -592,6 +592,36 @@ def main(src):
          "            attachAdapter(getResultsAdapter().size(), rowHeader, mediaGroupAdapter);\n",
          "            int eutubeFirst = mediaGroupId == com.eumeter.eutube.films.TvFilms.ROW ? findResultsIndex() : -1; // eutube: films over YouTube's rows\n"
          "            attachAdapter(eutubeFirst >= 0 ? eutubeFirst : getResultsAdapter().size(), rowHeader, mediaGroupAdapter);\n")
+    # ── WHO YOUTUBE TAKES THE DEVICE FOR, NOT SIGNED IN, IS KEPT ────────────────────────────────
+    # Jim, 2026-12-27: "make sure eutube updates don't throw out learned recs when not signed in". SmartTube sends
+    # the visitor cookies it keeps with each start's first request and then keeps ONLY what that answer set: an
+    # answer that sets none, or some, left a stranger at the next start. Every update is such a start. Ours lays the
+    # answer over what is kept, name by name (layer/MediaServiceCore/…/keep/VisitorKeep.java, tested in eutubephone).
+    edit("MediaServiceCore/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppServiceCore.java", "the visitor is kept until YouTube gives another",
+         "            getData().setVisitorCookie(RetrofitHelper.getCookies(response));\n",
+         "            getData().setVisitorCookie(com.eumeter.eutube.keep.VisitorKeep.merge(visitorCookie, RetrofitHelper.getCookies(response))); // eutube: laid over what is kept, never in its place\n")
+    must("MediaServiceCore/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppServiceCore.java", "what is kept is what was sent", "        String visitorCookie = getData().getVisitorCookie();\n        Call<AppInfo> wrapper = mAppApi.getAppInfo(userAgent, visitorCookie);")
+    # What SmartTube does when it finds its own version changed is read here, so a new pin that does more stops the
+    # build: today it forgets which client it speaks as and which page failed, nothing a person would miss. And the
+    # visitor cookies are still the 22nd field of the one file, read back at start (android/keeps.list has every
+    # store's name; android/tests/update_keeps.py reads them in the built file).
+    msd = "MediaServiceCore/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/internal/MediaServiceData.java"
+    must(msd, "a changed version resets only the client type and the failed page",
+         "    private void resetSensitiveData() {\n        mClientType = -1;\n        mFailedAppInfo = null;\n    }\n")
+    must(msd, "the visitor cookies are read back at start", "        mVisitorCookie = Helpers.parseStr(split, 21);\n")
+    must(msd, "nothing but a changed version name resets", "        if (isAppUpdated) {\n            resetSensitiveData();\n")
+    must("MediaServiceCore/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeServiceManager.java", "SmartTube's one call that forgets the visitor is still switched off",
+         "        //AppService.instance().invalidateVisitorData();\n")
+    # ── A RESTORED BACKUP LEAVES OUR OWN STORES ────────────────────────────────────────────────
+    # SmartTube's restore (from the device, and from Google Drive) empties the whole preferences folder first. Ours
+    # are not in its backups (some hold keys), so a restore took the paired TVs, the sources and the films key and
+    # gave nothing back. Ours empties it of everything but the files named eutube_… (layer/common/…/keep/OursStay.java).
+    edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/misc/BackupAndRestoreManager.java", "a restored backup leaves our stores",
+         "            // remove old data\n            FileHelpers.delete(mSharedPrefsDir);\n",
+         "            // remove old data\n            com.eumeter.eutube.keep.OursStay.clear(mSharedPrefsDir); // eutube: all but ours, which no backup holds\n")
+    edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/misc/GDriveBackupManager.java", "a backup restored from Drive leaves our stores",
+         "                    for (String dataDir : mDataDirs) {\n                        FileHelpers.delete(dataDir);\n                    }\n",
+         "                    for (String dataDir : mDataDirs) {\n                        com.eumeter.eutube.keep.OursStay.clear(new File(dataDir)); // eutube: all but ours\n                    }\n", count=2)
     # ── THE COUNTRY IS WHERE THE DEVICE IS, NOT WHAT IT SPEAKS ─────────────────────────────────
     # Jim, 2026-12-20: "nothing should ever default to united states". SmartTube tells YouTube the
     # country of the device's LANGUAGE; a phone in Berlin that speaks English (United States) was given

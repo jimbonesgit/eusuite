@@ -121,6 +121,27 @@ print `allowBackup=false, fullBackupContent=false, dataExtractionRules=set` (it 
 Every permission the built eutube may list, and why, is `eutube/permissions.allow` (docs/PERMISSIONS.md); the
 install and the release refuse a build that lists one more.
 
+## Kept through an update (2026-12-27)
+
+Jim, 2026-12-27: "Make sure eutube updates don't throw out learned recs when not signed in, remember profile, smooth
+updating." What is kept, every way of losing it and the proof: `docs/EUTUBE.md`, "What an update must keep". The
+layer's part:
+
+- **The visitor is kept until YouTube gives another.** One line of `AppServiceCore.getAppInfo` (edit "the visitor is
+  kept until YouTube gives another"): SmartTube replaced the visitor cookies it keeps with whatever the answer to
+  each start's first request set, nothing included. Now `keep/VisitorKeep.merge(kept, answer)`
+  (`layer/MediaServiceCore/youtubeapi/…/keep/VisitorKeep.java`, the first file of ours laid in their service
+  module: it must stand where the service can reach it) lays the answer over what is kept, by cookie name.
+- **A restored backup leaves our stores.** `BackupAndRestoreManager.restoreData` and the two restores of
+  `GDriveBackupManager` emptied the whole preferences folder; `keep/OursStay.clear` (`layer/common/…/keep/`) empties
+  it of everything but the files named `eutube_…`, which their backups never hold.
+- **Read, not changed** (`must` in `apply.py`): what SmartTube resets on a changed version name (the client type
+  and the failed page, nothing else), where the visitor cookies are read back (field 22), and that its one call
+  that forgets the visitor is still commented out.
+- **`android/keeps.list`** names every store; `android/tests/update_keeps.py` reads it against the built file, the
+  layer and the last release's file at the end of every `build.sh`. A new store of the layer's goes on the list in
+  the same change, or the build fails and says which.
+
 ## No self-update
 
 How SmartTube updates itself: `AppUpdatePresenter` (common) hands the
