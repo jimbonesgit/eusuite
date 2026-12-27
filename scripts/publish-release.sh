@@ -11,8 +11,8 @@
 #   scripts/publish-release.sh --early --go   gathers, then publishes it as the PRE-release "early-<date>": never
 #                                             "latest", so nobody else meets it (scripts/release/publish-early.sh)
 #
-#   scripts/publish-release.sh --only <app> --rest <the last release's folder> [--go]
-#       A SMALL RELEASE (2026-12-26): <app> alone is new, every other file is the last release's own, not built and not
+#   scripts/publish-release.sh --only <app>[,<app>] --rest <the last release's folder> [--go]
+#       A SMALL RELEASE (2026-12-26): only what is named is new, every other file is the last release's own, not built and not
 #       signed again, so nobody is offered an update that changes nothing (scripts/release/rest-of-release.py checks both ends).
 #
 # Only a phone app signed with the release key goes in (the family's apps talk to each other only when all carry the
@@ -59,12 +59,13 @@ if [ "${1:-}" = build ]; then
 fi
 EARLY=0; [ "${1:-}" = "--early" ] && { EARLY=1; shift; }
 ONLY=""; REST=""
+only() { [[ ",$ONLY," == *",$1,"* ]]; }
 if [ "${1:-}" = "--only" ]; then
-  [ "${3:-}" = "--rest" ] && [[ "${2:-}" =~ ^eu[a-z0-9]+$ ]] && [ -d "${4:-}" ] && [ "$EARLY" = 0 ] \
-    || { echo "NOTHING GATHERED: --only <app> --rest <the last release's folder>"; exit 1; }
+  [ "${3:-}" = "--rest" ] && [[ "${2:-}" =~ ^eu[a-z0-9]+(,eu[a-z0-9]+)*$ ]] && [ -d "${4:-}" ] && [ "$EARLY" = 0 ] \
+    || { echo "NOTHING GATHERED: --only <app>[,<app>] --rest <the last release's folder>"; exit 1; }
   ONLY=$2; REST=$(realpath "$4"); shift 4
   python3 -I scripts/release/rest-of-release.py check "$REST" "$ONLY" || { echo "NOTHING GATHERED: that folder is not a whole release (above)"; exit 1; }
-  keep() { local m; for m in "$@"; do [ "$(name_of "${m%%/*}")" = "$ONLY" ] && echo "$m"; done; }
+  keep() { local m; for m in "$@"; do only "$(name_of "${m%%/*}")" && echo "$m"; done; }
   mapfile -t PHONE < <(keep "${PHONE[@]}"); mapfile -t DESK < <(keep "${DESK[@]}"); mapfile -t LAYER_APKS < <(keep "${LAYER_APKS[@]}")
 fi
 GO=0; [ "${1:-}" = "--go" ] && GO=1
@@ -150,17 +151,18 @@ done
 # layer_comments.py (only euoffice/android/apply.py takes it; euoffice/desktop/apply.py names what it takes).
 EUOFFICE_PHONE_ONLY=(':(exclude)euoffice/android' ':(exclude)euoffice/branding/android' ':(exclude)euoffice/docs'
                      ':(exclude)euoffice/layer_comments.py' ':(exclude)*.md' ':(exclude)*/tests/*' ':(exclude)*.allow')
-if [ -n "$ONLY" ]; then   # everything but the one app: the last release's files, as they are
+if [ -n "$ONLY" ]; then   # everything but what is named: the last release's files, as they are
   r=$(python3 -I scripts/release/rest-of-release.py copy "$REST" "$ONLY" "$OUT") && IN+=("$r") || { echo "NOT GATHERED WHOLE: the rest could not be copied: $r"; exit 1; }
 fi
 d=$(ls -t euoffice/desktop/out/*.deb 2>/dev/null | head -1)
-if [ -n "$ONLY" ] && [ "$ONLY" != euoffice ]; then :
+if [ -n "$ONLY" ] && ! only euoffice; then :
 elif [ -z "$d" ]; then LEFT+=("euoffice computer: not built (euoffice/desktop/build.sh)")
 elif [ "$(date -r "$d" +%s)" -lt "$(git log -1 --format=%ct main -- euoffice "${EUOFFICE_PHONE_ONLY[@]}")" ]; then LEFT+=("euoffice computer: built $(date -r "$d" +%F), before its last change (euoffice/desktop/build.sh)")
 else take "$d" "$(basename "$d")"; fi
 
 # eubrowser, eumail, eutube and eushell for the computer: our layer and its installer, made from main as it stands
-if [ -n "$ONLY" ]; then case "$ONLY" in eubrowser|eumail|eutube|eushell) echo "NOT GATHERED WHOLE: --only is for an app that is built, not for $ONLY's computer package"; exit 1 ;; esac
+# (in a small release these four packages are the last release's, also where the app's phone build is new: rest-of-release.py)
+if [ -n "$ONLY" ]; then :
 elif d=$(scripts/desktop-updates/make-layer-debs.sh "$OUT" 2>&1); then while read -r x; do IN+=("$(basename "$x")"); done <<<"$d"
 else LEFT+=("eubrowser, eumail, eutube, eushell computer: $(tail -1 <<<"$d")"); fi
 # THE STORE: every app's page, its pictures and what is new (store/README.md). No release goes out with a page missing or wrong.
