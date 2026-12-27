@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSelectable
 import com.eumeter.look.EuSwitchRow
 import com.eumeter.look.EuTopBar
 import kotlinx.coroutines.Dispatchers
@@ -204,7 +205,7 @@ fun TrackedPage(
                         is TrackedControl.Elsewhere -> Row(
                             Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            SelectionContainer(Modifier.weight(1f)) {
+                            EuSelectable(Modifier.weight(1f)) {
                                 Column {
                                     Text(row.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                                     Text(row.line, style = MaterialTheme.typography.bodySmall, color = muted)

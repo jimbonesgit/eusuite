@@ -44,6 +44,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.eumeter.app.domain.sync.TextPieces
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSelectable
 import com.eumeter.look.EuTopBar
 import com.eumeter.ui.cabinet.FoldSearchField
 
@@ -230,7 +231,7 @@ fun NoteHistoryDialog(
                             .padding(start = 12.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SelectionContainer(Modifier.weight(1f)) {
+                        EuSelectable(Modifier.weight(1f)) {
                             Text(
                                 "Restored the version of $whenText, saved as a new version.",
                                 style = MaterialTheme.typography.bodySmall,

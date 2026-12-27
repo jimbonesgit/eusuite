@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.eumeter.look.EuSelectable
 import com.eumeter.ui.model.PanelInputType
 import com.eumeter.ui.OnDismissRequest
 import com.eumeter.look.EuConfirm
@@ -1100,7 +1101,7 @@ private fun RecentRow(item: RoutineRecent, host: RoutineHost) {
     val clockHidden = com.eumeter.look.EuClock.hidden
     val time = remember(item.at, clockHidden) { java.text.SimpleDateFormat(if (clockHidden) "EEE yyyy/MM/dd" else "EEE yyyy/MM/dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(item.at)) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        SelectionContainer(Modifier.weight(1f).padding(vertical = 6.dp)) {
+        EuSelectable(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Column {
                 Text("${item.metricName}: ${item.what}", style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(time + if (live == false) " · undone" else "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

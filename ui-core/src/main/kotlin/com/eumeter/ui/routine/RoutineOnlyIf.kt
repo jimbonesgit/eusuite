@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSelectable
 import com.eumeter.look.EuSwitchRow
 import com.eumeter.ui.model.NumericValueFilter
 import com.eumeter.ui.model.PanelInputType
@@ -155,7 +156,7 @@ private fun GroupBody(
                 }
                 // deeper than the editor builds (it came from elsewhere): kept, read out, removable
                 else -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    SelectionContainer(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    EuSelectable(Modifier.weight(1f).padding(vertical = 8.dp)) {
                         Text(Conditions.line(c, words).replaceFirstChar { it.uppercase() },
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

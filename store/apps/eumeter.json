@@ -412,6 +412,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-26",
+   "items": [
+    "What stands after long words stays on the page: Undo and OK after a note's earlier version is restored, Undo in a routine's history, the × beside a part of a routine's condition, the state of a thing another app tracks. Before, a long line took the whole row and they were gone."
+   ]
+  },
+  {
    "date": "2026-12-25",
    "items": [
     "On the computer, an app you close is gone. One close in some hundred left the program running with no window, and its update then waited for ever for it to be closed. Now it always ends, once what it had to save is saved.",

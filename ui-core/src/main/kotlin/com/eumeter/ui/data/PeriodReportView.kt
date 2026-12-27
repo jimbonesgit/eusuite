@@ -1,5 +1,6 @@
 package com.eumeter.ui.data
 
+import com.eumeter.look.EuSelectable
 import com.eumeter.look.EuTopBar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -65,7 +65,7 @@ fun PeriodReportBody(
         run?.let { out += it.joinToString("\n") to null }
         out.toList()
     }
-    SelectionContainer(modifier) {
+    EuSelectable(modifier) {
         Column {
             parts.forEach { (text, section) ->
                 val open = onFigure?.takeIf { section != null && canOpen(section) }
