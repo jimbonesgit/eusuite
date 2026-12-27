@@ -1,5 +1,6 @@
 package com.eumeter.eumessages.desktop
 
+import com.eumeter.look.EuSelectable
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -1558,7 +1559,7 @@ private fun ThreadPane(
             if (laterOpen) LaterDialog(store, conv) { laterOpen = false }
             val line = told[id].orEmpty()
             if (line.isNotBlank()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                SelectionContainer(Modifier.weight(1f)) { Text(line, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+                EuSelectable(Modifier.weight(1f)) { Text(line, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
             }
             else if (handLine.isNotBlank()) SelectionContainer(Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
                 Text(handLine, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)

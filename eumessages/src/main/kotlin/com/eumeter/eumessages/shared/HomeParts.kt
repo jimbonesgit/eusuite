@@ -60,6 +60,7 @@ import com.eumeter.look.EuDragColumn
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
+import com.eumeter.look.EuSelectable
 import com.eumeter.look.EuShapes
 import com.eumeter.look.EuViewOption
 
@@ -195,7 +196,7 @@ fun CommunityHead(name: String, app: String?, groups: Int) {
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Groups, null, Modifier.size(18.dp), tint = c.onSurfaceVariant); Spacer(Modifier.width(8.dp))
-            SelectionContainer(Modifier.weight(1f)) {
+            EuSelectable(Modifier.weight(1f)) {
                 Text(Communities.head(name), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(8.dp))
