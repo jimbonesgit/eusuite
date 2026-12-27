@@ -69,10 +69,6 @@
     <string name="eu_words_forgot_note">Forgotten: %1$s</string>
     <string name="eu_words_undo_plain">Undo</string>
     <!-- Where the keys sit at the start (docs/EUKEYBOARD.md, section 15) -->
-    <string name="eu_start_title">Key sizes and places to start from</string>
-    <string name="eu_start_summary">Only what you have not set yourself follows this. Every size below is still yours to change.</string>
-    <string name="eu_start_gboard">As in Gboard, so a hand that comes from it finds every key</string>
-    <string name="eu_start_heliboard">As in HeliBoard</string>
     <string name="eu_modes_title">One-handed and floating under the comma</string>
     <string name="eu_modes_summary">Hold the comma to reach them. Off to start, so nobody lands in one by accident.</string>
     <string name="eu_switch_title">The language key goes</string>

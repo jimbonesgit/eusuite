@@ -841,18 +841,32 @@ def main(src, swipe, model_dir, mozc_out, release):
          "            if (!params.mId.deviceLocked)\n"
          "                keys.add(\"!icon/clipboard_normal_key|!code/key_clipboard\")\n")
     AP = J + "settings/screens/AppearanceScreen.kt"
-    edit(AP, "the starting state is listed above the sizes",
-         "        Settings.PREF_KEYBOARD_HEIGHT_SCALE_PREFIX,\n        Settings.PREF_BOTTOM_ROW_SCALE_PREFIX,\n",
-         f"        {FIT}.EuStart.PREF, // eukeyboard\n        Settings.PREF_KEYBOARD_HEIGHT_SCALE_PREFIX,\n        Settings.PREF_BOTTOM_ROW_SCALE_PREFIX,\n")
-    edit(AP, "and is one choice of two",
+    edit(AP, "Coming from is the first line of Appearance",
+         "        R.string.settings_screen_theme,\n        Settings.PREF_THEME_STYLE,\n",
+         f"        {FIT}.EuStart.PREF, // eukeyboard\n        R.string.settings_screen_theme,\n        Settings.PREF_THEME_STYLE,\n")
+    edit(AP, "and is one choice, with what stays the person's own under it",
          "    Setting(context, Settings.PREF_KEYBOARD_HEIGHT_SCALE_PREFIX, R.string.prefs_keyboard_height_scale) { setting ->\n",
-         f"    Setting(context, {FIT}.EuStart.PREF, R.string.eu_start_title, R.string.eu_start_summary) {{ // eukeyboard\n"
-         "        ListPreference(\n            it,\n            listOf(\n"
-         f"                stringResource(R.string.eu_start_gboard) to {FIT}.EuStart.GBOARD,\n"
-         f"                stringResource(R.string.eu_start_heliboard) to {FIT}.EuStart.HELIBOARD\n"
-         f"            ),\n            {FIT}.EuStart.GBOARD\n"
-         "        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }\n    },\n"
+         f"    Setting(context, {FIT}.EuStart.PREF, R.string.eu_from_title, R.string.eu_from_none_about) {{ // eukeyboard\n"
+         f"        {FIT}.FromPreference()\n    }},\n"
          "    Setting(context, Settings.PREF_KEYBOARD_HEIGHT_SCALE_PREFIX, R.string.prefs_keyboard_height_scale) { setting ->\n")
+    # "Coming from": for a setting the person never set, HeliBoard and its pages are answered by the start they chose
+    # (EuFrom, EuPrefs). One place, so that no reader and no page can say something else.
+    edit(J + "latin/utils/DeviceProtectedUtils.java", "a setting never set starts where the keyboard the person comes from has it",
+         "        // from androidx.preference.PreferenceManager\n"
+         "        return context.getSharedPreferences(context.getPackageName() + \"_preferences\", Context.MODE_PRIVATE);\n",
+         "        // from androidx.preference.PreferenceManager\n"
+         f"        return {FIT}.EuPrefs.over( // eukeyboard\n"
+         "            context.getSharedPreferences(context.getPackageName() + \"_preferences\", Context.MODE_PRIVATE));\n")
+    edit(J + "keyboard/internal/keyboard_parser/KeyboardParser.kt", "the small signs on the letters are the start's, when it has its own",
+         "        val layout = LayoutParser.parseLayout(LayoutType.SYMBOLS, params, context)\n",
+         f"        val layout = {FIT}.EuStart.from.hints?.map {{ LayoutParser.parseSimpleString(it.replace(' ', '\\n')).single() }} // eukeyboard\n"
+         "            ?: LayoutParser.parseLayout(LayoutType.SYMBOLS, params, context)\n")
+    # first setup asks it on its last page, already answered: nobody has to press anything
+    edit(WZ, "the last page of the welcome asks which keyboard the person comes from",
+         "                        painterResource(R.drawable.sym_keyboard_language_switch),\n                        close\n                    )\n",
+         "                        painterResource(R.drawable.sym_keyboard_language_switch),\n                        close\n                    )\n"
+         "                    Spacer(Modifier.height(4.dp)) // eukeyboard\n"
+         f"                    Box(Modifier.background(color = stepBackgroundColor)) {{ {FIT}.FromPreference() }}\n")
 
     # ── the strip is never dead space: the toolbar's buttons stand there while there is nothing to suggest ──
     # (Jim, 2026-12-23: "when the cursor is start of a new message or new block, no suggestions yet, also no

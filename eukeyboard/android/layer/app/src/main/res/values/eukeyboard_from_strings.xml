@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eukeyboard: "Coming from" (fit/FromPreference.kt). No em dashes. Other makers' names only say where a person comes from. -->
+<resources>
+    <string name="eu_from_title">Coming from</string>
+    <string name="eu_from_none">None of these</string>
+    <string name="eu_from_none_about">eukeyboard as it starts: the rows and keys lie as on most Android phones.</string>
+    <string name="eu_from_gboard">Gboard</string>
+    <string name="eu_from_gboard_about">Every key where Gboard has it. Measured.</string>
+    <string name="eu_from_samsung">Samsung\'s keyboard</string>
+    <string name="eu_from_samsung_about">A row of digits above the letters, lower rows, Samsung\'s pages of signs. A held letter gives its accents; sliding from delete takes nothing.</string>
+    <string name="eu_from_swiftkey">SwiftKey</string>
+    <string name="eu_from_swiftkey_about">A small sign on every letter, given by holding it. Emoji left of the comma. Sliding along the space bar changes the language.</string>
+    <string name="eu_from_iphone">The iPhone\'s</string>
+    <string name="eu_from_iphone_about">A wide space bar with no comma or full stop beside it; two spaces give the full stop. The iPhone\'s pages of signs, larger letters shown as you press, a click for each key.</string>
+    <string name="eu_from_heliboard">HeliBoard, or a keyboard of its family</string>
+    <string name="eu_from_heliboard_about">HeliBoard\'s own sizes and bottom row.</string>
+    <string name="eu_from_remembered">From memory, not measured on that keyboard. Tell us what your hands miss.</string>
+    <string name="eu_from_choose">Only what you have not set yourself follows this, and every part of it stays yours to change. Choosing something else brings the other back exactly.</string>
+    <string name="eu_from_follow">Follow it in these too</string>
+    <string name="eu_from_undo">Undo: my own settings again</string>
+    <string name="layout_eu_functional_keys_swiftkey">Functional keys (emoji left of the comma)</string>
+    <string name="layout_eu_functional_keys_iphone">Functional keys (wide space bar, no comma or full stop)</string>
+    <string name="layout_eu_symbols_samsung">Symbols (as on Samsung\'s keyboard)</string>
+    <string name="layout_eu_symbols_shifted_samsung">More symbols (as on Samsung\'s keyboard)</string>
+    <string name="layout_eu_symbols_iphone">Symbols (as on the iPhone\'s)</string>
+    <string name="layout_eu_symbols_shifted_iphone">More symbols (as on the iPhone\'s)</string>
+    <plurals name="eu_from_own">
+        <item quantity="one">%1$d setting is your own and stays as you set it: %2$s</item>
+        <item quantity="other">%1$d settings are your own and stay as you set them: %2$s</item>
+    </plurals>
+</resources>

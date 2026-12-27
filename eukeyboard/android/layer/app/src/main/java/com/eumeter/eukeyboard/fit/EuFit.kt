@@ -57,11 +57,20 @@ object EuFit {
      * would be [ownHeight] px high at 100%.
      * Null for a tablet (600 dp and up on the short side): Gboard was not measured there, HeliBoard's own stand.
      */
-    fun gboard(width: Int, height: Int, density: Float, landscape: Boolean, ownHeight: Int): Scales? {
+    fun gboard(width: Int, height: Int, density: Float, landscape: Boolean, ownHeight: Int): Scales? =
+        start(width, height, density, landscape, ownHeight, null, 4)
+
+    /**
+     * The same for a keyboard whose rows are [own] dp apart upright, with a gap of so many dp between their keys (null:
+     * Gboard's), and [rows] rows of keys: five with a number row, which [ownHeight] is then the height with. Lying down
+     * every start is Gboard's: of the others nobody here knows it.
+     */
+    fun start(width: Int, height: Int, density: Float, landscape: Boolean, ownHeight: Int, own: Pair<Float, Float>?, rows: Int): Scales? {
         if (width <= 0 || height <= 0 || density <= 0f || ownHeight <= 0) return null
         val sw = min(width, height) / density
         if (sw >= 600f) return null
-        val (pitchDp, gapDp) = rows(sw, landscape)
+        // a keyboard is as wide as its screen: the rows remembered at some 411 dp shrink on a narrower one as Gboard's do
+        val (pitchDp, gapDp) = if (own == null || landscape) rows(sw, landscape) else (rows(sw, false).first / rows(411f, false).first).let { own.first * it to own.second * it }
         val pitch = pitchDp * density
         val gap = gapDp * density
         // under the last row: one gap, as between two rows (the navigation bar's room is outside the keyboard)
@@ -69,8 +78,8 @@ object EuFit {
         val top = if (landscape) TOP_LAND else TOP
         val bottomOf = if (landscape) BOTTOM_LAND else BOTTOM
         val gapOf = if (landscape) GAP_LAND else GAP
-        // HeliBoard: height = top padding + four rows less one gap + bottom padding, the top a fraction of the height
-        val wanted = (4f * pitch - gap + under) / (1f - top)
+        // HeliBoard: height = top padding + its rows less one gap + bottom padding, the top a fraction of the height
+        val wanted = (rows * pitch - gap + under) / (1f - top)
         val scale = (wanted / ownHeight).coerceIn(HEIGHT.start, HEIGHT.endInclusive)
         val high = ownHeight * scale
         return Scales(

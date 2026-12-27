@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eukeyboard: "Coming from" (fit/FromPreference.kt). No em dashes. Other makers' names only say where a person comes from. -->
+<resources>
+    <string name="eu_from_title">Vous venez de</string>
+    <string name="eu_from_none">Aucun de ceux-ci</string>
+    <string name="eu_from_none_about">eukeyboard tel qu\'il commence : les rangées et les touches sont placées comme sur la plupart des téléphones Android.</string>
+    <string name="eu_from_gboard">Gboard</string>
+    <string name="eu_from_gboard_about">Chaque touche là où Gboard la met. Mesuré.</string>
+    <string name="eu_from_samsung">Le clavier Samsung</string>
+    <string name="eu_from_samsung_about">Une rangée de chiffres au-dessus des lettres, des rangées plus basses, les pages de signes de Samsung. Une lettre maintenue donne ses accents ; glisser depuis la touche d\'effacement n\'enlève rien.</string>
+    <string name="eu_from_swiftkey">SwiftKey</string>
+    <string name="eu_from_swiftkey_about">Un petit signe sur chaque lettre, obtenu en la maintenant. L\'emoji à gauche de la virgule. Glisser sur la barre d\'espace change de langue.</string>
+    <string name="eu_from_iphone">Celui de l\'iPhone</string>
+    <string name="eu_from_iphone_about">Une large barre d\'espace sans virgule ni point à côté ; deux espaces donnent le point. Les pages de signes de l\'iPhone, la lettre montrée en grand quand on appuie, un clic à chaque touche.</string>
+    <string name="eu_from_heliboard">HeliBoard, ou un clavier de sa famille</string>
+    <string name="eu_from_heliboard_about">Les tailles et la rangée du bas de HeliBoard.</string>
+    <string name="eu_from_remembered">De mémoire, pas mesuré sur ce clavier. Dites-nous ce qui manque à vos mains.</string>
+    <string name="eu_from_choose">Seul ce que vous n\'avez pas réglé vous-même suit ce choix, et chaque partie reste modifiable. Choisir autre chose remet exactement l\'état d\'avant.</string>
+    <string name="eu_from_follow">Suivre ce choix là aussi</string>
+    <string name="eu_from_undo">Annuler : mes réglages à moi</string>
+    <string name="layout_eu_functional_keys_swiftkey">Touches de fonction (emoji à gauche de la virgule)</string>
+    <string name="layout_eu_functional_keys_iphone">Touches de fonction (large barre d\'espace, sans virgule ni point)</string>
+    <string name="layout_eu_symbols_samsung">Symboles (comme sur le clavier Samsung)</string>
+    <string name="layout_eu_symbols_shifted_samsung">Autres symboles (comme sur le clavier Samsung)</string>
+    <string name="layout_eu_symbols_iphone">Symboles (comme sur l\'iPhone)</string>
+    <string name="layout_eu_symbols_shifted_iphone">Autres symboles (comme sur l\'iPhone)</string>
+    <plurals name="eu_from_own">
+        <item quantity="one">%1$d réglage est à vous et reste tel quel : %2$s</item>
+        <item quantity="many">%1$d réglages sont à vous et restent tels quels : %2$s</item>
+        <item quantity="other">%1$d réglages sont à vous et restent tels quels : %2$s</item>
+    </plurals>
+</resources>

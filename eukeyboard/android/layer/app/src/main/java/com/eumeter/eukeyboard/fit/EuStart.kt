@@ -15,7 +15,8 @@ import helium314.keyboard.latin.utils.ResourceUtils
 import helium314.keyboard.latin.utils.SubtypeSettings
 
 /**
- * THE STARTING STATE OF THE KEYS: one choice, "as in Gboard" (the default) or "as in HeliBoard".
+ * THE STARTING STATE OF THE KEYS: one choice, "Coming from" ([EuFrom]): none of these (the default, which lies as Gboard
+ * does), Gboard, Samsung's keyboard, SwiftKey, the iPhone's, or HeliBoard.
  *
  * It is a starting state and not a cage. Each time HeliBoard reads its settings, the DEFAULTS of its own size
  * settings are set here for the screen as it is now (EuFit has the arithmetic and what was measured); a default
@@ -32,8 +33,6 @@ import helium314.keyboard.latin.utils.SubtypeSettings
  */
 object EuStart {
     const val PREF = "eu_start_like"
-    const val GBOARD = "gboard"
-    const val HELIBOARD = "heliboard"
     /** How the language key chooses: "base" (back to the first language after typing in another) or "round". */
     const val PREF_SWITCH = "eu_language_switch"
     const val BASE = "base"
@@ -43,8 +42,10 @@ object EuStart {
     private const val PREF_DONE = "eu_start_done"
     private const val TAG = "EuStart"
 
-    /** Whether the starting state is Gboard's: read by the defaults of the layouts (Defaults.kt). */
-    @JvmField @Volatile var gboard = true
+    /** The keyboard the person comes from. */
+    @JvmField @Volatile var from: EuFrom.Origin = EuFrom.of(EuFrom.NONE)
+    /** Whether the starting state is ours (Gboard's places, or one of the others) and not HeliBoard's own. */
+    private val ours get() = from.id != EuFrom.HELIBOARD
 
     /** What the emoji key's and the language key's switches are while the person has not set them. */
     @JvmField @Volatile var emojiKey = false
@@ -53,9 +54,9 @@ object EuStart {
     /** Whether one-handed and floating are offered under the comma (TextKeyData). */
     @JvmField @Volatile var modes = false
 
-    /** The file a layout starts from, given HeliBoard's own [own]: ours for the second symbols page and the bottom row (Defaults.kt). */
-    @JvmStatic fun layout(own: String): String = when {
-        !gboard -> own
+    /** The file a layout starts from, given HeliBoard's own [own]: of the bottom row or a page of signs (Defaults.kt). */
+    @JvmStatic fun layout(own: String): String = from.layouts[own] ?: when {
+        !ours -> own
         own == "symbols_shifted" -> "eu_symbols_shifted"
         own == "functional_keys" -> "eu_functional_keys"
         else -> own
@@ -63,15 +64,15 @@ object EuStart {
 
     /**
      * The file a keyboard's keys are read from (LayoutParser), given the one HeliBoard would read ([own]). Japanese
-     * on QWERTY, with the starting state "as in Gboard", is read from Gboard's romaji keyboard as measured: the
+     * on QWERTY, with a starting state of ours, is read from Gboard's romaji keyboard as measured: the
      * second row begins at the edge and ends in ー, and the bottom row is 、 ? space 。 ◀ ▶. The subtype itself
      * stays "Japanese on QWERTY", so nobody's switched-on keyboard changes its name; someone who chose other
      * letters for Japanese, or a bottom row of their own, keeps them.
      */
     @JvmStatic fun layoutFor(type: String, language: String?, main: String?, own: String): String = when {
-        !gboard || language != "ja" || main != "qwerty" -> own
+        !ours || language != "ja" || main != "qwerty" -> own
         type == "MAIN" -> "eu_japanese_romaji"
-        type == "FUNCTIONAL" && (own == "eu_functional_keys" || own == "functional_keys") -> "functional_keys_japanese_romaji"
+        type == "FUNCTIONAL" && (own.startsWith("eu_functional_keys") || own == "functional_keys") -> "functional_keys_japanese_romaji"
         else -> own
     }
 
@@ -81,30 +82,31 @@ object EuStart {
     /** Called where HeliBoard reads its settings, before it reads them. Never throws: the defaults then stand as they were. */
     @JvmStatic fun refresh(context: Context, prefs: SharedPreferences) {
         try {
-            val like = prefs.getString(PREF, GBOARD) != HELIBOARD
-            gboard = like
+            from = EuFrom.of(prefs.getString(PREF, null))
             base = prefs.getString(PREF_SWITCH, BASE) != ROUND
             val languages = languages(prefs)
             once(prefs, languages)
             modes = prefs.getBoolean(PREF_MODES, false)
             // between the comma and the space bar, as Gboard has it for this many languages
-            emojiKey = like && languages == 1
+            emojiKey = ours && languages == 1
             // with several languages Gboard has neither key there: its space bar is a key wider (measured), and the
             // language is changed under a hold of the comma or of the space bar. The key itself is one switch away.
             languageKey = false
-            sizes(context, like)
+            sizes(context, prefs)
         } catch (e: Throwable) {
             Log.w(TAG, "the defaults are left as they were: ${e.javaClass.simpleName}")
         }
     }
 
-    private fun sizes(context: Context, like: Boolean) {
+    private fun sizes(context: Context, prefs: SharedPreferences) {
         val res = context.resources
         val dm = res.displayMetrics
         val landscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val at = if (landscape) 1 else 0     // HeliBoard's index: lying down 1, folded 2 (left as HeliBoard has it)
-        val s = if (like) EuFit.gboard(dm.widthPixels, dm.heightPixels, dm.density, landscape,
-            ResourceUtils.getDefaultKeyboardHeight(res, false)) else null
+        // a start of another maker's counts its number row in; Gboard's leaves it to HeliBoard, as it always did
+        val five = from.rows != null && prefs.getBoolean(Settings.PREF_SHOW_NUMBER_ROW, Defaults.PREF_SHOW_NUMBER_ROW)
+        val s = if (ours) EuFit.start(dm.widthPixels, dm.heightPixels, dm.density, landscape,
+            ResourceUtils.getDefaultKeyboardHeight(res, five), from.rows, if (five) 5 else 4) else null
         Defaults.PREF_KEYBOARD_HEIGHT_SCALE[at] = s?.height ?: 1f
         Defaults.PREF_BOTTOM_PADDING_SCALE[at] = s?.bottom ?: if (landscape) 0f else 1f
         Defaults.PREF_KEY_GAP_SCALE[at] = s?.gap ?: 1f
@@ -113,14 +115,14 @@ object EuStart {
 
     /**
      * The height of the strip above the keys, in px. HeliBoard's own everywhere but on a phone held upright with
-     * the starting state "as in Gboard": there it is Gboard's ([EuFit.STRIP_DP]), so the keyboard's top edge is
-     * where Gboard's is. It is not a setting of HeliBoard's, so there is no value of the person's to keep; with
-     * "as in HeliBoard" it is HeliBoard's 40 dp again.
+     * a starting state of ours: there it is Gboard's ([EuFit.STRIP_DP]), so the keyboard's top edge is
+     * where Gboard's is. It is not a setting of HeliBoard's, so there is no value of the person's to keep; coming
+     * from HeliBoard it is HeliBoard's 40 dp again.
      */
     @JvmStatic fun strip(res: Resources): Float {
         val own = res.getDimension(R.dimen.config_suggestions_strip_height)
         val d = res.displayMetrics.density
-        return if (gboard && kotlin.math.abs(own - EuFit.STRIP_OWN_DP * d) < 1f) EuFit.STRIP_DP * d else own
+        return if (ours && kotlin.math.abs(own - EuFit.STRIP_OWN_DP * d) < 1f) EuFit.STRIP_DP * d else own
     }
 
     /** The strip's box ([container], strip_container.xml) is made as high as [strip] says. Never throws. */

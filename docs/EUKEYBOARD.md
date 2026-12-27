@@ -1885,6 +1885,13 @@ On the emulator (Android 17, 1080 x 2340, no network, made-up words), with the r
 - `build.sh --release`: the layer's JVM tests, `apk_test.py` ("apk good: no network permission …"),
   `scripts/release/check-artifacts.py eukeyboard/android/out` (exit 0).
 
+**Measured again, with lying down and letters (2026-12-27; Jim: "is eukeyboard gboard-sized now?"): yes.** Both keyboards in
+the same field, Gboard 17.0.9, 1080 x 2340, the shrunk build. The whole keyboard with its strip, Gboard then ours, px: upright
+883 and 883 at density 420, 901 and 902 at 429, 852 and 851 at 450; lying down 686 and 684, 700 and 699, 698 and 704 (0.9 %,
+the most). Upright at 420: rows 155 px apart on both, key plates within 2 px, letter keys 93 and 91 px wide, 107 px from one to
+the next, space bar 386-800 and 388-800; letters as high (x: 37 px on both), 7 px lower inside the same key. Lying down
+letters stand within 1.5 px at 420 and are some 6 % larger, 16 % at 450. Nothing was changed.
+
 **Not tried:** a real phone, the Galaxy A54, One UI (its navigation bar, its screen zoom, its own Gboard); a
 tablet; a bias toward the space bar when a press lands between two keys (HeliBoard takes the nearer key; with no
 key beside the space bar the case Jim met is gone). On the emulator the first Japanese letters typed while Mozc
@@ -2714,3 +2721,60 @@ keyboard's speed on a slow phone; HeliBoard's own Restore with these files there
 Look there: does a line name a slip you know you make? Then type a word with that slip that you do not often type, and
 see what the strip puts first; switch that one line off and type it again to compare. If a name is changed against
 your will more often than before, say so, and switch the whole thing off meanwhile.
+
+
+## 26. Coming from (2026-12-26)
+
+Jim: "have different options for 'coming from' according to different devices and things so its always easy to switch to
+eukeyboard from your muscle memory". One choice, **Coming from**, first in Appearance and on the last page of the
+welcome, where it stands answered with "None of these". It took in the choice of two there was ("Key sizes and places to
+start from"; what it stored is still read). People who already use eukeyboard are not asked.
+
+**One table, never a stored value.** `fit/EuFrom.kt` holds for each keyboard a named set of settings HeliBoard has anyway
+and the value each starts from, the row heights, the layouts of the bottom row and the signs, and for SwiftKey the small
+sign on every letter. `fit/EuPrefs.kt` is handed out in place of the settings (one edit, `DeviceProtectedUtils`): for a
+setting the person never set, it answers from the table. Nothing is written, so a person's own setting is never touched,
+a backup holds only their own, and going back is exact. One more keyboard is some ten lines and, if it needs them, a
+layout file.
+
+**What is one's own is named.** With a start chosen, the row says which settings are the person's own and stay. "Follow it
+in these too" puts them aside (`eu_from_aside`) and removes them; "Undo: my own settings again" gives them back, except one
+set anew since.
+
+| | None of these, Gboard | Samsung's | SwiftKey | the iPhone's |
+|---|---|---|---|---|
+| Known from | measured, §15 | memory | memory | memory |
+| Row to row, at 411 dp | 59 dp | 53 dp, five rows | 56 dp | 56 dp |
+| Number row | no | yes | no | no |
+| Beside the space bar | , emoji (one language) . | , . | emoji , . | emoji |
+| A held letter | digit, accents | accents | its small sign first | accents |
+| Pages of signs | ours, as Gboard's | as Samsung's | HeliBoard's first page | as the iPhone's |
+| Sliding on the space bar | caret | caret | next language | caret |
+| Sliding from delete | takes words | nothing | takes words | nothing |
+| Letter shown large | HeliBoard's start | yes | no | yes |
+| Sound | no | no | no | yes |
+
+The three from memory say so in the choice. Nothing was looked up, and nothing of another maker's is drawn or copied; their
+names only say where a person comes from. On a narrower screen their rows shrink as Gboard's do; lying down every start has
+Gboard's rows, because nobody here knows the others'. A tablet keeps HeliBoard's sizes in every start.
+
+**Decided (Jim, 2026-12-26, "all recs good")**: he sends pictures of Samsung's keyboard when it suits him, and until then the
+three stay "from memory, not measured"; the iPhone's leaves out comma and full stop beside the space bar (two spaces give
+the full stop; Secondary layouts, Functional keys brings the two keys back); people who already use eukeyboard are not asked, it stands
+under Appearance and in "what is new".
+
+**Tests** (`EuFromTest`, JVM): every value is of the kind its setting has and one HeliBoard knows; a person's setting wins in
+every start; none of these is today's start; choosing writes nothing; follow and Undo to the letter, also over two starts;
+sizes inside the sliders and the rows as far apart as said; every layout reads; no start loses a sign of ASCII (it found the
+iPhone's pages without a backtick: it is under a held ' now). Nine take-outs, each caught.
+
+**Seen on the emulator (2026-12-27**, shrunk build, no network, 1080 x 2340 at 420): the welcome's last page with the choice
+answered; all six starts upright, and None of these, Samsung's, SwiftKey's and the iPhone's lying down, with both pages of signs and a held e; two
+spaces on the iPhone's gave "et. ". Gboard and None of these are the same picture, and so is None of these before and after
+all the others. A number row switched on and off by hand is then the person's own: Samsung's named it and left it off,
+"Follow it in these too" put it on, Undo took it off again, the same picture as before.
+
+**Not tried**: a real phone; the sliding on the space bar and from delete, the click, the enlarged letter and the French
+words on the screen; a hand that comes from Samsung's, SwiftKey or an iPhone. Lying down, Samsung's five rows left
+only the upper edge of the text field to be seen on that screen; whether Samsung's does the same is not known. A number row
+is one switch in Preferences.

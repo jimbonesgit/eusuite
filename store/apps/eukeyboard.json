@@ -87,8 +87,8 @@
    "text": "The family's dark tones to start. Every colour scheme the keyboard is built on is still there, and you can make your own."
   },
   {
-   "title": "Where the keys start",
-   "text": "As in Gboard to start, or as in HeliBoard. Height, spacing and padding are still yours to set, and what you set is kept."
+   "title": "Coming from",
+   "text": "Say which keyboard your hands know: Gboard, Samsung's, SwiftKey, the iPhone's, HeliBoard, or none of these. Row heights, the bottom row, the pages of signs, what a held letter gives and what sliding does start as there. Only what you have not set yourself follows, every part stays yours to change, and choosing something else brings the other back exactly."
   },
   {
    "title": "Languages",
@@ -143,6 +143,7 @@
  "notyet": [
   "It is new and nobody has typed on it for a week yet. How good the swiping feels next to Gboard is not known.",
   "Learning which keys you miss was measured with made-up people on a computer, not yet with a real hand. It needs a few hundred words before it says anything, and does nothing for swiping or Japanese.",
+  "Coming from Samsung's keyboard, SwiftKey or the iPhone's was set up from memory, not measured on those keyboards, and the choice says so. Their colours and key shapes are not taken over.",
   "The keys were matched to Gboard on an emulator at a Pixel's sizes, not on a Samsung phone. On the Japanese 12 keys the top left key changes language, where Gboard has undo, and the bottom left key opens symbols on both Japanese keyboards.",
   "The swipe model was trained on English, French, German and Spanish; other languages swipe by the shape of the stroke alone. French swiping is weaker than English.",
   "Japanese is new and has only been typed on an emulator, never on a real phone.",
@@ -174,6 +175,13 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-27",
+   "items": [
+    "Coming from: choose the keyboard your hands know, on the last page of the welcome or in Appearance. Gboard, Samsung's, SwiftKey, the iPhone's, HeliBoard, or none of these, which changes nothing.",
+    "What you set yourself stays as you set it, and is named there. One press lets it follow too, and Undo gives it back."
+   ]
+  },
   {
    "date": "2026-12-25",
    "items": [
