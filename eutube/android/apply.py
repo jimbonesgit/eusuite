@@ -35,13 +35,14 @@ The layer, to start with, is identity and look only:
 """
 import os, re, shutil, struct, subprocess, sys, zlib
 
-# THE PIN. SmartTube tag 32.87 (2026-12-01), the newest tag when eutube started. Tags without a
+# THE PIN. SmartTube tag 32.99s (2026-12-17; the tag 32.99 is the same commit). Moved from 32.87 on 2026-12-27: 32.87
+# stopped playing on a TV that day (docs/EUTUBE.md, "The pin moved to 32.99s"). Tags without a
 # trailing "s" are SmartTube's beta line ("32.80s" was the newest stable-marked tag); beta is the
 # line Jim uses. The two submodules are pinned by that commit itself; recorded to notice a change.
-PIN_TAG = "32.87"
-PIN = "81ddec7b24860f1720778c23683c5df1bea47042"
+PIN_TAG = "32.99s"
+PIN = "c056940aa7074b767f610992f6b4c1b0c6f49c24"
 PIN_SUBMODULES = {
-    "MediaServiceCore": "04c8dff1c433a31590953d3e667ab62cb978bb84",
+    "MediaServiceCore": "7fb6662bf655696d34906db906a0a3f766f5d934",
     "SharedModules": "3ba376dd50714984705314680d9a28a24c06a96d",
 }
 
@@ -157,8 +158,8 @@ def main(src):
 
     gradle = "smarttubetv/build.gradle"
     edit(gradle, "app id", 'applicationId "app.smarttube.fdroid"', f'applicationId "{APP_ID}"')
-    # The family's one version number in place of SmartTube's own count (2477 at 32.87), so every app of the family
-    # rises together with each release. The name stays SmartTube's (32.87): it says which SmartTube this is.
+    # The family's one version number in place of SmartTube's own count (2489 at 32.99), so every app of the family
+    # rises together with each release. The name stays SmartTube's (32.99): it says which SmartTube this is.
     number(gradle, "the family's version number", r"^(\s*versionCode )\d+$")
     edit(gradle, "apk file name", 'def project = "SmartTube"', f'def project = "{NAME}"')
     # The search provider's authority is written out per flavour (SmartTube's own note: "values
@@ -629,7 +630,8 @@ def main(src):
          "    /** eutube: this TV's screen at YouTube, once it has one. */\n"
          "    private static String eutubeScreen() {\n"
          "        try {\n"
-         "            String id = com.liskovsoft.youtubeapi.service.internal.MediaServiceData.instance().getScreenId();\n"
+         "            com.liskovsoft.youtubeapi.lounge.models.bind.ScreenIdV2 screen = com.liskovsoft.youtubeapi.service.internal.MediaServiceData.instance().getScreenId(); // 32.99s: the id with its secret; only the id is named\n"
+         "            String id = screen == null ? null : screen.getScreenId();\n"
          "            return id == null || id.isEmpty() ? \"\" : \"  <additionalData><screenId>\" + escapeXml(id) + \"</screenId></additionalData>\\n\";\n"
          "        } catch (Exception e) { return \"\"; }\n"
          "    }\n\n"

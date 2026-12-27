@@ -209,7 +209,8 @@
   {
    "date": "2026-12-26",
    "items": [
-    "Nothing of eutube goes into Android's backup or into Android's copy to a new phone or TV: your sign-in, what you watched and your sources stay on the device. Backup and restore in the app's own settings is as before."
+    "Nothing of eutube goes into Android's backup or into Android's copy to a new phone or TV: your sign-in, what you watched and your sources stay on the device. Backup and restore in the app's own settings is as before.",
+    "eutube is now built on SmartTube 32.99 (it was 32.87). SmartTube's own mends of December for videos that stopped playing after the first one, with a 403 error flashing by, are in. It asks for no new permission. Not yet tried on a TV."
    ]
   },
   {

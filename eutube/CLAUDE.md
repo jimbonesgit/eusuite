@@ -128,8 +128,8 @@ only builds.
 
 ## Where the pin is
 
-`android/apply.py`: `PIN_TAG` / `PIN` (SmartTube **32.87**, commit
-`81ddec7b24860f1720778c23683c5df1bea47042`, 2026-12-01) and `PIN_SUBMODULES`.
+`android/apply.py`: `PIN_TAG` / `PIN` (SmartTube **32.99s**, commit
+`c056940aa7074b767f610992f6b4c1b0c6f49c24`, 2026-12-17; the tag `32.99` is the same commit) and `PIN_SUBMODULES`.
 SmartTube's tags without a trailing `s` are its beta line (the one Jim
 uses); `32.80s` style tags are its stable line.
 

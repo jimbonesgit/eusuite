@@ -136,7 +136,7 @@ build of the family, whoever offers it and whether or not anybody presses a butt
   modules take both and write none of their own; and the four layer apps, each the way its upstream takes a number:
   eubrowser, eumail and eutube through `android/apply.py` (the one versionCode line of Fenix's, Thunderbird's and
   SmartTube's build file), euoffice through Collabora's own `--with-android-package-versioncode` in `android/build.sh`.
-  Their names stay upstream's (160.0, 25.0, 32.87, 26.04.5.3): they say which engine is inside. Each takes the number
+  Their names stay upstream's (160.0, 25.0, 32.99, 26.04.5.3): they say which engine is inside. Each takes the number
   at its next build; none was built for this (hours). eukeyboard is not wired (it arrived the same day, another's work).
 - **A build of one's own** (`install-phone.sh`, any debug build) carries the number as the file stands: the last
   release's, or the next one's once `build` has moved it. So it is never lower than a release made from this checkout

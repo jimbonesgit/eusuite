@@ -1,7 +1,7 @@
 # eutube: what the layer changes, and why
 
-Everything here is done by `eutube/android/apply.py` over SmartTube 32.87
-(`81ddec7b24860f1720778c23683c5df1bea47042`). SmartTube's own tree is never
+Everything here is done by `eutube/android/apply.py` over SmartTube 32.99s
+(`c056940aa7074b767f610992f6b4c1b0c6f49c24`; 32.87 until 2026-12-27). SmartTube's own tree is never
 edited by hand (eutube/CLAUDE.md).
 
 ## The flavour

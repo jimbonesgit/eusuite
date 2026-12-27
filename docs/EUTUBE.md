@@ -2,7 +2,7 @@
 
 Status: **layer built, phone interface stage 1, the first half of stage 2,
 and (2026-12-07) settings, a card's menu, background play, the small window
-and Follow built, never run**. `eutube/` holds a thin layer over SmartTube 32.87 (their
+and Follow built, never run**. `eutube/` holds a thin layer over SmartTube 32.99s (32.87 until 2026-12-27; their
 source beside this repo, not in it). One debug APK holds both faces:
 SmartTube's TV interface in the family's colours, and a touch interface of
 our own for phones (browse, play, search, no account yet; since the third
@@ -56,7 +56,9 @@ edit by edit, is `eutube/docs/layer.md`.
   MediaServiceCore and SharedModules), pinned to tag **32.87**, commit
   `81ddec7b24860f1720778c23683c5df1bea47042` (2026-12-01): the newest tag
   that day, on SmartTube's beta line (their stable line's newest tag was
-  `32.80s`).
+  `32.80s`). **Moved 2026-12-27 to `32.99s`**, commit
+  `c056940aa7074b767f610992f6b4c1b0c6f49c24` (2026-12-17; `32.99` is the same
+  commit): see "The pin moved to 32.99s" below.
 - **`eutube/android/apply.py`**, the layer: resets that tree to the pin,
   then makes each named edit, stopping by name if SmartTube moved the text.
   - app id `com.eumeter.eutube`, so it installs beside a real SmartTube;
@@ -826,3 +828,42 @@ The card with Keep and "Leave as it was" stood in the half of the screen the lin
 as the line passed the middle.
 **Never seen:** a real TV and a real remote; real subtitles moving in SmartTube's player over a playing
 video (only the sample line was seen there); whether 30 % is the start Jim wants.
+
+## The pin moved to 32.99s (2026-12-27)
+
+**Why.** Jim, from his projector, not signed in: eutube played the day before; that day the first video played and
+then none would, with or without subtitles; the messages went by too fast to read (SABR, PoToken, "Response code:
+403"). SmartTube itself, which updates itself, played the same video on the same projector.
+
+**What it was, by the code (not seen happening here: nothing of ours may ask YouTube).** In SmartTube 32.87 the first
+time a web PoToken could not be made, `WebPoTokenProvider` marked the device's WebView as bad for as long as the app
+ran; from then on `TvPoTokenProvider.getPoToken()` made no token at all, so every later video was asked for without
+one and refused (403) until the app was closed and opened again. SmartTube's own mend of 2026-12-12 says it: "after
+one failed WEB poToken, the TV one wasn't made till the app restarted". Between 32.87 and 32.99s SmartTube also
+handles SABR errors in one place and switches SABR on for everyone (12-05), ported the PoToken work of another
+project (12-05), aligned how the token is made (12-08), gave web tokens a WebView identity "so SABR attests them"
+(12-11) and warms up the subtitle languages it already knows (12-10). What we found about the visitor cookie
+("What an update must keep") acts at a start and every ten hours, so it does not explain one good video and then none.
+
+**What was done**, by eutube/CLAUDE.md's steps:
+
+- `PIN_TAG` 32.99s, `PIN` `c056940aa7074b767f610992f6b4c1b0c6f49c24` (2026-12-17; the tag 32.99 is the same commit),
+  MediaServiceCore `7fb6662bf655696d34906db906a0a3f766f5d934`; SharedModules did not move.
+- Their `LICENSE` is unchanged (MIT). Their README changed in its list of contributors and two wordings only.
+- All 53 named edits found their text. One was mended: `MediaServiceData.getScreenId()` now gives the screen's id
+  together with a secret (`ScreenIdV2`); our DIAL edit ("linking a phone: the TV names its screen") names the id only,
+  as before. The credit, the licence text and "no self-update" are the same edits as before and hold.
+- **Permissions: none arrived, none went.** No `AndroidManifest.xml` differs between the two pins, in SmartTube or in
+  either submodule; of the build files only `smarttubetv/build.gradle` differs, in its two version lines. The built
+  release APK was compared with the released one (number 2026122303): the same 21 permission lines, the same
+  features and SDK levels; only the number and the name (32.87 to 32.99) differ.
+- The visitor-cookie mend and the mend of their restore ("What an update must keep") were laid on the new pin unchanged: 32.99s did not
+  touch either place.
+
+**What an update to it changes for a person, theirs:** the TV's screen id at YouTube is stored in a new form (id and
+secret); the old one is not read, so the TV takes a new one and a phone that was linked through YouTube's TV code is
+linked once more. Our own carrier's pairing is not touched. `media_service_data` gained two fields at its end (an
+authorization header and the TV PoToken a run made, kept for the next run); the older fields keep their places.
+
+**Not proven:** that a video plays. No emulator walk can show it (it would ask YouTube), and no device of Jim's was
+touched. It is proven when he plays one on the projector.
