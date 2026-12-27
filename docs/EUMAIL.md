@@ -2427,8 +2427,9 @@ colour chip as in the Unified Inbox.
   Spam.
 - **With one account nothing is added** (`EumailUnified.shown`): there is nothing to bring together. Thunderbird
   itself hides the Unified Account then; if the person switched it on by hand, it still holds only the Inbox.
-- **The row starts open and folds.** The Unified Account's list holds nothing else but the Inbox, so nothing is
-  pushed down by it (`EumailUnified.STARTS_OPEN`; FOR_JIM asks whether it should start folded).
+- **The row starts folded and opens at a press**: the list is two rows, Inbox and Other folders, until asked. It is
+  open from the start when the list in front is one of its six, so the selected row is never out of sight
+  (`EumailUnified.STARTS_OPEN`, one line to start it open always; FOR_JIM).
 - **Figures.** A kind's row says the unread mail of those folders, which is what each account's own row says,
   summed, in the plain muted figures of every folder that is not an inbox (`EumailQuietBadge`): never the amber of
   news. Starred says none. "Other folders", folded, says none. The Unified Account's own figure and the Inbox row
@@ -2513,8 +2514,8 @@ module they stand on): it builds.
 
 1. Which folders count: the six built, without Outbox, Templates, All mail, Unread. Recommended: these six.
 2. Spam and Trash among them, last and quiet. Recommended: yes.
-3. "Other folders" starts open on the phone (`EumailUnified.STARTS_OPEN`, one line to fold it). Recommended: open,
-   the Unified Account's list holds nothing else but the Inbox.
+3. "Other folders" starts folded on the phone (`EumailUnified.STARTS_OPEN`, one line to start it open). It could as
+   well start open, since the Unified Account's list holds nothing else but the Inbox. Recommended: folded, as built.
 4. The computer: the same row under the Inbox from the start, folded, holding Thunderbird's own unified Drafts,
    Sent, Archives, Spam and Bin, plus a Starred of ours (a saved search). Recommended: yes, as a round of its own;
    not built ahead, since the list was emptied on his word on 2026/12/23.

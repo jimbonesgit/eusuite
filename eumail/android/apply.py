@@ -901,9 +901,9 @@ def main(src):
          "        )\n",
          f"        {uf}.EumailUnifiedTree(GetDisplayTreeFolder(logger = get())) // eumail (layer file)\n")
     item = f"{dd}/ui/folder/FolderListItem.kt"
-    edit(item, "every account's folders together: the row that folds starts open",
+    edit(item, "every account's folders together: the row that folds, open when one of its lists is in front",
          "    val isExpanded = rememberSaveable(isExpandInitial) { mutableStateOf(isExpandInitial) }\n",
-         "    val isExpanded = rememberSaveable(isExpandInitial) { mutableStateOf(isExpandInitial || eumailUnifiedStartsOpen(displayFolder)) } // eumail\n"
+         "    val isExpanded = rememberSaveable(isExpandInitial) { mutableStateOf(isExpandInitial || eumailUnifiedStartsOpen(displayFolder, selectedFolderId)) } // eumail\n"
          "    val eumailOpen = eumailUnifiedOpener() // eumail (layer file): what a press on such a row opens\n")
     edit(item, "every account's folders together: a press",
          "                    else -> onClick(displayFolder)\n",

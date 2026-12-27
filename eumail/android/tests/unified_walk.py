@@ -3,7 +3,8 @@
 
     unified_walk.py <adb serial> <folder for pictures> <state file of unified_walk_serve.py> <repo>
 
-Two made-up accounts on stand-in servers of this machine, brought in from a settings file. Every press is made only
+One made-up account first (nothing is added), then two, on stand-in servers of this machine, brought in from settings
+files. Every press is made only
 with the expected app in front (scripts/emu-front.sh); every line "ok"/"FAIL" was read from a dump taken after the
 step, or from what the stand-in servers hold. Nothing is asked of any real server.
 """
@@ -104,50 +105,9 @@ def state():
     return {}
 
 
-# ── 1 · the two accounts come in from the settings file ──────────────────────────────────────────────────────────
-say("== 1. two made-up accounts, brought in from a settings file")
-adb("shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1"); time.sleep(6)
-ALLOWED = (PKG, "com.google.android.documentsui", "com.android.documentsui", "com.google.android.permissioncontroller", "com.android.permissioncontroller")
-done = False; imported = False; seen_screens = []
-for tick in range(70):
-    pk = focus(); nodes = dump(); t = texts(nodes)
-    key = (pk, tuple(t[:12]))
-    if not seen_screens or seen_screens[-1] != key:
-        seen_screens.append(key); say(f"   [{tick}] in front: {pk}: {t[:14]}"); shot(f"setup-{tick}")
-    if pk == PKG and (find(nodes, "Compose") or "Unified Inbox" in t) and imported:
-        done = True; break
-    if pk not in ALLOWED:
-        time.sleep(2)
-        if tick > 60: break
-        continue
-    if "documentsui" in pk:
-        f = [n for n in nodes if n["text"] == "eumail-walk.k9s"]
-        if f: tap(f[0], pk); continue
-        d = [n for n in nodes if n["text"] in ("Downloads", "Download")]
-        if d: tap(d[-1], pk); continue
-        r = [n for n in nodes if n["desc"] in ("Show roots", "Open navigation drawer")]
-        if r: tap(r[0], pk); continue
-        time.sleep(2); continue
-    if "permissioncontroller" in pk:
-        for label in ("Allow", "While using the app", "Don’t allow", "Don't allow"):
-            h = find(nodes, label)
-            if h: tap(h[0], pk); break
-        continue
-    pressed = False
-    for label in ("Import K-9 settings", "Import settings", "Select file", "Import", "OK", "Skip", "Later", "Continue", "Next", "Done"):
-        h = [n for n in find(nodes, label) if n["enabled"]]
-        if label == "Import settings" and "Select file" in t: continue       # that is the screen's title here
-        if h:
-            if label == "Import": imported = True
-            tap(h[-1]); pressed = True; break
-    if not pressed: time.sleep(2)
-if not done: stop("the mail list was not reached after the import")
-ok("both accounts are in and the mail list is shown")
-shot("first-list")
-
-# ── 2 · the drawer: the Unified Account's folders ───────────────────────────────────────────────────────────────
-say("== 2. the drawer under the Unified Account")
+# ── the drawer ─────────────────────────────────────────────────────────────────────────────────────────────────
 KINDS = ["Starred", "Drafts", "Sent", "Archive", "Spam", "Trash"]
+ALLOWED = (PKG, "com.google.android.documentsui", "com.android.documentsui", "com.google.android.permissioncontroller", "com.android.permissioncontroller")
 
 
 def drawer_open(): return any(n["text"] in ("Sync all accounts", "Manage folders", "Add account") for n in dump())
@@ -163,6 +123,70 @@ def open_drawer():
     if not drawer_open(): stop("the drawer did not open")
 
 
+def bring_in(name, tag):
+    """Starts eumail fresh and brings the accounts of the settings file [name] in; ends on the mail list."""
+    adb("shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1"); time.sleep(6)
+    alive = adb("shell", "pidof", PKG).strip()
+    check(f"{tag}: eumail starts and stays (its parts are handed what they ask for)", bool(alive) and focus() in ALLOWED, focus())
+    if not alive:
+        say(adb("shell", "logcat -d -t 400 | grep -E 'AndroidRuntime|koin|Koin|FATAL' | tail -40")); stop("eumail did not start")
+    imported = False; seen_screens = []
+    for tick in range(70):
+        pk = focus(); nodes = dump(); t = texts(nodes)
+        key = (pk, tuple(t[:12]))
+        if not seen_screens or seen_screens[-1] != key:
+            seen_screens.append(key); say(f"   [{tick}] in front: {pk}: {t[:14]}"); shot(f"{tag}-setup-{tick}")
+        if pk == PKG and (find(nodes, "Compose") or "Unified Inbox" in t) and imported: return True
+        if pk not in ALLOWED:
+            time.sleep(2)
+            if tick > 60: break
+            continue
+        if "documentsui" in pk:
+            f = [n for n in nodes if n["text"] == name]
+            if f: tap(f[0], pk); continue
+            d = [n for n in nodes if n["text"] in ("Downloads", "Download")]
+            if d: tap(d[-1], pk); continue
+            r = [n for n in nodes if n["desc"] in ("Show roots", "Open navigation drawer")]
+            if r: tap(r[0], pk); continue
+            time.sleep(2); continue
+        if "permissioncontroller" in pk:
+            for label in ("Allow", "While using the app", "Don’t allow", "Don't allow"):
+                h = find(nodes, label)
+                if h: tap(h[0], pk); break
+            continue
+        pressed = False
+        for label in ("Import K-9 settings", "Import settings", "Select file", "Import", "OK", "Skip", "Later", "Continue", "Next", "Done"):
+            h = [n for n in find(nodes, label) if n["enabled"]]
+            if label == "Import settings" and "Select file" in t: continue       # that is the screen's title here
+            if h:
+                if label == "Import": imported = True
+                tap(h[-1]); pressed = True; break
+        if not pressed: time.sleep(2)
+    stop(f"{tag}: the mail list was not reached after the import")
+
+
+# ── 0 · one account: nothing is added ───────────────────────────────────────────────────────────────────────────
+say("== 0. one made-up account: nothing to bring together, so nothing is added")
+bring_in("eumail-walk-one.k9s", "one")
+shot("one-list")
+open_drawer(); time.sleep(1); nodes = dump(); t = texts(nodes); shot("one-drawer")
+say("   the drawer reads:", t[:30])
+check("one account: no row Other folders", "Other folders" not in t, t[:30])
+head = [n for n in nodes if n["text"] in ("Harbour", "Account list") and n["y"] < 700]
+if head:
+    tap(head[0]); time.sleep(2); t = texts(dump()); shot("one-drawer-accounts"); say("   pressed on its head, the drawer reads:", t[:30])
+    check("one account: still no row Other folders with the accounts shown", "Other folders" not in t, t[:30])
+if front(): adb("shell", "input", "keyevent", "4"); time.sleep(1)
+adb("shell", "am", "force-stop", PKG); adb("shell", "pm", "clear", PKG); time.sleep(2)
+
+# ── 1 · the two accounts come in from the settings file ──────────────────────────────────────────────────────────
+say("== 1. two made-up accounts, brought in from a settings file")
+bring_in("eumail-walk.k9s", "two")
+ok("both accounts are in and the mail list is shown")
+shot("first-list")
+
+# ── 2 · the drawer: the Unified Account's folders ───────────────────────────────────────────────────────────────
+say("== 2. the drawer under the Unified Account")
 def unified_list():
     """The drawer showing the Unified Account's folder list."""
     open_drawer()
@@ -182,8 +206,9 @@ nodes = unified_list(); t = texts(nodes)
 shot("drawer-unified")
 say("   the drawer reads:", t[:30])
 check("the Unified Account's list has the row that folds, Other folders", "Other folders" in t)
+check("it starts folded: Inbox and Other folders, none of the six", "Other folders" in t and not any(k in t for k in KINDS), t[:30])
 if "Starred" not in t and "Other folders" in t:
-    say("   (the row is folded: pressed to open)"); press("Other folders"); nodes = dump(); t = texts(nodes)
+    press("Other folders"); nodes = dump(); t = texts(nodes); shot("drawer-open")
 ys = {}
 for k in ["Inbox", "Other folders"] + KINDS:
     h = [n for n in find(nodes, k) if n["y"] > 330]

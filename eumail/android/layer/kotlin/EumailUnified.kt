@@ -41,8 +41,11 @@ object EumailUnified {
     /** The plain case stays plain: with one account there is nothing to bring together. */
     fun shown(accounts: Int): Boolean = accounts >= 2
 
-    /** The group starts open: the Unified Account's list holds nothing else but its Inbox. */
-    const val STARTS_OPEN = true
+    /**
+     * The group starts folded (sleek until asked: two rows, Inbox and Other folders), and open when the list in front
+     * is one of its own, so the row that is selected is never out of sight. `true` starts it open always.
+     */
+    const val STARTS_OPEN = false
 
     val order: List<EumailUnifiedKind> = EumailUnifiedKind.entries.toList()
 

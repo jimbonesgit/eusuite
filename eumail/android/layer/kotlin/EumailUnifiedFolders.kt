@@ -130,8 +130,11 @@ internal class EumailUnifiedTree(
 internal fun eumailUnifiedIsOurs(folder: DisplayFolder): Boolean =
     folder is EumailUnifiedFolder || folder is EumailUnifiedGroup
 
-internal fun eumailUnifiedStartsOpen(folder: DisplayFolder): Boolean =
-    folder is EumailUnifiedGroup && EumailUnified.STARTS_OPEN
+internal fun eumailUnifiedStartsOpen(folder: DisplayFolder, selectedFolderId: String?): Boolean =
+    folder is EumailUnifiedGroup && (
+        EumailUnified.STARTS_OPEN ||
+            EumailUnifiedKind.entries.any { EumailUnifiedFolder(it, 0).id == selectedFolderId }
+        )
 
 @Composable
 internal fun eumailUnifiedName(folder: DisplayFolder): String? = when (folder) {

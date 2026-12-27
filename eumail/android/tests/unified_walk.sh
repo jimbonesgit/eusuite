@@ -3,8 +3,6 @@
 #   scripts/eu-run --alone --mem 9G --hours 1 eumail_unified_walk -- eumail/android/tests/unified_walk.sh <folder for what it sees>
 # It needs eumail/android/out/eumail.apk (eumail/android/build.sh). Nothing leaves the machine: airplane mode is proved
 # first, and the two made-up accounts (unified_walk_accounts.k9s) reach servers on 127.0.0.1 through adb only.
-# WRITTEN 2026-12-27 AND NOT YET RUN: the heavy queue did not come round. Its first run may stop on a step that
-# needs mending (docs/EUMAIL.md 25.5); the servers alone were started and seeded as meant.
 set -uo pipefail
 T="$(cd "$(dirname "$0")" && pwd)"; WT="$(cd "$T/../../.." && pwd)"
 [ -n "${1:-}" ] || { echo "say the folder for what the walk sees (a new one, not in the repo)"; exit 2; }
@@ -20,7 +18,7 @@ cleanup() {
 }
 trap cleanup EXIT
 python3 -I "$T/unified_walk_serve.py" "$WT/eumail/desktop/tests" "$O/state.json" 20143 20025 20144 20026 > "$O/serve.log" 2>&1 & SRV=$!
-"$SDK/emulator/emulator" -avd "${EU_AVD:-Pixel_8}" -memory 6144 -no-window -no-audio -no-boot-anim -no-snapshot -read-only -gpu swiftshader_indirect -port "$PORT" >"$O/emu.log" 2>&1 & EMU=$!
+"$SDK/emulator/emulator" -avd "${EU_AVD:-Pixel_8}" -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -read-only -gpu swiftshader_indirect -port "$PORT" >"$O/emu.log" 2>&1 & EMU=$!
 timeout 240 $A wait-for-device || { echo "NOT RUN: the emulator did not start"; exit 2; }
 for i in $(seq 1 200); do [ "$($A shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 scripts/emu-offline.sh "emulator-$PORT" || exit 1
@@ -31,6 +29,11 @@ grep -q "ready" "$O/serve.log" || { echo "NOT RUN: the stand-in servers did not 
 $A uninstall com.eumeter.eumail >/dev/null 2>&1
 $A install "$APK" 2>&1 | tail -1
 $A push "$T/unified_walk_accounts.k9s" /sdcard/Download/eumail-walk.k9s >/dev/null
+# the same file with its second account taken out: one account, where nothing may be added
+sed '/<account uuid="0a1b2c3d-0000-4000-8000-00000000000b">/,/<\/account>/d' "$T/unified_walk_accounts.k9s" > "$O/one.k9s"
+[ "$(grep -c '<account ' "$O/one.k9s")" = 1 ] || { echo "NOT RUN: the one-account file was not made"; exit 2; }
+$A push "$O/one.k9s" /sdcard/Download/eumail-walk-one.k9s >/dev/null
+$A shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/eumail-walk-one.k9s" >/dev/null 2>&1
 $A shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/eumail-walk.k9s" >/dev/null 2>&1
 $A shell input keyevent KEYCODE_WAKEUP; $A shell wm dismiss-keyguard >/dev/null 2>&1
 python3 -I "$T/unified_walk.py" "emulator-$PORT" "$O" "$O/state.json" "$WT"; code=$?
