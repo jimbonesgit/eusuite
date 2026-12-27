@@ -19,7 +19,7 @@
     },
     {
      "title": "All accounts together",
-     "text": "One inbox for all, or each on its own."
+     "text": "One inbox for all, or each on its own. Starred, drafts, sent, archive, spam and bin of every account together too."
     },
     {
      "title": "Translate on your device",
@@ -235,7 +235,9 @@
   "Many work and school accounts cannot sign in on the phone for the same reason.",
   "The sign-in code for Google on the phone is new and has not been tried with Google yet. It is for people who were given one, at most 100, or who register their own for free.",
   "Scanning the computer's code does not bring a Gmail sign-in with it: the phone asks for an app password.",
-  "Snooze, tiles, labels and the writing corner are on the computer only."
+  "Snooze, tiles, labels and the writing corner are on the computer only.",
+  "Every account's starred mail together is on the phone only; on the computer, every account's drafts, sent, spam and bin together are in the folder list's menu.",
+  "Every account's folders together on the phone are new: tested on a computer, not yet used on a real phone."
  ],
  "source": "eumail",
  "builton": "Thunderbird for Android (Apache 2.0) on the phone and Thunderbird (MPL 2.0) on the computer. eumail is not Thunderbird's and carries none of its marks.",
@@ -272,6 +274,15 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-27",
+   "items": [
+    "On the phone, with two or more accounts, the Unified Account now holds more than the Inbox: Starred, Drafts, Sent, Archive, Spam and Trash, each with every account's mail of that kind together, under one row, Other folders, that folds.",
+    "Each mail there wears its account's colour, and what you do with it happens in its own account: a reply leaves from the address the mail came to, a draft is saved back where it was written.",
+    "Opening one of them fetches that folder of every account, and pulling the list down fetches again. Starred shows the starred mail the phone already has.",
+    "Their figures are plain, like every folder that is not an inbox: only new mail in an inbox wears amber. With one account nothing is added."
+   ]
+  },
   {
    "date": "2026-12-23",
    "items": [

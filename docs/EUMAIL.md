@@ -2394,3 +2394,122 @@ drawn #46617B on the dark ground). What was chosen is never rewritten: the accou
 - **Not done:** upstream's newer mail list (Compose, behind its own switch) and the colour Android itself puts on a
   notification still take the colour as chosen. **Not tried:** a real phone; the light theme on the phone; an
   account whose amber-like colour was picked again by hand after its move (the settings' list no longer offers one).
+
+## 25. Round 2026-12-27 (phone): every account's Starred, Drafts, Sent, Archive, Spam and Trash together
+
+Jim, 2026-12-27: "eumail unified inbox should have unified of all the normal things like starred sent drafts etc".
+
+### 25.1 What was there, and what was missing
+
+| | The phone (Thunderbird for Android 25.0) | The computer (Thunderbird 161) |
+|---|---|---|
+| Every account's inbox together | Its "Unified Account" in the drawer's list of accounts, whose folder list holds ONE row, Inbox ("Unified Inbox"): one search over every account for the folders switched into it | Its own Unified Folders mode; eumail shows the one Inbox at the head of the one list (§21.1, §24.3) |
+| Every account's Drafts, Sent, Archive, Spam, Trash together | **Nothing.** Each only under its own account | Thunderbird's own (also Templates). Since 2026/12/23 out of sight until asked: the folder list's ⋯ menu, "Drafts, sent, spam and bin of every account together" (`eumail.home.more`, also settings, Reading), then rows under the Inbox (§24.3) |
+| Every account's starred mail together | **Nothing** | **Nothing**: Thunderbird has no such unified folder |
+| What eumail had changed there before | The unread figure leaves out spam by name (§24.5), Drafts' and every non-inbox figure plain and muted (§17), the accounts' colours (§24.5, §24.8) | §21.1, §24 |
+
+So the phone had none of it, and this round is the phone's. The computer has all but Starred, one step away; what
+it should show from the start is Jim's (FOR_JIM, below §25.6).
+
+### 25.2 What is there now (phone)
+
+Under the **Unified Account**, below Thunderbird's Inbox row, one row **Other folders** that folds, and under it,
+in the order of use and never by name: **Starred, Drafts, Sent, Archive, Spam, Trash**. Each opens Thunderbird's own
+mail list over every account, titled with the kind and "Every account" under it, each mail wearing its account's
+colour chip as in the Unified Inbox.
+
+- **A kind is the account's own choice**, as everywhere in Thunderbird for Android: the folder the account's
+  settings name as its Drafts, Sent, Archive, Spam or Trash (the one the drawer draws with that icon; Account
+  settings, Folders). Never a folder's name, never what the server calls it. An account that names no Archive gives
+  nothing to Archive. Folder numbers mean something only inside one account (number 1 is one account's inbox and
+  another's Sent), so each account is asked for its own folder: `EumailUnified.forAccount`.
+- **Starred** is a mark and no folder: every starred mail the phone has, in any folder but the account's Trash and
+  Spam.
+- **With one account nothing is added** (`EumailUnified.shown`): there is nothing to bring together. Thunderbird
+  itself hides the Unified Account then; if the person switched it on by hand, it still holds only the Inbox.
+- **The row starts open and folds.** The Unified Account's list holds nothing else but the Inbox, so nothing is
+  pushed down by it (`EumailUnified.STARTS_OPEN`; FOR_JIM asks whether it should start folded).
+- **Figures.** A kind's row says the unread mail of those folders, which is what each account's own row says,
+  summed, in the plain muted figures of every folder that is not an inbox (`EumailQuietBadge`): never the amber of
+  news. Starred says none. "Other folders", folded, says none. The Unified Account's own figure and the Inbox row
+  are Thunderbird's, untouched.
+- **Actions act in the mail's own account.** These are Thunderbird's own lists over several accounts, as its
+  Unified Inbox is: every row carries its account and the folder it is in, and opening, replying, forwarding,
+  starring, moving, archiving and deleting go by those two. A reply is written from the account the mail is in
+  (`MessageCompose`: `relatedMessageReference.getAccountUuid()`); a mail in an account's own Drafts opens in the
+  composer and is saved back there (`MessageHomeActivity.openMessage`: `folderId == account.draftsFolderId`).
+  Nothing of ours stands in that path. A NEW mail written from such a list starts from the default account, as from
+  the Unified Inbox.
+- **The mail is fetched when a kind is opened, and when its list is pulled down.** Thunderbird for Android fetches
+  only the inboxes by itself (and whatever folders the person set to sync), so "Sent of every account" would have
+  held only what this phone sent. Opening a kind asks Thunderbird's own controller for each account's folder of
+  that kind, as opening that folder under its account does; pulling the list down asks again
+  (`EumailUnifiedList.fetch`). Starred has no folder to fetch: it shows the starred mail the phone already has.
+
+### 25.3 How it sits on Thunderbird (the layer)
+
+Thunderbird's own model is kept: its Unified Account, its drawer rows (`DisplayFolder`), its mail list for a search
+over all accounts (`LocalMessageSearch`), its controller. Nothing is written to a mail store or an account.
+
+| Layer file | Laid into | What |
+|---|---|---|
+| `EumailUnified.kt` | feature/search/impl-legacy, beside `SearchAccount` | The rules, plain Kotlin: the kinds and their order, one account → nothing, the search handed around (every account, the kind in its id; by itself it finds nothing, so a place that does not know it shows an empty list and never all mail), what is asked of one account, which kinds say a figure |
+| `EumailUnifiedFolders.kt` | the drawer module | The rows: the two use cases wrapped (list and tree), a row's name, icon and press, the figures |
+| `EumailUnifiedList.kt` | legacy/ui/legacy, beside the mail list | Per account conditions for the list, title and the line under it, the drawer's row for the list shown, the fetch |
+| `res-drawer/…/eumail_unified_strings.xml`, `res-ui/…/eumail_unified_strings.xml` | both | The words, en / de / fr / ja |
+
+Upstream lines (each a named edit in `apply.py`, 3k): NavigationDrawerModule 2 changed (the two use cases wrapped),
+FolderListItem 3 changed + 1 (name, icon, press, open at first), MessageListLoader 1 changed (what is asked of each
+account), MessageListFragment and LegacyMessageListFragment 2 changed + 1 each (title, the line under it, pulled
+down), MessageHomeActivity 1 (the drawer's row). Sixteen lines in six files; six names the layer files stand on are
+checked at every lay.
+
+### 25.4 Tested
+
+`eumail/android/tests/unified_test.sh [thunderbird source]`: no Gradle run, no phone, nothing asked of any server.
+`EumailUnified.kt` is compiled with Thunderbird's own search classes; what it asks of each of three made-up
+accounts is turned into SQL by Thunderbird's own `SqlWhereClause`; `unified_test.py` builds three mail stores in
+memory from Thunderbird's own table definitions and asks them Thunderbird's own three questions, taken from its
+source as they stand (the mail list, the list as conversations, a figure). The accounts are made to trap: folder
+numbers collide across them, one has a folder only NAMED Archive and an old "Sent Items" it does not name as its
+Sent, one names a folder called Quarantine as its spam, one has no Sent, Archive, Spam or Trash at all; every folder
+holds read, unread, starred, deleted and empty mail. 195 checks:
+
+- each kind holds exactly the mail of the folder each account names for it, from every account, and none else, as a
+  plain list and as conversations; every row is in a folder of its own account;
+- the search handed around is over every account, is not a typed search, and by itself lists and counts nothing;
+- a kind's figure is the accounts' own rows summed; Starred says none;
+- the order is Starred, Drafts, Sent, Archive, Spam, Trash and is not by name; one account or none: nothing added;
+- Thunderbird's own lines that send an action to the mail's own account are still in its source.
+
+`unified_test.sh --takeouts`: eleven rules taken out of a copy one at a time (Sent asked of another folder, the
+archive taken from elsewhere, binned and spam mail left among the starred, an account with no such folder giving
+everything, the account left off what is asked, the handed search finding mail, one account enough, the order
+changed, Starred given a figure, a row number that could be a folder's, a kind not found by its id): the test fails
+every time.
+
+The layer's Kotlin is compiled by Thunderbird's own build on a copy of its source with the layer laid
+(`:feature:navigation:drawer:dropdown:compileReleaseKotlin :legacy:ui:legacy:compileReleaseKotlin`, and the search
+module they stand on): it builds.
+
+### 25.5 Not tried
+
+- A real phone, and real providers. Gmail in particular: a starred mail that Gmail keeps in two of its folders shows
+  twice in Starred if the phone has fetched both.
+- One account on a device (the rule "one account: nothing added" is held by the test, and is one line).
+- The light theme, a tablet's two panes, a search typed inside one of the six lists.
+- The row does not remember across a restart whether it was left open or folded.
+- The computer: nothing changed there this round (§25.1).
+
+### 25.6 FOR_JIM
+
+1. Which folders count: the six built, without Outbox, Templates, All mail, Unread. Recommended: these six.
+2. Spam and Trash among them, last and quiet. Recommended: yes.
+3. "Other folders" starts open on the phone (`EumailUnified.STARTS_OPEN`, one line to fold it). Recommended: open,
+   the Unified Account's list holds nothing else but the Inbox.
+4. The computer: the same row under the Inbox from the start, folded, holding Thunderbird's own unified Drafts,
+   Sent, Archives, Spam and Bin, plus a Starred of ours (a saved search). Recommended: yes, as a round of its own;
+   not built ahead, since the list was emptied on his word on 2026/12/23.
+5. Sixteen lines of Thunderbird's own code in six files (§25.3) against "a few lines": recommended to accept, the
+   2026-12-08 round was of the same size.
+6. Starred holds what the phone has fetched, never a search on the servers. Recommended: leave it so.
