@@ -60,15 +60,21 @@ if [ "$HEAVY" = 1 ]; then
       rm -f "$n"
     done
   }
+  # an --alone job at the head closes the light lane to new jobs BEFORE it takes the heavy turn (2026-12-27: one held
+  # the heavy turn for an hour doing nothing, while the second light place went on taking new jobs). The light lane has
+  # had its turn first: 15 minutes since the last --alone job, if light jobs wait.
+  LC="${EU_LIGHT_LOCK:-/tmp/eu-light.lock}.closed"
+  shut() {
+    [ "$ALONE" = 1 ] || return 0
+    [ -n "$(ls "${EU_LIGHT_LOCK:-/tmp/eu-light.lock}.queue" 2>/dev/null)" ] && [ $(( $(date +%s) - $(cat "${EU_LIGHT_LOCK:-/tmp/eu-light.lock}.rest" 2>/dev/null || echo 0) )) -lt 900 ] && return 1
+    [ "$(cat "$LC" 2>/dev/null)" = "$$" ] || echo $$ > "$LC"
+  }
   exec 9>>"$LOCK"; said=0
-  until my_turn && flock -n 9; do
+  until my_turn && shut && flock -n 9; do
     [ $said = 0 ] && echo "eu-run: another build is running; waiting for it to finish ($(ls "$QUEUE" | wc -l) in the queue)." >&2; said=1; sleep 3
   done
   rm -f "$T"; trap - EXIT TERM HUP INT
   if [ "$ALONE" = 1 ]; then   # a measurement: both light places are held too, once what runs there has ended
-    # the light lane gets a turn between two --alone jobs (2026-12-27: seven walks in a row had held it all night)
-    R="${EU_LIGHT_LOCK:-/tmp/eu-light.lock}.rest"
-    while [ -n "$(ls "${EU_LIGHT_LOCK:-/tmp/eu-light.lock}.queue" 2>/dev/null)" ] && [ $(( $(date +%s) - $(cat "$R" 2>/dev/null || echo 0) )) -lt 900 ]; do sleep 10; done
     echo "eu-run: --alone: waiting for the light lane to empty." >&2
     exec 6>>"${EU_LIGHT_LOCK:-/tmp/eu-light.lock}" 7>>"${EU_LIGHT_LOCK:-/tmp/eu-light.lock}.2"; flock 6; flock 7
   fi
@@ -89,7 +95,9 @@ if [ "$LIGHT" = 1 ] && [ "$HEAVY" = 0 ]; then
   LQ="$L.queue"; mkdir -p "$LQ"; LT="$LQ/$(date +%s%N)-$$"; : > "$LT"
   trap 'rm -f "$LT"' EXIT; trap 'rm -f "$LT"; exit 143' TERM HUP; trap 'rm -f "$LT"; exit 130' INT
   near() { local n k=0; for n in "$LQ"/*; do [ "$n" = "$LT" ] && return 0; if kill -0 "${n##*-}" 2>/dev/null; then k=$((k+1)); [ $k -ge 2 ] && return 1; else rm -f "$n"; fi; done; }
-  until near && ! pgrep -f '^bash (\./|/[^ ]*/)?install-(desktop|phone)\.sh' >/dev/null && { take "$L" 5 || take "$L.2" 7; }; do
+  # closed while an --alone job that is alive has said so; one that died leaves the lane open
+  shut_out() { local p; p=$(cat "$L.closed" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+  until near && ! shut_out && ! pgrep -f '^bash (\./|/[^ ]*/)?install-(desktop|phone)\.sh' >/dev/null && { take "$L" 5 || take "$L.2" 7; }; do
     [ $said = 0 ] && echo "eu-run: the light lane is taken, or memory is short; waiting ($(ls "$LQ" | wc -l) in the queue)." >&2; said=1; sleep 3
   done
   rm -f "$LT"; trap - EXIT TERM HUP INT
@@ -125,7 +133,7 @@ if [ "$LIGHT" = 1 ] && [ "$HEAVY" = 0 ]; then   # it gives way when memory runs 
   WATCH=$!
 fi
 wait $JOB; code=$?
-[ "$ALONE" = 1 ] && date +%s > "${EU_LIGHT_LOCK:-/tmp/eu-light.lock}.rest"
+[ "$ALONE" = 1 ] && { date +%s > "${EU_LIGHT_LOCK:-/tmp/eu-light.lock}.rest"; rm -f "${EU_LIGHT_LOCK:-/tmp/eu-light.lock}.closed"; }
 [ -n "${WATCH:-}" ] && kill "$WATCH" 2>/dev/null
 [ -e "/tmp/$UNIT.gaveway" ] && { rm -f "/tmp/$UNIT.gaveway"; code=75; }
 # said aloud, so that it can be mended at its source
