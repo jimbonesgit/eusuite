@@ -4,7 +4,7 @@
 #
 #   scripts/release/test-early-publish.sh [<folder with euinstaller-release.apk and eumusic-release.apk>]
 #
-# With euinstaller-newer.apk in that folder (one with a higher number than both) the small release is tried too.
+# With euinstaller-newer.apk and eumusic-newer.apk in that folder (with a higher number than both) the small release is tried too.
 # The two apps' release builds are read from this checkout (or that folder); their own signature is replaced.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -148,6 +148,14 @@ if [ ! -f "$NEW" ]; then echo "  NOT RUN: no euinstaller-newer.apk in the folder
   cp -p "$T/keepf" "$F"; mv "$F" "$T/gone"; pub --only euinstaller --rest "$L"; is "and one with a file missing" "$rc" 1; mv "$T/gone" "$F"
   cp store/apps/eumusic.json "$T/page"; sed -i '0,/"line": "/s//"line": "New: /' store/apps/eumusic.json
   pub --only euinstaller --rest "$L"; is "another app's page that changed is refused" "$rc" 1; said "  by its name" "eumusic's store page"; cp "$T/page" store/apps/eumusic.json
+  EM=eumusic/build/outputs/apk/release/eumusic-release.apk; cp -p "$EM" "$T/oldm.apk"
+  pub --only euinstaller,eumusic --rest "$L"; is "two named and one of them not newer: refused" "$rc" 1; said "  by its name" "eumusic (phone) is not newer"
+  if [ -f "$APKS/eumusic-newer.apk" ]; then scripts/release/family-sign.sh "$APKS/eumusic-newer.apk" "$EM" 2>/dev/null; touch "$EM"
+    pub --only euinstaller,eumusic --rest "$L"; is "two named, both newer: gathered" "$rc" 0; said "  and it says both" "only euinstaller and eumusic are new"
+    is "  the computer's packages are the last release's" "$(cd "$O/$DAY" && sha256sum *.deb)" "$(cd "$L" && sha256sum *.deb)"
+    cp -p "$T/oldm.apk" "$EM"; touch "$EM"; else bad "NOT RUN: no eumusic-newer.apk in the folder given"; fi
+  pub --only euinstaller,eutube --rest "$L"; is "an app whose computer package alone was there: refused" "$rc" 1; said "  in words" "no eutube that a small release could renew"
+  pub --only euinstaller, --rest "$L"; is "a comma with nothing after it: refused" "$rc" 1
   rm "$E"; pub --only euinstaller --rest "$L"; is "the app not built: refused" "$rc" 1; said "  by its name" "euinstaller (phone) is missing"
   pub --only euoffice --rest "$L"; is "an app the last release has not: refused" "$rc" 1
   pub --only euinstaller; is "without the last release's folder: refused" "$rc" 1

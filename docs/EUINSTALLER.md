@@ -214,15 +214,16 @@ would be offered them, and when the early list out now is newer.
 
 **The first time**: an euinstaller that has the switch must be on the device first, so it comes with the next public release (or the install scripts).
 
-## A small release: one app new, the rest as they are
+## A small release: one app or two new, the rest as they are
 
-`scripts/publish-release.sh --only euinstaller --rest <the last release's folder> [--go]` (2026-12-26). The app is gathered from its build as
+`scripts/publish-release.sh --only euinstaller --rest <the last release's folder> [--go]` (2026-12-26; several with a comma: `--only euinstaller,eutube`,
+2026-12-27). What is named is gathered from its build as
 always; every other apk and deb is the last release's own file, not signed again, its time kept. A device goes by an entry's sum,
 number and build time, so an unchanged entry offers nobody anything, and an own build that is newer stays. Building everything again
 for the sake of one app would give every app a new number: everybody would fetch them all, and they would go over any early build of
 a lower number, from a tree that may be older. `scripts/release/rest-of-release.py` refuses a last folder that is not whole and signed (one byte, one file),
 and, once the new list is made, any other entry or store page that differs and an app that is missing or no newer. All files are uploaded
-again, since a list has one address for its files. Tried in `test-early-publish.sh` (62 with these, one of them that the last folder is never written over).
+again, since a list has one address for its files. Tried in `test-early-publish.sh` (70 with these, one of them that the last folder is never written over).
 
 ## One key
 
