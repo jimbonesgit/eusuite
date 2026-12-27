@@ -31,7 +31,7 @@
 			several: 'This spans several paragraphs: copy it and put it in by hand.', inLibrary: 'In your library:', candidates: 'In your library, one of these:',
 			search: 'Search your library', noMatch: 'No work matches.', emptyLib: 'Your eureferences library is empty. Bring works in from its window.',
 			page: 'Page or place (optional)', citeHere: 'Cite at the cursor', restyle: 'Write the live citations in this style', listHere: 'Put a live reference list at the cursor',
-			restyled: 'Live citations written in {s}: {n}.', left: 'Left as they were:', noLive: 'This document has no live citations yet.',
+			restyled: 'Live citations written in {s}: {n}.', left: 'Left as they were:', heldBack: 'Nothing was written: a citation here is left as it is, and in this document the others cannot be written without writing over it.', noLive: 'This document has no live citations yet.',
 			summary: '{c} citations, {e} entries in the list', styleSeen: 'Written in {s}', styleGuess: 'Looks like {s}', noList: 'No reference list found.',
 			longDoc: 'The document is longer than the editor hands over at once: checked as last saved. Save first to include the latest changes.',
 			longNoDocx: 'The document is longer than the editor hands over at once. Save it as a Word document (.docx) to check it.',
@@ -50,7 +50,7 @@
 			several: 'Cela couvre plusieurs paragraphes : copiez-le et placez-le à la main.', inLibrary: 'Dans votre bibliothèque :', candidates: 'Dans votre bibliothèque, l’une de ces références :',
 			search: 'Chercher dans votre bibliothèque', noMatch: 'Aucune référence ne correspond.', emptyLib: 'Votre bibliothèque eureferences est vide. Ajoutez des références depuis sa fenêtre.',
 			page: 'Page ou passage (facultatif)', citeHere: 'Citer au curseur', restyle: 'Écrire les citations actives dans ce style', listHere: 'Insérer une bibliographie active au curseur',
-			restyled: 'Citations actives écrites en {s} : {n}.', left: 'Laissées telles quelles :', noLive: 'Ce document n’a pas encore de citations actives.',
+			restyled: 'Citations actives écrites en {s} : {n}.', left: 'Laissées telles quelles :', heldBack: 'Rien n’a été écrit : une citation est laissée telle quelle et, dans ce document, les autres ne peuvent pas être écrites sans l’écraser.', noLive: 'Ce document n’a pas encore de citations actives.',
 			summary: '{c} citations, {e} entrées dans la liste', styleSeen: 'Écrit en {s}', styleGuess: 'Semble être {s}', noList: 'Aucune liste de références trouvée.',
 			longDoc: 'Le document est plus long que ce que l’éditeur transmet d’un coup : vérifié tel qu’enregistré. Enregistrez d’abord pour inclure les dernières modifications.',
 			longNoDocx: 'Le document est plus long que ce que l’éditeur transmet d’un coup. Enregistrez-le en document Word (.docx) pour le vérifier.',
@@ -69,7 +69,7 @@
 			several: '複数の段落にまたがっています。コピーして手で入れてください。', inLibrary: 'ライブラリにあります:', candidates: 'ライブラリの候補:',
 			search: 'ライブラリを検索', noMatch: '一致する文献はありません。', emptyLib: 'eureferences のライブラリは空です。そのウィンドウから文献を取り込んでください。',
 			page: 'ページなど(任意)', citeHere: 'カーソル位置に引用', restyle: 'ライブ引用をこのスタイルで書き直す', listHere: 'カーソル位置にライブ参考文献リストを入れる',
-			restyled: '{s} で書いたライブ引用: {n} 件。', left: 'そのままにしたもの:', noLive: 'この文書にはまだライブ引用がありません。',
+			restyled: '{s} で書いたライブ引用: {n} 件。', left: 'そのままにしたもの:', heldBack: '何も書きませんでした。そのままにする引用があり、この文書ではそれを上書きせずに他の引用を書くことができません。', noLive: 'この文書にはまだライブ引用がありません。',
 			summary: '引用 {c} 件、リスト {e} 件', styleSeen: '{s} で書かれています', styleGuess: '{s} のようです', noList: '参考文献リストが見つかりません。',
 			longDoc: '文書がエディターが一度に渡せる長さを超えています。最後に保存した状態で確認しました。最新の変更を含めるには先に保存してください。',
 			longNoDocx: '文書がエディターが一度に渡せる長さを超えています。確認するには Word 文書(.docx)として保存してください。',
@@ -88,7 +88,7 @@
 			several: 'Das reicht über mehrere Absätze: kopieren und von Hand einsetzen.', inLibrary: 'In Ihrer Bibliothek:', candidates: 'In Ihrer Bibliothek, eines davon:',
 			search: 'Bibliothek durchsuchen', noMatch: 'Kein Werk passt.', emptyLib: 'Ihre eureferences-Bibliothek ist leer. Holen Sie Werke über ihr Fenster herein.',
 			page: 'Seite oder Stelle (optional)', citeHere: 'An der Schreibmarke zitieren', restyle: 'Die lebenden Zitate in diesem Stil schreiben', listHere: 'Ein lebendes Literaturverzeichnis an der Schreibmarke einfügen',
-			restyled: 'Lebende Zitate in {s} geschrieben: {n}.', left: 'Unverändert gelassen:', noLive: 'Dieses Dokument hat noch keine lebenden Zitate.',
+			restyled: 'Lebende Zitate in {s} geschrieben: {n}.', left: 'Unverändert gelassen:', heldBack: 'Nichts wurde geschrieben: Ein Zitat bleibt, wie es ist, und in diesem Dokument lassen sich die anderen nicht schreiben, ohne es zu überschreiben.', noLive: 'Dieses Dokument hat noch keine lebenden Zitate.',
 			summary: '{c} Zitate, {e} Einträge im Verzeichnis', styleSeen: 'Geschrieben in {s}', styleGuess: 'Sieht aus wie {s}', noList: 'Kein Literaturverzeichnis gefunden.',
 			longDoc: 'Das Dokument ist länger, als der Editor auf einmal übergibt: in der zuletzt gespeicherten Fassung geprüft. Zuerst speichern, um die letzten Änderungen einzubeziehen.',
 			longNoDocx: 'Das Dokument ist länger, als der Editor auf einmal übergibt. Als Word-Dokument (.docx) speichern, um es zu prüfen.',
@@ -287,7 +287,7 @@
 	   its file, where every citation's own text stands apart (nobody can type inside a live one here, the engine refuses it, so
 	   such words come from Word and are in the file since it was opened); and the open text beside it, for when the file cannot
 	   be read. Anything else: the text. */
-	function inFile(req) { if (/\.docx$/i.test(fileName()) && docPath()) req.path = docPath(); return req; }
+	function inFile(req) { if (/\.docx$/i.test(fileName()) && docPath() && !window.euReferencesTest.textOnly) req.path = docPath(); return req; }
 	/* The door hands on a path only of a document it knows to be open; where it does not know this one, the text alone is asked with. */
 	function askPresent(req) { return present(req).then(function (q) { return ask(q).then(function (a) { if (a.ok || !q.path || a.error !== 'not an open document') return a; delete q.path; return ask(q); }); }); }
 	function present(req) {
@@ -416,7 +416,7 @@
 			uno(form() === 'field' ? '.uno:TextFormField' : '.uno:InsertField', fieldArgs(a.code, a.html));
 			b.textContent = T.done;
 			return settle(chosenStyle(), false);
-		}).then(function (s) { ((s && s.said) || []).forEach(function (l) { say(b.parentNode, l); }); }).catch(function (e) { b.disabled = false; b.textContent = e.message; });
+		}).then(function (s) { if (s && s.held) say(b.parentNode, T.heldBack); ((s && s.said) || []).forEach(function (l) { say(b.parentNode, l); }); }).catch(function (e) { b.disabled = false; b.textContent = e.message; });
 	}
 
 	/* After a citation goes in, or when asked: every live citation and the live list written in [style]. Only when
@@ -426,6 +426,10 @@
 			if (!codes.length) return { none: true };
 			return askPresent({ op: 'restyle', codes: codes, style: style, form: form() }).then(function (a) {
 				if (!a.ok) throw new Error(a.error);
+				/* The editor writes every citation at once, in their order: it cannot pass over one. A citation that is left is therefore
+				   written with what stands there now, which the rules give (f.html). Where they cannot tell what stands there (f.known
+				   false: only the whole text was read, and the citation is not in it as written), nothing is written at all, and said. */
+				if (a.fields.some(function (f) { return f.left && !f.known; })) { a.held = true; return a; }
 				if (always || a.changed > 0) {
 					if (form() === 'field') {
 						uno('.uno:TextFormFields', {
@@ -473,6 +477,7 @@
 			settle(style, true).then(function (a) {
 				b.disabled = false;
 				if (a.none) { say(out, T.noLive); return; }
+				if (a.held) { say(out, T.heldBack, 'bad'); say(out, T.left); a.left.forEach(function (l) { say(out, l); }); return; }
 				say(out, fill(T.restyled, { s: a.styleLabel, n: a.fields.length - a.left.length }));
 				(a.said || []).forEach(function (l) { say(out, l); });
 				if (a.left.length) { say(out, T.left); a.left.forEach(function (l) { say(out, l); }); }

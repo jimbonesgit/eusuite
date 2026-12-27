@@ -27,6 +27,16 @@ for (const [style, one] of [['APA7', '(Novak, 2016)'], ['IEEE', '[1]']]) {
 	const after = await said(), named = after.split('\n').filter((l) => l.includes('my own words'));
 	want(style + ': and exactly that one is named as left', named.length === 1 && !/^\s*\[1\]/m.test(after), after);
 }
+// Where only the whole text can be read (a file that is not a .docx, or one the door does not know), what stands in that citation
+// cannot be told, and the editor cannot pass over one: nothing is written, and that is said.
+await ev(`window.euReferencesTest.textOnly = true`);
+await ev(`(()=>{const s=document.querySelector('.eu-ref-style');s.value='APA7';s.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+await press(btn('Write the live citations in this style'));
+for (let i = 0; i < 200 && !(await ev(`!!${btn('Write the live citations in this style')}`)); i++) await sleep(500);
+await sleep(2500); text = await body();
+want('text alone: the words typed in Word stay', text.includes('kept [2, my own words]'), text.slice(0, 500));
+want('text alone: nothing else is written either', text.includes('counted [1]'), text.slice(0, 500));
+want('text alone: and that is said', (await said()).includes('Nothing was written'), await said());
 console.log(failed ? `${failed} FAILED` : 'Hand words: ok');
 done();
 process.exit(failed ? 1 : 0);
