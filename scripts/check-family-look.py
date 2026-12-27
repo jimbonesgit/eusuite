@@ -31,6 +31,13 @@ WHAT IS A FINDING
            family's dark ground whatever the phone's mode (§19): a theme of a launcher screen that is not a child of
            eu-look's Theme.Eu.Opening, that names a ground of its own, or that has a night copy; a layer whose
            apply.py no longer names that ground in its upstream's opening theme
+  select   words that can be selected (Compose's SelectionContainer) given a share of a row or a place in a column:
+           SelectionContainer( with a modifier that holds .weight( or .align( (written there, or in a val of the same
+           file), with a modifier the part was handed (its caller may give a weight), or with a weight on what
+           stands directly inside it. Compose's container loses all of these, on the computer and on the phone, and
+           what stands after the words in the row is then 0 wide and gone (2026-12-26). The form is eu-look's
+           EuSelectable(Modifier.weight(1f)) { … }. Places in modules that are in another hand are in SELECT_WAITS
+           below: they are PRINTED at every run until they are mended, and are not counted
   unseen   a program on the computer that can go on with no window (it starts with --hidden, it puts its window away
            when closed, it marks its window not wanted) in a module that has no tray icon to be seen and quit from
            (§22: closing the window closes the app; it goes on only in the tray, by the person's choice). Each such
@@ -52,7 +59,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOW = os.path.join(ROOT, "scripts", "family-look-allow.txt")
-KINDS = ["corner", "amber", "colour", "topbar", "filled", "emdash", "font", "opening", "unseen", "scroll"]
+KINDS = ["corner", "amber", "colour", "topbar", "filled", "emdash", "font", "select", "opening", "unseen", "scroll"]
 
 # The folders whose scrolling is held to the family's bar (kind `scroll`), each with how a bar is known to be there:
 # "shared" (screens the phone draws too: only through EdgeBars.kt) or "desk" (a computer's own files: EuScrollbar).
@@ -90,6 +97,16 @@ APPS = [
 ]
 SKIP_DIRS = {"build", "out", "node_modules", ".gradle", ".git", "test", "androidTest", "tests", "__pycache__", ".venv",
              "art", "engine", "vendor", "dist", "debug", "preview"}
+
+# Selectable words that lose their weight, in modules another hand is working in (2026-12-26): path, what is on the line.
+# Printed at every run, never counted. Take a line out when its place is mended (the check says when it finds nothing).
+SELECT_WAITS = [
+    ("eubooks/src/main/kotlin/com/eumeter/eubooks/shared/KindleScreen.kt", "SelectionContainer(Modifier.weight(1f, fill = false)"),
+    ("eubooks/src/main/kotlin/com/eumeter/eubooks/shared/Settings.kt", "SelectionContainer(Modifier.weight(1f))"),
+    ("eusafe-ui/kotlin/com/eumeter/keys/ui/Pieces.kt", "SelectionContainer(Modifier.weight(1f))"),
+    ("euinstaller/src/main/kotlin/com/eumeter/euinstaller/shared/StoreApp.kt", "SelectionContainer(modifier)"),
+    ("eukeyboard/android/layer/app/src/main/java/com/eumeter/eukeyboard/words/UndoBar.kt", "SelectionContainer(Modifier.weight(1f))"),
+]
 
 SCALE = [(4, "Badge"), (8, "Small"), (12, "Card"), (20, "Sheet"), (28, "Full")]
 SCALE_DP = {n for n, _ in SCALE}
@@ -156,6 +173,70 @@ RE_BAR = re.compile(r"\b(TopAppBar|CenterAlignedTopAppBar|MediumTopAppBar|LargeT
 RE_LOG = re.compile(r"\b(Log\.[a-z]\(|println\(|print\(|logger?\.|Diag\w*\.|diag\(|trace\(|error\(|require\(|check\(|throw\b|TODO\(|System\.err)")
 
 
+RE_SELECT = re.compile(r"\bSelectionContainer\s*(\(|\{)")
+RE_PARENT_READS = re.compile(r"\.(weight|align|alignBy|alignByBaseline|matchParentSize|animateItem|animateItemPlacement)\s*\(")
+SELECT_FORM = "eu-look EuSelectable(<the same modifier>) { … }: Compose's SelectionContainer loses it and what follows in the row is gone"
+
+
+def select_findings(code):
+    """(position, what is there) for each SelectionContainer that is given what only its parent reads (docstring, select)."""
+    out = []
+    for m in RE_SELECT.finditer(code):
+        if re.search(r"\bfun\s+$", code[max(0, m.start() - 8):m.start()]):  # a part of that name of the file's own
+            continue
+        i, args = m.end(), ""
+        if m.group(1) == "(":
+            depth = 1
+            while i < len(code) and depth:
+                depth += code[i] == "("
+                depth -= code[i] == ")"
+                i += 1
+            args = " ".join(code[m.end():i - 1].split())
+            j = i
+            while j < len(code) and code[j] in " \t\n":
+                j += 1
+            i = j + 1 if j < len(code) and code[j] == "{" else -1
+        # the modifier: the argument named so, else the first one that is not named
+        parts, depth, last = [], 0, 0
+        for k, ch in enumerate(args):
+            depth += ch in "([{"
+            depth -= ch in ")]}"
+            if ch == "," and depth == 0:
+                parts.append(args[last:k].strip()); last = k + 1
+        parts.append(args[last:].strip())
+        named = [p.split("=", 1)[1].strip() for p in parts if re.match(r"modifier\s*=", p)]
+        mod = named[0] if named else next((p for p in parts[:1] if p and not re.match(r"\w+\s*=[^=]", p)), "")
+        if mod:
+            reads = RE_PARENT_READS.search(mod)
+            name = re.match(r"[A-Za-z_]\w*", mod)
+            if reads:
+                out.append((m.start(), "SelectionContainer given ." + reads.group(1) + "("))
+            elif name and name.group(0) != "Modifier":
+                n = re.escape(name.group(0))
+                val = re.search(r"\bva[lr]\s+" + n + r"\b[^=\n]*=([^\n]*)", code)
+                if re.search(r"\b" + n + r"\s*:\s*Modifier\b", code):
+                    out.append((m.start(), "SelectionContainer given a modifier it was handed (%s): a caller's weight is lost" % name.group(0)))
+                elif val is None:
+                    out.append((m.start(), "SelectionContainer given a modifier the check cannot read (%s)" % name.group(0)))
+                elif RE_PARENT_READS.search(val.group(1)):
+                    out.append((m.start(), "SelectionContainer given %s, which holds .%s(" % (name.group(0), RE_PARENT_READS.search(val.group(1)).group(1))))
+        if i > 0:  # what stands directly inside it: a weight there is read by the container, not by the row
+            depth, k, direct = 1, i, []
+            while k < len(code) and depth:
+                ch = code[k]
+                if ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                elif depth == 1:
+                    direct.append(ch)
+                k += 1
+            reads = RE_PARENT_READS.search("".join(direct))
+            if reads:
+                out.append((m.start(), "." + reads.group(1) + "( on what stands directly inside a SelectionContainer"))
+    return out
+
+
 def args_of(code, start):
     """The text between the parenthesis at start-1 and its partner on this line (or the line's end)."""
     depth, j = 1, start
@@ -187,7 +268,7 @@ def shape_finding(name, args):
 
 
 def scan_kotlin(rel, text, add, ui=True):
-    if not any(w in text for w in ("Corner", "Color(", "fontSize", "Button", "TopAppBar", "\u2014", "\\u2014", "ArrowBack")):
+    if not any(w in text for w in ("Corner", "Color(", "fontSize", "Button", "TopAppBar", "\u2014", "\\u2014", "ArrowBack", "SelectionContainer")):
         return
     code, strs = lex(text)
     nl = [m.start() for m in re.finditer("\n", code)]
@@ -226,6 +307,9 @@ def scan_kotlin(rel, text, add, ui=True):
             add("colour", rel, line(m.start()), "#" + h, TONES[rgb])
         else:
             add("colour", rel, line(m.start()), "#" + h, "a role of the theme (not a family tone)")
+    if "SelectionContainer" in code and not rel.endswith("eu-look/kotlin/com/eumeter/look/EuSelectable.kt"):
+        for pos, was in select_findings(code):
+            add("select", rel, line(pos), was, SELECT_FORM)
     for m in found(RE_FONT, "fontSize"):
         if float(m.group(1)) not in TYPE_SCALE:
             add("font", rel, line(m.start()), "%s sp" % m.group(1), "a size of the type scale (45, 28, 22, 16, 14, 12, 11)")
@@ -575,6 +659,7 @@ def main(argv):
         return None
 
     findings, excused, files = [], 0, 0
+    waits, waits_hit = [], set()  # select: places in a module another hand is in (SELECT_WAITS): printed, not counted
     seen = set()
     for r, _ in sorted(roots):
         top = os.path.join(ROOT, r)
@@ -609,6 +694,11 @@ def main(argv):
                     if want_kinds and kind not in want_kinds:
                         return
                     line = src[no - 1] if 0 < no <= len(src) else ""
+                    if kind == "select":
+                        hit = next((w for w in SELECT_WAITS if w[0] == rel and w[1] in line), None)
+                        if hit:
+                            waits.append((app, rel, no, kind, was, should)); waits_hit.add(hit)
+                            return
                     for e in allow:
                         if e["kind"] == kind and fnmatch.fnmatch(rel, e["path"]) and (e["needle"] == "*" or e["needle"] in line):
                             e["used"] += 1; excused += 1
@@ -656,6 +746,16 @@ def main(argv):
         for e in allow:
             if not e["used"]:
                 print("excuses nothing: line %d: %s | %s | %s" % (e["no"], e["kind"], e["path"], e["needle"]))
+    waiting = ""
+    if waits or (SELECT_WAITS and not want_apps and (not want_kinds or "select" in want_kinds)):
+        mended = [w for w in SELECT_WAITS if w not in waits_hit] if not want_apps and (not want_kinds or "select" in want_kinds) else []
+        if not release:
+            for app, rel, no, kind, was, should in sorted(waits):
+                print("waits for its owner (not counted): %-12s %s:%d  %s  ->  %s" % (app, rel, no, was, should))
+            for w in mended:
+                print("mended, or moved: take it out of SELECT_WAITS in scripts/check-family-look.py: %s | %s" % w)
+        if waits:
+            waiting = "; %d selectable rows wait for their owners%s" % (len(waits), "" if release else " (named above)")
     listed = [f for f in findings if f[3] == "amber"]  # read by a person: whether amber is real news is not a machine's call
     findings = [f for f in findings if f[3] != "amber"]
     by_kind = {k: sum(1 for f in findings + listed if f[3] == k) for k in KINDS}
@@ -665,7 +765,7 @@ def main(argv):
         if findings:
             print("family look: %d to put right (%s) in %d apps; scripts/check-family-look.py --list" % (len(findings), said, len(apps_hit)))
             return 1
-        print("family look good: %d files read, %d excused with a reason" % (files, excused))
+        print("family look good: %d files read, %d excused with a reason%s" % (files, excused, waiting))
         return 0
     if listing:
         for app, rel, no, kind, was, should in sorted(findings + listed):
@@ -684,7 +784,7 @@ def main(argv):
         print("family look: %d to put right (%s) in %d apps; %d excused with a reason; %d files read" % (
             len(findings), said, len(apps_hit), excused, files))
         return 1
-    print("family look good: %d files read, %d excused with a reason" % (files, excused))
+    print("family look good: %d files read, %d excused with a reason%s" % (files, excused, waiting))
     return 0
 
 

@@ -1188,6 +1188,10 @@ What a thing IS decides its corner, never how large it happens to be drawn. The 
   closes the search). A screen says what is looked for and what stands after the words (a count, Previous and Next);
   it never passes a shape, a border or an icon of its own. A field that is not a search (a name, a number) is
   `EuOutlinedTextField` with the theme's 4 dp.
+- **Words that can be selected and take a place among other things are one part**, eu-look `EuSelectable`
+  (2026-12-26): a share of a row, a place in a column, a modifier handed on by a caller. Compose's own
+  `SelectionContainer` given that modifier loses it (the check's kind `select`, below). A container with no
+  modifier, or with only its own padding, ground or scroll, stays as it is.
 - **Material's own parts keep the theme's shapes**, which are the same five numbers in every theme (`EuFamilyTheme.shapes`,
   eumeter's `EumeterShapes` twice): a `FilterChip` 8, a menu and an outlined text field 4, a card 12, a dialog and a
   bottom sheet 28, a button a pill. Nobody passes a `shape =` to one of them to make it differ.
@@ -1245,6 +1249,7 @@ when nothing is left. `--list` names each place as `app  file:line  kind  what i
 | `filled` | a filled `Button` (§10: tonal by default) or an `ElevatedButton` |
 | `emdash` | an em dash in words a person reads, written as itself or as `\u2014` (in XML also `&#8212;`). Passed over: a line that only writes to a log, and a string that is nothing but the dash (an empty cell's mark, which is not a sentence) |
 | `font` | a `fontSize` that is not one of the type scale's (45, 28, 22, 16, 14, 12, 11 sp) |
+| `select` | words that can be selected, given a share of a row or a place in a column: `SelectionContainer(` with a modifier that holds `.weight(` or `.align(` (written there or in a `val` of the file), with a modifier the part was handed, or with a weight on what stands directly inside it. Compose's container loses all of these, on the computer and on the phone, and what stands after the words in the row is 0 wide and gone once the words are long (2026-12-26: eureferences' "Merge all", euweather's arrow to the next day). The one form is eu-look `EuSelectable(Modifier.weight(1f)) { … }`. Places in a module that is in another hand are in the script's `SELECT_WAITS`: **printed at every run, never counted**, until they are mended. `scripts/check-family-look-test.py` tries this rule on made-up Kotlin |
 | `opening` | a phone app whose opening screen is not the family's dark ground whatever the phone's mode (§19): the theme of a screen a launcher can start (a phone's or a TV's) that is not a child of `Theme.Eu.Opening`, names a ground or bar icons of its own, or has a `values-night` copy; the shared style itself changed; a layer whose `apply.py` no longer names the ground in its upstream's opening theme |
 | `unseen` | a program on the computer that can go on with no window (it starts with `--hidden`, puts its window away when closed, or marks its window not wanted) in a module with no tray icon (§22). Each such line is a fault, or excused with the reason nobody is left hunting |
 
