@@ -21,6 +21,7 @@ import com.eumeter.eustudio.studio.midiGroup
 import com.eumeter.look.EuGearMenu
 import com.eumeter.look.EuMenuItem
 import com.eumeter.look.EuSection
+import com.eumeter.look.EuSelectable
 import com.eumeter.look.EuSetting
 import com.eumeter.look.EuSettingAnchor
 import com.eumeter.look.EuSettingsGroup
@@ -298,7 +299,7 @@ private fun TopBar(s: Studio, onHelper: () -> Unit, onSettings: () -> Unit) {
 @Composable
 private fun QuietLine(s: Studio) {
     Row(Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        SelectionContainer(Modifier.weight(1f)) {
+        EuSelectable(Modifier.weight(1f)) {
             Text(if (s.offer != null) "" else s.audio.trouble?.takeIf { s.line.isEmpty() } ?: s.line, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (s.problems.isNotEmpty() && s.line.contains("problem")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -344,7 +345,7 @@ private fun Copyable(label: String, value: String) {
     Column {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SelectionContainer(Modifier.weight(1f)) { Text(value, style = MaterialTheme.typography.bodyMedium) }
+            EuSelectable(Modifier.weight(1f)) { Text(value, style = MaterialTheme.typography.bodyMedium) }
             IconAct(Icons.Outlined.ContentCopy, "Copy") {
                 runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(value), null) }
             }
@@ -397,7 +398,7 @@ private fun RecordPanel(s: Studio, modifier: Modifier) {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val names = s.midiNames
-                SelectionContainer(Modifier.weight(1f, fill = false)) {
+                EuSelectable(Modifier.weight(1f, fill = false)) {
                     Text(when { names == null -> "Looking for MIDI devices…"; names.isEmpty() -> "No MIDI keyboard is connected."; else -> "MIDI: " + names.joinToString(", ") },
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }

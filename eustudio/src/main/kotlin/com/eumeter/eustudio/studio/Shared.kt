@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
@@ -55,6 +54,7 @@ import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
 import com.eumeter.look.EuSection
+import com.eumeter.look.EuSelectable
 import com.eumeter.look.EuSetting
 import com.eumeter.look.EuSettingAnchor
 import com.eumeter.look.EuSettingsGroup
@@ -184,7 +184,7 @@ fun TakeChoices(s: Studio, take: FloatArray) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val secs = Math.round(take.size * 10.0 / s.engine.sampleRate) / 10.0
-            SelectionContainer(Modifier.weight(1f)) { Text("Your take: $secs seconds", style = MaterialTheme.typography.titleSmall) }
+            EuSelectable(Modifier.weight(1f)) { Text("Your take: $secs seconds", style = MaterialTheme.typography.titleSmall) }
             FilledTonalButton({ if (s.listening) s.stopListening() else s.listenToTake() }, contentPadding = PaddingValues(start = 14.dp, end = 18.dp)) {
                 Icon(if (s.listening) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                 EuLabel(if (s.listening) "Stop" else "Hear it")

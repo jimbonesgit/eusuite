@@ -56,6 +56,7 @@ import com.eumeter.eustudio.Track
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuMenuItem
 import com.eumeter.look.EuMouseTooltip
+import com.eumeter.look.EuSelectable
 import com.eumeter.look.EuShapes
 
 private val HEAD = 176.dp
@@ -96,7 +97,7 @@ internal fun Timeline(s: Studio, modifier: Modifier = Modifier, go: (Part) -> Un
             s.placed?.let { pl ->
                 val name = p.patterns[pl.pattern]?.name ?: pl.pattern
                 val blank = p.patterns[pl.pattern]?.notes.isNullOrEmpty()
-                SelectionContainer(Modifier.weight(6f, fill = false)) {
+                EuSelectable(Modifier.weight(6f, fill = false)) {
                     Text("$name · ${Describe.barBeat(p, pl.at)}, ${num(p.lengthOf(pl) / p.barBeats)} bars" + if (blank) " · empty" else "",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
