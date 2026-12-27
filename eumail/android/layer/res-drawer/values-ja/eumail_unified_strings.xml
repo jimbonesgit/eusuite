@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: every account's Starred, Drafts, Sent… together, under the Unified Account (ja; EumailUnifiedFolders.kt; docs/EUMAIL.md §25). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="navigation_drawer_dropdown_eumail_unified_group">その他のフォルダー</string>
+    <string name="navigation_drawer_dropdown_eumail_unified_starred">スター付き</string>
+    <string name="navigation_drawer_dropdown_eumail_unified_drafts">下書き</string>
+    <string name="navigation_drawer_dropdown_eumail_unified_sent">送信済み</string>
+    <string name="navigation_drawer_dropdown_eumail_unified_archive">アーカイブ</string>
+    <string name="navigation_drawer_dropdown_eumail_unified_spam">迷惑メール</string>
+    <string name="navigation_drawer_dropdown_eumail_unified_trash">ごみ箱</string>
+</resources>

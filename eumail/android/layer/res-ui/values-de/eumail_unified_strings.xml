@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: the titles of every account's Starred, Drafts, Sent… together (de; EumailUnifiedList.kt; docs/EUMAIL.md §25). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="eumail_unified_starred">Markiert</string>
+    <string name="eumail_unified_drafts">Entwürfe</string>
+    <string name="eumail_unified_sent">Gesendet</string>
+    <string name="eumail_unified_archive">Archiv</string>
+    <string name="eumail_unified_spam">Spam</string>
+    <string name="eumail_unified_trash">Papierkorb</string>
+    <string name="eumail_unified_every_account">Alle Konten</string>
+</resources>

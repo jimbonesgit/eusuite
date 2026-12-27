@@ -86,6 +86,11 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
     (legacy/ui/legacy), `account_colors` over the theme library's; DefaultMessageCountsProvider 1 line.
   - To/Cc/Bcc suggest the people of the mails, not only the phone's contacts (Jim, 2026-12-17; §13): EumailPeople,
     EumailPeopleCore; RecipientLoader 1 line.
+  - every account's Starred, Drafts, Sent, Archive, Spam and Trash together under the Unified Account (Jim,
+    2026-12-27; §25): EumailUnified (feature/search/impl-legacy, plain Kotlin), EumailUnifiedFolders (the drawer),
+    EumailUnifiedList (legacy/ui/legacy), texts; NavigationDrawerModule 2 changed, FolderListItem 3 changed + 1,
+    MessageListLoader 1 changed, MessageListFragment and LegacyMessageListFragment 2 changed + 1 each,
+    MessageHomeActivity 1.
   - the tones follow the day and the seasons (eu-look EuTide; docs/EUMAIL.md §18): tide() below. Layer files
     EumailTide (theme library), EumailTones + generated overlays (legacy/ui/base), EumailTonesSetting + texts;
     SelectThemeColorScheme, legacy/ui/base's build file, BaseActivity, MessageViewFragment, MessageCompose,
@@ -858,6 +863,96 @@ def main(src):
          "            limitToDisplayableFolders()\n")
     overlay(f"{APP}/src/main/res/values/eu_account_colors.xml", account_colours_xml(layer))
 
+    # 3k · every account's Starred, Drafts, Sent, Archive, Spam and Trash together, beside the Unified Inbox (Jim,
+    #      2026-12-27: "eumail unified inbox should have unified of all the normal things like starred sent drafts
+    #      etc"; docs/EUMAIL.md §25). Thunderbird's own model: its Unified Account in the drawer, its own mail list
+    #      over several accounts. Layer files: EumailUnified (the rules, plain Kotlin, beside SearchAccount),
+    #      EumailUnifiedFolders (the drawer's rows), EumailUnifiedList (the mail screen's side), the texts. Upstream
+    #      lines: NavigationDrawerModule 2 changed (its two use cases wrapped), FolderListItem 3 changed + 1 (a row's
+    #      name, icon, press, open at first), MessageListLoader 1 changed (what is asked of each account), the two
+    #      list screens 2 changed + 1 each (title, the line under it, pulled down), MessageHomeActivity 1 (the
+    #      drawer's row).
+    dd = f"{drawer}/kotlin/net/thunderbird/feature/navigation/drawer/dropdown"
+    overlay(UNIFIED_RULES, source=os.path.join(layer, "kotlin", "EumailUnified.kt"))
+    overlay(f"{dd}/ui/folder/EumailUnifiedFolders.kt", source=os.path.join(layer, "kotlin", "EumailUnifiedFolders.kt"))
+    overlay(UNIFIED_LIST, source=os.path.join(layer, "kotlin", "EumailUnifiedList.kt"))
+    for values in LAYER_VALUES:
+        overlay(f"{drawer}/res/{values}/eumail_unified_strings.xml",
+                source=os.path.join(layer, "res-drawer", values, "eumail_unified_strings.xml"))
+        overlay(f"legacy/ui/legacy/src/main/res/{values}/eumail_unified_strings.xml",
+                source=os.path.join(layer, "res-ui", values, "eumail_unified_strings.xml"))
+    uf = "net.thunderbird.feature.navigation.drawer.dropdown.ui.folder"
+    edit(f"{dd}/NavigationDrawerModule.kt", "every account's folders together: the Unified Account's list",
+         "        GetDisplayFoldersForAccount(\n"
+         "            displayFolderRepository = get(),\n"
+         "            unifiedFolderRepository = get(),\n"
+         "        )\n",
+         f"        {uf}.EumailUnifiedFoldersForAccount( // eumail (layer file)\n"
+         "            GetDisplayFoldersForAccount(\n"
+         "                displayFolderRepository = get(),\n"
+         "                unifiedFolderRepository = get(),\n"
+         "            ),\n"
+         "            accountManager = get(),\n"
+         "            messageCountsProvider = get(),\n"
+         "        )\n")
+    edit(f"{dd}/NavigationDrawerModule.kt", "every account's folders together: under one row that folds",
+         "        GetDisplayTreeFolder(\n"
+         "            logger = get(),\n"
+         "        )\n",
+         f"        {uf}.EumailUnifiedTree(GetDisplayTreeFolder(logger = get())) // eumail (layer file)\n")
+    item = f"{dd}/ui/folder/FolderListItem.kt"
+    edit(item, "every account's folders together: the row that folds starts open",
+         "    val isExpanded = rememberSaveable(isExpandInitial) { mutableStateOf(isExpandInitial) }\n",
+         "    val isExpanded = rememberSaveable(isExpandInitial) { mutableStateOf(isExpandInitial || eumailUnifiedStartsOpen(displayFolder)) } // eumail\n"
+         "    val eumailOpen = eumailUnifiedOpener() // eumail (layer file): what a press on such a row opens\n")
+    edit(item, "every account's folders together: a press",
+         "                    else -> onClick(displayFolder)\n",
+         "                    else -> if (!eumailUnifiedClick(displayFolder, isExpanded, onClick, eumailOpen)) onClick(displayFolder) // eumail\n")
+    edit(item, "every account's folders together: a row's name",
+         '        else -> throw IllegalArgumentException("Unknown display folder: $displayFolder")\n',
+         '        else -> eumailUnifiedName(displayFolder) ?: throw IllegalArgumentException("Unknown display folder: $displayFolder") // eumail\n')
+    edit(item, "every account's folders together: a row's icon",
+         '        else -> throw IllegalArgumentException("Unknown display folder type: $folder")\n',
+         '        else -> eumailUnifiedIcon(folder) ?: throw IllegalArgumentException("Unknown display folder type: $folder") // eumail\n')
+    ml = "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist"
+    edit(f"{ml}/MessageListLoader.kt", "every account's folders together: what is asked of each account",
+         "            .withConditions(config.search.conditions)\n",
+         "            .withConditions(EumailUnifiedList.conditions(config.search, account)) // eumail (layer file)\n")
+    for screen in ("MessageListFragment.kt", "LegacyMessageListFragment.kt"):
+        edit(f"{ml}/{screen}", f"every account's folders together: the title ({screen})",
+             "        val title = when {\n"
+             "            isUnifiedFolders -> getString(R.string.integrated_inbox_title)\n",
+             "        val title = EumailUnifiedList.title(localSearch, resources) ?: when { // eumail (layer file)\n"
+             "            isUnifiedFolders -> getString(R.string.integrated_inbox_title)\n")
+        edit(f"{ml}/{screen}", f"every account's folders together: the line under the title ({screen})",
+             "        val subtitle = account.let { account ->\n"
+             "            if (account == null || isUnifiedFolders || accountManager.getAccounts().size == 1) {\n",
+             "        val subtitle = EumailUnifiedList.subtitle(localSearch, resources) ?: account.let { account -> // eumail\n"
+             "            if (account == null || isUnifiedFolders || accountManager.getAccounts().size == 1) {\n")
+        edit(f"{ml}/{screen}", f"every account's folders together: pulled down, those folders are fetched ({screen})",
+             "        } else if (allAccounts) {\n"
+             "            messagingController.checkMail(null, true, true, false, activityListener)\n",
+             "        } else if (EumailUnifiedList.refresh(localSearch)) { // eumail (layer file): each account's folder of the kind\n"
+             "        } else if (allAccounts) {\n"
+             "            messagingController.checkMail(null, true, true, false, activityListener)\n")
+    edit("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/MessageHomeActivity.kt",
+         "every account's folders together: the drawer's row",
+         "            when {\n"
+         "                singleFolderMode -> search.getFolderIdAtIndexOrNull(0)?.let { folderId ->\n",
+         "            when {\n"
+         "                com.fsck.k9.ui.messagelist.EumailUnifiedList.select(search, drawer) -> Unit // eumail (layer file)\n"
+         "                singleFolderMode -> search.getFolderIdAtIndexOrNull(0)?.let { folderId ->\n")
+    # What the layer files stand on, by name: fail here, loudly, if a release renamed any of it.
+    for rel, text in ((f"{dd}/domain/entity/MailDisplayFolder.kt", "fun createMailDisplayAccountFolderId(accountId: String, folderId: Long): String"),
+                      (f"{dd}/DropDownDrawer.kt", "selectedFolderId = createMailDisplayAccountFolderId(accountUuid, folderId),"),
+                      (f"{dd}/domain/entity/UnifiedDisplayAccount.kt", 'const val UNIFIED_ACCOUNT_ID = "unified_account"'),
+                      ("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/MessageHomeActivity.kt", "fun actionDisplaySearch("),
+                      (f"{ml}/MessageListLoader.kt", "private fun buildSelection(account: LegacyAccount, config: MessageListConfig)"),
+                      ("legacy/storage/src/main/java/com/fsck/k9/storage/messages/RetrieveMessageListOperations.kt", "AND empty = 0 AND deleted = 0")):
+        if text not in open(os.path.join(src, rel), encoding="utf-8").read():
+            sys.exit(f"edit 'every account's folders together': '{text}' is gone from {rel}. Upstream moved it; mend EumailUnified*.kt.")
+
+
     # 4 · the family's colours: XML screens (overlay) and Compose screens (patch)
     overlay(f"{APP}/src/main/res/values/eu_colors.xml", colours_xml())
     recolour_bolt(src)
@@ -898,6 +993,10 @@ TRANSLATE_ASSETS = ("engine.html", "engine.js", "worker.js", "bergamot-translato
 # The quote at a mail's end starts closed (3f2): its rules live where jsoup is.
 QUOTES_CORE = "legacy/core/src/main/java/com/fsck/k9/message/html/EumailQuoteFoldCore.kt"
 
+# Every account's Starred, Drafts, Sent… together (3k): the rules beside Thunderbird's own search, the mail screen's side.
+UNIFIED_RULES = "feature/search/impl-legacy/src/commonMain/kotlin/net/thunderbird/feature/search/legacy/EumailUnified.kt"
+UNIFIED_LIST = "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/EumailUnifiedList.kt"
+
 # Layer files laid outside the app module (their modules' own code calls them); removed before each lay.
 LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     ("legacy/ui/legacy/src/main/res", "eumail_undo_strings.xml"),
@@ -908,7 +1007,9 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     ("legacy/ui/legacy/src/main/res", "eumail_quotes_strings.xml"),
     ("feature/account/server/settings/src/main/res", "eumail_hint_strings.xml"),
     ("feature/settings/import/src/main/res", "settings_import_eumail_strings.xml"),
-    ("feature/navigation/drawer/dropdown/src/main/res", "eumail_check_strings.xml"))) + (
+    ("feature/navigation/drawer/dropdown/src/main/res", "eumail_check_strings.xml"),
+    ("feature/navigation/drawer/dropdown/src/main/res", "eumail_unified_strings.xml"),
+    ("legacy/ui/legacy/src/main/res", "eumail_unified_strings.xml"))) + (
     "legacy/core/src/main/java/com/fsck/k9/preferences/EumailImportSignIn.kt",
     "feature/settings/import/src/main/kotlin/app/k9mail/feature/settings/import/ui/EumailImportNotes.kt",
     "legacy/core/src/main/java/com/fsck/k9/controller/EumailDeleteUndo.kt",
@@ -939,6 +1040,8 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     "mail/common/src/main/java/com/fsck/k9/mail/EumailAccountColours.kt",
     "legacy/core/src/main/java/com/fsck/k9/controller/EumailAsideCounts.kt",
     "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailAccountColoursMove.kt",
+    UNIFIED_RULES, UNIFIED_LIST,
+    "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/folder/EumailUnifiedFolders.kt",
     # the tide (tide())
     "components/ui/bolt/src/commonMain/kotlin/net/thunderbird/components/ui/bolt/theme/EumailTide.kt",
     "legacy/ui/base/src/main/java/com/fsck/k9/ui/base/EumailTones.kt",

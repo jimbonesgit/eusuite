@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: every account's Starred, Drafts, Sent… together, under the Unified Account (de; EumailUnifiedFolders.kt; docs/EUMAIL.md §25). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="navigation_drawer_dropdown_eumail_unified_group">Weitere Ordner</string>
+    <string name="navigation_drawer_dropdown_eumail_unified_starred">Markiert</string>
+    <string name="navigation_drawer_dropdown_eumail_unified_drafts">Entwürfe</string>
+    <string name="navigation_drawer_dropdown_eumail_unified_sent">Gesendet</string>
+    <string name="navigation_drawer_dropdown_eumail_unified_archive">Archiv</string>
+    <string name="navigation_drawer_dropdown_eumail_unified_spam">Spam</string>
+    <string name="navigation_drawer_dropdown_eumail_unified_trash">Papierkorb</string>
+</resources>

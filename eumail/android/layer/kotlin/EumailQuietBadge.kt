@@ -19,7 +19,8 @@ import net.thunderbird.feature.navigation.drawer.dropdown.ui.common.labelForCoun
  * plain muted figures in the smaller label type, with no dot and no accent, whether the row is selected or not.
  */
 internal fun eumailIsQuietFolder(folder: DisplayFolder): Boolean =
-    folder is MailDisplayFolder && folder.folder.type != FolderType.INBOX
+    (folder is MailDisplayFolder && folder.folder.type != FolderType.INBOX) ||
+        eumailUnifiedIsOurs(folder) // every account's Drafts, Sent, Spam… together: never news either (§25)
 
 @Composable
 internal fun EumailQuietBadge(count: Int, modifier: Modifier = Modifier) {
