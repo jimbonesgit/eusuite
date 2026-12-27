@@ -151,6 +151,14 @@ fun NearbyBody() {
                 st?.waitingFiles?.takeIf { it > 0 }?.let { Hint(if (it == 1) "1 file waiting to go." else "$it files waiting to go.") }
             }
 
+            // the notice Android wants while the two are linked: how it is switched off, in Android's own settings
+            if (home.deviceAddr.isNotBlank()) SectionCard {
+                val off = remember(resumes, st?.linked) { NearbyLink.noticeOff(ctx) }
+                Text("The notice while linked", style = MaterialTheme.typography.titleMedium)
+                SelectionContainer { Text(NearbyNotice.words(off) + " " + NearbyNotice.STAYS, style = MaterialTheme.typography.bodySmall, color = EuColors.OnSurfaceWarm) }
+                TextButton(onClick = { openNoticeSetting(ctx) }) { EuLabel(if (off) "Open its setting" else "Switch it off in Android's settings") }
+            }
+
             // THE PHONE'S SOUND: pairing the two in Bluetooth settings also lets Android use the computer as a speaker and
             // for calls (Jim, 2026-12-23: "audio went from phone to comp, even for like a phone call"). An app cannot
             // change that on the phone, so it is said here, with the way to the place where it is switched off.
@@ -190,5 +198,15 @@ fun NearbyBody() {
                 TextButton(onClick = { NearbyLink.forgetKey(ctx) }) { EuLabel("Forget ${NearbyLink.peer(ctx)}'s key") }
             }
         }
+    }
+}
+
+/** Android's own page for the standing notice: the button's press, and nothing else, opens it. */
+private fun openNoticeSetting(c: android.content.Context) {
+    NearbyLink.channels(c)    // there to be opened, even before the first link
+    for (p in NearbyNotice.pages(c.packageName)) {
+        val i = android.content.Intent(p.action).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        p.extras.forEach { (k, v) -> i.putExtra(k, v) }
+        if (runCatching { c.startActivity(i) }.isSuccess) return
     }
 }

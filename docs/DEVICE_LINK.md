@@ -227,11 +227,13 @@ link to it:
   the system itself keeps eusync awake while the computer is connected, with
   no notice. It needs one more permission,
   REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE, and Android's own question,
-  once, to link eusync with the computer. **(sign-off)** Not built.
+  once, to link eusync with the computer. Not built.
 - Without any change: hold the notice and switch its category "Nearby link"
   off. The link goes on and the notice is gone; the changes have their own
   category. Seen on the emulator (Android 17): the service still held, the
-  app awake, nothing in the shade.
+  app awake, nothing in the shade. **Chosen (Jim, 2026-12-26):** the Nearby
+  page has the card "The notice while linked", which says so and whose button
+  opens that category's page in Android's settings (`NearbyNotice`).
 
 **Proved on an emulator** (Android 17 image, 2026-12-26, airplane mode), by a
 trial build never committed in which a local socket stood for Bluetooth and a

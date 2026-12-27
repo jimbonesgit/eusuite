@@ -63,7 +63,7 @@ object NearbyLink {
     private val SERVICE: UUID = UUID.fromString(LinkFrames.SERVICE_UUID)
     const val EXTRA_OPEN_SCREEN = "eusync_nearby"
 
-    private const val CH_SERVICE = "nearby"
+    private const val CH_SERVICE = NearbyNotice.CHANNEL
     private const val CH_ARRIVED = "nearby_arrived"
     private const val CH_QUIET = "nearby_quiet"
     private const val CH_CHANGES = "nearby_changes"
@@ -544,6 +544,12 @@ object NearbyLink {
             setShowBadge(false)
         })
     }
+
+    /** The person has switched the standing notice off in Android's settings (its category, or all of eusync's notices). */
+    fun noticeOff(c: Context): Boolean = runCatching {
+        val nm = c.getSystemService(NotificationManager::class.java) ?: return false
+        !nm.areNotificationsEnabled() || nm.getNotificationChannel(CH_SERVICE)?.importance == NotificationManager.IMPORTANCE_NONE
+    }.getOrDefault(false)
 
     fun serviceNotification(c: Context): android.app.Notification {
         channels(c)
