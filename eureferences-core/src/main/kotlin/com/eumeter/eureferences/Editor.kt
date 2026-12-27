@@ -38,9 +38,12 @@ class EditorDesk(private val dir: File, private val zotero: ZoteroFetch = Zotero
             if (!f.isFile || !f.name.lowercase().endsWith(".docx")) mapOf("ok" to false, "error" to "Only a Word document (.docx) can be read from its file.")
             else rules.answer(req - "path" - "md" + ("text" to WordFile.read(f.readBytes()).text))
         } else if (Json.text(req["op"]) in setOf("restyle", "publish") && path != null) {
-            // (a document too long to be handed over: what its citations read as is in its file as last saved)
-            val f = File(path); val shown = if (f.isFile && f.name.lowercase().endsWith(".docx")) runCatching { WordFile.read(f.readBytes()).citations.associate { squeezed(it.field.code.toString()) to it.shown } }.getOrNull().orEmpty() else emptyMap()
-            rules.answer(req - "path" - "md" + ("now" to Json.list(req["codes"]).map { shown[squeezed(Json.text(it))].orEmpty() }))
+            // WHAT ITS CITATIONS READ AS IS IN ITS FILE AS LAST SAVED, each field's own text: the exact answer to whose words they are
+            // (docs/EUREFERENCES.md "Whose words a citation's are"). A citation that is not in the file was written by a program since.
+            // One code standing twice (a citation copied) is taken in its order. A file that cannot be read answers nothing: the text does.
+            val f = File(path); val shown = if (f.isFile && f.name.lowercase().endsWith(".docx")) runCatching { WordFile.read(f.readBytes()).citations.groupBy({ squeezed(it.field.code.toString()) }, { it.shown }) }.getOrNull() else null
+            if (shown == null) rules.answer(req - "path") else { val met = HashMap<String, Int>()
+                rules.answer(req - "path" - "md" - "text" + ("now" to Json.list(req["codes"]).map { c -> val k = squeezed(Json.text(c)); val l = shown[k].orEmpty(); val n = met.merge(k, 1, Int::plus)!! - 1; l.getOrNull(n) ?: l.lastOrNull().orEmpty() })) }
         } else rules.answer(req)
     } catch (e: Exception) {
         mapOf("ok" to false, "error" to "Something went wrong in eureferences itself (${e.javaClass.simpleName}${e.message?.let { ": $it" }.orEmpty()}).")

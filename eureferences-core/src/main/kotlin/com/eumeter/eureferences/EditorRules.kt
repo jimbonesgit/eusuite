@@ -254,32 +254,19 @@ class EditorRules(
 
     /**
      * WORDS A PERSON TYPED IN A CITATION ARE THEIRS (the sixth walk, 9: "(Berg, 2021, my own words)" was "(Berg, 2021b)" after the next
-     * citation went in). The field says what a program wrote last; what stands there now is told by the host: "now", one text for
-     * each code (empty where it cannot be read), or the whole document as "md" or "text", in which what was written last is then no longer
-     * found. In a footnote, or where the document was handed over in part ("cut"), not finding it says nothing.
+     * citation went in). ONE RULE (docs/EUREFERENCES.md "Whose words a citation's are"): a citation is the person's when it no longer
+     * reads as a program last wrote it, which the field itself says (`plainCitation`). What stands there now is told by the host:
+     * "now", one text for each code (empty where it cannot be read), and then the rule is exact. A host that can only give the whole
+     * document ("md" or "text") is answered by [HandWords]: the citations are looked for in their order, outside the list. In a
+     * footnote, or where the document was handed over in part ("cut"), not finding it says nothing.
      */
     private fun changedByHand(req: Map<String, Any?>, all: List<Pair<String, LiveCitation?>>): Map<Int, String> {
-        fun squash(s: String) = Platform.nfkd(s).filter { !it.isWhitespace() && it != '\u2060' && it != '\u200b' }.lowercase()
         val out = LinkedHashMap<Int, String>(); val now = Json.list(req["now"]).map { Json.text(it) }
-        if (now.size == all.size) { for ((k, a) in all.withIndex()) { val was = a.second?.plain.orEmpty(); if (was.isNotBlank() && now[k].isNotBlank() && squash(now[k]) != squash(was)) out[k] = now[k] }; return out }
+        if (now.size == all.size) { for ((k, a) in all.withIndex()) { val was = a.second?.plain.orEmpty(); if (was.isNotBlank() && now[k].isNotBlank() && HandWords.squash(now[k]) != HandWords.squash(was)) out[k] = now[k] }; return out }
         val whole = req["md"]?.let { Markdown.plain(Json.text(it)).text } ?: Json.text(req["text"]); if (whole.isBlank() || req["cut"] == true) return out
-        // the list has every number at the head of its entry, and is no place where a citation stands
-        val list = RefList.find(whole); val prose = if (list == null) whole else whole.substring(0, list.headingStart) + "\n" + whole.substring(list.end); val text = squash(prose)
-        val live = all.mapNotNull { it.second?.plain?.let(::squash)?.ifEmpty { null } }.toSet()
-        // every bracket of the text that no program wrote as it stands: a citation somebody wrote in is among them
-        fun soft(s: String) = Platform.nfkd(s).lowercase().replace(Regex("[\u2060\u200b]"), "").replace(Regex("\\s+"), " ")
-        val others = BRACKETS.findAll(prose).map { it.value }.filter { squash(it) !in live }.map(::soft).toList()
-        fun core(s: String) = soft(s).trim().trim('(', ')', '[', ']', '（', '）', '［', '］').trim()
-        /** A bracket that holds all that [c] says as words of its own, and more: "[1, my words]" does [1], "[12]" does not. */
-        fun holds(c: String) = Regex((if (c[0].isDigit()) "(?<!\\p{N})" else "(?<!\\p{L})") + c.split(' ').joinToString("\\s*") { Regex.escape(it) } + (if (c.last().isDigit()) "(?!\\p{N})" else "(?!\\p{L})"))
-        for ((was, l) in all.withIndex().filter { (_, a) -> a.second?.let { it.plain.isNotBlank() && it.note == 0 } == true }.groupBy { squash(it.value.second!!.plain) }) {
-            var n = 0; var at = text.indexOf(was); while (at >= 0) { n++; at = text.indexOf(was, at + was.length) }
-            val c = core(l[0].value.second!!.plain); val numbers = c.none { it.isLetter() }
-            // (a bracket of numbers alone is another citation, "[1, 2]"; words in it are somebody's)
-            val written = c.isNotEmpty() && holds(c).let { h -> others.any { b -> h.containsMatchIn(b) && (!numbers || b.any { it.isLetter() }) } }
-            // one too few of them: one was changed, and of several that read alike, which cannot be told. As many as there should be, or more: the
-            // same words may stand in the text as typed, so where a bracket with more in it is there too, it cannot be told either
-            if (n < l.size || n > l.size && written) for (x in l) out[x.index] = x.value.second!!.plain }
+        val titles = all.flatMap { it.second?.items.orEmpty() }.mapNotNull { it.work?.title }
+        val prose = HandWords.withoutList(whole, titles)
+        for (k in HandWords.changed(prose, all.map { (_, c) -> c?.takeIf { it.plain.isNotBlank() && it.note == 0 }?.plain })) out[k] = all[k].second!!.plain
         return out
     }
 
@@ -307,14 +294,16 @@ class EditorRules(
             }
         }
         val lines = plan.lines
+        // THE LIST: a line a person changed since it was written here is asked about before the list is written again ("listCode", "listNow": its field's
+        // code and what it reads as now, from an editor that can give them; "listOver": the person said to write it)
+        val listCode = Json.text(req["listCode"]); val typed = if (listCode.isEmpty()) emptyList() else LiveField.listByHand(listCode, Json.text(req["listNow"]))
+        val keepList = typed.isNotEmpty() && req["listOver"] != true
         return ok(
             "fields" to fields, "changed" to changed, "left" to left, "said" to plan.said.map(::words), "style" to named(style, req), "styleLabel" to style.label, "note" to style.note,
             "list" to mapOf("html" to (if (plan.rich.isNotEmpty()) plan.rich.joinToString("") { "<p>" + line(it) + "</p>" } else lines.joinToString("") { "<p>" + html(it) + "</p>" }), "plain" to lines.joinToString("\n") { it.text }, "count" to lines.size,
-                "code" to LiveField.bibliographyCode().trim()),
+                "code" to LiveField.listCode(listCode, lines.map { it.text }).trim(), "byHand" to typed, "keep" to keepList),
         )
     }
-
-    private val BRACKETS = Regex("[(\\[（［][^()\\[\\]（）［］\n]{1,400}[)\\]）］]")
 
     companion object {
         /** The core's report lines as the panel shows them: no long dashes in what a person reads there. */
@@ -399,3 +388,139 @@ object Markdown {
         return -1
     }
 }
+
+/**
+ * WHICH CITATIONS NO LONGER READ AS A PROGRAM LAST WROTE THEM, WHERE ONLY THE DOCUMENT'S TEXT TELLS (docs/EUREFERENCES.md "Whose
+ * words a citation's are"; the seventh walk, 2, and the eighth, 2). The text does not say where a field is, so:
+ *
+ * 1. THE LIST IS NO PLACE WHERE A CITATION STANDS, and it is known by what it must hold, the titles of the cited works one
+ *    after another, whatever heading it stands under or none ([withoutList]).
+ * 2. THE CITATIONS ARE LOOKED FOR IN THEIR ORDER: each as it was written, after the one before it and before the one after it,
+ *    as many of them as can be found so. One that cannot is the person's. Of several that read alike and stand next to each
+ *    other, with one too few in the text, nobody can say which was changed: all of them are left.
+ * 3. A BRACKET NO PROGRAM WROTE, in the stretch between a citation's neighbours, that speaks of the same thing (one of its
+ *    numbers, unless it counts a figure or a table there; its year with one of its names, or with no name at all) may be that citation with words typed into it, while what
+ *    was found is the same words typed elsewhere. The text cannot say which. Writing over typed words is a loss and leaving a
+ *    citation is not: it is left, and named.
+ *
+ * Not seen this way: a citation that is a raised number alone (every digit of the text reads like it); one rewritten into
+ * words that share nothing with it while its old words are typed beside it; and words put before or after a citation that
+ * does not begin or end with a bracket ("see [4]", "[1] for the coast"), which read as the sentence going on. A host that
+ * gives each field's text sees all three.
+ */
+internal object HandWords {
+    private val BRACKETS = Regex("[(\\[（［][^()\\[\\]（）［］\n]{1,400}[)\\]）］]")
+    private val WORD = Regex("\\p{L}{3,}"); private val NUMBER = Regex("\\p{N}+")
+    private fun years(s: String) = NUMBER.findAll(s).map { it.value }.filter { it.length == 4 }
+    /** "(Figure 1)", "(n = 1)": a number that counts something else is no citation's number. */
+    private val COUNTED = Regex("(?:\\b(?:fig|figure|figures|table|tables|tab|eq|equation|panel|box|appendix|step|abbildung|abb|tabelle|tableau|annexe|図|表)\\.?|[=<>≤≥±×])\\s*$")
+    /** Words that stand in a citation without naming anybody. */
+    private val PLAIN = setOf("and", "see", "also", "pages", "page", "vol", "chap", "chapter", "section", "sec", "para", "fig", "figure", "table", "note", "und", "siehe", "auch", "seite", "seiten", "voir", "aussi", "cité", "dans", "zit", "nach", "press", "forthcoming", "the", "with", "for", "from")
+    fun squash(s: String): String = Platform.nfkd(s).filter { !it.isWhitespace() && it != '\u2060' && it != '\u200b' }.lowercase()
+    private fun soft(s: String): String = Platform.nfkd(s).lowercase().replace(Regex("[\u2060\u200b]"), "")
+
+    /** [whole] without its reference list: under a heading that says so, or else the last run of lines that each hold the title of a cited work. */
+    fun withoutList(whole: String, titles: List<String>): String {
+        RefList.find(whole)?.let { return whole.substring(0, it.headingStart) + "\n" + whole.substring(it.end) }
+        val t = titles.map(::squash).filter { it.length >= 8 }.distinct(); if (t.isEmpty()) return whole
+        val lines = whole.split('\n'); val holds = lines.map { l -> squash(l).let { q -> q.isNotEmpty() && t.any { it in q } } }
+        // the last run of such lines (blank ones between them do not end it): two at least, or the one there can be
+        var end = -1; var start = -1; var n = 0; var at = lines.size - 1
+        // (a work stands in the list once: a line that holds a title the run has already is a sentence that names it, "(Berg, “Mud and Memory” 45)", and the list began below it)
+        val had = HashSet<String>()
+        while (at >= 0) { val mine = if (holds[at]) squash(lines[at]).let { q -> t.filter { it in q } } else emptyList()
+            if (holds[at] && mine.none { it in had }) { if (end < 0) end = at; start = at; n++; had += mine } else if (lines[at].isNotBlank() && end >= 0) { if (n >= minOf(2, t.size)) break; end = -1; start = -1; n = 0; had.clear(); if (holds[at]) continue }; at-- }
+        if (end < 0 || n < minOf(2, t.size)) return whole
+        return (lines.subList(0, start) + lines.subList(end + 1, lines.size)).joinToString("\n")
+    }
+
+    private class Occ(val start: Int, val end: Int, val w: Int)
+    /** What one citation found counts ([changed]): above any number of places that are not inside another's words. */
+    private const val ONE = 2048
+
+    /** [written]: what each citation read as when it was last written, in the document's order; null for one that is not looked for. Which of them are the person's now, or cannot be told from it. */
+    fun changed(prose: String, written: List<String?>): Set<Int> {
+        val out = LinkedHashSet<Int>()
+        // the text squashed as the citations are, each place of it knowing where it stood
+        val p0 = soft(prose); val sb = StringBuilder(p0.length); val from = IntArray(p0.length + 1)
+        for ((i, c) in p0.withIndex()) if (!c.isWhitespace()) { from[sb.length] = i; sb.append(c) }
+        from[sb.length] = p0.length; val text = sb.toString()
+        val all = written.map { it?.let(::squash)?.ifEmpty { null } }
+        // (a raised number alone is every digit of the text: it cannot be looked for)
+        val fields = all.indices.filter { k -> all[k]?.let { w -> !w.all { it.isDigit() || it == ',' || it == '-' || it == '–' } } == true }
+        if (fields.isEmpty()) return out
+        val forms = fields.map { all[it]!! }.distinct(); val form = fields.map { forms.indexOf(all[it]!!) }
+        val occ = ArrayList<Occ>()
+        for ((w, f) in forms.withIndex()) { var at = text.indexOf(f); while (at >= 0) { occ += Occ(at, at + f.length, w); at = text.indexOf(f, at + f.length) } }
+        occ.sortWith(compareBy({ it.start }, { it.end }))
+        val n = fields.size; val m = occ.size
+        if (n.toLong() * m > 6_000_000L || n > 500_000) {
+            // too long to be laid in order: by counting alone, as before 2026-12-27
+            for ((w, _) in forms.withIndex()) { val l = fields.indices.filter { form[it] == w }; if (occ.count { it.w == w } < l.size) for (x in l) out += fields[x] }
+            return out
+        }
+        // the occurrence after [j] that does not stand inside it
+        val next = IntArray(m) { j -> var lo = j + 1; var hi = m; while (lo < hi) { val mid = (lo + hi) / 2; if (occ[mid].start >= occ[j].end) hi = mid else lo = mid + 1 }; lo }
+        // best[i][j]: how many of the citations from the i-th on can be found in order among the occurrences from the j-th on (each counts
+        // ONE), and among as many, how many of them in a place that is not inside the words of a longer citation: "[2]" typed over and
+        // "[2] for the coast" standing is the second found and the first not, never "[2]" found inside the second's words and written over
+        val inner = BooleanArray(m); run { var far = -1; for (j in (0 until m).sortedWith(compareBy({ occ[it].start }, { -occ[it].end }))) { if (far >= occ[j].end) inner[j] = true else far = occ[j].end } }
+        val one = IntArray(m) { j -> if (n < 2000 && !inner[j]) ONE + 1 else ONE }
+        val best = Array(n + 1) { IntArray(m + 1) }
+        for (i in n - 1 downTo 0) for (j in m - 1 downTo 0) { var b = maxOf(best[i + 1][j], best[i][j + 1]); if (occ[j].w == form[i]) b = maxOf(b, one[j] + best[i + 1][next[j]]); best[i][j] = b }
+        // WHAT A BRACKET SPEAKS OF
+        fun speaksOf(b: MatchResult, was: String): Boolean {
+            val open = was.firstOrNull(); if (open != null && "([（［".contains(open) && b.value[0] != open) return false
+            val mine = years(was).toSet(); val names = WORD.findAll(was).map { it.value }.filter { it !in PLAIN }.toSet(); val words = WORD.findAll(b.value).map { it.value }.filter { it !in PLAIN }.toList()
+            // by its year: with one of its names, with no name at all, or whatever it says where the citation itself names nobody ("(2021)")
+            if (mine.isNotEmpty()) return years(b.value).any { it in mine } && (names.isEmpty() || words.isEmpty() || words.any { it in names })
+            // with no year in it: by one of its numbers (unless that counts a figure or a table there), or one of its names
+            val numbers = NUMBER.findAll(was).map { it.value.trimStart('0') }.toSet()
+            return NUMBER.findAll(b.value).any { it.value.trimStart('0') in numbers && !COUNTED.containsMatchIn(b.value.substring(0, it.range.first)) } || words.any { it in names }
+        }
+        fun inside(b: MatchResult, o: Occ) = b.range.first >= from[o.start] && b.range.last < from[o.end]
+        val brackets = BRACKETS.findAll(p0).toList(); val wasOf = fields.map { soft(written[it]!!).trim() }
+        // (brackets that stand in no place where a citation's words stand at all: a person's, for certain)
+        val covered = BooleanArray(p0.length + 1); for (o in occ) for (c in from[o.start] until from[o.end]) covered[c] = true
+        val typed = brackets.filter { !covered[it.range.first] }
+        // (and brackets that read as some citation was written, where that form stands more often than there are citations of it: one of
+        // them is not a citation's, "(2021)" in "Durand (2021)" beside a live "(2021)")
+        val often = forms.indices.filter { w -> occ.count { it.w == w } > form.count { it == w } }.mapTo(HashSet()) { forms[it] }
+        val loose = if (often.isEmpty()) typed else brackets.filter { !covered[it.range.first] || squash(it.value) in often }
+        val found = IntArray(n) { -1 }; var i = 0; var j = 0; var after = 0
+        while (i < n && j < m) {
+            // (where as many are found either way, the citation that a bracket of the person's speaks of, before the next place, is the one not found:
+            // "[1, my own words] … [2, p. 59] … I typed [1]" leaves [1] and finds [2, p. 59], not the other way round)
+            if (best[i][j] == best[i + 1][j] && loose.any { b -> b.range.first >= after && b.range.last < from[occ[j].start] && speaksOf(b, wasOf[i]) }) i++
+            else if (occ[j].w == form[i] && best[i][j] == one[j] + best[i + 1][next[j]]) { found[i] = j; after = from[occ[j].end]; j = next[j]; i++ } else if (best[i][j] == best[i][j + 1]) j++ else i++
+        }
+        // not found; and beside one that is not, those that read like it with nothing else found between: which of them was changed cannot be told
+        for (x in 0 until n) if (found[x] < 0) { out += fields[x]
+            for (step in intArrayOf(-1, 1)) { var y = x + step; while (y in 0 until n && (form[y] == form[x] || found[y] < 0)) { if (form[y] == form[x]) out += fields[y]; y += step } } }
+        // A BRACKET NO PROGRAM WROTE, between a citation's neighbours, that speaks of the same thing. One that stands inside the words of a
+        // citation that was found was written with it ("[2]" in "[1], [2], [3]"), unless it reads exactly as some citation was written and that
+        // form stands in the text more often than there are citations of it: then one of them was typed, nobody can say which, and each may be
+        // another citation with its words changed, "(see Okoro 2020)" made "see Okoro (2020)" where "(2020)" is live elsewhere.
+        val placed = (0 until n).filter { found[it] >= 0 }; val at = placed.map { occ[found[it]] }
+        // (the same words inside a longer citation that was found, "[2]" in "see [2], [3, p. 39]", are that citation's and not one more of the form)
+        val excess = forms.indices.filter { w -> occ.count { o -> o.w == w && at.none { p -> p.w != w && p.start <= o.start && o.end <= p.end } } > form.count { it == w } }.map { forms[it] }.toSet()
+        val firm = placed.filter { all[fields[it]] !in excess }
+        val writtenAt = BooleanArray(p0.length + 1); for (x in placed) { val o = occ[found[x]]; for (c in from[o.start] until from[o.end]) writtenAt[c] = true }
+        val every = brackets.filter { !writtenAt[it.range.first] || squash(it.value) in excess }; if (every.isEmpty()) return out
+        // (a citation that was not found stands somewhere between its neighbours that were: a bracket there that speaks of it is its seat, and is no doubt about another)
+        val seats = HashSet<Int>()
+        for (x in 0 until n) if (found[x] < 0) { val before = (x - 1 downTo 0).firstOrNull { found[it] >= 0 }; val next1 = (x + 1 until n).firstOrNull { found[it] >= 0 }
+            val lo = before?.let { from[occ[found[it]].end] } ?: 0; val hi = next1?.let { from[occ[found[it]].start] } ?: p0.length
+            every.firstOrNull { b -> b.range.first >= lo && b.range.last < hi && b.range.first !in seats && speaksOf(b, wasOf[x]) }?.let { seats += it.range.first } }
+        val others = every.filter { it.range.first !in seats }; val byForm = occ.groupBy { it.w }
+        for (x in placed) {
+            // (its neighbours: the nearest found on each side whose place is certain, not one of a form that stands too often. Its own words, where
+            // they stand a second time, typed, are no doubt about it: either of the two reads as it was written)
+            val mine = all[fields[x]]; val same = byForm[form[x]].orEmpty()
+            val lo = firm.lastOrNull { it < x }?.let { from[occ[found[it]].end] } ?: 0; val hi = firm.firstOrNull { it > x }?.let { from[occ[found[it]].start] } ?: p0.length
+            if (others.any { b -> b.range.first >= lo && b.range.last < hi && squash(b.value) != mine && same.none { inside(b, it) } && speaksOf(b, wasOf[x]) }) out += fields[x]
+        }
+        return out
+    }
+}
+
