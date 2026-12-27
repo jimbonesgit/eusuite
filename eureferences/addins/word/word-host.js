@@ -53,7 +53,10 @@
 				var at = items.map(function () { return 0; });
 				notes.forEach(function (n) { n.fields.forEach(function (f) { items.push(f); at.push(n.number); }); });
 				/* now: what each citation reads as at this moment. What a person typed in one is theirs, and no restyle writes over it */
-				return { text: text, codes: items.map(function (f) { return String(f.code).trim(); }), at: at, now: items.map(function (f) { try { return String(f.result.text || ''); } catch (e) { return ''; } }), shown: [] };
+				/* listCode, listNow: the live list's own code and what it reads as now. A line a person changed in it is asked about before the list is written again */
+				var bibl = fields ? fields.items.filter(function (f) { return BIBL.test(String(f.code || '')); })[0] : null, listNow = '';
+				if (bibl) { try { listNow = String(bibl.result.text || ''); } catch (e) { listNow = ''; } }
+				return { text: text, codes: items.map(function (f) { return String(f.code).trim(); }), at: at, now: items.map(function (f) { try { return String(f.result.text || ''); } catch (e) { return ''; } }), shown: [], listCode: bibl ? String(bibl.code).trim() : '', listNow: listNow };
 			});
 		});
 	}
@@ -155,7 +158,8 @@
 					write(f.result, n.runs);
 					written++;
 				});
-				fields.items.filter(function (f) { return BIBL.test(String(f.code || '')); }).forEach(function (f) { f.result.insertHtml(a.list.html, 'Replace'); });
+				/* (a.list.keep: a line of the list was changed by hand, and the person has not said to write over it) */
+				if (!a.list.keep) fields.items.filter(function (f) { return BIBL.test(String(f.code || '')); }).forEach(function (f) { if (a.list.code) f.code = a.list.code; f.result.insertHtml(a.list.html, 'Replace'); });
 				return ctx.sync().then(function () { return { written: written }; });
 			});
 		});

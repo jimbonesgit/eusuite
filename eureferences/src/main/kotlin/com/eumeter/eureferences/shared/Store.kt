@@ -291,8 +291,11 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     } }
     /** Keeps a style made here under [title]; a new one gets a file of its own. */
     fun keepStyle(id: String?, title: String, edit: StyleEdit, then: () -> Unit) {
-        val to = id ?: StyleEdit.slug(title).let { s -> generateSequence(1) { it + 1 }.map { if (it == 1) s else "$s-$it" }.first { n -> styles.text(n) == null } }
-        edit.own(title, to, java.time.LocalDate.now().toString())
+        // (a new one that was kept, the program ended before it could forget the half-made one, and Save is pressed again on what came back:
+        // the file that holds exactly this under this title IS it, and is written again; a second one was made beside it, the eighth walk, 8)
+        val day = java.time.LocalDate.now().toString(); fun plain(x: String) = x.replace(Regex("<updated>[^<]*</updated>"), "")
+        val to = id ?: StyleEdit.slug(title).let { s -> generateSequence(1) { it + 1 }.map { if (it == 1) s else "$s-$it" }.first { n -> styles.text(n).let { t -> t == null || plain(t) == plain(edit.also { it.own(title, n, day) }.xml()) } } }
+        edit.own(title, to, day)
         styleWork("Saving…", { styleFiles.keepMine(to, edit.xml()).also { styles.forget() } }) { takeStyle(to); chips.say("“$title” saved"); then() }
     }
     fun exportStyle(s: StyleAbout) = side.saveFile("Save the style", File(home(), "${s.id}.csl")) { f -> if (f != null) styleWork("Writing ${f.name}…", { SafeFile.writeText(f, styles.text(s.id).orEmpty()) }) { side.written(f) { chips.say(it) } } }
@@ -1366,7 +1369,9 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         }
     }
     fun makeLive() = writeDoc("live", "Finding each citation's work…") { s, w -> w.linked(if (s.size == 0) w.library() else s.library(), style) }
-    fun restyle(to: CslHand) = writeDoc(to.label.filter { it !in "/\\:()" }.take(40).trim(), "Writing it in ${to.label}…") { s, w -> w.restyled(to, library = s.library()) }
+    fun restyle(to: CslHand, /** The person said to write the list though lines of it were changed by hand. */ listOver: Boolean = false) { restyledTo = to; writeDoc(to.label.filter { it !in "/\\:()" }.take(40).trim(), "Writing it in ${to.label}…") { s, w -> w.restyled(to, library = s.library(), listOver = listOver) } }
+    /** The style the open document was last written in here: "Write it again, the list too" writes in that. */
+    var restyledTo: CslHand? = null; private set
     /** Live citations of preprints whose published version the library knows, pointed at it; a new file, like every change. */
     fun citePublished() = writeDoc("published", "Finding the published versions…") { s, w -> w.published(s.library(), style) }
     fun mend() = writeDoc("mended", "Mending…") { _, w -> w.mended().let { (f, n) -> WordChange(f, if (n == 0) emptyList() else listOf("$n citation${if (n == 1) "" else "s"} mended"), emptyList()) } }

@@ -250,7 +250,9 @@ internal fun NoteAsk(store: Store, w: Store.Noting, close: () -> Unit) {
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     Small(if (n.id.isEmpty()) "A note" else "Change the note", if (other == null && gone == null) "Keep" else null, { store.keepNoting() }, { if (t.text != n.text) leave = true else close() }, enabled = t.text != n.text && store.busy == null, dismiss = "Cancel") {
         // (whose note it is: the ask stands over any page, also over the first one after a start)
-        if (w.work.isNotEmpty()) { val on = store.standing(w.work)?.let { store.row(it) }?.work?.title ?: store.bin.firstOrNull { it.item.id == w.work }?.item?.work?.title; if (on != null) SelectionContainer { Text("On “${on.take(120)}”", Modifier.testTag("note-on"), style = MaterialTheme.typography.bodyMedium) } } else Quiet("A note on its own")
+        if (w.work.isNotEmpty()) { val on = store.standing(w.work)?.let { store.row(it) }?.work?.title ?: store.bin.firstOrNull { it.item.id == w.work }?.item?.work?.title; if (on != null) SelectionContainer { Text("On “${on.take(120)}”", Modifier.testTag("note-on"), style = MaterialTheme.typography.bodyMedium) }
+            // (half written, the program ended, and its work is gone for good meanwhile: said the moment it comes back, with what can be done, not only after Keep; the eighth walk, 8)
+            else if (store.ready && w.gone == null) androidx.compose.runtime.LaunchedEffect(w) { w.gone = false } } else Quiet("A note on its own")
         store.halfLost?.let { Quiet(it) }
         if (other != null) { Quiet("This note was changed on another device while you wrote. It says there:"); SelectionContainer { Text(other.text, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, EuShapes.Card).padding(12.dp), style = MaterialTheme.typography.bodyMedium) }; Quiet("And yours:") }
         if (gone != null) Quiet("The work was deleted while you wrote" + if (gone) ". It is in the bin." else ", and it is not in the bin either.")

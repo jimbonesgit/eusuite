@@ -50,6 +50,7 @@
 			checkStyle: 'Check in this style',
 			restyled: 'Live citations written in {s}: {n}.', left: 'Left as they were:', noLive: 'This document has no live citations yet.',
 			typedNote: 'Typed citations are put right by the check\'s corrections in the chosen style.',
+			listByHand: 'The list has lines changed by hand since it was written ({n}; “{t}”). It is left as it is.', listOver: 'Write the list again (those changes go)',
 			notLive: 'Put in as text, not as a live Zotero citation: Word did not let the add-in make a field here.',
 			docsText: 'Put in as text: Google Docs keeps no fields, so the citation is not live. Check again to number it and add it to the list.',
 			summary: '{c} citations, {e} entries in the list', styleSeen: 'Written in {s}', styleGuess: 'Looks like {s}', noList: 'No reference list found.',
@@ -83,6 +84,7 @@
 			checkStyle: 'Vérifier dans ce style',
 			restyled: 'Citations actives écrites en {s} : {n}.', left: 'Laissées telles quelles :', noLive: 'Ce document n’a pas encore de citations actives.',
 			typedNote: 'Les citations tapées sont corrigées par les corrections de la vérification, dans le style choisi.',
+			listByHand: 'La bibliographie a des lignes modifiées à la main depuis qu’elle a été écrite ({n} ; « {t} »). Elle est laissée telle quelle.', listOver: 'Réécrire la bibliographie (ces modifications disparaissent)',
 			notLive: 'Inséré comme texte, pas comme citation Zotero active : Word n’a pas permis au complément de créer un champ ici.',
 			docsText: 'Inséré comme texte : Google Docs ne garde pas de champs, la citation n’est donc pas active. Vérifiez de nouveau pour la numéroter et l’ajouter à la liste.',
 			summary: '{c} citations, {e} entrées dans la liste', styleSeen: 'Écrit en {s}', styleGuess: 'Semble être {s}', noList: 'Aucune liste de références trouvée.',
@@ -110,6 +112,7 @@
 			checkStyle: 'このスタイルで確認',
 			restyled: '{s} で書いたライブ引用: {n} 件。', left: 'そのままにしたもの:', noLive: 'この文書にはまだライブ引用がありません。',
 			typedNote: '入力された引用は、選んだスタイルでの確認の修正で直されます。',
+			listByHand: '参考文献リストには、書かれた後に手で変更された行があります({n} 行、「{t}」)。そのままにしました。', listOver: 'リストを書き直す(その変更は消えます)',
 			notLive: 'テキストとして入れました。ライブの Zotero 引用ではありません。Word がここでのフィールド作成を許しませんでした。',
 			docsText: 'テキストとして入れました。Google ドキュメントにはフィールドがないため、ライブ引用ではありません。番号付けとリストへの追加はもう一度確認してください。',
 			summary: '引用 {c} 件、リスト {e} 件', styleSeen: '{s} で書かれています', styleGuess: '{s} のようです', noList: '参考文献リストが見つかりません。',
@@ -137,6 +140,7 @@
 			checkStyle: 'In diesem Stil prüfen',
 			restyled: 'Aktive Zitate in {s} geschrieben: {n}.', left: 'Unverändert gelassen:', noLive: 'Dieses Dokument hat noch keine aktiven Zitate.',
 			typedNote: 'Getippte Zitate werden durch die Korrekturen der Prüfung im gewählten Stil richtiggestellt.',
+			listByHand: 'Das Literaturverzeichnis hat Zeilen, die seit dem Schreiben von Hand geändert wurden ({n}; „{t}“). Es bleibt, wie es ist.', listOver: 'Das Verzeichnis neu schreiben (diese Änderungen gehen verloren)',
 			notLive: 'Als Text eingefügt, nicht als aktives Zotero-Zitat: Word hat dem Add-in hier kein Feld erlaubt.',
 			docsText: 'Als Text eingefügt: Google Docs kennt keine Felder, das Zitat ist also nicht aktiv. Erneut prüfen, um es zu nummerieren und ins Verzeichnis aufzunehmen.',
 			summary: '{c} Zitate, {e} Einträge im Verzeichnis', styleSeen: 'Geschrieben in {s}', styleGuess: 'Sieht aus wie {s}', noList: 'Kein Literaturverzeichnis gefunden.',
@@ -355,7 +359,7 @@
 			pr.appendChild(button(T.publish, function (e) {
 				var b = e.target; b.disabled = true; pout.innerHTML = '';
 				Promise.resolve().then(function () { return H.read(); }).then(function (d) {
-					var x = ask({ op: 'publish', codes: d.codes || [], at: d.at || [], now: d.now || [], style: chosenStyle(), form: 'field' });
+					var x = ask({ op: 'publish', codes: d.codes || [], at: d.at || [], now: d.now || [], listCode: d.listCode || '', listNow: d.listNow || '', style: chosenStyle(), form: 'field' });
 					if (!x.ok) throw new Error(x.error);
 					return Promise.resolve(H.restyle(x, {})).then(function () { say(pout, x.said); state.results = null; });
 				}).catch(function (err) { b.disabled = false; say(pout, failed(err), 'bad'); });
@@ -470,22 +474,33 @@
 				b.textContent = T.done;
 				if (H.live && a.note && !r.note) say(it, T.noteText);
 				if (!r.live) say(it, H.live ? T.notLive : T.docsText);
-				else if (H.live) return settle(chosenStyle(), false).then(function (s) { ((s && s.said) || []).forEach(function (l) { say(it, l); }); });
+				else if (H.live) return settle(chosenStyle(), false).then(function (s) { ((s && s.said) || []).forEach(function (l) { say(it, l); }); sayList(it, s); });
 			}).then(function () { return true; });
 		}).catch(function (e) { b.disabled = false; b.textContent = failed(e); return false; });
 	}
 
 	/* After a live citation goes in, or when asked: every live citation and the live list written in [style]. Only
 	   when something reads differently are the fields written (numbers move, a year letter is needed). */
-	function settle(style, always) {
+	function settle(style, always, listOver) {
 		return Promise.resolve().then(function () { return H.read(); }).then(function (d) {
 			if (!(d.codes || []).length) return { none: true };
-			var a = ask({ op: 'restyle', codes: d.codes, at: d.at || [], now: d.now || [], style: style, form: 'field' });
+			var a = ask({ op: 'restyle', codes: d.codes, at: d.at || [], now: d.now || [], listCode: d.listCode || '', listNow: d.listNow || '', listOver: !!listOver, style: style, form: 'field' });
 			if (!a.ok) throw new Error(a.error);
 			if (always && (d.at || []).some(function (n) { return (n > 0) !== a.note; })) throw new Error(T.moveNotes);
 			if (!always && a.changed === 0) return Promise.resolve(H.restyle(a, { listOnly: true })).then(function () { return a; });
 			return Promise.resolve(H.restyle(a, {})).then(function () { return a; });
 		});
+	}
+
+	/* A line of the live list that a person changed is theirs: said, with the one button that writes the list again */
+	function sayList(out, a) {
+		if (!a || !a.list || !a.list.keep) return;
+		var l = a.list.byHand || [];
+		say(out, fill(T.listByHand, { n: l.length, t: String(l[0] || '').slice(0, 70) }));
+		out.appendChild(button(T.listOver, function (e) {
+			var b = e.target; b.disabled = true;
+			settle(chosenStyle(), false, true).then(function () { b.textContent = T.done; }).catch(function (err) { b.disabled = false; say(out, failed(err), 'bad'); });
+		}));
 	}
 
 	/* ── Style ── */
@@ -501,6 +516,7 @@
 					say(out, fill(T.restyled, { s: a.styleLabel, n: a.fields.length - a.left.length }));
 					(a.said || []).forEach(function (l) { say(out, l); });
 					if (a.left.length) { say(out, T.left); a.left.forEach(function (l) { say(out, l); }); }
+					sayList(out, a);
 					state.results = null;
 				}).catch(function (err) { b.disabled = false; say(out, failed(err), 'bad'); });
 			}, 'main'));
@@ -514,7 +530,7 @@
 			Promise.resolve().then(function () { return H.read(); }).then(function (d) {
 				// the live list is written from the live citations, as Zotero writes it
 				if (!(d.codes || []).length) throw new Error(T.noLive);
-				var a = ask({ op: 'restyle', codes: d.codes, at: d.at || [], now: d.now || [], style: chosenStyle(), form: 'field' });
+				var a = ask({ op: 'restyle', codes: d.codes, at: d.at || [], now: d.now || [], listCode: d.listCode || '', listNow: d.listNow || '', style: chosenStyle(), form: 'field' });
 				if (!a.ok) throw new Error(a.error);
 				return Promise.resolve(H.insertList(a)).then(function (r) { b.textContent = T.done; if (!r.live) say(out, T.notLive); });
 			}).catch(function (err) { b.disabled = false; say(out, failed(err), 'bad'); });

@@ -951,6 +951,10 @@ private fun DoublesList(store: Store, open: (Page) -> Unit) {
         if (groups.isEmpty() && store.corrections.isNotEmpty()) Spacer(Modifier.weight(1f)) else Quiet(if (groups.isEmpty()) "No work is here twice, as far as DOI, ISBN, title, name and year can tell." else "Merging keeps the one you choose and gives it what only the others know: fields, folders, tags, notes. The others go to the bin. A Word document that cites one of the others reads as the one you keep the next time its citations are written, and says so.", Modifier.weight(1f))
         if (sure > 1) TextButton({ all = true }, enabled = store.busy == null) { EuLabel("Merge all $sure…") }
     }
+    // (the questions come back, by Undo of "Put right" or from another device: they stand first, with their buttons, and the list is brought to
+    // them. It had stayed where the pairs were, the buttons scrolled out above; the eighth walk, 8)
+    val asked = store.corrections.isNotEmpty(); var had by remember { mutableStateOf(asked) }
+    androidx.compose.runtime.LaunchedEffect(asked) { if (asked && !had) state.scrollToItem(0); had = asked }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state) {
             // (what a file raised stands here until it is answered, whichever page it was first asked on)

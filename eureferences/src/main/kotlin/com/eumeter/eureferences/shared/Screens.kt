@@ -488,6 +488,8 @@ private fun DocumentScreen(store: Store, back: () -> Unit) {
                     }
                 }
                 r.file?.let { f -> FilledTonalButton({ store.side.open(f.toURI().toString()) }) { EuLabel("Open it") } }
+                // (a line of the list was changed by hand: the list was left, and is written only when the person says so. Another new file; the document itself is as it was)
+                if (r.left.any { it.startsWith("The list has ") && "changed by hand since it was written" in it }) store.restyledTo?.let { to -> TextButton({ store.restyle(to, listOver = true) }, enabled = store.busy == null) { EuLabel("Write it again, the list too (those changes go)") } }
                 HorizontalDivider()
             }
             SelectionContainer {
