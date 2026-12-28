@@ -187,6 +187,12 @@ interface FilesHost {
      * is left out of the drag.
      */
     @Composable fun dragSource(copyOnly: Boolean, items: () -> List<Item>): androidx.compose.ui.Modifier = androidx.compose.ui.Modifier
+    /**
+     * THE SYSTEM'S CLIPBOARD for files (a computer): Copy and Cut put the files there and Paste takes what is there,
+     * whichever program put it there. Null where files are not copied between apps this way (a phone): the window
+     * then keeps what was copied itself.
+     */
+    val systemClip: SystemClip? get() = null
     /** [a] and [b] are on the same drive, so a drag between them moves rather than copies. */
     fun sameDrive(a: Loc, b: Loc): Boolean = true
 
@@ -351,6 +357,12 @@ interface FilesHost {
 }
 
 /** What a drop brought: the things, whether from eufiles itself, and the keys held. */
+/** The system's clipboard, as files ([FilesHost.systemClip]). [now] is read by the screens as they draw. */
+interface SystemClip {
+    val now: Clip?
+    fun put(c: Clip?)
+}
+
 class Dropped(val items: List<Item>, val fromEufiles: Boolean, val keys: DropRules.Keys = DropRules.Keys())
 
 /** A browsable place, as its host understands it: [root] names the kind ("fs", "link:<uid>"), [path] is inside it. */

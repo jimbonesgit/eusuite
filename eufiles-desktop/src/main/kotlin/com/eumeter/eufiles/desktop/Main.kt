@@ -206,6 +206,11 @@ private fun run(args: Array<String>) = application {
         com.eumeter.ui.filesmanager.StartMarks.once("window")
         val host = remember { DesktopLibrary(scope).also { it.windowRemade = remade.value } }
         com.eumeter.ui.filesmanager.StartMarks.once("library")
+        // what another program copied meanwhile is there to paste when the window comes forward (DeskClipboard)
+        androidx.compose.runtime.DisposableEffect(window, host) {
+            val l = object : java.awt.event.WindowAdapter() { override fun windowGainedFocus(e: java.awt.event.WindowEvent?) { host.systemClip?.read() } }
+            window.addWindowFocusListener(l); onDispose { window.removeWindowFocusListener(l) }
+        }
         // the last tab's ✕ is the window's close (docs/SHARED_TABS.md §16)
         host.closeWindow = close
         androidx.compose.runtime.SideEffect { if (lib.value !== host) lib.value = host }

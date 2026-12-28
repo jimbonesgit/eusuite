@@ -194,6 +194,7 @@
   {
    "date": "2026-12-26",
    "items": [
+    "On the computer, Copy and Cut put files on the system clipboard: a text editor pastes the location, a file manager the file, and Paste takes files copied in other programs. The bar shows what is really on the clipboard and stays a short while after a paste, since copied files can be pasted again.",
     "On the computer, every list that is longer than its window has a scrollbar at its edge: folders, Home, the side list, search, Manage, the choosers and the dialogs. Before, most had none."
    ]
   },

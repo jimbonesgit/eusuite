@@ -118,7 +118,10 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
                      /** False for another program's "choose a file" (PickMode): only looks, never walks or backs up the linked folders. */
                      private val walks: Boolean = true,
                      /** Where a file opened goes instead of the person's own app for it (the tests': nothing is started). */
-                     private val opener: ((File) -> Unit)? = null) : FilesHost {
+                     private val opener: ((File) -> Unit)? = null,
+                     /** The desktop's clipboard (none where there is no desktop: the tests'). */
+                     board: java.awt.datatransfer.Clipboard? = runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard }.getOrNull()) : FilesHost {
+    override val systemClip: DeskClipboard? = board?.let { DeskClipboard(it, ::fileToDrag) }
     /**
      * TWO LOCKS (docs/USABILITY_2026-11-21.md U68): the walk of the tracked folders, the backup and the lists'
      * publishing hold [walkLock]; a rename, a paste, a delete hold [opLock] — they shared one, so every small act

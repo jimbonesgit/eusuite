@@ -132,7 +132,9 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
         /** [set]: the made-up home's files; [open]: the folder to start in, from the home folder. */
         fun play(open: String?, w: Int = 1200, h: Int = 800, prefs: Map<String, String> = emptyMap(), density: Float = 1f, set: (File) -> Unit,
                  /** What the screens are given in place of the library itself (PickModeTest: the chooser's). */
-                 host: (DesktopLibrary) -> com.eumeter.ui.filesmanager.FilesHost = { it }, act: suspend Stage.() -> Unit) {
+                 host: (DesktopLibrary) -> com.eumeter.ui.filesmanager.FilesHost = { it },
+                 /** The desktop's clipboard: one of the test's own, never the real one. None: the window keeps what is copied, as on a phone. */
+                 board: java.awt.datatransfer.Clipboard? = null, act: suspend Stage.() -> Unit) {
             val home = Files.createTempDirectory("eufiles-stage").toFile()
             val before = System.getProperty("user.home")
             System.setProperty("user.home", home.absolutePath)
@@ -143,7 +145,7 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
                 runBlocking(Dispatchers.Swing) {
                     val job = SupervisorJob()
                     val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
-                    val lib = DesktopLibrary(CoroutineScope(Dispatchers.Swing + job), cfg) { f -> opened += f.name }
+                    val lib = DesktopLibrary(CoroutineScope(Dispatchers.Swing + job), cfg, opener = { f -> opened += f.name }, board = board)
                     val seen = Seen()
                     val scene = CanvasLayersComposeScene(Density(density), size = IntSize(w, h), coroutineContext = Dispatchers.Swing,
                         composeSceneContext = object : ComposeSceneContext { override val platformContext: PlatformContext get() = seen })

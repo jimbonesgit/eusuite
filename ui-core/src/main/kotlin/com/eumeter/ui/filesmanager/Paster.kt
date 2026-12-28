@@ -32,9 +32,19 @@ import kotlinx.coroutines.withContext
  * what really landed (F1), and once undone it can be done again (redo).
  * [PasteAsks] draws the ask, once, in the window.
  */
+/** How long the bar goes on saying "Pasted. Still on the clipboard". */
+internal const val PASTED_BAR_MS = 10_000L
+
 internal class Paster(private val lib: FilesHost, private val prefs: UiPrefs, private val scope: CoroutineScope) {
     /** The clipboard's setter (the window's): a paste from it empties it; a cancelled one puts it back. */
     var onClip: (Clip?) -> Unit = {}
+    /**
+     * ON THE SYSTEM'S CLIPBOARD COPIED FILES STAY AFTER A PASTE (Jim, 2026-12-28), to be pasted again, here or in
+     * another program: [pasted] is what was just pasted from it, said in the bar for a short while, and [barGone] what the
+     * bar has stopped saying. Both are the clipboard's own content as it was: once it holds anything else, neither is it.
+     */
+    var pasted by mutableStateOf<Clip?>(null); private set
+    var barGone by mutableStateOf<Clip?>(null); private set
 
     /** A paste waiting on the person's answer about names already taken where it lands. */
     class Ask(val clip: Clip, val into: Loc, val ask: CollisionAsk, val fromClipboard: Boolean, val then: (PasteDone) -> Unit)
@@ -74,7 +84,9 @@ internal class Paster(private val lib: FilesHost, private val prefs: UiPrefs, pr
     /** The paste itself, with the answers given. */
     fun run(c: Clip, into: Loc, answers: Map<String, Collide>, fromClipboard: Boolean, fromRedo: Boolean = false, then: (PasteDone) -> Unit = {}) {
         // pasted = done with: the bar goes for a copy as for a move (the Undo bar is the answer)
-        if (fromClipboard) onClip(null)
+        // (files that were cut are moved: nothing is left to paste. Where the window keeps the clipboard itself it is emptied, as before.)
+        if (fromClipboard && lib.systemClip != null && !c.move) { pasted = c; scope.launch { kotlinx.coroutines.delay(PASTED_BAR_MS); if (pasted === c) barGone = c } }
+        else if (fromClipboard) onClip(null)
         lib.paste(c.items, into, c.move, answers) { d -> pasted(c, into, answers, d, fromRedo); then(d) }
     }
 

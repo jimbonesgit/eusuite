@@ -1826,11 +1826,12 @@ private fun BrowseTitleBar(lib: FilesHost, loc: Loc, readOnly: Boolean, count: I
 
 /** THE CLIPBOARD, waiting to be pasted into this folder ([block]: why it can't go here). */
 @Composable
-private fun BrowseClipStrip(c: Clip, block: String?, onCancel: () -> Unit, onPaste: () -> Unit) {
+private fun BrowseClipStrip(c: Clip, block: String?, pasted: Boolean = false, onCancel: () -> Unit, onPaste: () -> Unit) {
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text((if (c.move) "Moving " else "Copying ") + if (c.items.size == 1) "“${c.items[0].name}”" else counted(c.items.size, "item"),
-            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // (just pasted and still there to paste again: said more quietly)
+        Text(if (pasted) "Pasted. Still on the clipboard" else (if (c.move) "Moving " else "Copying ") + if (c.items.size == 1) "“${c.items[0].name}”" else counted(c.items.size, "item"),
+            style = MaterialTheme.typography.bodyMedium, color = if (pasted) MaterialTheme.colorScheme.onSurfaceVariant else androidx.compose.ui.graphics.Color.Unspecified, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         TextButton(onClick = onCancel) { EuLabel("Cancel") }
         FilledTonalButton(enabled = block == null, onClick = onPaste) { EuLabel(block ?: "Paste here") }
     }
@@ -2416,6 +2417,6 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
     }
 
     // ── the clipboard, waiting to be pasted ──
-    clip?.takeIf { !fixed }?.let { c -> BrowseClipStrip(c, pasteBlock(c), onCancel = { onClip(null) }, onPaste = pasteHere) }
+    clip?.takeIf { !fixed && it !== put.barGone }?.let { c -> BrowseClipStrip(c, pasteBlock(c), pasted = c === put.pasted, onCancel = { onClip(null) }, onPaste = pasteHere) }
     HorizontalDivider()
 } }

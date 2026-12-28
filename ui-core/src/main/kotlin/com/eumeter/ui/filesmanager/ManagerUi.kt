@@ -309,11 +309,15 @@ private fun FilesManagerBody(lib: FilesHost, start: Loc?, open: Loc?, onOpened: 
     val run = remember { java.util.UUID.randomUUID().toString().take(8) }
     fun paneKey(p: Pane) = "pane:$run:${p.id}"
     // THE CLIPBOARD: what Copy / Cut picked up, carried between folders, panes and tabs until pasted.
-    var clip by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = Kept.clipSaver) { mutableStateOf<Clip?>(null) }
+    // On a computer it is the system's own, so files go to and come from other programs (FilesHost.systemClip).
+    var kept by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = Kept.clipSaver) { mutableStateOf<Clip?>(null) }
+    val systemClip = lib.systemClip
+    val clip = if (systemClip != null) systemClip.now else kept
+    val setClip: (Clip?) -> Unit = { if (systemClip != null) systemClip.put(it) else kept = it }
     // PUTTING THINGS SOMEWHERE (Paster): paste, paste into, drops on a folder, a tab or a place — one way, one ask, one Undo
     val pasteScope = androidx.compose.runtime.rememberCoroutineScope()
     val paster = remember(lib) { Paster(lib, prefs, pasteScope) }
-    paster.onClip = { clip = it }
+    paster.onClip = setClip
     /** Things dropped on a place outside the folder in view (a tab, the side list's places): put there by the drop's rules. */
     fun dropInto(d: Dropped, into: Loc): Boolean {
         if (Virtual.isVirtual(into) || into.root.startsWith("cat:") || RecordRoles.closedFolder(lib, into)) { lib.lastNote = "Nothing can be put there"; return false }
@@ -507,7 +511,7 @@ private fun FilesManagerBody(lib: FilesHost, start: Loc?, open: Loc?, onOpened: 
                 }) {
                     paneStates.SaveableStateProvider(paneKey(p)) {
                         androidx.compose.runtime.CompositionLocalProvider(LocalBackLayer provides p.layer) {
-                        PaneView(lib, prefs, p, wide, clip, onClip = { clip = it }, onNewTab = ::newTabAt, openRoot = { openRoot(it, p) }, paster = paster,
+                        PaneView(lib, prefs, p, wide, clip, onClip = setClip, onNewTab = ::newTabAt, openRoot = { openRoot(it, p) }, paster = paster,
                             split = if (wide) ::toggleSplit else null, splitOn = tab.panes.size > 1, active = i == tab.active || tab.panes.size == 1,
                             onMenu = openMenu)
                         }
