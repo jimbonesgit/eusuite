@@ -246,7 +246,7 @@ private fun run() = application {
 }
 
 @Composable
-private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs, theme: ThemeMode, setTheme: (ThemeMode) -> Unit) {
+internal fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs, theme: ThemeMode, setTheme: (ThemeMode) -> Unit) {
     val listing by clocks.listing.collectAsState()
     val eumeter by clocks.eumeter.collectAsState()
     val records by clocks.records.collectAsState()
@@ -304,6 +304,7 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
         Column(Modifier.fillMaxSize().onEscape {
             if (page != Page.Home) back() else { watchGrid.arranging = false; timerGrid.arranging = false }
         }) {
+            RingBar(clocks.ring)
             when (val p = page) {
                 Page.History -> HistoryPage(history, prefs.keepRuns, onBack = { back() }, open = { page = Page.Run(it) })
                 is Page.Run -> {
@@ -346,9 +347,8 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
                             onNewAlarm = { quick = com.eumeter.euclock.QuickAsk() },
                             onNewReminder = if (eumeter == true) ({ page = Page.Edit(null, FamilyClock.Kind.REMINDER) }) else null,
                             say = { chips.say(it) },
-                            // an own alarm here is a silent notification while eutime is open, and none at all with notifying off (U62)
-                            ownCaveat = if (notificationsOn) com.eumeter.euclock.EditorPlace.OWN_ON_DESKTOP
-                                else "Notifying is switched off (the gear): an alarm or timer of eutime's own does nothing on this computer.")
+                            // an own alarm here rings only while eutime is open (U62)
+                            ownCaveat = com.eumeter.euclock.EditorPlace.OWN_ON_DESKTOP)
                         Tab.TIMERS -> TimersTab(listing, eumeter, clocks, prefs.presets, { prefs.presets = it },
                             grid = timerGrid, onPhone = false,
                             layout = remember { store.keeper.layout("timers") }, keepLayout = { store.keeper.setLayout("timers", it) },
@@ -373,6 +373,27 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
       }
     }
     com.eumeter.euclock.QuickAlarmDial(quick, clocks, chips, onEdit = { page = Page.Edit(it, it.kind) }, onClose = { quick = null })
+}
+
+/** What rings now, over every page, with its Off (the ring sounds until then: [DeskRing]). */
+@Composable
+internal fun RingBar(ring: DeskRing) {
+    val what by ring.ringing.collectAsState()
+    val problem by ring.problem.collectAsState()
+    val words = what ?: return
+    val c = MaterialTheme.colorScheme
+    Surface(color = c.errorContainer, contentColor = c.onErrorContainer) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            com.eumeter.look.EuSelectable(Modifier.weight(1f)) {
+                Column {
+                    Text(words, style = MaterialTheme.typography.titleMedium)
+                    problem?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+            androidx.compose.material3.Button(onClick = { ring.off() },
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = c.error, contentColor = c.onError)) { EuLabel("Off") }
+        }
+    }
 }
 
 /** Escape, Alt+Left and the mouse's back button = Back (the desktop's dismiss key, as eumeter desktop's LocalDismissHandler). */

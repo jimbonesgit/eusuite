@@ -97,12 +97,12 @@ class EditorPlace(
 ) {
     companion object {
         /**
-         * THE DESKTOP'S OWN ALARM, SAID PLAINLY (usability U62): it is one
-         * notification, without a sound, and only while eutime is open —
-         * nothing like the phone's ring. Said in the editor and over the list
-         * for as long as it is eutime's own that would notify.
+         * THE DESKTOP'S OWN ALARM, SAID PLAINLY (usability U62; a sound since
+         * 2026-12-28): it rings, but only while eutime is open, because a
+         * closed eutime is not running. Said in the editor and over the list
+         * for as long as it is eutime's own that would ring.
          */
-        const val OWN_ON_DESKTOP = "On this computer an alarm or timer of eutime's own is a notification without a sound, and only while eutime is open. For one that must wake you, use the phone."
+        const val OWN_ON_DESKTOP = "On this computer an alarm or timer of eutime's own rings only while eutime is open. With eutime closed it does not ring. For one that must wake you, use the phone."
 
         /** The phone's words (they were the editor's own before it was shared). */
         fun phone(is24Hour: Boolean, open: (FamilyClock.Item, EumeterView) -> Unit) = EditorPlace(
@@ -112,7 +112,7 @@ class EditorPlace(
             needsEumeter = "Reminders are kept by eumeter, and eumeter isn't answering: this one can't be saved here.",
             is24Hour = is24Hour, openInEumeter = open,
         )
-        /** The desktop's: a notification here (eumeter desktop's ticker, or eutime's own while eumeter isn't running). */
+        /** The desktop's: eumeter desktop's notification, or eutime's own ring while eumeter isn't running. */
         fun desktop(open: (FamilyClock.Item, EumeterView) -> Unit) = EditorPlace(
             ownCaveat = OWN_ON_DESKTOP,
             ownDeleted = "It stops and is removed from eutime.",

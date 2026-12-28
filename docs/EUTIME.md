@@ -934,3 +934,10 @@ custom whatever one likes even in the future".
   `ui/data/SaidEntry.kt` is the one place that turns any such row into words, and the log, a session, the data page, a
   report and a tile ask it. Cause of rows with no words: eumeter's entry sheet showed the seconds in "Value" and saved
   them over the words. Mended; words already lost cannot come back, and such a row says "Reminder".
+
+## Made plain, 2026-12-28
+
+- **The computer rings.** An alarm or timer of eutime's own now sounds on the computer until Off is pressed in the bar
+  at the top of the window (`DeskRing`, one hour at most as on the phone), whether notifications are on or off. It
+  rings only while eutime is open: closing the window ends the program and nothing is kept running, so the editor says
+  where the alarm is set that with eutime closed it does not ring (`EditorPlace.OWN_ON_DESKTOP`).

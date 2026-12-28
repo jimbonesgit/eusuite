@@ -153,7 +153,7 @@
   "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
  },
  "notyet": [
-  "On the computer, eutime's own alarms are silent notices and only come while it is open.",
+  "On the computer, eutime's own alarms ring only while it is open. With eumeter running there, the alarms are eumeter's, and eumeter on a computer shows a notice without a sound.",
   "Try an alarm once before you rely on it: some phones stop apps in the background to save battery."
  ],
  "source": "eutime",
@@ -189,7 +189,8 @@
   {
    "date": "2026-12-26",
    "items": [
-    "A reminder with long words keeps its switch, and an entry with a long note keeps Change and Delete, at the end of the row. Before, long words took the whole row and they were gone."
+    "A reminder with long words keeps its switch, and an entry with a long note keeps Change and Delete, at the end of the row. Before, long words took the whole row and they were gone.",
+    "On the computer, an alarm or timer of eutime's own now rings with sound until you press Off. It rings only while eutime is open, and the editor says so."
    ]
   },
   {

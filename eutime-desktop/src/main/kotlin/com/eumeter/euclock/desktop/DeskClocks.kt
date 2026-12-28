@@ -34,10 +34,12 @@ import java.util.UUID
  *    notifies for nothing of eumeter's. Its own plain alarms are handed
  *    over to eumeter, as on the phone.
  *  - eumeter not running — eutime's own plain alarms and timers, in the
- *    phone's file format (own.json), one notification each while eutime
- *    runs. Never a second engine beside eumeter's.
+ *    phone's file format (own.json): each RINGS ([DeskRing]) and is one
+ *    notification, while eutime runs. Never a second engine beside eumeter's.
  */
-class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs) : Clocks {
+class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs,
+                 /** The ring's sound output; null = this computer's (a test hands in its own). */
+                 player: ((ShortArray, () -> Boolean) -> Unit)? = null) : Clocks {
 
     private val _eumeter = MutableStateFlow<Boolean?>(null)
     override val eumeter: StateFlow<Boolean?> = _eumeter
@@ -292,23 +294,21 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
         refresh(); return ok
     }
 
-    // ── the own engine: one notification each, while eutime runs, eumeter absent ──
+    // ── the own engine: a ring and one notification each, while eutime runs ──
 
-    /**
-     * Looks every few seconds. An own alarm whose ring fell since the last
-     * look notifies once (a one-off then switches itself off, eumeter's
-     * rule); an own countdown that came due notifies once and is done (on
-     * the desktop a countdown is a notification, never a ring — eumeter
-     * desktop's rule). Rings older than ten minutes (a laptop waking) are
-     * not announced. With eumeter running its alarms are eumeter's (handed
-     * over, gone from this book); one eumeter did not take stays here and is
-     * announced from here (2026-12-13). A COUNTDOWN STARTED ONCE IS EUTIME'S OWN
-     * IN BOTH MODES since 2026-11-22 and is announced from here either way —
-     * as before, only while eutime runs.
-     */
-    /** An alarm rang or a countdown ended here (told by a notification), at that time: the orb on eutime's tab while it is lent (§16). */
+    /** An alarm rang or a countdown ended here, at that time: the orb on eutime's tab while it is lent (§16). */
     @Volatile var onTold: (Long) -> Unit = {}
 
+    /** The sound of an own alarm or timer that came due, and its Off (Main shows what rings). */
+    val ring = DeskRing(player)
+
+    /**
+     * Looks every few seconds ([look]). With eumeter running its alarms are
+     * eumeter's (handed over, gone from this book); one eumeter did not take
+     * stays here and rings from here (2026-12-13). A COUNTDOWN STARTED HERE IS
+     * EUTIME'S OWN IN BOTH MODES since 2026-11-22 and rings from here either
+     * way. Only while eutime runs: closed, nothing rings.
+     */
     fun startEngine() = scope.launch(Dispatchers.IO) {
         var last = System.currentTimeMillis()
         var looked = 0L
@@ -316,32 +316,46 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
             delay(5_000L)
             val now = System.currentTimeMillis()
             if (now - looked >= 30_000L) { runCatching { refresh() }; looked = now }
-            val b = _own.value
-            // WHATEVER IS STILL IN THE OWN BOOK IS OURS TO ANNOUNCE, eumeter running or not (the phone's rule,
-            // OwnEngine.arm): what eumeter took is gone from the book, so nothing is told twice; one it did not
-            // take used to sit in the list as on and never say a word while eumeter ran.
-            for (a in b.alarms) {
-                val at = a.ringsIn(last, now).lastOrNull() ?: continue
-                if (now - at <= STALE_MS && prefs.notifications) {
-                    DeskNotify.post(a.message.ifBlank { a.name.ifBlank { "Alarm" } }, "Alarm · ${a.times.firstOrNull()?.hhmm ?: ""}".trim())
-                    runCatching { onTold(at) }
-                }
-                if (a.oneShot) change { it.put(a.withArmed(false)) }
-            }
-            for (t in b.timers) {
-                val due = t.run.dueAt ?: continue
-                if (due > now) continue
-                if (now - due <= STALE_MS && prefs.notifications) {
-                    DeskNotify.post(t.name.ifBlank { "Timer" }, "Timer done")
-                    runCatching { onTold(due) }
-                }
-                // done: a finished run, recorded where it is linked (the desktop has no ring to turn off)
-                change { it.put(t.finished(due)) }
-                endTimer(t.id, record = true, at = due)
-            }
-            if (b != _own.value) { if (_eumeter.value == false) _listing.value = ownListing(_own.value, now, shelf) else runCatching { refresh() } }
+            if (look(last, now)) { if (_eumeter.value == false) _listing.value = ownListing(_own.value, now, shelf) else runCatching { refresh() } }
             last = now
         }
+    }
+
+    /**
+     * What came due between [last] and [now]: an own alarm RINGS and notifies
+     * once (a one-off then switches itself off, eumeter's rule); an own
+     * countdown that came due rings, notifies once and is done. The ring
+     * sounds whether or not notifications are shown. What came due more than
+     * ten minutes ago (a laptop waking) is not rung. True when the book changed.
+     */
+    internal fun look(last: Long, now: Long): Boolean {
+        val b = _own.value
+        // WHATEVER IS STILL IN THE OWN BOOK IS OURS TO RING, eumeter running or not (the phone's rule,
+        // OwnEngine.arm): what eumeter took is gone from the book, so nothing is told twice
+        for (a in b.alarms) {
+            val at = a.ringsIn(last, now).lastOrNull() ?: continue
+            if (now - at <= STALE_MS) {
+                val title = a.message.ifBlank { a.name.ifBlank { "Alarm" } }
+                val line = "Alarm · ${a.times.firstOrNull()?.hhmm ?: ""}".trim()
+                ring.ring(if (title == "Alarm") line else "$title · $line")
+                if (prefs.notifications) DeskNotify.post(title, line)
+                runCatching { onTold(at) }
+            }
+            if (a.oneShot) change { it.put(a.withArmed(false)) }
+        }
+        for (t in b.timers) {
+            val due = t.run.dueAt ?: continue
+            if (due > now) continue
+            if (now - due <= STALE_MS) {
+                ring.ring(t.name.ifBlank { "Timer" } + " · Timer done")
+                if (prefs.notifications) DeskNotify.post(t.name.ifBlank { "Timer" }, "Timer done")
+                runCatching { onTold(due) }
+            }
+            // done: a finished run, recorded where it is linked; its tile is back at rest while it rings
+            change { it.put(t.finished(due)) }
+            endTimer(t.id, record = true, at = due)
+        }
+        return b != _own.value
     }
 
     private companion object { const val STALE_MS = 10 * 60_000L }
