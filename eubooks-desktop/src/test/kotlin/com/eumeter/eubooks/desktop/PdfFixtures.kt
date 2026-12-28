@@ -223,10 +223,31 @@ object PdfFixtures {
         d.save(f)
     }
 
+    /**
+     * Two pages of a book with a table set smaller than the text, as scholarly books set them: its head row stands apart over it,
+     * one row's first cell nearly touches the second, a cell goes on over two lines, and its source is set smaller still under it.
+     */
+    fun smallTable(f: File) = PDDocument().use { d ->
+        d.documentInformation.title = "Lamps and Their Keepers"
+        for (n in 1..2) { val p = PDPage(PDRectangle(420f, 595f)); d.addPage(p); PDPageContentStream(d, p).use {
+            if (n == 1) { it.column(serif, 10f, 42f, 540f, 336f, 12f, 5, 38); return@use }
+            it.say(italic, 9.5f, 42f, 540f, "Table 1 Lamps kept on the made-up coast, by who keeps them.")
+            it.say(bold, 9f, 42f, 518f, "Kind of lamp"); it.say(bold, 9f, 186f, 518f, "Keepers")
+            val long = "Harbour lamps of the older kind, in oil"; check(width(serif, 9f, long) in 134f..141f) { "the long cell is ${width(serif, 9f, long)} wide" }
+            it.say(serif, 9f, 42f, 500f, long); it.say(serif, 9f, 186f, 500f, "Fishing families, the harbour board, the")
+            it.say(serif, 9f, 186f, 489f, "pilots in winter")
+            for ((k, r) in listOf("Leading lights" to "The pilots", "Buoy lamps" to "The harbour board", "Wall lamps" to "Fishing families", "Signal lamps" to "Nobody now").withIndex()) {
+                it.say(serif, 9f, 42f, 478f - k * 11f, r.first); it.say(serif, 9f, 186f, 478f - k * 11f, r.second) }
+            it.say(serif, 8f, 42f, 423f, "Source: counted for the test; no such coast exists.")
+            it.column(serif, 10f, 42f, 398f, 336f, 12f, 40, 26)
+        } }
+        d.save(f)
+    }
+
     @JvmStatic fun main(args: Array<String>) {
         val dir = File(args.firstOrNull() ?: "pdf-fixtures").apply { mkdirs() }
         typeset(File(dir, "On the Keeping of Lights.pdf")); scan(File(dir, "An old scan.pdf")); book(File(dir, "a_small_novel_final2.pdf")); slides(File(dir, "Slides.pdf"))
-        long(File(dir, "The Long Watch.pdf")); mixed(File(dir, "Odd sizes.pdf"))
+        long(File(dir, "The Long Watch.pdf")); mixed(File(dir, "Odd sizes.pdf")); smallTable(File(dir, "Lamps and Their Keepers.pdf"))
         println("written to $dir")
     }
 }
