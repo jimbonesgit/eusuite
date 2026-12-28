@@ -149,7 +149,7 @@ class PersonDayScenesTest {
         }
     }
 
-    @Test fun `alone the day ends at midnight until the person says, and is offered once`() = withHome { home, shots ->
+    @Test fun `alone the day ends at midnight until the person says, and nothing asks`() = withHome { home, shots ->
         runBlocking(Dispatchers.Swing) {
             val host = DeskHost(DeskBack(), Stand(here = false, day = null))
             val store = Store(host)
@@ -164,16 +164,16 @@ class PersonDayScenesTest {
             val s = scene(412, 860) { CompositionLocalProvider(LocalCalHost provides host) { CalendarApp(store) } }
             try {
                 s.settle(1200); store.wantedDay = sat; s.settle(1500)
-                shots?.let { File(it, "day-alone-offer.png").writeBytes(s.render(System.nanoTime()).use { i -> i.encodeToData()!!.bytes }) }
+                shots?.let { File(it, "day-alone.png").writeBytes(s.render(System.nanoTime()).use { i -> i.encodeToData()!!.bytes }) }
                 // the person sets it: their own setting, kept, and the night comes together
-                store.set { copy(dayEnd = 4 * 60, dayOffered = true) }
+                store.set { copy(dayEnd = 4 * 60) }
                 s.settle(1200)
                 shots?.let { File(it, "day-alone-set.png").writeBytes(s.render(System.nanoTime()).use { i -> i.encodeToData()!!.bytes }) }
             } finally { s.close() }
             assertEquals(240, store.dayEnd)
             assertEquals(listOf("Dinner", "Party", "Flight to Lisbon", "Last train"), Agenda.day(store.rows(sat, sat), sat).map { it.title })
             until { Shelf(home).load().settings.dayEnd == 240 }
-            assertEquals(Shelf.Settings(dayEnd = 240, dayOffered = true), Shelf(home).load().settings.copy(dayShare = Shelf.Settings().dayShare))
+            assertEquals(Shelf.Settings(dayEnd = 240), Shelf(home).load().settings.copy(dayShare = Shelf.Settings().dayShare))
         }
     }
 

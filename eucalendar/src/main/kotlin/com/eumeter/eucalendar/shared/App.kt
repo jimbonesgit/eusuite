@@ -459,15 +459,6 @@ internal fun DayHead(store: Store, day: LocalDate, today: LocalDate, open: (Page
                 Icon(EuIcons.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); EuLabel("Add")
             }
         }
-        // offered plainly, once: alone (no eumeter to follow) and never chosen, the day ends at midnight until the person says
-        if (store.ready && store.alone && store.settings.dayEnd == null && !store.settings.dayFollowsEumeter && !store.settings.dayOffered) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp)) {
-            Text("Up after midnight? A late night can stay with its day: 01:00 shown as part of the night before, with its real date beside it.",
-                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-            Row {
-                TextButton(onClick = { store.set { copy(dayOffered = true) }; toDayEnd() }) { EuLabel("$DAY_END_SETTING…") }
-                TextButton(onClick = { store.set { copy(dayOffered = true) } }) { EuLabel("Not for me") }
-            }
-        }
 }
 
 /** The day looked at (it stays the day looked at while the month above is turned): its name, "Add", and its rows in the day's order. */

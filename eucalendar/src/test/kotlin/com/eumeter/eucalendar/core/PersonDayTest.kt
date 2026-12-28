@@ -234,7 +234,7 @@ class PersonDayTest {
         assertEquals(0, shelf.load().settings.dayEndMinute)
         assertNull(shelf.load().settings.dayEnd)
         assertFalse(shelf.load().settings.dayFollowsEumeter)
-        val own = Shelf.Settings(dayEnd = 5 * 60, dayOffered = true)
+        val own = Shelf.Settings(dayEnd = 5 * 60)
         shelf.save(Shelf.State(listOf(mine), own))
         assertEquals(own, Shelf(dir).load().settings)
         assertEquals(300, Shelf(dir).load().settings.dayEndMinute)

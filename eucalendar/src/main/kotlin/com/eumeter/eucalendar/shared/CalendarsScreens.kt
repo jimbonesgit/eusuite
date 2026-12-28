@@ -300,7 +300,7 @@ private fun DayEndSetting(store: Store) {
         )
     }
     if (picking) com.eumeter.ui.time.TimePickerDialog(value = "%02d:%02d".format(end / 60, end % 60), onPick = { t ->
-        com.eumeter.common.FamilyDay.minuteOf(t)?.let { m -> store.set { copy(dayEnd = m, dayOffered = true) } }
+        com.eumeter.common.FamilyDay.minuteOf(t)?.let { m -> store.set { copy(dayEnd = m) } }
     }, onDismiss = { picking = false })
 }
 

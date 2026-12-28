@@ -67,8 +67,6 @@ class Shelf(val dir: File) {
          * screen open and while eumeter is not running; null = eumeter has never said (eucalendar alone).
          */
         val eumeterDay: Int? = null,
-        /** "Does your day end after midnight?" was put before the person once (alone, never chosen): not again. */
-        val dayOffered: Boolean = false,
         /** The view last looked at: "month" (the month with the day's list), "week" or "day" (columns of hours). */
         val view: String = "month",
     ) {
@@ -114,7 +112,6 @@ class Shelf(val dir: File) {
             dayShare = (s?.optDouble("dayShare", 0.44) ?: 0.44).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, DAY_MOST) ?: 0.44f,
             dayEnd = s?.takeIf { it.has("dayEnd") }?.optInt("dayEnd", -1)?.takeIf { it in 0 until 24 * 60 },
             eumeterDay = s?.takeIf { it.has("eumeterDay") }?.optInt("eumeterDay", -1)?.takeIf { it in 0 until 24 * 60 },
-            dayOffered = s?.optBoolean("dayOffered", false) ?: false,
             view = s?.optString("view")?.takeIf { it in VIEWS } ?: "month",
         )
         return State(cals, settings)
@@ -133,7 +130,6 @@ class Shelf(val dir: File) {
                 s.defaultReminder?.let { put("defaultReminder", it) }
                 s.dayEnd?.let { put("dayEnd", it) }
                 s.eumeterDay?.let { put("eumeterDay", it) }
-                if (s.dayOffered) put("dayOffered", true)
                 if (s.view != "month") put("view", s.view)
             })
         SafeFile.writeText(index, o.toString(2))

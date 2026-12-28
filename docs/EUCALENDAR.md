@@ -224,8 +224,8 @@ belongs to the date before. eucalendar had been the exception (its settings said
   back, and on the phone each time eumeter asks for the days. What it heard is kept in `calendars.json`
   (`eumeterDay`), so the days stand the same with no screen open and while eumeter is not running.
 - **Alone: eucalendar's own "My day ends at"** (`dayEnd`), set with the family's time dial. **Midnight until the
-  person chooses**, so nobody's calendar changes unasked. It is offered once, in the day's pane ("Up after midnight?
-  A late night can stay with its day…", with "My day ends at…" and "Not for me"), and never again.
+  person chooses**, so nobody's calendar changes unasked. Nothing asks about it: it is a setting (until 2026-12-28 the day's
+  pane asked "Up after midnight?" once; nobody had asked for that, and it is gone).
 - eumeter removed from the device: its last word becomes eucalendar's own setting, so nothing moves.
 - Settings › The calendar › **My day ends at**: one wording. In the day's pane a day that ends after midnight says
   "Ends Sun 04:00" under its name; a press there opens the setting.
@@ -285,7 +285,7 @@ the dial. The clock's hiding (eumeter's "Hide the clock") covers the marked time
    the month always says "Sun 01:00".
 10. eumeter's glance now lights the person's today (before the day change it is still yesterday's date). Right for
     eumeter's own greeting calendar too? Recommended: yes, it is what the rest of eumeter already does.
-11. Alone, after "Not for me", the day view shows nothing about the day's end (Settings still has it). Recommended: keep.
+11. (Gone 2026-12-28 with the prompt it was about: alone, the day view says nothing about the day's end; Settings has it.)
 12. (Built the same day: §12.)
 
 ## 12. The week and the day as columns of hours (2026-12-21/22)
