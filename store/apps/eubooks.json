@@ -15,15 +15,11 @@
    "title": "Reading",
    "items": [
     {
-     "title": "A PDF is its pages",
-     "text": "Drawn from the file as it was printed, sharp at any zoom: one page, a continuous column, or two pages side by side. Zoom, turn, trim the margins. Select, copy, highlight, note and search its words, follow its links and contents, go to a page by its printed number."
+     "title": "A PDF becomes a book",
+     "text": "A PDF opens as a book made from it: its chapters and sections in the contents, paragraphs set anew in your own type and size, footnotes as notes, lists and quotations, tables as tables, pictures with their captions, and the printed page numbers kept. Where a table or a figure cannot be read surely, that part of the page is shown as a picture. The original pages are one press away, in your PDF reader."
     },
     {
-     "title": "A PDF as flowing text, if you ask",
-     "text": "Read as flowing text sets a PDF's words anew in your own type and size. It is rough for tables, formulas and columns, says so, and the pages are one press back."
-    },
-    {
-     "title": "Scans and comics",
+     "title": "Comics",
      "text": "Whole pages from edge to edge. Hold a page, or any picture in a book, to see it large."
     },
     {
@@ -144,10 +140,6 @@
    "text": "Yellow, blue, pink and orange."
   },
   {
-   "title": "How a PDF is shown",
-   "text": "One page, continuous, or two pages with the first alone. Zoom, Fit page, Fit width, Rotate. Margins trimmed for each page or the whole book. Paper as it is, dark or sepia. For each PDF: its pages, or flowing text."
-  },
-  {
    "title": "Books on all your devices",
    "text": "On or off on each of them. What has not arrived yet is listed, and can be taken off."
   },
@@ -193,11 +185,10 @@
   "Kindle's KFX files are read from public descriptions and were proven only on made-up files: a real one may not open yet. It then stays on the shelf and says so.",
   "Comics packed as RAR (CBR), DjVu, LIT and CHM files are not opened; eubooks says what to do instead.",
   "An old Word file (.doc) comes in as plain text, without its bold, its pictures or its footnotes.",
-  "A scanned PDF is pictures: its words cannot be selected, searched or highlighted. eubooks does not read words out of pictures.",
-  "In a PDF, a selection stays within one page, text printed sideways cannot be selected, forms cannot be filled in, and a PDF that asks for a password is not opened.",
-  "On the computer a picture stored as JPEG 2000 cannot be drawn: the page says so and leaves that part empty. The phone draws it. Scans stored as JBIG2 are drawn, tried on a made-up page only.",
-  "A PDF read as flowing text may lose its tables, formulas and columns; its pages are the default for that reason.",
-  "PDFs as pages were tried on made-up files only, and on the phone not at all yet.",
+  "A scanned PDF is pictures: eubooks cannot make a book of it and hands it to your PDF reader. eubooks does not read words out of pictures.",
+  "In a book made from a PDF, a table or a figure that could not be read surely is a picture of that part of the page, formulas are read as letters, and a line that holds a note's number stands a little apart. A PDF that asks for a password is not opened.",
+  "A picture stored as JPEG 2000 inside a PDF may be missing from the book made of it.",
+  "Making a PDF into a book was tried on made-up files and one long real book, on the computer. On the phone it was not tried at all yet, nor was The original pages there.",
   "Kindle limits how much of a book can be exported, so some long highlights may arrive cut short.",
   "The helper for all your Kindle books at once has never been run on Amazon's real page, only on a made-up one. If Amazon's page differs, it says so and shows what it saw. A phone's browser cannot run it surely: use a computer.",
   "The typefaces inside a book are not used; a book set as text is one page wide, not two side by side.",
@@ -220,12 +211,7 @@
   {
    "file": "eubooks-pdf.webp",
    "where": "computer",
-   "caption": "A PDF as flowing text, by choice"
-  },
-  {
-   "file": "eubooks-pdf-pages.webp",
-   "where": "computer",
-   "caption": "The same PDF as its pages"
+   "caption": "A PDF, made into a book"
   },
   {
    "file": "eubooks-curl.webp",
@@ -262,6 +248,8 @@
   {
    "date": "2026-12-26",
    "items": [
+    "A PDF now opens as a proper book made from it: contents from its chapters and sections, whole paragraphs, footnotes as notes, tables, pictures and captions in place, the printed page numbers kept. Every PDF is made again once, by itself.",
+    "The separate view of a PDF's pages is gone, and with it its own menu and settings. The original pages, in the menu at the top, opens the PDF in your PDF reader. Places and highlights kept by the page are found in the book by their words; one that is not found stays in the list.",
     "A new mark: a flat page with six dots and its cover opening, straight edges, as the family's other marks are.",
     "With the phone on its side and the keyboard up, a box you type in keeps its buttons in sight beside the field: a note, a book's details, a collection's name, Go to a page. They were under the keyboard.",
     "A library folder you tidied by hand is still your library: new books in it are carried to your other devices, and newer editions take the place of the old. If it is another folder, the shelf says so.",

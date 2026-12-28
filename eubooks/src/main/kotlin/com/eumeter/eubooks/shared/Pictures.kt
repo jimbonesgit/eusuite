@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.eumeter.eubooks.core.Book
 import com.eumeter.eubooks.core.Picture
-import com.eumeter.eubooks.core.PrintedPages
 import com.eumeter.look.EuIconAction
 import com.eumeter.look.EuIcons
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +47,7 @@ internal fun LargePicture(book: Book, src: String, onClose: () -> Unit) {
     host.Back(true, onClose)
     var missing by remember(src) { mutableStateOf(false) }
     val image by produceState<ImageBitmap?>(null, src) {
-        value = withContext(Dispatchers.IO) { (if (book is PrintedPages) book.resource("$src@3200") else book.resource(src))?.let { host.decodeImage(it) } }
+        value = withContext(Dispatchers.IO) { book.resource(src)?.let { host.decodeImage(it) } }
         missing = value == null
     }
     LaunchedEffect(missing) { if (missing) onClose() }

@@ -205,6 +205,18 @@ class PhoneHost(private val activity: MainActivity) : BooksHost {
         androidx.compose.ui.geometry.Rect(0f, (c.size.height - h).coerceAtLeast(0f), c.size.width.toFloat(), c.size.height.toFloat())
     }
 
+    /**
+     * A PDF as it was printed is shown by the person's own PDF reader. The file lies in eubooks' own storage, so it is
+     * lent for reading through eubooks' file provider, to the one app that opens it. eubooks itself takes PDFs too (to
+     * make books of them): where it is the phone's choice for them, the others are offered instead.
+     */
+    override fun openFile(file: File): Boolean = runCatching {
+        val uri = androidx.core.content.FileProvider.getUriForFile(activity, "com.eumeter.eubooks.files", file)
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val ours = activity.packageManager.resolveActivity(view, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == activity.packageName
+        activity.startActivity(if (!ours) view else Intent.createChooser(view, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(activity, ReceiveActivity::class.java))))
+    }.isSuccess
+
     override fun openOutside(url: String) {
         // the person's own browser, whichever they chose; never a family app forced
         runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }

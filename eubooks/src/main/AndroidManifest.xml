@@ -21,6 +21,16 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.Eubooks">
 
+        <!-- A PDF a book was made of, lent for reading to the person's PDF reader when they ask for "The original pages"
+             (MainActivity.openFile). Not exported: only the one app the file is handed to may read it, and only that file. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.eumeter.eubooks.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/lent_books" />
+        </provider>
+
         <!-- what eubooks offers the family over its door (eu-seam): its carry folder to eusync, when switched on -->
         <meta-data android:name="com.eumeter.seam.offers" android:value=".FamilyOffers" />
 

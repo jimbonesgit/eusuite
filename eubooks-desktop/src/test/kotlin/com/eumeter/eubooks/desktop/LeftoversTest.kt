@@ -139,11 +139,12 @@ class LeftoversTest {
         // THE VOLUME KEYS, through the host's hook as the phone's activity calls it
         assertNull("no book open: the keys are the phone's", host.volumeKeys)
         press("On the Keeping of Lights"); until("the PDF is open", 1500) { store.myPlace(id) != null && host.volumeKeys != null }; pump(40)
+        // (the page's turn is drawn before the next key is heard, as with any book)
         val p0 = store.myPlace(id)!!.let { it.chapter to it.offset }
-        host.volumeKeys!!.invoke(true); until("the lower key turned a page on", 600) { store.myPlace(id)!!.let { it.chapter to it.offset } != p0 }
+        host.volumeKeys!!.invoke(true); until("the lower key turned a page on", 600) { store.myPlace(id)!!.let { it.chapter to it.offset } != p0 }; pump(90)
         val p1 = store.myPlace(id)!!.let { it.chapter to it.offset }
-        host.volumeKeys!!.invoke(true); until("and another", 600) { store.myPlace(id)!!.let { it.chapter to it.offset } != p1 }
-        host.volumeKeys!!.invoke(false); until("the upper key turned back", 600) { store.myPlace(id)!!.let { it.chapter to it.offset } == p1 }
+        host.volumeKeys!!.invoke(true); until("and another", 600) { store.myPlace(id)!!.let { it.chapter to it.offset } != p1 }; pump(90)
+        host.volumeKeys!!.invoke(false); until("the upper key turned back", 600) { store.myPlace(id)!!.let { it.chapter to it.offset } == p1 }; pump(90)
         // with a list over the page the keys are the phone's again
         key(Key.F, ctrl = true); until("find") { has("Find in this book") }
         assertNull("a list is open: the volume keys change the volume", host.volumeKeys)
@@ -153,25 +154,26 @@ class LeftoversTest {
         key(Key.Escape); until("the shelf") { has("Search your books") }
         assertNull(host.volumeKeys)
 
-        // A HIGHLIGHT WITHOUT A PLACE (it came from Kindle): found by the person on the PDF's own pages
+        // A HIGHLIGHT WITHOUT A PLACE (it came from Kindle): found by the person in the book made of the PDF
         store.write(Annotation(uid = "k1", book = id, kind = Kind.HIGHLIGHT, anchor = null, placement = Placement.UNPLACED, quote = "A chapter about the lamps, part 2", colour = "yellow", source = "kindle-clippings"))
         press("All highlights"); until("the page of all highlights") { hasPart("A chapter about the lamps") }
         press("More for this one"); until("the row's menu") { has("Find its place") }
-        press("Find its place"); until("the PDF, with Find on the highlight's words", 1500) { has("Find its place") && words().count { it.first.contains("chapter about the lamps", true) } >= 2 }
+        press("Find its place"); until("the book, with Find on the highlight's words", 1500) { has("Find its place") && words().count { it.first.contains("chapter about the lamps", true) } >= 2 }
         shot("pdf-find-its-place")
         val hit = words().filter { it.first.contains("chapter about the lamps", true) && !it.first.startsWith("Press the place") }.maxBy { it.second.top }
         click(hit.second.center.x, hit.second.center.y); pump(60)
         val a = store.notes(id).single()
         assertEquals("placed by the person's own press", Placement.PLACED, a.placement)
-        assertTrue("on a page of the PDF, at its words: ${a.anchor}", a.anchor != null && a.anchor!!.exact.contains("chapter about the lamps", true))
+        assertTrue("in the book, at its words: ${a.anchor}", a.anchor != null && a.anchor!!.exact.contains("chapter about the lamps", true))
         assertFalse("the list is closed and the page is shown", has("Find its place"))
-        // and from the PDF's own list, a row that stands nowhere offers the same
+        // and from the book's own list, a row that stands nowhere offers the same
         store.write(Annotation(uid = "k2", book = id, kind = Kind.HIGHLIGHT, anchor = null, placement = Placement.UNPLACED, quote = "Preface", colour = "yellow", source = "kindle-clippings")); pump(30)
         // (the highlight just placed has its own bar on its page, at the foot: Escape lets go of it; then a click shows the bar)
         assertTrue("the highlight just placed has its bar", has("Remove")); key(Key.Escape); pump(20)
         var tries = 0; while (!has("Highlights") && tries++ < 4) click(w / 2f, h * 0.92f)
         until("the bar") { has("Highlights") }
-        press("Highlights"); until("its list, with the one that has no place") { has("Not found on this PDF's pages") && has("Find its place") }
+        press("Highlights"); until("its list, with the one that has no place") { has("Not placed in this copy yet. Its menu has Find its place.") }
+        press("More for this one", words().count { it.first == "More for this one" } - 1); until("the row's menu") { has("Find its place") }
         shot("pdf-notes-find-its-place")
         press("Find its place"); until("Find, on its words") { hasPart("Press the place where these words stand") && words().count { it.first.contains("Preface") } >= 2 }
         val hit2 = words().filter { it.first.contains("Preface") && !it.first.startsWith("Press the place") && it.first != "Preface" || it.first.contains("Preface") && it.second.top > 200f }.maxBy { it.second.top }

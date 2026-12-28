@@ -138,6 +138,9 @@ interface BooksHost {
     /** The lower edges of the page belong to the page: pulling a corner there turns it and is not the system's Back (the phone). */
     fun pageEdges(m: androidx.compose.ui.Modifier): androidx.compose.ui.Modifier = m
 
+    /** A file itself (a PDF a book was made of), handed to the person's own program for it; false when none took it. Never unasked, but for a scan, which eubooks cannot show. */
+    fun openFile(file: File): Boolean = false
+
     /** A link out of the book (https://…), offered to the person's own browser; never opened unasked. */
     fun openOutside(url: String)
 

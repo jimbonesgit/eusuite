@@ -234,6 +234,28 @@ class DeskHost(private val backs: DeskBack) : BooksHost {
         return named?.let(::File)?.takeIf { it.isDirectory } ?: File(home, "Downloads")
     }
 
+    /** eubrowser's program where it is on this computer, and its door; only a test puts other answers here. */
+    internal var eubrowser: () -> File? = { com.eumeter.desk.FamilyOpen.program(com.eumeter.common.EuApps.EUBROWSER.desktopProgram ?: "eubrowser") }
+    internal var door: (org.json.JSONObject) -> org.json.JSONObject? = { com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUBROWSER, it, 8_000) }
+
+    /**
+     * A PDF AS IT WAS PRINTED is shown by a PDF reader, not by eubooks: eubrowser's where eubrowser is on this computer
+     * (its door's `pdf`, as euview and eumail hand one over; its program started with the file when it is not running),
+     * else whatever the person's desktop opens a PDF with. Off the window's thread: a door's answer may take a moment.
+     */
+    override fun openFile(file: File): Boolean {
+        if (!file.isFile) return false
+        val real = runCatching { file.canonicalFile }.getOrDefault(file.absoluteFile)
+        Thread({
+            val bin = eubrowser()
+            when {
+                bin == null -> start(listOf("xdg-open", real.path))
+                door(org.json.JSONObject().put("op", "pdf").put("path", real.path))?.optBoolean("ok") != true -> start(listOf(bin.absolutePath, real.path))
+            }
+        }, "eubooks-open-pdf").apply { isDaemon = true; start() }
+        return true
+    }
+
     override fun openOutside(url: String) {
         // the person's own default browser, whichever it is
         runCatching { ProcessBuilder("xdg-open", url).start() }

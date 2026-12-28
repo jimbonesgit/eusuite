@@ -83,7 +83,6 @@ import com.eumeter.eubooks.core.ParaKind
 import com.eumeter.eubooks.core.Para
 import com.eumeter.eubooks.core.Book
 import com.eumeter.eubooks.core.Picture
-import com.eumeter.eubooks.core.PrintedPages
 import com.eumeter.eubooks.core.Annotation
 import com.eumeter.eubooks.core.Epub
 import com.eumeter.eubooks.core.Kind
@@ -101,7 +100,7 @@ import java.util.UUID
 /** One open book: its pages per chapter (for the current page size and text size), laid out as needed. */
 internal class OpenBook(val book: Book, val id: String, /** The same book set as text, whose places are what is kept; [book] itself unless a PDF's own pages are shown. */ val base: Book = book) {
     /** Pages that are pictures and nothing else: shown edge to edge, only the ones near the open one held. */
-    val pictures = book is PrintedPages || book.fixed && book.chapters.let { c -> c.isNotEmpty() && (0 until minOf(c.size, 5)).all { i -> c[i].blocks.let { b -> b.isNotEmpty() && b.all { it is Picture } } } }
+    val pictures = book.fixed && book.chapters.let { c -> c.isNotEmpty() && (0 until minOf(c.size, 5)).all { i -> c[i].blocks.let { b -> b.isNotEmpty() && b.all { it is Picture } } } }
     private val printed get() = base !== book
     /** A place in the book's text → the printed page it is on, and back. */
     fun fromBase(c: Int, o: Int): Pair<Int, Int> = if (!printed) c.coerceIn(0, (book.chapters.size - 1).coerceAtLeast(0)) to o
@@ -163,31 +162,28 @@ private fun placedIn(ob: OpenBook, store: Store, moves: Boolean): List<Annotatio
  */
 @Volatile internal var readerReady: Thread? = null
     private set
-internal fun makeReaderReady() { if (readerReady != null) return; PdfPrefs.Companion; PdfPaper.entries; PdfLayout.entries; PdfCrop.entries; pdfReaderReady(); readerReady = Thread.currentThread() }
+internal fun makeReaderReady() { if (readerReady != null) return; readerReady = Thread.currentThread() }
 
 @Composable
 fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onNotes: Boolean = false, /** A highlight not placed in this copy, whose place the person is about to find. */ placing: Annotation? = null,
                  /** Opened at this highlight, wherever it stands in this file. */ toward: Annotation? = null, /** About this book is asked for; where to come back to when the book was only being looked at (null: the place kept). */ onAbout: (Pair<Int, Int>?) -> Unit = {}, onClose: () -> Unit) {
     val host = LocalHost.current
-    // A PDF IS ITS PAGES (PdfReader.kt): shown as its author made it, unless the person asked for its words as flowing text
-    val pdfPrefs = remember { PdfPrefs.of(host.dataDir, store.keeper) }
-    val pdfFile = remember(shelved) { pdfOf(shelved) }
-    if (pdfFile != null && host.pdf != null && !pdfPrefs.flow(shelved.id)) { PdfReading(shelved, pdfFile, store, pdfPrefs, at, onNotes, onAbout, placing, toward, onClose); return }
+    // A PDF OPENS AS THE BOOK MADE OF IT (core PdfBook), in this one reader, like any book: its contents, its type and
+    // paper, its highlights. Its own pages are one action away (⋮ › The original pages), in the person's PDF reader.
+    // A SCAN has no words to make a book of: it is handed to that reader at once, and said.
     var opened by remember { mutableStateOf<OpenBook?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
-    var own by remember { mutableStateOf(false) }
-    var both by remember { mutableStateOf(false) }
-    LaunchedEffect(shelved.id, own) {
-        failed = null; opened = null
+    var pdf by remember { mutableStateOf<java.io.File?>(null) }
+    var scan by remember { mutableStateOf<java.io.File?>(null) }
+    LaunchedEffect(shelved.id) {
+        failed = null; opened = null; scan = null
         runCatching { withContext(Dispatchers.IO) {
             val b = store.ready(shelved)
             b.trouble?.let { throw com.eumeter.eubooks.core.BookException(it) }
             val set = Epub.open(b.read!!); set.pages; set.toc   // the printed pages' numbers and the contents (made from headings where the book has none), read here and not while drawing
-            if (b.pdf != null) PdfFlow.arrive(store, b.id, set)
-            val pdf = b.pdf; val by = host.pdf
-            both = !set.fixed && pdf != null && by != null
-            val pages = if (pdf != null && by != null && (set.fixed || own)) PrintedPages(by.open(pdf)) else null
-            OpenBook(pages ?: set, b.id, if (set.fixed || pages == null) pages ?: set else set).also { o ->
+            pdf = b.pdf
+            if (b.pdf != null && set.fixed) { set.close(); scan = b.pdf; return@withContext null }
+            OpenBook(set, b.id).also { o ->
                 // (and how long the book is, which the page's foot and the bar ask at once: every chapter's length)
                 // (a place or a highlight kept in another file of this book is found in this one: Store, "which book")
                 val texts = o.base.chapters
@@ -197,8 +193,21 @@ fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onN
             }
         } }.onSuccess { opened = it }.onFailure { failed = it.message ?: "This book couldn't be opened." }
     }
-    androidx.compose.runtime.DisposableEffect(opened) { val o = opened; onDispose { (o?.book as? PrintedPages)?.close() } }
     if (opened == null) host.Back(true, onClose)
+    scan?.let { file ->
+        var handed by remember(file) { mutableStateOf<Boolean?>(null) }
+        LaunchedEffect(file) { handed = host.openFile(file) }
+        Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("This PDF cannot be set as a book: its pages are pictures, or its words are printed sideways." + when (handed) { true -> " It was handed to your PDF reader."; false -> " No program on this device opened it."; null -> "" },
+                    color = MaterialTheme.colorScheme.onBackground, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Spacer(Modifier.height(12.dp))
+                if (handed == true) { FilledTonalButton(onClick = { host.openFile(file) }) { Text("Open it again") }; Spacer(Modifier.height(8.dp)) }
+                FilledTonalButton(onClick = onClose) { Text("Back to your books") }
+            }
+        }
+        return
+    }
     val ob = opened
     when {
         failed != null -> Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
@@ -214,15 +223,14 @@ fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onN
             }
         }
         else -> Box(Modifier.fillMaxSize()) { androidx.compose.runtime.key(ob) { Reading(ob, store, ob.toward ?: at, onNotes, onClose,
-            ownPages = if (both) own else null, onOwnPages = { if (it) pdfPrefs.chooseFlow(shelved.id, false) }, moves = shelved.kind == com.eumeter.eubooks.core.BookKind.PDF, title = shelved.title, placing = placing, onAbout = onAbout) }
-            if (both) FlowingNote(Modifier.align(Alignment.TopCenter)) { pdfPrefs.chooseFlow(shelved.id, false) }
-            else if (ob.book.fixed && !ob.pictures) FixedPagesNote(Modifier.align(Alignment.TopCenter)) }
+            original = pdf, moves = shelved.kind == com.eumeter.eubooks.core.BookKind.PDF, title = shelved.title, placing = placing, onAbout = onAbout) }
+            if (ob.book.fixed && !ob.pictures) FixedPagesNote(Modifier.align(Alignment.TopCenter)) }
     }
 }
 
 @Composable
 private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Boolean, close: () -> Unit,
-    /** A PDF set as a book: whether its own pages are shown instead; null for any other book. */ ownPages: Boolean? = null, onOwnPages: (Boolean) -> Unit = {},
+    /** The PDF this book was made of, which the person's PDF reader shows as it was printed; null for any other book. */ original: java.io.File? = null,
     /** Highlights are looked for by their words (core Refind): this book's text was made on this device. */ moves: Boolean = false,
     /** The book's name as the shelf shows it (the person's own correction included). */ title: String = ob.book.title, placing: Annotation? = null, onAbout: (Pair<Int, Int>?) -> Unit = {}) {
     val host = LocalHost.current
@@ -927,7 +935,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             }
 
             androidx.compose.animation.AnimatedVisibility(chrome && !hint, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
-                ReaderBars(ob, title, pos, paged = !scroll, rtl = rtl, onLarge = if (ob.pictures) ({ pos?.let { large = (ob.book.chapters[it.chapter].blocks.firstOrNull() as? Picture)?.src } }) else null, marked = bookmarkHere() != null, onMark = { toggleBookmark() }, onClose = onClose,
+                ReaderBars(ob, title, pos, paged = !scroll, rtl = rtl, onLarge = if (ob.pictures) ({ pos?.let { large = (ob.book.chapters[it.chapter].blocks.firstOrNull() as? Picture)?.src } }) else null, marked = bookmarkHere() != null, onMark = { toggleBookmark() }, onClose = onClose, onOriginal = original?.let { f -> { if (!host.openFile(f)) said = "No program on this device opened the PDF." } },
                     onSheet = { sheet = it; chrome = false; pinned = false }, onAbout = { val at0 = line()?.let { (c, o) -> ob.toBase(c, o) }?.takeIf { looking && start != null }; leaving(); onAbout(at0) }, onHeld = { held = it },
                     onGoTo = { goingTo = true },
                     // a page that holds a picture can give the book its cover
@@ -1105,7 +1113,6 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             // VIEW lies beside the page (under it on a phone), and the page stays in sight and live: every choice is seen
             // on the very page being read, not on two lines of a sample over a hidden book
             "look" -> ViewSheet(wide = wPx > 700 * density.density, onClose = { sheet = null }) {
-                if (ownPages != null) com.eumeter.look.EuSwitchRow("The PDF's own pages", ownPages, { turn.finishNow(); onOwnPages(it) }, about = "As they were printed. Off: set as a book, in your type and size.")
                 ReadingRows(store, beforeTurn = { turn.finishNow() }, fixed = ob.pictures, sample = false)
                 Text("eubooks itself", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
                 com.eumeter.look.EuThemeRow(device = host.device)
@@ -1364,7 +1371,7 @@ internal fun NoteRow(picked: Boolean, picking: Boolean, onPick: () -> Unit, onOp
  */
 @Composable
 private fun ReaderBars(ob: OpenBook, title: String, pos: Pos?, /** Read as pages (not one long column): the bar says which page of the chapter. */ paged: Boolean, /** A book read from the right: the line through the book runs from the right too. */ rtl: Boolean, onLarge: (() -> Unit)?, marked: Boolean, onMark: () -> Unit, onClose: () -> Unit, onSheet: (String) -> Unit, onAbout: () -> Unit, onPercent: (Int) -> Unit, /** The slider is held or the menu is open: the bar must not go. */ onHeld: (Boolean) -> Unit = {},
-                       onGoTo: () -> Unit = {}, onCover: (() -> Unit)? = null) {
+                       onGoTo: () -> Unit = {}, onCover: (() -> Unit)? = null, /** A book made of a PDF: the PDF itself, opened in the person's PDF reader. */ onOriginal: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val host = LocalHost.current
     val tip: com.eumeter.look.EuTooltip? = if (host.pointer) com.eumeter.look.EuMouseTooltip else null
@@ -1385,6 +1392,7 @@ private fun ReaderBars(ob: OpenBook, title: String, pos: Pos?, /** Read as pages
                     androidx.compose.material3.DropdownMenu(more, { more = false }) {
                         com.eumeter.look.EuMenuItem(text = { com.eumeter.look.EuLabel("About this book") }, onClick = { more = false; onAbout() })
                         com.eumeter.look.EuMenuItem(text = { com.eumeter.look.EuLabel("Go to a page") }, onClick = { more = false; onGoTo() })
+                        if (onOriginal != null) com.eumeter.look.EuMenuItem(text = { com.eumeter.look.EuLabel("The original pages") }, onClick = { more = false; onOriginal() })
                         if (onCover != null) com.eumeter.look.EuMenuItem(text = { com.eumeter.look.EuLabel("Use this page's picture as the cover") }, onClick = { more = false; onCover() })
                         host.fullScreen?.let { full -> com.eumeter.look.EuMenuItem(text = { com.eumeter.look.EuLabel("Full screen") }, onClick = { more = false; full() }) }
                         if (host.pointer) com.eumeter.look.EuMenuItem(text = { com.eumeter.look.EuLabel("Keys") }, onClick = { more = false; onSheet("keys") })
@@ -1564,4 +1572,14 @@ private fun ScrollReading(
             }) { drawPage(page, look, marksIn(page.chapter), if (page.chapter == selChapter) selection else null, selColor, null) }
         }
     }
+}
+
+/**
+ * Said over an EPUB whose pages are fixed designs with words laid on them (a picture book, a textbook page): eubooks
+ * draws such a page only when it is one picture (a comic); otherwise its words and pictures are shown in order.
+ */
+@Composable
+internal fun FixedPagesNote(modifier: Modifier = Modifier) {
+    var shown by remember { mutableStateOf(true) }
+    if (shown) com.eumeter.look.EuChip("This book's pages are fixed designs. eubooks can't draw them as designed yet: their words and pictures are shown in order", onDismiss = { shown = false }, modifier = modifier.padding(12.dp), lines = 2)
 }

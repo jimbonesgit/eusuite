@@ -292,13 +292,18 @@ class WalkThreeFixesTest {
         press("Export all"); press("Save as a Markdown file"); until("said") { hasPart("It couldn't be saved there:") }
     }
 
-    // 18 ---- a Kindle highlight in a PDF is looked for on its pages
-    @Test fun aKindleHighlightIsFoundOnAPdfsPages() = Stage(1100, 800) { PdfFixtures.typeset(File(it, "lights.pdf")) }.use {
+    // 18 ---- what was kept by a PDF's page (while eubooks showed a PDF's pages itself) is found in the book made of it by its words
+    @Test fun whatWasKeptByAPdfsPageIsFoundInTheMadeBookByItsWords() = Stage(1100, 800) { PdfFixtures.typeset(File(it, "lights.pdf")) }.use {
         store.chooseHinted(); val title = "On the Keeping of Lights"; until("the shelf", 3000) { has(title) && store.shelf().single().read != null }
-        val pdf = store.shelf().single(); val page = com.eumeter.eubooks.PdfDoc(DeskPdf.open(pdf.pdf!!), pdf.id, host).use { doc -> (3 until doc.count).firstNotNullOf { p -> doc.wordsNow(p).lines().firstOrNull { it.length in 30..90 }?.let { p to it } } }
-        store.write(Annotation("k", pdf.id, Kind.HIGHLIGHT, null, Placement.UNPLACED, quote = page.second, source = "kindle-notebook"))
-        press(title); until("open") { store.myPlace(pdf.id) != null }; pump(30); move(540f, 420f); move(560f, 400f); until("the bar") { has("View") }; press("Highlights")
-        until("found on its page: ${words().map { it.first }}", 1500) { hasPart("p. ") && !has("Not found on this PDF's pages") && !has("Looking for it on the pages") && !has("Find its place") }
+        val pdf = store.shelf().single(); val t = texts(store, pdf.id); val c = t.indices.last { t[it].length > 400 }; val from = t[c].indexOf(' ', 200) + 1; val said = t[c].substring(from, t[c].indexOf(' ', from + 50))
+        fun byPage(uid: String, w: String) = Annotation(uid, pdf.id, Kind.HIGHLIGHT, Anchor(w, "", "", com.eumeter.eubooks.core.PdfPlace.chapter(7), 40, 40 + w.length), Placement.PLACED, quote = w, colour = "yellow")
+        store.write(byPage("there", said)); store.write(byPage("gone", "words that stand nowhere in this paper at all"))
+        store.savePlace(pdf.id, com.eumeter.eubooks.core.PdfPlace.chapter(6), 0, 58)
+        press(title); until("open, as far through as the page was") { store.myPlace(pdf.id)?.let { !com.eumeter.eubooks.core.PdfPlace.isPage(it.chapter) && it.chapter in t.indices } == true }
+        pump(30); move(540f, 420f); move(560f, 400f); until("the bar") { has("View") }; press("Highlights")
+        until("one found, one listed without a place: ${words().map { it.first }}", 1500) { has(said) && has("words that stand nowhere in this paper at all") && has("Not placed in this copy yet. Its menu has Find its place.") && words().count { it.first.startsWith("Not placed") } == 1 }
+        shot("w3-by-page-in-the-made-book")
+        assertEquals("no row is rewritten or dropped by opening", setOf("there", "gone"), store.notes(pdf.id).map { it.uid }.toSet())
     }
 
     // 20 ---- a note is seen on the page and read at a press

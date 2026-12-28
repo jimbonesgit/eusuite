@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What eubooks may lend another app for reading: a file of the person's own that eubooks keeps (a book, the PDF inside a Kindle file), one at a time and only when they ask. -->
+<paths>
+    <files-path name="eubooks" path="." />
+</paths>

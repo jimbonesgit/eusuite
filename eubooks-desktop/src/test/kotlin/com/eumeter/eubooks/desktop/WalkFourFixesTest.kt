@@ -199,8 +199,11 @@ class WalkFourFixesTest {
     private fun sideways(f: File) = PDDocument().use { d -> val font = PDType1Font(Standard14Fonts.FontName.TIMES_ROMAN)
         repeat(4) { p -> val page = PDPage(PDRectangle.A4); d.addPage(page); PDPageContentStream(d, page).use { c -> for (k in 0..20) { c.beginText(); c.setFont(font, 11f); c.setTextMatrix(Matrix.getRotateInstance(Math.toRadians(90.0), 60f + k * 16f, 60f)); c.showText("Line ${k + 1} of table ${p + 1}, printed on its side for want of room across the page."); c.endText() } } }; d.save(f) }
     @Test fun aPdfPrintedSidewaysIsNoScan() = Stage(1100, 800) { sideways(File(it, "tables.pdf")) }.use {
-        store.chooseHinted(); until("the shelf", 3000) { store.shelf().singleOrNull()?.read != null && has(store.shelf().single().title) }; val b = store.shelf().single(); press(b.title); until("open") { store.myPlace(b.id) != null }; pump(60)
-        key(Key.F, ctrl = true); until("it is said", 900) { hasPart("printed sideways") }; shot("w4-sideways"); assertFalse(hasPart("(a scan)"))
+        val handed = mutableListOf<List<String>>(); host.eubrowser = { null }; host.start = { handed += it }
+        store.chooseHinted(); until("the shelf", 3000) { store.shelf().singleOrNull()?.read != null && has(store.shelf().single().title) }; val b = store.shelf().single(); press(b.title)
+        until("it is said, and handed to the PDF reader", 900) { hasPart("printed sideways") && hasPart("handed to your PDF reader") && handed.isNotEmpty() }; shot("w4-sideways")
+        assertEquals("the person's own PDF reader, with the file", listOf("xdg-open", b.pdf!!.canonicalPath), handed.single())
+        press("Back to your books"); until("the shelf again") { has(b.title) }
     }
     @Test fun aKindleNoteOnNoHighlightStandsWhereItsLocationSays() = Stage(1100, 800) { PdfFixtures.typeset(File(it, "lights.pdf")) }.use {
         store.chooseHinted(); val title = "On the Keeping of Lights"; until("the shelf", 3000) { has(title) && store.shelf().single().read != null }; val pdf = store.shelf().single()
@@ -210,12 +213,12 @@ class WalkFourFixesTest {
         until("on its page", 1500) { hasPart("p. ") && has("my own thought about it") && !has("Not found on this PDF's pages") && !has("Looking for it on the pages") }
     }
     // 2 ---- a few words made in another file of the PDF
-    @Test fun aFewWordsOfAnotherFileOfAPdfAreToCheck() = Stage(1100, 800) { PdfFixtures.long(File(it, "long.pdf"), 12) }.use {
+    @Test fun aFewWordsKeptByAPdfsPageAreToCheckInTheMadeBook() = Stage(1100, 800) { PdfFixtures.long(File(it, "long.pdf"), 12) }.use {
         store.chooseHinted(); until("the shelf", 3000) { store.shelf().singleOrNull()?.read != null && has(store.shelf().single().title) }; val pdf = store.shelf().single()
-        val (page, words) = com.eumeter.eubooks.PdfDoc(DeskPdf.open(pdf.pdf!!), pdf.id, host).use { d -> val all = (0 until d.count).map { d.wordsNow(it) }; val w = all[2].split(Regex("\\W+")).first { x -> x.length in 4..12 && all.count { x in it } > 6 }; 2 to w }
-        store.write(Annotation("s", pdf.id, Kind.HIGHLIGHT, Anchor(words, "nothing that stands ", " anywhere near it", PdfPlace.chapter(page), 3, 3 + words.length), Placement.PLACED, quote = words, colour = "yellow", file = "0".repeat(32)))
-        press(pdf.title); until("open") { store.myPlace(pdf.id) != null }; pump(30); move(540f, 420f); move(560f, 400f); until("the bar") { has("View") }; press("Highlights"); until("to check", 1500) { has("Placed, to check") && has("It is in the right place") }
-        press("It is in the right place"); until("said") { !has("Placed, to check") }; assertEquals(Placement.PLACED, store.mark("s")!!.placement); assertEquals("", store.mark("s")!!.file)
+        val all = texts(store, pdf.id); val words = all.first { it.length > 400 }.split(Regex("\\W+")).first { x -> x.length in 4..12 && all.sumOf { t -> t.windowed(x.length).count { w -> w == x } } > 6 }
+        store.write(Annotation("s", pdf.id, Kind.HIGHLIGHT, Anchor(words, "nothing that stands ", " anywhere near it", PdfPlace.chapter(2), 3, 3 + words.length), Placement.PLACED, quote = words, colour = "yellow", file = "0".repeat(32)))
+        press(pdf.title); until("open") { store.myPlace(pdf.id) != null }; pump(30); move(540f, 420f); move(560f, 400f); until("the bar") { has("View") }; press("Highlights"); until("to check", 1500) { has("Placed, to check") }
+        press("More for this one"); until("its menu") { has("It is in the right place") }; press("It is in the right place"); until("said") { !has("Placed, to check") }; assertEquals(Placement.PLACED, store.mark("s")!!.placement); assertEquals("", store.mark("s")!!.file)
     }
 
     // 19 ---- a file that could not be kept is not done with

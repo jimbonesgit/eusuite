@@ -365,13 +365,8 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
     var preparing by mutableStateOf(0)
         private set
 
-    // A PDF opens as its own pages at once and waits for nothing, so it is not counted in the line over the shelf. Its
-    // flowing text is still made behind the shelf like any book's copy: its title, authors and cover on the shelf and
-    // the placing of Kindle highlights are read from it.
-    private fun shownWaiting() = waiting.values.count { !it.name.endsWith(".pdf", ignoreCase = true) }
-
     private fun wait(f: File, id: String) = synchronized(waiting) {
-        waiting.putIfAbsent(id, f); preparing = shownWaiting()
+        waiting.putIfAbsent(id, f); preparing = waiting.size
         if (worker?.isAlive != true) worker = Thread({ prepareNext() }, "eubooks-ready").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
     }
 
@@ -380,7 +375,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
         while (true) {
             val (id, f) = synchronized(waiting) { waiting.entries.firstOrNull()?.let { it.key to it.value } ?: run { worker = null; null } } ?: return
             if (f.isFile) runCatching { prepare(f, id).let { b -> if (b.read != null) printOf(b) } }
-            val left = synchronized(waiting) { waiting.remove(id); preparing = shownWaiting(); waiting.size }
+            val left = synchronized(waiting) { waiting.remove(id); preparing = waiting.size; waiting.size }
             val now = System.currentTimeMillis()
             if (left == 0 || now - told > 1500) { told = now; libraryVersion++ }
         }
@@ -708,10 +703,6 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
 
     private fun hex(md: MessageDigest) = md.digest().take(16).joinToString("") { "%02x".format(it) }
 
-    /** Whether a PDF is read as its own printed pages instead of set as a book. */
-    fun printed(book: String): Boolean = settings.getProperty("printed.$book") == "true"
-    fun choosePrinted(book: String, on: Boolean) = set("printed.$book", on.toString())
-
     // ── highlights, notes, bookmarks ────────────────────────────────────────
     // WHO SAID WHAT (docs/EUBOOKS.md): how each stands is worked out of every device's rows (core Marks). Everything that
     // changes one says the ONE fact it changes and nothing else, later than all this device had seen of that highlight
@@ -898,8 +889,10 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
 
     /** A place kept in another file of the book, found in this one by the words that stood there; else as far through as it was. */
     internal fun within(p: Place?, book: String, chapters: List<com.eumeter.eubooks.core.Chapter>): Place? {
-        if (p == null || p.book == book || com.eumeter.eubooks.core.PdfPlace.isPage(p.chapter)) return p
-        if (p.words.length >= 12) Refind.inOther(Anchor(p.words, chapter = p.chapter, start = p.offset, end = p.offset + p.words.length), chapters) { com.eumeter.eubooks.core.BookText(chapters.map { it.text }) }?.let { return p.copy(chapter = it.anchor.chapter, offset = it.anchor.start) }
+        // (a place kept by the page of a PDF, from when eubooks showed a PDF's pages itself, is as far through the book made of it)
+        val byPage = p != null && com.eumeter.eubooks.core.PdfPlace.isPage(p.chapter)
+        if (p == null || p.book == book && !byPage) return p
+        if (!byPage && p.words.length >= 12) Refind.inOther(Anchor(p.words, chapter = p.chapter, start = p.offset, end = p.offset + p.words.length), chapters) { com.eumeter.eubooks.core.BookText(chapters.map { it.text }) }?.let { return p.copy(chapter = it.anchor.chapter, offset = it.anchor.start) }
         val total = chapters.sumOf { it.text.length.toLong() }.coerceAtLeast(1)
         val same = p.chapter in chapters.indices && p.offset <= chapters[p.chapter].text.length && kotlin.math.abs((chapters.take(p.chapter).sumOf { it.text.length.toLong() } + p.offset) * 100 / total - p.percent) <= 1
         if (same) return p
