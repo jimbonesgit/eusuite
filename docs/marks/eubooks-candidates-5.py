@@ -52,6 +52,8 @@ def b3k(): return book(36.0) + grid(2, 2, 3.7, 12.4)
 def b3l(): return book(36.0) + grid(2, 3, 3.5, 11.6, 11.0)
 def b3m(): return book(36.0) + grid(3, 2, 2.75, 8.7, 11.0)
 def b3n(): return book(42.0) + grid(2, 3, 3.8, 12.6)
+# Jim, 2026-12-27, of this sheet: B3n, the dots slightly smaller. This is eubooks' mark (eubooks/art/lay_mark.py).
+def b3n2(): return book(42.0) + grid(2, 3, 3.5, 12.0, 13.3)
 
 
 DESIGNS = {
@@ -60,14 +62,18 @@ DESIGNS = {
     'B3l': ('The same page; 2 across, 3 down', '', b3l),
     'B3m': ('The same page; 3 across, 2 down: smaller dots', '', b3m),
     'B3n': ('The page a little higher; 2 across, 3 down', '', b3n),
+    'B3n2': ('B3n, the dots slightly smaller', '', b3n2),
 }
 
 if __name__ == '__main__':
+    import re
+    NOW = re.search(r'eubooks mark (\w+)', open(FI.src('eubooks'), encoding='utf-8').read()).group(1)   # as the vector itself says
     S.sheet(os.path.join(HERE, 'eubooks-candidates-5'), 'eubooks — B3e with a flat upright page, the cover a parallelogram',
             ['Jim, 2026-12-27: “b3e, but … the right side with the dots to be a perfect rectangle like proper right angles and vertical orientation … '
              'then paralelogram cover opening. show also with 2x3 dot grid”.',
              'B3k to B3n: the page has four right angles, the cover is a true parallelogram on its left edge. The aim is dots 1.9 px across and 1.3 px apart at 24 px.',
              'Six dots at 24 px: B3n reads as dots (2.0 px across, 1.3 apart, the page a sixth higher). B3l only just (1.9 px, but 1.1 apart downwards and close '
-             'to the outline). B3m does not: its dots are 1.5 px and 0.9 apart, a lattice more than dots. B3k’s four are the clearest.'],
-            ('now: B3a', FI.src('eubooks'), 'The mark eubooks has today'), S.build(DESIGNS), 'eubooks',
+             'to the outline). B3m does not: its dots are 1.5 px and 0.9 apart, a lattice more than dots. B3k’s four are the clearest.',
+             'B3n2 (Jim picked B3n with slightly smaller dots): 1.85 px across at 24 px, 1.3 apart within a line, 1.7 between the lines.'],
+            ('now: ' + NOW, FI.src('eubooks'), 'The mark eubooks has today'), S.build(DESIGNS), 'eubooks',
             script='docs/marks/eubooks-candidates-5.py')

@@ -496,11 +496,12 @@ The mark is Jim's choice from candidate sheets, as for every app; nothing drawn 
   - Family: `EuApps.EUBOOKS` (tagline **"know thy library"**, Jim 2026-11-27), the seam's `<queries>`,
     tones bound on both platforms, the desktop's family socket (a second start brings the window forward).
   - Phone APK builds (`:eubooks:assembleDebug`, 10 MB, no permission but the seam's).
-  - **Mark: B3a** (Jim, 2026-11-27; `eubooks/art/mark-candidates-2.png`): the cover opening on the left,
-    solid; the first page on the right with its text as fine dots in ragged lines. The phone's launcher
+  - **Mark: B3n2** (Jim, 2026-12-27; was B3a; `docs/marks/eubooks-candidates-5.png`, laid by
+    `eubooks/art/lay_mark.py`): a flat upright page with six dots, two across and three down, the cover a solid
+    parallelogram opening on its left. The phone's launcher
     vector is it, sized to the family standard (`scripts/family_icons.py phone --write eubooks`); every
     desktop size is drawn from that vector (`lay eubooks`; up to 1024 px and an SVG in `eubooks/art/out/`),
-    checked at 1024 px for edge artifacts (none). Its curves are written as fine segments (96 per curve).
+    Every other app's tile was compared pixel by pixel before and after (20 apps, identical).
   - Desktop package: `:eubooks-desktop:packageDeb` (the family's menu-entry fixes, memory 512 MB), and
     eubooks is in `install-desktop.sh` and `install-phone.sh`.
 - Tests: core 20 (+1 that reads real books only when given a folder); `ReaderSceneTest` draws the real screens

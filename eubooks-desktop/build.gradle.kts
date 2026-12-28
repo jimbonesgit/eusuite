@@ -6,7 +6,7 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 // the Kindle import and the highlight rows are :eubooks-core. Only the window,
 // the file chooser and the clipboard are desktop code (DeskHost). No network.
 //
-// Its icon is mark B3a (Jim, 2026-11-27), drawn by scripts/family_icons.py
+// Its icon is mark B3n2 (Jim, 2026-12-27; was B3a), drawn by scripts/family_icons.py
 // (`lay eubooks`) from the phone's own vector, never a bitmap scaled up.
 plugins {
     alias(libs.plugins.kotlin.jvm)

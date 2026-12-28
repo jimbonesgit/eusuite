@@ -82,7 +82,7 @@ MARKS = {
     "eubrowser": "eubrowser/art/mark.xml",
     "eumail": "eumail/android/layer/res/drawable/eu_mark_placeholder.xml",   # M12 (eumail/art/mark-M12.xml) as the phone takes it
     "euoffice": "euoffice/branding/android/drawable/eu_mark.xml",
-    "eubooks": "eubooks/src/main/res/drawable/ic_launcher_foreground.xml",   # B3a (Jim, 2026-11-27)
+    "eubooks": "eubooks/src/main/res/drawable/ic_launcher_foreground.xml",   # B3n2 (Jim, 2026-12-27; was B3a)
     "eucalendar": "eucalendar/src/main/res/drawable/ic_launcher_foreground.xml",   # K2 (Jim, 2026-12-09)
     "eureferences": "docs/marks/eureferences/mark-R14.xml",                  # R14 (Jim, 2026-12-04)
     "eumusic": "eumusic/src/main/res/drawable/ic_launcher_foreground.xml",   # U1 stands in until Jim picks (docs/marks/eumusic-candidates.png); phone only
