@@ -60,13 +60,15 @@ fun asks(sdk: Int, pkg: String, installer: String?, updateOwner: String?, target
 
 /**
  * Does the daily check leave an app for another day? An update ends the app it replaces. From Android 14 Android
- * itself says whether the app is being used ([gentle]: true, it is; null, Android could not say). On Android 12 and
- * 13 nothing says so to an installer, and an update went on in the middle of a film (found 2026-12-27, eutube on a
- * TV). What any app may hear, with no permission, is whether sound is playing on the device ([soundPlaying]): then
- * the film or the music may be this app's, and it is left; the next day's check, or Update on the page, puts it on.
+ * itself says whether the app is being used ([gentle]: true, it is; null, Android could not say), and that answer
+ * decides: another app's music holds nothing back. On Android 12 and 13 nothing says so to an installer, and an
+ * update went on in the middle of a film (found 2026-12-27, eutube on a TV). What any app may know there, with no
+ * permission, is whether sound is playing on the device ([soundPlaying]) and whether this app is one that plays
+ * ([plays]: it has a service for playing in the background): only then may the film or the music be this app's, and
+ * it is left; the next day's check, or Update on the page, puts it on. Every other app is updated.
  */
-fun leftForLater(sdk: Int, gentle: Boolean?, soundPlaying: Boolean): Boolean =
-    if (sdk >= 34) gentle ?: soundPlaying else soundPlaying
+fun leftForLater(sdk: Int, gentle: Boolean?, soundPlaying: Boolean, plays: Boolean): Boolean =
+    if (sdk >= 34 && gentle != null) gentle else soundPlaying && plays
 
 /** Said once, the first time an update waits because the app came another way. */
 const val ONCE_WORDS = "Android asks once for each app that was put on another way (from a computer, or by an older euinstaller). " +

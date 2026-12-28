@@ -363,8 +363,8 @@ object Updater {
      * Is [pkg] being used right now (on the screen, playing, ringing, recording)? Android 14 on says so to an app's
      * installer of record. An update ends the app it replaces, so the daily check leaves such an app for the next
      * day: an alarm that is ringing is never cut off by an update nobody asked for.
-     * Before Android 14, and where Android cannot say, an app is left while sound plays on the device (core/Asking.kt,
-     * [leftForLater]): a film on a TV is not ended by an update nobody asked for.
+     * Before Android 14, and where Android cannot say, an app that plays sound is left while sound plays on the device
+     * (core/Asking.kt, [leftForLater]): a film on a TV is not ended by an update nobody asked for. Other apps update.
      */
     private suspend fun inUse(ctx: Context, pkg: String): Boolean {
         if (pkg == ctx.packageName) return false
@@ -380,8 +380,15 @@ object Updater {
                 gentle = withTimeoutOrNull(10_000L) { said.await() }
             } catch (e: Exception) { }   // (not its installer of record: Android will ask the person anyway)
         }
-        return leftForLater(Build.VERSION.SDK_INT, gentle, sound)
+        return leftForLater(Build.VERSION.SDK_INT, gentle, sound, plays(ctx, pkg))
     }
+
+    /** Is [pkg] an app that plays sound: one with a service for playing in the background (its manifest says so)? Unreadable: taken as yes. */
+    private fun plays(ctx: Context, pkg: String): Boolean = runCatching {
+        @Suppress("DEPRECATION")
+        ctx.packageManager.getPackageInfo(pkg, PackageManager.GET_SERVICES).services.orEmpty()
+            .any { Build.VERSION.SDK_INT >= 29 && it.foregroundServiceType and android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK != 0 }
+    }.getOrDefault(true)
 
     /** The archive's package must be the list's, and its signer the family's. Returns what Android reads of it. */
     private fun checkArchive(ctx: Context, file: File, pkg: String): PackageInfo {

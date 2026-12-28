@@ -185,7 +185,8 @@
     "On Android 12 and 13 the daily update leaves an app alone while sound is playing on the device, so a film on a TV is not ended in the middle by an update. It goes on the next day, or when you press Update. On newer Android the app in use was already left alone.",
     "Every app of the family now reminds euinstaller to look for updates when you open it, if it has not looked in the last day. Android can stop the daily look unseen: after a Force stop, on a phone that saves battery hard, or when euinstaller was never opened. Opening any family app sets it going.",
     "The app that reminds does nothing else: it reads nothing from the internet and has no new permission. Updates come from euinstaller alone, on Wi-Fi, and ask what they asked before. The app you have just opened is not updated under your hands. With Update by itself off, nothing happens.",
-    "On the computer the same: an app that starts asks the updater to look if its last good look is a day old. No password is asked for it."
+    "On the computer the same: an app that starts asks the updater to look if its last good look is a day old. No password is asked for it.",
+    "An update waits only for the app that is itself in use. Before, on Android 12 and 13, sound from any app made every update wait."
    ]
   },
   {

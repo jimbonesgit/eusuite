@@ -353,10 +353,11 @@ install that is not from Play or the Galaxy Store, euinstaller's too; euinstalle
   euinstaller refuses a lower one before making a session, and Android refuses it itself;
 - an update ends the app it replaces. From Android 14 the daily check asks Android first whether the app is being used
   (`checkInstallConstraints`, `GENTLE_UPDATE`) and leaves it for the next day if so: a ringing alarm is not cut off by
-  an update. On Android 12 and 13 there is no such question to ask: there the daily check leaves every app while
-  sound is playing on the device (any app may hear that, with no permission), so a film on a TV is not ended in the
-  middle, and puts the update on when it is silent (2026-12-27, found for eutube; `leftForLater` in `core/Asking.kt`,
-  tested; never run on an Android 12 or 13). A silent app in front there can still be ended;
+  an update. On Android 12 and 13 there is no such question to ask, and no way without a permission to know which
+  app is playing or in front: there, while sound is playing on the device, only an app that itself plays (it has a
+  media playback service: eutube) is left, so a film on a TV is not ended in the middle, and every other app is
+  updated (2026-12-28; before, every app waited; `leftForLater` in `core/Asking.kt`, tested; never run on an
+  Android 12 or 13). A silent app in front there can still be ended;
 - an update that asks Android for something the build before did not says so in its line under Lately (ordinary
   permissions are given at install with no question; the ones Android asks the person for are still asked by the app);
 - a TV: the same rules, Android TV 12 or newer for "no"; it shows only eutube, itself and what the TV has.
@@ -419,7 +420,7 @@ check for updates and trigger it if it wasn't for any reason."
 | 3 | Phone, TV | the battery rules. An app nobody opens sinks to Android's rare or restricted bucket, where a job may run once a day at best and, restricted, only while charging; a maker's "sleeping apps" list stops it altogether. Nobody opens euinstaller: that is the point of it |
 | 4 | Phone, TV | the job's own period. Android runs a job "once in each 24 hours", at a moment of its choosing: late in one period and early in the next is legal, and so is nearly two days between two runs |
 | 5 | Phone, TV | the check ran and failed (no connection, a list half replaced). The job reports done, and the next try is the next day's |
-| 6 | Phone, TV | the app was in use when the check came (from Android 14 it is left; on Android 12 and 13 while sound plays, since 2026-12-27): next day. An app in use every evening at that hour is left every evening |
+| 6 | Phone, TV | the app was in use when the check came (from Android 14 it is left; on Android 12 and 13 an app that plays is left while sound plays): next day. An app in use every evening at that hour is left every evening |
 | 7 | TV | a box whose power is cut with the TV: the job has only the hours the TV is on, in which the app that matters (eutube) is the one in use |
 | 8 | Phone | never on Wi-Fi, or the battery low whenever it is: the check waits for an unmetered network and a battery that is not low. By design, and a nudge does not change it |
 | 9 | Any | "Update by itself" switched off. The person's choice, and a nudge does not change it |

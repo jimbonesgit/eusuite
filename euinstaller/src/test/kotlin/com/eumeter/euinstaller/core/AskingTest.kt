@@ -23,21 +23,22 @@ class AskingTest {
         assertEquals(Asks.NOTHING, asks(36, app, me, me, 35))
     }
 
-    @Test fun `the daily check leaves an app that is in use, and before Android 14 any app while sound plays`() {
+    @Test fun `the daily check leaves only the app that is itself in use, and other apps update`() {
         // Android 14 on: Android's own answer decides, whatever is heard
-        assertTrue(leftForLater(34, gentle = true, soundPlaying = false))
-        assertTrue(leftForLater(36, gentle = true, soundPlaying = true))
-        assertEquals(false, leftForLater(34, gentle = false, soundPlaying = true))    // another app's music does not hold an idle app back
-        assertEquals(false, leftForLater(35, gentle = false, soundPlaying = false))
-        // Android could not say: what is heard decides
-        assertTrue(leftForLater(34, gentle = null, soundPlaying = true))
-        assertEquals(false, leftForLater(34, gentle = null, soundPlaying = false))
-        // Android 12 and 13 have no answer to give: a film playing is not ended, silence lets the update on
-        for (sdk in 31..33) {
-            assertTrue(leftForLater(sdk, gentle = null, soundPlaying = true))
-            assertEquals(false, leftForLater(sdk, gentle = null, soundPlaying = false))
-            assertTrue(leftForLater(sdk, gentle = false, soundPlaying = true))        // (an answer that cannot exist there counts for nothing)
+        assertTrue(leftForLater(34, gentle = true, soundPlaying = false, plays = false))
+        assertTrue(leftForLater(36, gentle = true, soundPlaying = true, plays = true))
+        assertEquals(false, leftForLater(34, gentle = false, soundPlaying = true, plays = true))    // another app's music does not hold an idle app back
+        assertEquals(false, leftForLater(35, gentle = false, soundPlaying = false, plays = true))
+        // Android 12 and 13 have no answer to give, and Android 14 sometimes none: while sound plays, an app that plays
+        // sound may be the one playing and is left (a film is not ended); an app that plays nothing is updated
+        for (sdk in 31..36) {
+            assertTrue(leftForLater(sdk, gentle = null, soundPlaying = true, plays = true))
+            assertEquals(false, leftForLater(sdk, gentle = null, soundPlaying = true, plays = false))
+            assertEquals(false, leftForLater(sdk, gentle = null, soundPlaying = false, plays = true))
         }
+        // (an answer that cannot exist before Android 14 counts for nothing)
+        assertTrue(leftForLater(33, gentle = false, soundPlaying = true, plays = true))
+        assertEquals(false, leftForLater(33, gentle = true, soundPlaying = false, plays = true))
     }
 
     @Test fun `before Android 12 every update asks`() {
