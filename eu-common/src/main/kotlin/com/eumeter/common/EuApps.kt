@@ -91,7 +91,7 @@ object EuApps {
      * eucalendar (docs/EUCALENDAR.md, 2026-12-08): the family's calendar. Calendar files (.ics) from any service
      * and, on the phone, the calendars already on the device, in one shared space with its own events. No internet.
      */
-    val EUCALENDAR = App("eucalendar", "com.eumeter.eucalendar", "eucalendar", "calendar: your own events and every calendar you bring in, in one place", motto = "know thy days")
+    val EUCALENDAR = App("eucalendar", "com.eumeter.eucalendar", "eucalendar", "calendar: your own events and every calendar you bring in, in one place", motto = "know thy schedule")
 
     /** eustudio (docs/EUSTUDIO.md): making music from nothing. Desktop since 2026-12-04, phone since 2026-12-09 (one studio, compiled by both). */
     val EUSTUDIO = App("eustudio", "com.eumeter.eustudio", "eustudio", "making music from nothing: tap a beat, hum a tune, draw a sound", motto = "know thy sounds")
