@@ -14,6 +14,7 @@ B="$(ls -t "$STAGED/bundle.js" "$TREE/browser/dist/bundle.js" 2>/dev/null | head
 python3 "$HERE/deck.py" "$TMP/deck.pptx" || exit 1
 # the program runs in a home of its own: python-pptx is found where this home has it
 export PYTHONPATH="$(python3 -c 'import pptx, os; print(os.path.dirname(os.path.dirname(pptx.__file__)))')"
-EUZ_DIST="$TMP/dist" EUZ_TIME=240 timeout 300 "$OFFICE/tests/zotero/run.sh" "$HERE/slideuse.mjs" "$TMP/deck.pptx" > "$TMP/log" 2>&1
+# 40 s for the program to come up: 22 was too short twice, the first start after a build
+EUZ_DIST="$TMP/dist" EUZ_TIME=240 EUZ_WAIT="${EUZ_WAIT:-40}" timeout 320 "$OFFICE/tests/zotero/run.sh" "$HERE/slideuse.mjs" "$TMP/deck.pptx" > "$TMP/log" 2>&1
 grep -E "^(ok |WRONG|[0-9]+ WRONG|all ok|EXC|     )" "$TMP/log"
 grep -q "^all ok" "$TMP/log" && echo "slide keys, wheel and ungroup: all passed" || { tail -5 "$TMP/log"; echo "slide keys, wheel and ungroup: FAILED"; exit 1; }
