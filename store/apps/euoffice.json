@@ -168,6 +168,13 @@
  ],
  "new": [
   {
+   "date": "2026-12-28",
+   "items": [
+    "A group made in PowerPoint can be ungrouped: in a narrow window the Group button was barred, and Ungroup lay behind it.",
+    "In slides the arrow keys and the wheel do the same: they scroll a slide larger than the window to its edge, then go to the next slide. Page Up and Page Down change slide."
+   ]
+  },
+  {
    "date": "2026-12-23",
    "items": [
     "The opening screen, with the mark, is dark whatever the phone's mode. It used to be pale on a phone in light mode."

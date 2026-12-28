@@ -2,6 +2,7 @@
 # euoffice as built (desktop/out/stage) with a stand-in Zotero, in a network of its own: neither the person's Zotero
 # nor any other computer can be reached from it. Private home, buses and an invisible GNOME; nothing is installed.
 #   EUZ_DIST=folder: another built page in place of the packaged one
+#   EUZ_TIME=seconds: how long the script may take (120)
 #   euoffice/tests/zotero/run.sh <script.mjs> [document]      the script drives the page over DevTools (../live/cdp.mjs)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../../.." && pwd)"
@@ -24,6 +25,6 @@ setpriv --ambient-caps=-all --inh-caps=-all bwrap --bind / / --dev-bind /dev /de
   /opt/euoffice/bin/euoffice "$EUZ/home/doc.${2##*.}" > "$EUZ/app.log" 2>&1 &
 sleep "${EUZ_WAIT:-22}"
 export EUZ_DOC="$EUZ/home/doc.${2##*.}"
-timeout 120 node "$1" || { echo "--- app"; tail -5 "$EUZ/app.log"; }
+timeout "${EUZ_TIME:-120}" node "$1" || { echo "--- app"; tail -5 "$EUZ/app.log"; }
 [ -z "${EUZ_LOG:-}" ] || cp "$EUZ/app.log" "$EUZ_LOG"
 echo "--- what Zotero was asked"; cat "$EUZ/zotero.log"

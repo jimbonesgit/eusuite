@@ -498,6 +498,12 @@ edit("browser/src/canvas/CanvasSectionContainer.ts",
 # are not), and a stroke that scrolled the view turns none, so a flick never skips slides and never runs on
 # past the edge; the rest of a stroke that turned is dropped (it would scroll the new slide). Ctrl (zoom), Shift (sideways), a sideways stroke, an object chosen, text being edited, the
 # slide panel (its own element): upstream's scrolling, untouched.
+# 2026-12-28 (Jim, T30: "arrow keys ONLY scroll and never get to a new slide, the wheel ONLY jumps between slides"):
+# the arrow keys (layer_use.py, 'euarrow') scrolled the whole area round the slide before they turned one, and the
+# wheel went by the slide's edges. Both go by the slide's edges now, through euRoom and euTurn here: the view scrolls
+# while the slide runs on past it that way, else the slide turns; and a slide that turns is in view (from its top
+# or bottom when taller than the view, whole when it fits), so a view left off the slide comes back with it; at the
+# first and the last slide the view goes to the slide's edge.
 edit("browser/src/canvas/sections/ScrollSection.ts",
      ("the wheel may turn the slide",
       "\t\tthis.map.fire('closepopups'); // close all popups when scrolling\n",
@@ -521,45 +527,81 @@ edit("browser/src/canvas/sections/ScrollSection.ts",
       "\t\tif (GraphicSelection.hasActiveSelection() || app.file.textCursor.visible || TextSelections.isActive()) {\n"
       "\t\t\tw.scrolled = true; // what this stroke does is upstream's\n"
       "\t\t\treturn false;\n\t\t}\n"
-      "\t\tconst layout = app.activeDocument.activeLayout;\n"
-      "\t\tconst anchor = app.sectionContainer.getSectionWithName(app.CSections.Tiles.name);\n"
-      "\t\tif (layout.canScrollVertical(anchor)) {\n"
-      "\t\t\tconst y = layout.scrollProperties.viewY;\n"
-      "\t\t\tconst max = Math.max(0, layout.viewSize.pY - anchor.size[1]);\n"
-      "\t\t\t// a few pixels short of the edge count as the edge: a slide nearly in view must not take a notch\n"
-      "\t\t\t// for them (at a zoom a little over fit every other notch scrolled 8 px instead of turning)\n"
-      "\t\t\tconst near = 48 * app.dpiScale;\n"
-      "\t\t\t// the slide's own edges, not those of the area round it (layer_board.py)\n"
-      "\t\t\tconst seen = layout.viewedRectangle;\n"
-      "\t\t\tconst room = layout.laysRoomBeforeTheDocument()\n"
-      "\t\t\t\t? (way > 0 ? seen.pY1 + seen.pHeight < app.activeDocument.fileSize.pY - near : seen.pY1 > near)\n"
-      "\t\t\t\t: (way > 0 ? y < max - near : y > near);\n"
-      "\t\t\tif (room) {\n"
-      "\t\t\t\tif (w.turned) { e.preventDefault(); return true; } // the rest of a stroke that turned: nothing\n"
-      "\t\t\t\tw.scrolled = true; return false; // room to scroll first\n"
-      "\t\t\t}\n"
+      "\t\tif (this.euRoom(way, false) > 48 * app.dpiScale) {\n"
+      "\t\t\tif (w.turned) { e.preventDefault(); return true; } // the rest of a stroke that turned: nothing\n"
+      "\t\t\tw.scrolled = true; return false; // room to scroll first\n"
       "\t\t}\n"
       "\t\te.preventDefault();\n"
       "\t\t// one slide per stroke, past half a notch's worth (a notch: 60 px here; touchpad strokes as notches)\n"
       "\t\tif (w.scrolled || w.turned) return true;\n"
       "\t\tw.sum += Math.abs(delta[1]);\n"
       "\t\tif (w.sum < 40) return true;\n"
+      "\t\tw.turned = this.euTurn(way);\n"
+      "\t\treturn true;\n"
+      "\t}\n\n"
+      "\t// euoffice: how far the slide runs on past the view that way (down or right: 1, up or left: -1), in\n"
+      "\t// core pixels; nothing or less when its edge is in view. The slide's own edges, not those of the\n"
+      "\t// area round it (layer_board.py).\n"
+      "\tpublic euRoom(way: number, flat: boolean): number {\n"
+      "\t\tconst layout = app.activeDocument.activeLayout;\n"
+      "\t\tconst anchor = app.sectionContainer.getSectionWithName(app.CSections.Tiles.name);\n"
+      "\t\tif (!(flat ? layout.canScrollHorizontal(anchor) : layout.canScrollVertical(anchor))) return 0;\n"
+      "\t\tif (layout.laysRoomBeforeTheDocument()) {\n"
+      "\t\t\tconst seen = layout.viewedRectangle, file = app.activeDocument.fileSize;\n"
+      "\t\t\tif (flat) return way > 0 ? file.pX - seen.pX1 - seen.pWidth : seen.pX1;\n"
+      "\t\t\treturn way > 0 ? file.pY - seen.pY1 - seen.pHeight : seen.pY1;\n"
+      "\t\t}\n"
+      "\t\tconst at = flat ? layout.scrollProperties.viewX : layout.scrollProperties.viewY;\n"
+      "\t\tconst max = Math.max(0, flat ? layout.viewSize.pX - anchor.size[0] : layout.viewSize.pY - anchor.size[1]);\n"
+      "\t\treturn way > 0 ? max - at : at;\n"
+      "\t}\n\n"
+      "\t// euoffice: the next slide (way 1) or the one before (-1) becomes the current one. False at the\n"
+      "\t// first and the last, where the view goes to the slide's edge instead.\n"
+      "\tpublic euTurn(way: number, flat: boolean = false): boolean {\n"
+      "\t\tconst docLayer = this.map._docLayer;\n"
       "\t\tconst part = docLayer._selectedPart + way;\n"
-      "\t\tif (part < 0 || part >= docLayer._parts) return true;\n"
-      "\t\tw.turned = true;\n"
+      "\t\tif (part < 0 || part >= docLayer._parts) {\n"
+      "\t\t\tconst rest = way * Math.max(0, this.euRoom(way, flat));\n"
+      "\t\t\tif (rest) app.activeDocument.activeLayout.scroll(flat ? rest : 0, flat ? 0 : rest, true);\n"
+      "\t\t\treturn false;\n"
+      "\t\t}\n"
       "\t\t// as a click on that slide in the slide panel: the current slide and the only one chosen there\n"
       "\t\t// (setPart alone left the panel's choice on the slide before: a Delete there took that one)\n"
       "\t\tif (docLayer._preview && docLayer._preview._selectOnlyPart) docLayer._preview._selectOnlyPart(part);\n"
       "\t\telse this.map.setPart(part);\n"
-      "\t\t// zoomed in: the next slide from its top, the one before from its bottom (PowerPoint)\n"
+      "\t\t// the slide is in view: taller than the view, the next from its top and the one before from its\n"
+      "\t\t// bottom (PowerPoint); one that fits, whole\n"
+      "\t\tconst layout = app.activeDocument.activeLayout;\n"
+      "\t\tconst anchor = app.sectionContainer.getSectionWithName(app.CSections.Tiles.name);\n"
       "\t\tif (layout.laysRoomBeforeTheDocument()) {\n"
       "\t\t\tconst seen = layout.viewedRectangle, tall = app.activeDocument.fileSize.pY;\n"
       "\t\t\tif (tall > seen.pHeight) layout.scroll(0, way > 0 ? -seen.pY1 : tall - seen.pHeight - seen.pY1, true);\n"
+      "\t\t\telse if (seen.pY1 > 0 || seen.pY1 + seen.pHeight < tall) layout.scroll(0, (tall - seen.pHeight) / 2 - seen.pY1, true);\n"
       "\t\t} else if (layout.canScrollVertical(anchor)) {\n"
       "\t\t\tconst y = layout.scrollProperties.viewY;\n"
       "\t\t\tlayout.scroll(0, way > 0 ? -y : Math.max(0, layout.viewSize.pY - anchor.size[1]) - y, true);\n"
       "\t\t}\n"
       "\t\treturn true;\n"
       "\t}\n\n"
+      "\t// euoffice: an arrow key with nothing chosen (layer_use.py), by the same edges as the wheel\n"
+      "\tpublic euArrow(way: number, flat: boolean): void {\n"
+      "\t\tconst room = this.euRoom(way, flat);\n"
+      "\t\tif (room <= 48 * app.dpiScale) { this.euTurn(way, flat); return; }\n"
+      "\t\tconst by = way * Math.min(60 * app.dpiScale, room); // to the slide's edge, never past it\n"
+      "\t\tapp.activeDocument.activeLayout.scroll(flat ? by : 0, flat ? 0 : by, true);\n"
+      "\t}\n\n"
       "\tpublic onMouseWheel (point: cool.SimplePoint, delta: Array<number>, e: WheelEvent): void {\n"),
+     )
+
+# ---- 22. A folded group of buttons always opens (Jim 2026-12-28, T29: a group made in PowerPoint "cant ungroup
+# at all", the Group button barred) -------------------------------------------------------------------------
+# Upstream: where the window is too narrow for a ribbon group, the group folds into one button with a menu, and
+# that button took its first item's command, so it was barred whenever that one command was. With a group chosen
+# Group is barred and Ungroup is the item wanted: it lay in a menu that could not be opened. (The engine had
+# Ungroup ready all along; wide enough for the group to lie open, the button was there.) The folded button has no
+# command of its own now: it opens whatever its first item's state, and the items inside show their own.
+edit("browser/src/control/jsdialog/Widget.OverflowGroup.ts",
+     ("a folded group's button is not barred with its first item",
+      "\t\t\t\tcommand: firstItem ? (firstItem as any).command : '',\n\t\t\t\tnoLabel: !data.name,\n",
+      "\t\t\t\tnoLabel: !data.name, // euoffice: no command, so never barred for its first item's sake\n"),
      )

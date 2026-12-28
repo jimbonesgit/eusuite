@@ -966,15 +966,10 @@ def lay(t):
          "\t\tthis.actionsMap['eumediaplay'] = () => (window as any).euMedia?.('play');\n"
          "\t\tthis.actionsMap['eumediamute'] = () => (window as any).euMedia?.('mute');\n\n"
          "\t\t// euoffice: an arrow key with nothing selected scrolls a slide larger than the view,\n"
-         "\t\t// else goes to the next or previous slide\n"
+         "\t\t// else goes to the next or previous slide: by the slide's edges, as the wheel (ScrollSection)\n"
          "\t\tthis.actionsMap['euarrow'] = (way: string) => {\n"
-         "\t\t\tconst on = way === 'down' || way === 'right';\n"
-         "\t\t\tconst step = (on ? 60 : -60) * app.dpiScale;\n"
-         "\t\t\tconst flat = way === 'left' || way === 'right';\n"
-         "\t\t\tif (\n\t\t\t\tapp.activeDocument.activeLayout.scroll(\n\t\t\t\t\tflat ? step : 0,\n\t\t\t\t\tflat ? 0 : step,\n\t\t\t\t\ttrue,\n\t\t\t\t)\n\t\t\t)\n\t\t\t\treturn;\n"
-         "\t\t\tconst part = app.map.getCurrentPartNumber();\n"
-         "\t\t\tif (on && part < app.map._docLayer._parts - 1) app.map.setPart('next');\n"
-         "\t\t\telse if (!on && part > 0) app.map.setPart('prev');\n"
+         "\t\t\tconst scroll: any = app.sectionContainer.getSectionWithName(\n\t\t\t\tapp.CSections.Scroll.name,\n\t\t\t);\n"
+         "\t\t\tscroll.euArrow(\n\t\t\t\tway === 'down' || way === 'right' ? 1 : -1,\n\t\t\t\tway === 'left' || way === 'right',\n\t\t\t);\n"
          "\t\t};\n\n"
          "\t\tthis.actionsMap['presentation-currentslide'] = () => {\n"),
         ("the show starts from the slide asked for last",
