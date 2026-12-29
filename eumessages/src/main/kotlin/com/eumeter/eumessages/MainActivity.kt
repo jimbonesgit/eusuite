@@ -721,20 +721,6 @@ private fun Inbox(
     fun linkApp(pkg: String) { openSettingsAt?.invoke(if (pkg == SIGNAL) 2 else 3) }
     fun setView(v: Int) { Look.set(context) { it.copy(home = v) }; clear() }
     val lacks = loaded(store, inApp, inRow?.reach, initial = null as String?) { if (inApp == null || inRow == null) null else ByApp.lacks(inRow.name, inRow.reach, Frame.own(context, inApp)) }
-    // WHERE A TAP IN THE SHARED INBOX GOES (Places.tap): here where it can be answered here; else its own app at that
-    // very chat; and here after all where the app can't be opened at it. In an app's own place, always here.
-    val onPhone = remember { HashMap<String, Boolean>() }
-    // (asked once per conversation for each state of the list: every message arriving draws the list anew)
-    val answered = remember(hits) { HashMap<Long, Boolean>() }
-    fun leaves(c: Conv) = stripOn && place == Places.INBOX && asked.isBlank() && !look.tapHere &&
-        Places.tap(answered.getOrPut(c.id) { InboxService.canReply(c.pkg, c.key) }, onPhone.getOrPut(c.pkg) { Frame.there(context, c.pkg) || c.pkg == Sms.PKG }, false) == Places.Tap.ITS_APP
-    fun openConv(c: Conv) {
-        if (!leaves(c)) { open(c.id); return }
-        scope.launch {
-            if (withContext(Dispatchers.IO) { runCatching { InboxService.openChat(context, c.pkg, c.key) }.getOrDefault(false) }) withContext(Dispatchers.IO) { store.noteUse(c.id, ByApp.OPENED) }
-            else open(c.id)
-        }
-    }
     val grid = look.home == HomeView.GRID && picking == null && !filtered && !searching && !onEmailSide && place == Places.INBOX
     // the grid's edit mode and picker, shared with this bar: Done stands here, where eumeter's home header has it
     val gridState = remember { GridHomeState() }
@@ -914,7 +900,7 @@ private fun Inbox(
                     // ONE PLACE: chats and eumail's threads in one list, newest first
                     withCommunities(mixedBlocks, { r -> if (r is MailView.Row.Conv) r.item.conv.id.toString() else "mail" + (r as MailView.Row.Mail).thread.id }, openedCommunities.toSet(), ::toggleCommunity, { p -> if (source == null) appLabel(context, p) else null }) { r ->
                         when (r) {
-                            is MailView.Row.Conv -> ConvRow(store, r.item, showSource = source == null, selection, picking == null, pick, unsent = r.item.conv.id in unsent, leaves = leaves(r.item.conv)) { openConv(r.item.conv) }
+                            is MailView.Row.Conv -> ConvRow(store, r.item, showSource = source == null, selection, picking == null, pick, unsent = r.item.conv.id in unsent) { open(r.item.conv.id) }
                             is MailView.Row.Mail -> MailThreadRow(r.thread, showSource = true, selection, picking == null, pick)
                         }
                     }
@@ -926,7 +912,7 @@ private fun Inbox(
                     if (mail.isNotEmpty() && hits.isNotEmpty() && onEmailSide && query.isBlank()) item("capturedHead") { ListHead("From mail apps' notifications") }
                     withCommunities(hitBlocks, { it.conv.id }, openedCommunities.toSet(), ::toggleCommunity, { p -> if (source == null) appLabel(context, p) else null }, all = asked.isNotBlank()) { h ->
                         // found by a message: the thread opens at it; found by its name (or not searching): at its newest
-                        ConvRow(store, h, showSource = source == null, selection, picking == null, pick, unsent = h.conv.id in unsent, leaves = leaves(h.conv)) { if (h.snippet != null && asked.isNotBlank()) openFound(h.conv.id, asked) else openConv(h.conv) }
+                        ConvRow(store, h, showSource = source == null, selection, picking == null, pick, unsent = h.conv.id in unsent) { if (h.snippet != null && asked.isNotBlank()) openFound(h.conv.id, asked) else open(h.conv.id) }
                     }
                 }
             } }
@@ -977,8 +963,6 @@ private fun ConvRow(
     selection: com.eumeter.look.EuSelection<String>? = null, canPick: Boolean = false, pick: (String) -> Unit = {},
     /** It holds a message that did not go (Sending): said in place of the last line's "You:". */
     unsent: Boolean = false,
-    /** A tap leaves for the conversation's own app, which is where it is answered ([Places.tap]): said by a small glyph. */
-    leaves: Boolean = false,
     onOpen: () -> Unit,
 ) {
     val c = h.conv
@@ -1040,7 +1024,6 @@ private fun ConvRow(
             Spacer(Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (leaves) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Opens in ${appLabel(context, c.pkg)}", Modifier.size(13.dp), tint = colors.onSurfaceVariant); Spacer(Modifier.width(4.dp)) }
                     Text(shortWhen(context, c.lastTime), style = MaterialTheme.typography.labelMedium, color = if (unread && !c.quiet) colors.primary else colors.onSurfaceVariant)
                 }
                 if (unread) {
@@ -1098,6 +1081,7 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
             },
             { dismiss(); toWaPage(c.id) },
         )
+        if (!OwnRoutes.owns(c.pkg, c.key)) EuMenuItem({ EuLabel("Open in $app") }, { dismiss(); if (!InboxService.open(context, c.pkg, c.key)) chips.say("$app didn't open.") })
         EuMenuItem({ EuLabel(if (c.pinned) "Unpin" else "Pin to top") }, { io { store.setPinned(c.id, !c.pinned) } })
         // WHERE IT GOES, said under it (ReadReach): "Also in Signal" / "Here only · WhatsApp stays unread there"
         val reachLine by produceState("", expanded, c.id, c.unread) {
@@ -2266,7 +2250,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
         },
         EuSettingsGroup(
             "appearance", "Appearance", "The shared inbox and its view; dark or light, text size, spacing, bubbles, background, motion.", Icons.Outlined.Palette,
-            listOf(EuSetting("Appearance", "dark light theme text size roomy close bubbles squarer plain lines colour tones background picture wallpaper classic motion"), EuSetting("Home", "shared inbox view list grid by app each app as itself for itself strip manager together tap opens")),
+            listOf(EuSetting("Appearance", "dark light theme text size roomy close bubbles squarer plain lines colour tones background picture wallpaper classic motion"), EuSetting("Home", "shared inbox view list grid by app each app as itself for itself strip manager together")),
         ) {
             EuSettingAnchor("Home") {
                 // each app for itself is the home (the strip at the top); the shared inbox is one more place
@@ -2274,7 +2258,6 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 EuSwitchRow(Places.INBOX_SWITCH, l.inbox, { on -> Look.set(context) { it.copy(inbox = on) } }, about = Places.INBOX_ABOUT)
                 if (l.inbox) {
                     EuViewRow(homeViews(), l.home, { v -> Look.set(context) { it.copy(home = v) } }, label = Places.VIEW_LABEL, about = Places.VIEW_ABOUT)
-                    EuSwitchRow(Places.TAP_SWITCH, l.tapHere, { on -> Look.set(context) { it.copy(tapHere = on) } }, about = Places.TAP_ABOUT_PHONE)
                 }
             }
             gap()

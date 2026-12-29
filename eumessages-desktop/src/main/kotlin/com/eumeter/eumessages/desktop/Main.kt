@@ -1152,6 +1152,7 @@ internal fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: (
     val tile = remember(shown, c.id) { if (shown) store.tiles().firstOrNull { it.kind == "conv" && it.ref == c.id.toString() } else null }
     fun act(block: () -> Unit) { close(); block() }
     com.eumeter.look.EuMenu(shown, onDismissRequest = close) {
+        com.eumeter.look.EuMenuItem({ EuLabel("Open in $app") }, { act { if (!Hand.open(store, c)) chips.say("Could not open $app from here. eumessages knows a program once a message has come from it on this computer.") } })
         com.eumeter.look.EuMenuItem({ EuLabel(if (c.pinned) "Unpin" else "Pin to top") }, { act { store.setPinned(c.id, !c.pinned) } })
         // WHERE IT GOES, said under it (ReadReach): "Also in the phone" / "Here only · Signal stays unread there"
         val line = if (c.unread > 0) DeskHeldRead.reach(link, c).let { (told, stays) -> com.eumeter.eumessages.ReadReach.readLine(told, stays) }
@@ -1964,12 +1965,12 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?
         },
         com.eumeter.look.EuSettingsGroup(
             "appearance", "Appearance", "The shared inbox and its view; dark or light, colour, text size, bubbles, compact rows, tones.", Icons.Outlined.Palette,
-            listOf(S("Home", "shared inbox view list grid by app each app as itself for itself strip manager together tap opens"), S("Appearance", "dark light theme colour accent text size roomy close compact rows dense bubbles squarer plain lines"), S(com.eumeter.look.EuTones.LABEL, "day seasons")),
+            listOf(S("Home", "shared inbox view list grid by app each app as itself for itself strip manager together"), S("Appearance", "dark light theme colour accent text size roomy close compact rows dense bubbles squarer plain lines"), S(com.eumeter.look.EuTones.LABEL, "day seasons")),
         ) {
             com.eumeter.look.EuSettingAnchor("Home") {
                 Spacer(Modifier.height(14.dp))
                 // each program for itself is the home (the strip at the top); the shared inbox is one more place
-                com.eumeter.look.EuSwitchRow(Places.INBOX_SWITCH, look.inbox, { on -> Look.set(store) { it.copy(inbox = on) } }, about = Places.INBOX_ABOUT + " " + Places.TAP_ABOUT_DESK)
+                com.eumeter.look.EuSwitchRow(Places.INBOX_SWITCH, look.inbox, { on -> Look.set(store) { it.copy(inbox = on) } }, about = Places.INBOX_ABOUT)
                 if (look.inbox) com.eumeter.look.EuViewRow(homeViews(), look.home, { v2 -> Look.set(store) { it.copy(home = v2) } }, label = Places.VIEW_LABEL, about = Places.VIEW_ABOUT)
             }
             com.eumeter.look.EuSettingAnchor("Appearance", com.eumeter.look.EuTones.LABEL) {

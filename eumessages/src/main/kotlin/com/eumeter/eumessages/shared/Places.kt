@@ -24,9 +24,6 @@ object Places {
     const val INBOX_ABOUT = "One more place, first in the strip at the top: every app's conversations in one list, newest first, with Unread and the other filters. Off: each app for itself only."
     const val VIEW_LABEL = "Inbox view"
     const val VIEW_ABOUT = "How the shared inbox is drawn. List: every conversation, newest first. Grid: the people and groups you put there."
-    const val TAP_SWITCH = "A tap in the inbox always opens the copy here"
-    const val TAP_ABOUT_PHONE = "Off: a conversation eumessages can answer opens here; one it can't answer opens in its own app at that chat, and here where the app can't be opened at it."
-    const val TAP_ABOUT_DESK = "A conversation in the inbox opens here, beside the list: a computer's programs can't be opened at one chat. Open the program itself from its own place in the strip."
 
     // the words both homes say over a list that came out empty
     fun nothingHolds(query: String) = "No name or message holds “${query.trim()}”."
@@ -59,20 +56,4 @@ object Places {
 
     /** Unread conversations in the apps the strip does not show: All apps' orb, so that nothing unseen is out of sight. */
     fun unseenElsewhere(unread: Map<String, Int>, strip: List<String>): Int = unread.filterKeys { it !in strip }.values.sum()
-
-    // ── where a tap in the shared inbox goes ────────────────────────────────
-
-    enum class Tap { HERE, ITS_APP }
-
-    /**
-     * A conversation tapped in the shared inbox (decided 2026-12-21). It opens HERE when eumessages can show and answer
-     * it ([answersHere]: its own client, a notification that takes an answer, a linked page): leaving for another app to
-     * do what can be done on the spot would be a detour. It opens in ITS APP, at that very chat, when it can't be answered
-     * here and the app can be opened at it ([opensAtChat]): the copy here would be a dead end with a hand-over at its
-     * foot. Where the app can't be opened at the chat (never, on a computer) the copy here opens, with "Open <app>" on
-     * it: an app opened at its front page is not the conversation that was tapped. [alwaysHere] = the person's switch.
-     * Inside an app's own place a tap always opens the copy here: the place itself has the one button into the app.
-     */
-    fun tap(answersHere: Boolean, opensAtChat: Boolean, alwaysHere: Boolean): Tap =
-        if (alwaysHere || answersHere || !opensAtChat) Tap.HERE else Tap.ITS_APP
 }

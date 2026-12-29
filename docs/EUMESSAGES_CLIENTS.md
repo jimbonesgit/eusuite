@@ -621,34 +621,10 @@ order; `PlacesTest`, `ByAppTest`):
   be done with it, pin, arrange by hand, Others. The strip follows its order.
   A press held on an app in the strip goes there to arrange.
 
-**Where a tap in the shared inbox goes (decided 2026-12-21, `Places.tap`).**
-The question Jim left open: "the shared inbox taking you right to app convo
-or not".
-
-1. **It opens here when eumessages can show and answer it**: texts, a linked
-   Signal chat, WhatsApp with its page linked, and any conversation whose
-   notification takes an answer right now. Leaving for another app to do what
-   can be done on the spot would be a detour, and the quick reply is the
-   inbox's whole point.
-2. **Otherwise it opens in its own app, at that very chat** (the
-   notification's own way in, the chat's shortcut, or the contact's entry for
-   that app). The copy here could only be read, with a hand-over at its foot:
-   a dead end one tap before where the person has to go anyway.
-3. **Where the app can't be opened at that chat, the copy here opens**, with
-   "Open in <app>" in its bar. An app opened at its front page is not the
-   conversation that was tapped.
-4. A row that will leave says so with a small arrow beside its time, so the
-   tap is never a surprise. A search's finds always open here, at the message
-   found. Inside an app's own place a tap always opens the copy here: that
-   place has the button into the app.
-5. One switch, Settings › Appearance › Home › "A tap in the inbox always
-   opens the copy here", for whoever wants no leaving at all.
-6. On the computer rule 3 always applies: no program can be opened at one
-   chat from outside, so a conversation opens here, beside the list.
-
-This replaces the note in docs/SWEEP_2026-12-20.md row J31 ("a tap there
-opens the conversation in its own app's place"): the same leaning, but not
-for conversations that can be answered on the spot.
+**A tap in the shared inbox opens the conversation here, always** (Jim,
+2026-12-29). The rule of 2026-12-21 (sometimes here, sometimes in the app,
+with an arrow on the row and a switch) is gone. "Open in <app>" is in the
+conversation's bar and its menu.
 
 **What became of the earlier asks, checked in the code 2026-12-21:**
 
@@ -674,7 +650,7 @@ the same words (`Places` holds the strings both say; the empty list's lines
 were two wordings), the shared inbox's switch in the same two spots, and the
 "can and cannot see" page. Its bar is still drawn by hand (sweep A2).
 
-Tests: `PlacesTest` (the places, the strip, the tap, what is not here),
+Tests: `PlacesTest` (the places, the strip, what is not here),
 `ByAppTest` (the order), `HomeTest` (the computer's store: the old switch and
 the old third view are not kept, the place and the switch are), `HomeShotTest`
 draws the computer's window at every place and the strip at a phone's size
@@ -682,9 +658,7 @@ draws the computer's window at every place and the strip at a phone's size
 
 **Not tried**: anything on a real phone (no phone was connected; the phone
 module compiles and its unit tests pass), with real notifications, with a real
-program's window held by eushell, or with any linked account. In particular
-"opens in its own app at that very chat" rests on each app's own notification
-intent and shortcuts, which only a real phone shows.
+program's window held by eushell, or with any linked account.
 
 ## The phone's history on the computer through eusync (built 2026-12-19)
 

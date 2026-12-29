@@ -29,8 +29,6 @@ data class Look(
     val home: Int = 0,
     /** The shared inbox is one of the home's places, first in the strip (shared/Places.kt). Off: each app for itself only. */
     val inbox: Boolean = true,
-    /** A tap in the shared inbox always opens the copy here ([Places.tap]). */
-    val tapHere: Boolean = false,
     /** Seconds every message is held before it goes, with Undo; 0 = goes at once. */
     val holdSeconds: Int = 0,
     /** Screens slide and fade between each other; off = they just change. */
@@ -50,7 +48,7 @@ data class Look(
                 mode = p.getInt("mode", 1), accent = p.getString("accent", null), textScale = p.getFloat("textScale", 1f),
                 compact = p.getBoolean("compact", false), bubbles = p.getInt("bubbles", 0), wallpaperAt = p.getLong("wallpaperAt", 0),
                 wallpaperDim = p.getFloat("wallpaperDim", 0.72f), home = HomeView.of(p.getInt("home", 0)), holdSeconds = p.getInt("holdSeconds", 0),
-                motion = p.getBoolean("motion", true), inbox = p.getBoolean("inbox", true), tapHere = p.getBoolean("tapHere", false),
+                motion = p.getBoolean("motion", true), inbox = p.getBoolean("inbox", true),
             )
             loaded = true
             // "Each app as itself" (2026-12-18..20) was a switch, then "By app" a third view (to 2026-12-21): each app
@@ -66,7 +64,7 @@ data class Look(
                 .putInt("mode", l.mode).putString("accent", l.accent).putFloat("textScale", l.textScale).putBoolean("compact", l.compact)
                 .putInt("bubbles", l.bubbles).putLong("wallpaperAt", l.wallpaperAt).putFloat("wallpaperDim", l.wallpaperDim)
                 .putInt("home", l.home).putInt("holdSeconds", l.holdSeconds).putBoolean("motion", l.motion)
-                .putBoolean("inbox", l.inbox).putBoolean("tapHere", l.tapHere).apply()
+                .putBoolean("inbox", l.inbox).apply()
         }
     }
 }

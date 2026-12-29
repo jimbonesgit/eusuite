@@ -46,17 +46,6 @@ class PlacesTest {
         assertEquals(0, stripEntries(order, rows, old, false, 0).last().unread)
     }
 
-    @Test fun aTapInTheInbox() {
-        // answered here: here, whatever the app could do
-        assertEquals(Places.Tap.HERE, Places.tap(answersHere = true, opensAtChat = true, alwaysHere = false))
-        // not answered here, and its app opens at that chat: its app
-        assertEquals(Places.Tap.ITS_APP, Places.tap(answersHere = false, opensAtChat = true, alwaysHere = false))
-        // the app can't be opened at it (always so on a computer): the copy here
-        assertEquals(Places.Tap.HERE, Places.tap(answersHere = false, opensAtChat = false, alwaysHere = false))
-        // the person's switch
-        assertEquals(Places.Tap.HERE, Places.tap(answersHere = false, opensAtChat = true, alwaysHere = true))
-    }
-
     @Test fun anAppsPlaceSaysWhatIsNotHere() {
         assertTrue(ByApp.lacks("WhatsApp", ByApp.Reach.REPLY)!!.contains("what you write in WhatsApp itself"))
         assertTrue(ByApp.lacks("Slack", ByApp.Reach.READ)!!.startsWith("Not here: answering"))
