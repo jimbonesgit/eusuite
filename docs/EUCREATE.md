@@ -3,8 +3,7 @@
 Jim, 2026-12-20: *"next up: eucreate. procreate analogy but works on touch devices besides apple. For now just make a
 sketch of what you envision how to start whether scratch or open source basis and logo ideas"*.
 
-**State: a sketch. Nothing is built, no mark is chosen, no module exists.** Marks to pick from:
-`docs/marks/eucreate-candidates.png`.
+**State: a sketch. Nothing is built, no module exists.** Its mark is chosen: C1e (Jim, 2026-12-29; below).
 
 ## What it is
 
@@ -83,7 +82,11 @@ product.
 
 `docs/marks/eucreate-candidates.png`: one drawing tool or canvas each, solid, with the dial's dots as what it makes. C1, a
 brush whose stroke is the dots, is the plainest; C6, the layers, says most
-about what the app does. **Nothing is wired in until Jim picks.**
+about what the app does.
+
+**Chosen: C1e** (Jim, 2026-12-29: "yes, C1e is final for eucreate"): C1's brush with C1c's dots, on
+`docs/marks/eucreate-candidates-3.png`; the drawing to use is `docs/marks/eucreate/mark-C1e.xml` (and `mark-C1e-512.png`).
+It is wired into nothing yet: it takes the place of today's eustudio mark when the music app moves under eucreate.
 
 ## Sources (read 2026-12-20)
 
