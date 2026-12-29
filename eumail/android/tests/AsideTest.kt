@@ -55,29 +55,17 @@ fun main(args: Array<String>) {
     check("each far from the red of errors (35 degrees or more)", c.PALETTE.all { apart(it, red) >= 35 }, c.PALETTE.map { apart(it, red).toInt() })
     check("each 3 : 1 or more on the dark ground and on the light", c.PALETTE.all { contrast(it, dark) >= 3.0 && contrast(it, light) >= 3.0 }, c.PALETTE.map { "%.2f/%.2f".format(contrast(it, dark), contrast(it, light)) })
     check("neighbours in the list can be told apart (25 degrees or more)", c.PALETTE.zipWithNext().all { (x, y) -> apart(x, y) >= 25 }, c.PALETTE.zipWithNext().map { (x, y) -> apart(x, y).toInt() })
-    check("upstream's amber, orange and deep orange read as amber; its red, teal and the default blue do not",
-        c.LIKE_AMBER == setOf(0xFFFFB300.toInt(), 0xFFFB8C00.toInt(), 0xFFF4511E.toInt()))
-    // What an install that already has accounts keeps
-    val teal = c.PALETTE[0]; val blue = c.PALETTE[1]; val own = 0xFF123456.toInt(); val upstreamGreen = 0xFF388E3C.toInt()
-    check("an amber account takes the first colour", c.moved(listOf(0xFFFFB300.toInt())) == listOf(teal), c.moved(listOf(0xFFFFB300.toInt())))
-    check("two amber-like accounts take two different colours", c.moved(listOf(0xFFFFB300.toInt(), 0xFFFB8C00.toInt())) == listOf(teal, blue))
-    check("a colour already worn is not given again while others are free", c.moved(listOf(teal, 0xFFF4511E.toInt())) == listOf(teal, blue))
-    check("every other colour stays: the person's own, upstream's green, red, the default", c.moved(listOf(own, upstreamGreen, 0xFFE53935.toInt(), 0x0099CC)) == listOf(own, upstreamGreen, 0xFFE53935.toInt(), 0x0099CC))
-    check("a colour kept without its alpha is known too", c.moved(listOf(0x00FFB300)) == listOf(teal))
-    check("nothing to move, nothing moves; no accounts, no fault", c.moved(listOf(teal, blue)) == listOf(teal, blue) && c.moved(emptyList()).isEmpty())
-    check("moved twice is moved once", c.moved(c.moved(listOf(0xFFFFB300.toInt(), own, 0xFFFB8C00.toInt()))) == c.moved(listOf(0xFFFFB300.toInt(), own, 0xFFFB8C00.toInt())))
 
-    // a chosen colour is drawn where it can be seen; the figures are the computer's own (home_rules_test.mjs)
-    fun hex(v: Int) = "#%06X".format(v and 0xFFFFFF)
-    val gd = c.GROUND_DARK; val gl = c.GROUND_LIGHT
-    check("a colour that stands out is drawn exactly as chosen", c.drawn(teal, gd) == teal && c.drawn(own, gl) == own && c.drawn(0x00123456, gl) == own)
-    val onDark = listOf(0x123456 to "#46617B", 0x000000 to "#616161", 0x0D0A08 to "#5F5D5C", 0x200000 to "#705C5C", 0x001A00 to "#526352")
-    check("too dark on the dark ground: drawn lighter, as the computer draws it", onDark.all { (v, want) -> hex(c.drawn(v, gd)) == want }, onDark.map { hex(c.drawn(it.first, gd)) })
-    val onLight = listOf(0xFFF7C0 to "#858064", 0xFFFFFF to "#7F7F7F", 0xEDE5D8 to "#858079", 0xC8F0E0 to "#70867D")
-    check("too light on the light ground: drawn darker, as the computer draws it", onLight.all { (v, want) -> hex(c.drawn(v, gl)) == want }, onLight.map { hex(c.drawn(it.first, gl)) })
-    check("what is drawn can be seen (3 : 1 or more) and is no further off than it takes (under 3.6)",
-        (onDark.map { c.contrast(c.drawn(it.first, gd), gd) } + onLight.map { c.contrast(c.drawn(it.first, gl), gl) }).all { it >= 3.0 && it < 3.6 })
-    check("it stays the colour it was around the colour wheel", apart(c.drawn(own, gd), own) < 12, apart(c.drawn(own, gd), own))
+    // the same table as eumail/desktop/tests/home_rules_test.mjs: the phone and the computer give the same colour to the same address
+    val same = listOf(
+        "mira@harbour.invalid" to 0xFFA855BC.toInt(),
+        "Tomas@Orchard.invalid" to 0xFF2E8F82.toInt(),
+        "ana@lantern.invalid" to 0xFF4F8F2B.toInt(),
+        "quay@tide.invalid" to 0xFF4F8F2B.toInt(),
+        "gull@pier.invalid" to 0xFF4A7DD6.toInt(),
+        "kelp@reef.invalid" to 0xFFA855BC.toInt(),
+    )
+    check("a new account takes the colour its address gives, the same as on the computer", same.all { (a, col) -> c.of(a) == col } && c.of("  MIRA@harbour.invalid ") == c.of("mira@harbour.invalid"), same.map { "%06X".format(c.of(it.first) and 0xFFFFFF) })
 
     println(if (failed == 0) "PASSED $passed" else "FAILED $failed of ${passed + failed}")
     exitProcess(if (failed == 0) 0 else 1)

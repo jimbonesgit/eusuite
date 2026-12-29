@@ -270,7 +270,7 @@ def main():
              "Edit Gmail labels from a mail": "eumail.labels.edit", "One inbox for every account": "eumail.unified", "Attach with eufiles": "eumail.attach.eufiles",
              "Your name on mail is the one your sent mail carries": "eumail.names.fromSent", "Read a new account's sent mail list for it": "eumail.names.readSent", "Thunderbird's calendar, tasks, chat and address book": "eumail.mailOnly",
              "Each inbox once in the folder list": "eumail.home.once", "Drafts, sent, spam and bin of every account together": "eumail.home.more",
-             "Unread figures leave out spam, bin, drafts and sent": "eumail.home.news", "Accounts take colours that are not amber": "eumail.home.colours"}
+             "Unread figures leave out spam, bin, drafts and sent": "eumail.home.news"}
     check("settings page: each switch turns its own setting, only that, and back", sp.get("flips") == {k: [v] for k, v in flips.items()}, sp.get("flips"))
     check("settings page: replies there too waits for writing in the main window", sp.get("needs") == [True, False], sp.get("needs"))
     check("settings page: undo send, conversations in the list, other languages, the colours", sp.get("undo") == [0, 10] and sp.get("threads") == ["separate", "conversation"] and sp.get("translate") == "ask" and sp.get("light") and sp.get("dark"), [sp.get(k) for k in ("undo", "threads", "translate", "light", "dark")])

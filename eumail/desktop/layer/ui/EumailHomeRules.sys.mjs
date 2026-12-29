@@ -41,62 +41,22 @@ export function news(node) {
   return asideKind(node.flags, node.name) ? whole(node) : Math.max(0, node.unread | 0) + under(node);
 }
 
-/* ACCOUNT COLOURS (Jim, 2026-12-23: "the colour for first inbox being like identical to notif new message colour …
- * i thought it was listing one inbox as entirely unread"). Amber means news in the family, and nothing else may wear
- * it. An account whose colour the person never chose took Thunderbird's fallback, which eumail's tones had made
- * amber. It now takes one of these by its place among the accounts: each [on the light ground, on the dark ground],
- * every one far from the amber (and from the red of errors) around the colour wheel, apart from each other, and
- * readable on the family's grounds. A colour the person chose (Account settings) is theirs and wins. */
+/* ACCOUNT COLOURS. Amber means news in the family, so an account's icon and bar are never amber (Jim, 2026-12-23:
+ * "the colour for first inbox being like identical to notif new message colour"). Since 2026-12-28 (Jim: "just leave
+ * the colours where they are") that is all: an account has the colour the person gave it in Thunderbird's account
+ * settings, drawn as that colour. One without is drawn in the colour its ADDRESS gives by one plain rule, the same
+ * on the phone (Jim, the same day: "if its deterministic theres 0 reason phone and desktop shouldnt use same"):
+ * PALETTE and colourOf here are EumailAccountColours.PALETTE and .of there, and both tests hold the same table.
+ * Nothing is stored for it, so nothing can move. Once, at the first start of this eumail, every account was brought
+ * to that colour (EumailHome `intoLine`); a colour chosen after that stands.
+ */
 export const AMBER = ["#8A5500", "#D4860A"];
-export const GROUNDS = ["#EDE5D8", "#0D0A08"];
-export const ACCOUNT_COLOURS = [
-  ["#1F7A6E", "#4FB3A5"],   // teal
-  ["#2F5FB8", "#6C9BE8"],   // blue
-  ["#7446B0", "#B58AE0"],   // violet
-  ["#3F7A22", "#7DBB5C"],   // green
-  ["#B03A72", "#E07AA8"],   // pink
-  ["#1F7896", "#5CC0DE"],   // sky
-  ["#4C55B5", "#9AA4F0"],   // periwinkle
-  ["#8B3F9E", "#C77DD6"],   // orchid
-];
-/** Which colour each account has, kept by the ACCOUNT (its key), never by its place in the list: an account taken
- *  away leaves every other account its colour. [kept]: { key: index } as last kept; [keys]: the accounts there are
- *  now, in their order. Answers the new { key: index }: an account already there keeps its own, one gone is
- *  forgotten, a new one takes the colour fewest accounts wear (the earliest of those), so past eight accounts the
- *  repeats are spread as evenly as can be. */
-export function assign(kept, keys) {
-  const n = ACCOUNT_COLOURS.length, out = {}, worn = new Array(n).fill(0);
-  for (const k of keys) { const i = kept?.[k]; if (Number.isInteger(i) && i >= 0 && i < n && !(k in out)) { out[k] = i; worn[i]++; } }
-  for (const k of keys) { if (k in out) continue; const i = worn.indexOf(Math.min(...worn)); out[k] = i; worn[i]++; }
-  return out;
+export const PALETTE = ["#2E8F82", "#4A7DD6", "#9060CC", "#4F8F2B", "#CC5088", "#2A8AAB", "#6A72D8", "#A855BC"];
+/** The colour of an account nobody gave one: by its address (trimmed, lower case), each letter folded in turn. */
+export function colourOf(address) {
+  const a = String(address ?? "").trim().toLowerCase();
+  if (!a) return null;
+  let h = 0;
+  for (let i = 0; i < a.length; i++) h = (h * 31 + a.charCodeAt(i)) % 65536;
+  return PALETTE[h % 8];
 }
-/** The colour of the account at [index] (0 = the first), as [light, dark]. Past the last it starts again. */
-export const accountColour = index => ACCOUNT_COLOURS[((index % ACCOUNT_COLOURS.length) + ACCOUNT_COLOURS.length) % ACCOUNT_COLOURS.length];
-
-const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
-/** A colour's place on the colour wheel, 0–360. */
-export function hue(hex) {
-  const [r, g, b] = rgb(hex), max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-  if (!d) return 0;
-  const h = max == r ? ((g - b) / d) % 6 : max == g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return (h * 60 + 360) % 360;
-}
-export const hueApart = (a, b) => { const d = Math.abs(hue(a) - hue(b)) % 360; return d > 180 ? 360 - d : d; };
-const lum = hex => { const [r, g, b] = rgb(hex).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-/** WCAG contrast of two colours. */
-export const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-/** [hex] as it is DRAWN on [ground]: itself when it stands out (contrast [least] or better), otherwise the same
- *  colour brought towards white on a dark ground or towards black on a light one, only as far as it takes. What
- *  the person chose is never rewritten; this is for the drawing alone. Not a colour: null. */
-export function readable(hex, ground, least = 3) {
-  if (!/^#[0-9a-f]{6}$/i.test(String(hex ?? ""))) return null;
-  if (contrast(hex, ground) >= least) return hex.toUpperCase();
-  const to = lum(ground) < 0.18 ? 1 : 0, from = rgb(hex);
-  for (let t = 0.02; t < 1; t += 0.02) {
-    const mixed = "#" + from.map(v => Math.round((v + (to - v) * t) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
-    if (contrast(mixed, ground) >= least) return mixed;
-  }
-  return to ? "#FFFFFF" : "#000000";
-}
-/** Is [hex] (a colour someone might give an account) too near the amber of news to tell them apart at a glance? */
-export const nearAmber = hex => AMBER.some(a => hueApart(hex, a) < 40) && (() => { const [r, g, b] = rgb(hex); return Math.max(r, g, b) - Math.min(r, g, b) > 0.25; })();

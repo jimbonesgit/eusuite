@@ -82,8 +82,9 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
     AccountAutoDiscoveryContent 4, SettingsImporter 1, PasswordPromptDialogFragment 1, SettingsImportFragment 1,
     its layout 1 text.
   - spam is not unread mail, and an account never wears amber (Jim, 2026-12-23; §24): EumailAsideCore,
-    EumailAccountColours (mail/common, plain Kotlin), EumailAsideCounts (legacy/core), EumailAccountColoursMove
-    (legacy/ui/legacy), `account_colors` over the theme library's; DefaultMessageCountsProvider 1 line.
+    EumailAccountColours (mail/common, plain Kotlin: the colours a NEW account is offered), EumailAsideCounts
+    (legacy/core), `account_colors` over the theme library's; DefaultMessageCountsProvider 1 line. Since 2026-12-28
+    nothing moves or redraws an account's colour (Jim: "just leave the colours where they are").
   - To/Cc/Bcc suggest the people of the mails, not only the phone's contacts (Jim, 2026-12-17; §13): EumailPeople,
     EumailPeopleCore; RecipientLoader 1 line.
   - every account's Starred, Drafts, Sent, Archive, Spam and Trash together under the Unified Account (Jim,
@@ -161,7 +162,7 @@ def main(src):
         sys.exit(f"no Thunderbird for Android source at {src} (see eumail/CLAUDE.md)")
     # 1 · back to exactly what upstream shipped, for everything the layer touches
     subprocess.run(["git", "-C", src, "checkout", "--", "."], check=True)
-    subprocess.run(["git", "-C", src, "clean", "-fdq", "--", f"{APP}/src", *LAID_ELSEWHERE], check=True)
+    subprocess.run(["git", "-C", src, "clean", "-fdq", "--", f"{APP}/src", *LAID_ELSEWHERE, *LAID_BEFORE], check=True)
 
     def edit(rel, name, old, new, count=1):
         path = os.path.join(src, rel)
@@ -824,37 +825,11 @@ def main(src):
     #      PATCH, one line: an account's unread figure also leaves out a folder that is spam by its NAME (upstream
     #      leaves out only the folders the account's settings name). LAYER-ONLY: the rules (plain Kotlin, tests/
     #      aside_test.sh), the colours a new account takes and the list its settings offer (`account_colors`, the
-    #      theme library's, overridden by name from the app module), and the move, once per account, of an amber-like colour
-    #      (called from EumailDeleteSnackbar.attach, a layer file).
+    #      theme library's, overridden by name from the app module). An account's colour is never moved or redrawn
+    #      (2026-12-28; the move and the lighter/darker drawing of 12-23 are gone).
     overlay("mail/common/src/main/java/com/fsck/k9/mail/EumailAsideCore.kt", source=os.path.join(layer, "kotlin", "EumailAsideCore.kt"))
     overlay("mail/common/src/main/java/com/fsck/k9/mail/EumailAccountColours.kt", source=os.path.join(layer, "kotlin", "EumailAccountColours.kt"))
     overlay("legacy/core/src/main/java/com/fsck/k9/controller/EumailAsideCounts.kt", source=os.path.join(layer, "kotlin", "EumailAsideCounts.kt"))
-    overlay("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailAccountColoursMove.kt",
-            source=os.path.join(layer, "kotlin", "EumailAccountColoursMove.kt"))
-    #      A chosen colour too dark (or too light) to see is DRAWN nearer the light (or the dark), the choice kept
-    #      (§24.8). PATCH, two one-line edits: the drawer's account colour and the mail list's account chip.
-    overlay(f"{drawer}/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/common/EumailDrawnColour.kt",
-            source=os.path.join(layer, "kotlin", "EumailDrawnColour.kt"))
-    edit(f"{drawer}/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/common/DisplayAccountUtils.kt", "a chosen colour is drawn where it can be seen",
-         "        is MailDisplayAccount -> {\n"
-         "            Color(account.color)\n",
-         "        is MailDisplayAccount -> {\n"
-         "            eumailDrawnAccountColour(account.color) // eumail (layer file)\n")
-    edit("legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/item/MessageViewHolder.kt", "the mail list's chip is drawn where it can be seen",
-         "                DrawableCompat.setTint(accountIndicatorDrawable, account.profile.color)\n",
-         "                DrawableCompat.setTint(\n"
-         "                    accountIndicatorDrawable,\n"
-         "                    com.fsck.k9.mail.EumailAccountColours.drawn( // eumail (layer): seen on the ground, the choice kept\n"
-         "                        account.profile.color,\n"
-         "                        if ((res.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==\n"
-         "                            android.content.res.Configuration.UI_MODE_NIGHT_YES\n"
-         "                        ) {\n"
-         "                            com.fsck.k9.mail.EumailAccountColours.GROUND_DARK\n"
-         "                        } else {\n"
-         "                            com.fsck.k9.mail.EumailAccountColours.GROUND_LIGHT\n"
-         "                        },\n"
-         "                    ),\n"
-         "                )\n")
     edit("legacy/core/src/main/java/com/fsck/k9/controller/DefaultMessageCountsProvider.kt", "spam by its name is not unread mail",
          "            excludeSpecialFolders(account, outboxFolderId = outboxFolderManager.getOutboxFolderIdSync(account.id))\n"
          "            limitToDisplayableFolders()\n",
@@ -862,6 +837,13 @@ def main(src):
          "            EumailAsideCounts.exclude(this, account, messageStoreManager) // eumail (layer file)\n"
          "            limitToDisplayableFolders()\n")
     overlay(f"{APP}/src/main/res/values/eu_account_colors.xml", account_colours_xml(layer))
+    overlay("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailAccountColoursOnce.kt",
+            source=os.path.join(layer, "kotlin", "EumailAccountColoursOnce.kt"))
+    # a new account's colour comes from its address, by the rule the computer has too (Jim, 2026-12-28: "if its
+    # deterministic theres 0 reason phone and desktop shouldnt use same"); upstream took a least-used one at random
+    edit("app-common/src/main/kotlin/net/thunderbird/app/common/account/AccountCreator.kt", "a new account's colour by its address",
+         "        newAccount.chipColor = accountColorPicker.pickColor()\n",
+         "        newAccount.chipColor = com.fsck.k9.mail.EumailAccountColours.of(account.emailAddress) // eumail (layer file)\n")
 
     # 3k · every account's Starred, Drafts, Sent, Archive, Spam and Trash together, beside the Unified Inbox (Jim,
     #      2026-12-27: "eumail unified inbox should have unified of all the normal things like starred sent drafts
@@ -998,6 +980,14 @@ UNIFIED_RULES = "feature/search/impl-legacy/src/commonMain/kotlin/net/thunderbir
 UNIFIED_LIST = "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/EumailUnifiedList.kt"
 
 # Layer files laid outside the app module (their modules' own code calls them); removed before each lay.
+# Files an older layer laid and this one no longer has (the colour system, cut 2026-12-28): cleared from a tree
+# that still holds them, or they would be compiled without what they stood on.
+LAID_BEFORE = (
+    "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailAccountColoursOnce.kt",   # (laid now; listed here so it is cleared first)
+    "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/common/EumailDrawnColour.kt",
+    "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailAccountColoursMove.kt",
+)
+
 LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     ("legacy/ui/legacy/src/main/res", "eumail_undo_strings.xml"),
     ("legacy/ui/legacy/src/main/res", "eumail_translate_strings.xml"),
@@ -1035,11 +1025,9 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     QUOTES_CORE,
     "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messageview/EumailQuoteFold.kt",
     "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/folder/EumailQuietBadge.kt",
-    "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/common/EumailDrawnColour.kt",
     "mail/common/src/main/java/com/fsck/k9/mail/EumailAsideCore.kt",
     "mail/common/src/main/java/com/fsck/k9/mail/EumailAccountColours.kt",
     "legacy/core/src/main/java/com/fsck/k9/controller/EumailAsideCounts.kt",
-    "legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailAccountColoursMove.kt",
     UNIFIED_RULES, UNIFIED_LIST,
     "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/folder/EumailUnifiedFolders.kt",
     # the tide (tide())

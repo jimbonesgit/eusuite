@@ -2263,17 +2263,23 @@ Amber means news in the family (docs/FAMILY_UI.md) and nothing else may wear it.
 the bar beside each mail in the one Inbox, which for an account whose colour nobody chose falls back to the inbox
 colour. So the first account read as "all unread".
 
-Now the inbox icon is the quiet text tone, and an account with no chosen colour takes one of eight by its place
-among the accounts (teal, blue, violet, green, pink, sky, periwinkle, orchid; a light-side and a dark-side value
-each, 60° or more from the amber round the colour wheel, away from the red of errors, readable on both grounds;
-`ACCOUNT_COLOURS`). Its icon and its mails' bars wear it. **The colour belongs to the account, not to its place in
-the list** (the lead, the same day: an account taken away must not shift the others): which of the eight each
-account has is kept by the account's own key in `eumail.home.colourOf` (`assign`). An account that goes is
-forgotten, a new one takes the colour fewest accounts wear, so past eight the repeats are spread as evenly as can
-be. **A colour the person chose** in Account settings is Thunderbird's inline value and wins; Thunderbird's account
-settings are never written, so switching "Accounts take colours that are not amber" off (settings, Look;
-`eumail.home.colours`) leaves everything as Thunderbird had it. No logo, mark or icon shape was changed. The
-Outbox's icon in Local Folders is the quiet tone too (`--folder-color-outbox`).
+**Cut back on 2026/12/28** (Jim: the colours changed "every time it's opened closed updated"; "just leave the
+colours where they are"; "if its deterministic theres 0 reason phone and desktop shouldnt use same"; "have existing
+accounts brought into line, then can customize from there… set once now"). What stood here until then handed each
+account one of eight colours by a kept note (`eumail.home.colourOf`), with a switch for it. That is gone. Now:
+
+- **One rule, the same on phone and computer.** An account nobody gave a colour has the one its ADDRESS gives: the
+  address trimmed and in lower case, each letter folded in turn (`h = (h * 31 + letter) % 65536`), then the eight
+  tones of the phone's list by `h % 8` (`colourOf` in `EumailHomeRules.sys.mjs`; `EumailAccountColours.of` on the
+  phone, where a new account takes it at its making). The same table of made-up addresses is in
+  `home_rules_test.mjs` and `AsideTest.kt`. On the computer it is only drawn, nothing is stored for it.
+- **Once, at the first start of this eumail, every account is brought to that colour**, because the jumping had left
+  no colour truly attached to any account: on the computer every account's kept Thunderbird colour is let go
+  (`intoLine` in `EumailHome.sys.mjs`, mark `eumail.home.coloursSet`), on the phone every account's colour is set
+  (`EumailAccountColoursOnce.kt`, mark `colours-set` in the app's own `eumail-home` settings; not marked while there
+  is no account). The mark lives through restarts and updates; with it set nothing touches a colour again.
+- **A colour the person chooses after that stands**, drawn exactly as chosen.
+- The inbox icon and the Outbox's icon are the quiet text tone; nothing is amber but news.
 
 ### 24.5 The phone (same class, checked)
 
@@ -2287,12 +2293,9 @@ Outbox's icon in Local Folders is the quiet tone too (`--folder-color-outbox`).
   in the rail. Nothing is listed twice; not changed.
 - **Colour.** Upstream's sixteen account colours began with amber, orange, deep orange and red, and a new account
   took a least-used one at random. `account_colors` is now the family's eight (`EumailAccountColours.PALETTE`, one
-  middle tone each because the phone keeps one number per account: 3 : 1 or more on both grounds), for new accounts
-  and for the list offered in an account's settings. **An account that is already there, or is brought in later
-  from a settings file:** once for that account (§24.8), an account
-  wearing exactly one of upstream's three amber-like colours (`#FFB300`, `#FB8C00`, `#F4511E`) takes the least used
-  of the eight; every other colour stays. A person who picked one of those three by hand cannot be told from one who
-  was given it, so that one moves too, this once; what is picked afterwards is never touched.
+  middle tone each because the phone keeps one number per account: 3 : 1 or more on both grounds), for the list offered in an account's settings; a new account takes the one its address gives (§24.4; upstream
+  took a least-used one at random). The one-time move of accounts wearing upstream's amber, orange or deep orange
+  (`EumailAccountColoursMove.kt`) is removed; §24.4's once-for-all takes its place.
 
 ### 24.6 Tested, and not
 
@@ -2366,34 +2369,12 @@ server that could not be checked.
 without a real Gmail server Thunderbird does not take that folder as the account's bin (it goes by the name in
 the account's settings). Its row is still plain figures and it is never news.
 
-### 24.8 A chosen colour is drawn where it can be seen (decision M10, answered by default 2026/12/23)
+### 24.8 (removed 2026/12/28) A chosen colour was drawn lighter or darker
 
-Seen on the emulator: Lantern workshop's own #123456 was all but invisible on the dark drawer. A colour the person
-chose is now DRAWN to stand out 3 : 1 or better against the ground: itself where it already does, otherwise brought
-towards white on a dark ground or black on a light one, in steps of a fiftieth, only as far as it takes (#123456 is
-drawn #46617B on the dark ground). What was chosen is never rewritten: the account keeps it and its settings show it.
-
-- **Computer:** `readable` in `EumailHomeRules.sys.mjs`; `colours` in `EumailHome.sys.mjs` reads the chosen colour
-  from Thunderbird (`FolderTreeProperties.getColor`), writes `--server-<key>-color` for both grounds over
-  Thunderbird's own value, and does so again when a colour is chosen or reset (`server-color-changed`). The icon in
-  the folder list and the bar on each mail in the one Inbox both draw it.
-- **Phone:** `EumailAccountColours.drawn`, the same steps and the same figures; the drawer (`EumailDrawnColour.kt`,
-  against the drawer's own surface) and the mail list's account chip (against the family's ground of the theme in
-  use). Two one-line edits laid by apply.py.
-- **Tested:** `home_rules_test.mjs` (92 checks) and `aside_test.sh` (28) hold the same nine colours to the same drawn
-  values; `home_test.py` chooses #123456 on a copy of the engine: the icon and the bar are the lighter colour,
-  Thunderbird still holds #123456, a colour that can be seen (#4A90D9) is drawn untouched, reset gives the given one.
-- **Seen on the emulator** (2026/12/24, the same made-up accounts and stand-in server as §24.6): Lantern workshop's
-  #123456 is a slate blue that can be seen, in the drawer's ring and on the chip of each of its mails in the Unified
-  Inbox; Orchard's teal is untouched. Stopped and started again, nothing moves a second time.
-- **Found there and mended: the move was once per install, so an account brought in LATER wearing upstream's orange
-  stayed orange.** A third account imported from Settings in #FB8C00 kept it, restart or not. The move is now once
-  per ACCOUNT (the accounts already looked at are kept by their ids, `colours-seen`), and it is looked at each time
-  the mail screen comes forward and not only when it is made. Seen: back from Settings after the import, with no
-  restart, the third account wears the second of the eight (#4A7DD6) and the other two are as they were.
-- **Not done:** upstream's newer mail list (Compose, behind its own switch) and the colour Android itself puts on a
-  notification still take the colour as chosen. **Not tried:** a real phone; the light theme on the phone; an
-  account whose amber-like colour was picked again by hand after its move (the settings' list no longer offers one).
+Until 2026/12/28 a chosen colour that was hard to see on the ground was drawn lighter or darker (`readable`,
+`EumailAccountColours.drawn`, `EumailDrawnColour.kt`), and on the phone the drawer's ground follows the day, so the
+same account could look different from one opening to the next. Removed on both platforms: a colour is drawn as it
+is. A dark colour on a dark ground is hard to see; the person picks another.
 
 ## 25. Round 2026-12-27 (phone): every account's Starred, Drafts, Sent, Archive, Spam and Trash together
 

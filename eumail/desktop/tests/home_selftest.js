@@ -149,7 +149,7 @@
         var colourOf = function (s) { probe.style.color = "var(--server-" + about.CSS.escape(s.key) + "-color, rgb(1, 2, 3))"; return about.getComputedStyle(probe).color; };
         var keys = ["harbour", "orchard", "lantern"].map(server);
         var icon = function (s) { var li = about.document.querySelector('#folderTree > li[data-mode="all"] > ul > li[data-server-key="' + s.key + '"] > .container > .icon'); return about.getComputedStyle(li).stroke; };
-        out.colours = { scheme: about.matchMedia("(prefers-color-scheme: dark)").matches, given: keys.map(colourOf), want: [0, 1, 2].map(function (i) { return rgb(R.accountColour(i)[1]); }), wantLight: [0, 1, 2].map(function (i) { return rgb(R.accountColour(i)[0]); }),
+        out.colours = { scheme: about.matchMedia("(prefers-color-scheme: dark)").matches, given: keys.map(colourOf), kept: keys.map(function (s) { return P.getColor(s.rootFolder.URI) || null; }), note: prefs.prefHasUserValue("eumail.home.colourOf"), mark: prefs.getBoolPref("eumail.home.coloursSet", false), lanternWas: keys[2].rootFolder.URI.split(":")[0] + (keys[2].rootFolder.URI == "mailbox://me@pop.lantern.invalid" ? "" : " " + keys[2].rootFolder.URI),
           icons: keys.map(icon), amber: rgb(R.AMBER[1]), local: about.getComputedStyle(about.document.querySelector('#folderTree li[data-server-type="none"] > .container > .icon')).stroke,
           inboxIcon: about.getComputedStyle(about.document.querySelector('#folderTree li.eumail-head > .container > .icon')).stroke };
         var U = ChromeUtils.importESModule("resource://eumail-ui/EumailUnified.sys.mjs");
@@ -160,15 +160,15 @@
         // a colour the person chose (Thunderbird's account settings) wins, and comes back out when reset
         P.setColor(keys[0].rootFolder.URI, "#123456"); Services.obs.notifyObservers(MailServices.accounts.findAccountForServer(keys[0]), "server-color-changed", "#123456"); await wait(win, 600);
         out.colours.chosen = [colourOf(keys[0]), icon(keys[0]), colourOf(keys[1])];
-        out.colours.chosenWant = rgb(R.readable("#123456", R.GROUNDS[out.colours.scheme ? 1 : 0])); out.colours.chosenKept = P.getColor(keys[0].rootFolder.URI);
+        out.colours.chosenKept = P.getColor(keys[0].rootFolder.URI);
+        // the list drawn again, as at any later start: the mark holds, nothing is touched
+        ChromeUtils.importESModule("resource://eumail-ui/EumailHome.sys.mjs").colours(about); await wait(win, 300);
+        out.colours.again = [colourOf(keys[0]), P.getColor(keys[0].rootFolder.URI), colourOf(keys[1]), colourOf(keys[2])];
         // one that can be seen as it is, is drawn as it is
         P.setColor(keys[0].rootFolder.URI, "#4a90d9"); Services.obs.notifyObservers(MailServices.accounts.findAccountForServer(keys[0]), "server-color-changed", "#4a90d9"); await wait(win, 600);
         out.colours.chosenSeen = [colourOf(keys[0]), icon(keys[0])];
         P.setColor(keys[0].rootFolder.URI, undefined); Services.obs.notifyObservers(MailServices.accounts.findAccountForServer(keys[0]), "server-color-changed"); await wait(win, 600);
         out.colours.reset = [colourOf(keys[0]), icon(keys[0])];
-        prefs.setBoolPref(H.P.colours, false); await wait(win, 500);
-        out.colours.off = [colourOf(keys[0]), icon(keys[0])];
-        prefs.setBoolPref(H.P.colours, true); await wait(win, 500);
         probe.remove();
       });
       out.stage = "done"; save();

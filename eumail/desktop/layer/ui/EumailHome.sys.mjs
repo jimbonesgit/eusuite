@@ -20,12 +20,12 @@
  *    Drafts, Templates, Sent, Archives, Spam, Bin. Only the two sections eumail laid are arranged so; any other
  *    choice of Folder Modes is the person's and is left as Thunderbird shows it.
  *
- * 3. ACCOUNT COLOURS CLEAR OF AMBER (`eumail.home.colours`). An account whose colour was never chosen takes one of
- *    EumailHomeRules' eight (the bar on each mail of the one Inbox, the account's icon). Which one is kept with the
- *    account's own key in `eumail.home.colourOf`, so taking an account away leaves the others their colours.
- *    Thunderbird's account settings are not written: a colour chosen there is kept by Thunderbird and wins.
+ * 3. AN ACCOUNT IS NEVER AMBER, AND ITS COLOUR STAYS. An account is drawn (its icon, the bar on its mails in the one
+ *    Inbox) in the colour the person gave it in Thunderbird's account settings, else in the one its address gives,
+ *    by the rule the phone has too (EumailHomeRules `colourOf`). Once, at the first start of this eumail, every
+ *    account was brought to its address's colour (`intoLine`, Jim 2026-12-28); nothing is moved after that.
  */
-import { asideKind, news, accountColour, assign, readable, GROUNDS, FLAGS } from "resource://eumail-ui/EumailHomeRules.sys.mjs";
+import { asideKind, news, colourOf, FLAGS } from "resource://eumail-ui/EumailHomeRules.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -33,8 +33,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   SmartMailboxUtils: "resource:///modules/SmartMailboxUtils.sys.mjs",
 });
 
-export const P = { news: "eumail.home.news", once: "eumail.home.once", more: "eumail.home.more", colours: "eumail.home.colours" };
-const DEFAULTS = { [P.news]: true, [P.once]: true, [P.more]: false, [P.colours]: true };
+export const P = { news: "eumail.home.news", once: "eumail.home.once", more: "eumail.home.more" };
+const DEFAULTS = { [P.news]: true, [P.once]: true, [P.more]: false };
 const MESSENGER = "chrome://messenger/content/messenger.xhtml";
 const MORE = "Drafts, sent, spam and bin of every account together";
 let H = { report() {} };
@@ -324,42 +324,46 @@ function menu(about) {
 }
 
 // ── 3 · the accounts' colours ─────────────────────────────────────────────────────────────────────────────────────
-const KEPT = "eumail.home.colourOf";
-/** Which colour each of the accounts [keys] has (EumailHomeRules `assign`), kept whenever it changed. */
-function given(keys) {
-  let kept = {}, text = "";
-  try { text = Services.prefs.getStringPref(KEPT, ""); kept = JSON.parse(text || "{}") || {}; } catch (e) { kept = {}; }
-  const now = assign(kept, keys), said = JSON.stringify(now);
-  if (said != text) try { Services.prefs.setStringPref(KEPT, said); } catch (e) { H.report("home", e); }
-  return now;
-}
-/** The style that gives each account its colour in [about]. Rules, not inline values. The colour a person chose is
- *  the one drawn, brought only as far towards the light or the dark as it takes to be seen ([readable]). */
+const KEPT = "eumail.home.colourOf", SWITCH = "eumail.home.colours", DONE = "eumail.home.coloursSet", QUIET = "light-dark(#5E544A, #CBBFB1)";
+const treeProperties = () => ChromeUtils.importESModule("resource:///modules/FolderTreeProperties.sys.mjs").FolderTreeProperties;
 /** The colour the person chose for [server] in Thunderbird's account settings ("#rrggbb"), or null. */
 function chosen(server) {
   try {
-    const c = ChromeUtils.importESModule("resource:///modules/FolderTreeProperties.sys.mjs").FolderTreeProperties.getColor(server.rootFolder.URI);
+    const c = treeProperties().getColor(server.rootFolder.URI);
     return /^#[0-9a-f]{6}$/i.test(String(c ?? "")) ? c : null;
   } catch (e) { H.report("home", e); return null; }
+}
+/** ONCE, at the first start of this eumail (Jim, 2026-12-28: "have existing accounts brought into line, then can
+ *  customize from there… set once now"): every account's kept colour is let go, so each is drawn in the colour its
+ *  address gives, the same as on the phone. DONE is the mark that it was done; with it set nothing here ever touches
+ *  a colour again, and one the person chooses afterwards stands. The older eumail's note and switch go with it. */
+function intoLine() {
+  if (Services.prefs.getBoolPref(DONE, false)) return;
+  try {
+    const kept = treeProperties();
+    for (const s of servers()) if (kept.getColor(s.rootFolder.URI)) kept.setColor(s.rootFolder.URI, undefined); // throws while Thunderbird's store is not read yet: tried again
+    Services.prefs.clearUserPref(KEPT); Services.prefs.clearUserPref(SWITCH);
+    Services.prefs.setBoolPref(DONE, true);
+  } catch (e) { H.report("home", e); }
+}
+/** The style that draws each account in its own colour in [about], and never in amber. Rules, not inline values. */
+/** The account's address, as the phone knows it: its default identity's. */
+function address(server) {
+  try { return lazy.MailServices.accounts.findAccountForServer(server)?.defaultIdentity?.email || ""; } catch (e) { return ""; }
 }
 export function colours(about) {
   const doc = about.document;
   let style = doc.getElementById("eumailAccountColours");
   if (!style) { style = doc.createElementNS("http://www.w3.org/1999/xhtml", "style"); style.id = "eumailAccountColours"; doc.documentElement.appendChild(style); }
   const esc = about.CSS.escape;
-  // an account's icon is never the amber of news: the account's colour, or the folders' quiet tone
-  let css = "#folderTree li[data-server-type] > .container > .icon { --icon-color: light-dark(#5E544A, #CBBFB1) !important; }\n";
-  if (pref(P.colours)) {
-    const which = given(servers().map(s => s.key));
-    servers().forEach(s => {
-      const name = `--server-${esc(s.key)}-color`, own = chosen(s);
-      // a colour the person chose is drawn as chosen where it can be seen, and only as far towards the light (or the
-      // dark) as it takes where it cannot; Thunderbird keeps what was chosen, and its settings show that
-      const [light, dark] = own ? [readable(own, GROUNDS[0]), readable(own, GROUNDS[1])] : accountColour(which[s.key]);
-      css += `:root { ${name}: light-dark(${light}, ${dark})${own ? " !important" : ""}; }\n`
-        + `#folderTree li[data-server-type][data-server-key="${esc(s.key)}"] > .container > .icon { --icon-color: var(${name}) !important; }\n`;
-    });
-  }
+  intoLine();
+  // an account's icon is never the amber of news: the account's own colour, else the one its address gives (as on the phone)
+  let css = `#folderTree li[data-server-type] > .container > .icon { --icon-color: ${QUIET} !important; }\n`;
+  servers().forEach(s => {
+    const name = `--server-${esc(s.key)}-color`, own = chosen(s) || colourOf(address(s));
+    css += `:root { ${name}: ${own || QUIET}${own ? " !important" : ""}; }\n`
+      + `#folderTree li[data-server-type][data-server-key="${esc(s.key)}"] > .container > .icon { --icon-color: var(${name}) !important; }\n`;
+  });
   if (style.textContent != css) style.textContent = css;
 }
 
@@ -388,7 +392,6 @@ export function setup(helpers) {
   Services.prefs.addObserver(P.news, () => { each(refresh); each(shown); });
   Services.prefs.addObserver(P.once, () => each(arrange));
   Services.prefs.addObserver(P.more, () => each(arrange));
-  Services.prefs.addObserver(P.colours, () => each(colours));
   Services.obs.addObserver({ observe: () => each(colours) }, "server-color-changed");
   let timer = null;
   Services.prefs.addObserver("mail.accountmanager.accounts", () => {

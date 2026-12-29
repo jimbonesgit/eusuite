@@ -198,7 +198,9 @@ def CHECKS(r, door, check):
     check("the switch off: Thunderbird's two sections, with their names, every account in both; on again, the one list",
           o.get("modes") == ["smart", "all"] and o.get("headers") == 2 and o.get("accountsShown") == 10 and o.get("on") == ["Inbox"] + ACCTS + ["Local Folders"], o)
     c = r.get("colours") or {}
-    check("five accounts, five colours, none amber; the Outbox's icon is quiet too", len(set(c.get("before") or [])) == 5 and AMBER not in (c.get("before") or []) and c.get("outbox") not in (AMBER, None), c)
+    eight = {"rgb(%d, %d, %d)" % (int(v[0:2], 16), int(v[2:4], 16), int(v[4:6], 16)) for v in ("2E8F82", "4A7DD6", "9060CC", "4F8F2B", "CC5088", "2A8AAB", "6A72D8", "A855BC")}
+    check("five accounts, each in the colour its address gives (one of the eight), none amber; the Outbox's icon is quiet too",
+          len(c.get("before") or []) == 5 and set(c.get("before") or []) <= eight and c.get("outbox") not in (AMBER, None), c)
     check("Orchard taken away: the four that stay keep their colours, and the list shows it gone",
           c.get("after") == [x for i, x in enumerate(c.get("before") or []) if i != 1] and c.get("rowsAfter") == ["Inbox"] + [a for a in ACCTS if a != "Orchard"] + ["Local Folders"]
           and c.get("inboxAfter") == str(INBOXES) and c.get("inboxAfterMails") == INBOXES, c)   # Orchard's 1 gone, Gull's late one in

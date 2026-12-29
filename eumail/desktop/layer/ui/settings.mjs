@@ -39,7 +39,6 @@ const GROUPS = [
     pick("Colours", UI.THEMES.map(([label, id]) => [label, id]), UI.currentTheme, id => UI.setTheme(id).catch(e => console.error("eumail settings: theme", e))),
     flip("Tones follow the day and seasons", "eu.tones", "The grounds shift a little with the hour and the time of year."),
     flip("The family's tabs", "eumail.familyTabs", "Off: the plain, flat tab strip."),
-    flip("Accounts take colours that are not amber", Home.P.colours, "An account whose colour you never chose gets one of eight. A colour chosen in Thunderbird's account settings stays."),
     flip("Two-line mail list", "eumail.layout.gmail", "Off: Thunderbird's three lines a mail."),
     flip("Tiles where no mail is open", "eumail.grid", "The empty mail area can hold tiles: unread mail, people, a folder, a search. Arrange tiles is in the gear."),
   ]],

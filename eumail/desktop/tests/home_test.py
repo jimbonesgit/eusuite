@@ -18,6 +18,16 @@ ACCOUNTS = (("harbour", "Harbour mail", "Robin Hale", "robin@harbour.invalid"),
             ("orchard", "Orchard", "Robin Hale", "robin@orchard.invalid"),
             ("lantern", "Lantern workshop", "R. Hale", "r.hale@lantern.invalid"))
 SPAM = 475
+LANTERN_URI = "mailbox://me@pop.lantern.invalid"
+
+
+def by_address(address):
+    """The layer's one rule (EumailHomeRules colourOf, the phone's EumailAccountColours.of), as the page reports a colour."""
+    palette = ("2E8F82", "4A7DD6", "9060CC", "4F8F2B", "CC5088", "2A8AAB", "6A72D8", "A855BC")
+    h = 0
+    for ch in address.strip().lower(): h = (h * 31 + ord(ch)) % 65536
+    v = palette[h % 8]
+    return "rgb(%d, %d, %d)" % (int(v[0:2], 16), int(v[2:4], 16), int(v[4:6], 16))
 
 
 def boxes(me):
@@ -58,7 +68,9 @@ def main():
         profile = os.path.join(app, "profile"); os.makedirs(os.path.join(profile, "Mail", "Local Folders"))
         prefs = {k: v for k, v in D.PREFS.items() if not k.startswith(("mail.server.server1.", "mail.identity.id1.", "mail.account.account1."))}
         prefs.update({"mail.accountmanager.accounts": "account1,account3,account4,account2", "mail.rights.version": 99, "layout.css.devPixelsPerPx": "1.0",
-                      "eumail.test.look": bool(look), "eumail.test.spam": SPAM})
+                      "eumail.test.look": bool(look), "eumail.test.spam": SPAM,
+                      # the note of an eumail from before 2026-12-28 (it goes), and in Thunderbird's own store (below) a colour Lantern had
+                      "eumail.home.colourOf": json.dumps({"server1": 0, "server4": 2})})
         for i, (host, name, full, me) in zip((1, 3, 4), ACCOUNTS):
             box = os.path.join(profile, "Mail", f"pop.{host}.invalid"); os.makedirs(box)
             for n, text in boxes(me).items(): open(os.path.join(box, n), "w").write(text)
@@ -67,6 +79,7 @@ def main():
                           f"mail.server.server{i}.type": "pop3", f"mail.server.server{i}.hostname": f"pop.{host}.invalid", f"mail.server.server{i}.userName": "me",
                           f"mail.server.server{i}.name": name, f"mail.server.server{i}.directory-rel": f"[ProfD]Mail/pop.{host}.invalid",
                           f"mail.server.server{i}.login_at_startup": False, f"mail.server.server{i}.check_new_mail": False})
+        with open(os.path.join(profile, "folderTree.json"), "w") as f: json.dump({"colors": {LANTERN_URI: "#ff8800"}}, f)
         with open(os.path.join(profile, "user.js"), "w") as f:
             for k, v in prefs.items(): f.write(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n")
         out = os.path.join(profile, "eumail-test-home.json")
@@ -162,17 +175,18 @@ def CHECKS(r, check):
           t.get("once") is False and t.get("heads") == 0 and t.get("smart", 0) >= 7 and b.get("once") is True and b.get("heads") == 1, [t, b])
     # ── colours ──
     c = r.get("colours") or {}
-    want = c.get("want") if c.get("scheme") else c.get("wantLight")
-    check("each account takes a colour of its own, none of them amber", c.get("given") == want and len(set(c.get("given") or [])) == 3 and AMBER not in (c.get("given") or []), c)
-    check("the accounts' icons wear it; Local Folders' and the Inbox's icons are the quiet tone, not amber",
-          c.get("icons") == c.get("given") and AMBER not in [c.get("local"), c.get("inboxIcon")] and c.get("local") == c.get("inboxIcon"), c)
-    check("in the one Inbox each mail's bar is its account's colour: three colours, no amber", len(c.get("bars") or []) == 3 and set(c.get("bars")) == set(c.get("given") or []), c.get("bars"))
-    check("a colour the person chose that can be seen is drawn exactly as chosen (bar and icon); reset, the given one is back",
-          c.get("chosenSeen") == ["rgb(74, 144, 217)"] * 2 and c.get("reset") == [(c.get("given") or [0])[0]] * 2, [c.get("chosenSeen"), c.get("reset")])
-    check("one too dark to see on this ground (#123456) is drawn lighter, only as far as it takes; the others stay; what was chosen is kept as chosen",
-          c.get("chosen") == [c.get("chosenWant")] * 2 + [(c.get("given") or [0, 0])[1]] and c.get("chosenWant") not in (None, "rgb(18, 52, 86)") and c.get("chosenKept") == "#123456",
-          [c.get("chosen"), c.get("chosenWant"), c.get("chosenKept")])
-    check("settings: the colours' switch off leaves no colour given, and still no amber icon", (c.get("off") or [0, 0])[0] == "rgb(1, 2, 3)" and (c.get("off") or [0, AMBER])[1] not in (AMBER, (c.get("given") or [0])[0]), c.get("off"))
+    # the test's profile carries what an older eumail and Thunderbird kept: a note of handed-out colours, and an orange
+    # of Lantern's own. T36: ONCE, every account is brought to the colour its address gives; the mark says it was done.
+    g = c.get("given") or [None] * 3
+    want = [by_address(a[3]) for a in ACCOUNTS]
+    check("at the first start every account is brought to the colour its address gives, as on the phone: the orange Lantern had and the older note are gone, the mark is set",
+          g == want and c.get("kept") == [None] * 3 and c.get("note") is False and c.get("mark") is True and c.get("lanternWas") == "mailbox", c)
+    check("Local Folders and the Inbox are the quiet tone; none amber", c.get("local") == c.get("inboxIcon") and c.get("local") not in g and AMBER not in g, c)
+    check("the accounts' icons wear the same", c.get("icons") == g, c)
+    check("in the one Inbox each mail's bar is its account's colour", set(c.get("bars") or []) == set(g), c.get("bars"))
+    check("a colour the person chooses afterwards is drawn exactly as chosen, also a dark one (#123456), and kept; the list drawn again, as at a later start, moves nothing",
+          c.get("chosen") == ["rgb(18, 52, 86)"] * 2 + [g[1]] and c.get("chosenKept") == "#123456" and c.get("again") == ["rgb(18, 52, 86)", "#123456", g[1], g[2]] and c.get("chosenSeen") == ["rgb(74, 144, 217)"] * 2, [c.get("chosen"), c.get("chosenKept"), c.get("again"), c.get("chosenSeen")])
+    check("reset in Thunderbird's settings, the account is the colour its address gives again", c.get("reset") == [want[0]] * 2, c.get("reset"))
 
 
 if __name__ == "__main__": main()
