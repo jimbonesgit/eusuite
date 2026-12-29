@@ -169,6 +169,9 @@ fun run(tmp: File) {
     val html = "<html><head><style>p{color:red}</style><title>t</title></head><body><!-- x --><p>Guten&nbsp;Tag &amp; willkommen</p><script>var a=1</script><div>Gr&#252;&#xDF;e</div></body></html>"
     check("a mail's words: no styles, scripts, tags", Core.words(html) == "Guten Tag & willkommen Grüße", Core.words(html))
     check("too few words: no language told", Core.sample(html) == null && Core.sample("<p>" + "Sehr geehrte Damen und Herren, ".repeat(3) + "</p>") != null)
+    val said = "Kommst du <morgen>?\n\nJa & nein"
+    check("a message goes in a paragraph a line", Core.asHtml(said) == "<p>Kommst du &lt;morgen&gt;?</p><p>Ja &amp; nein</p>", Core.asHtml(said))
+    check("and comes back on its lines", Core.asText(said, Core.asHtml(said)) == said && Core.asText("a\nb", "<p>x y</p>") == "x y", Core.asText(said, Core.asHtml(said)))
     check("sizes as the line says them", Core.megabytes(34_400_000) == 34L && Core.megabytes(1000) == 1L)
     check("the daily rule", Core.fresh(1000, 1000 + Core.DAY - 1) && !Core.fresh(1000, 1000 + Core.DAY) && !Core.fresh(0, 5) && !Core.fresh(2000, 1000))
 

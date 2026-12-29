@@ -68,10 +68,21 @@ def main():
     log = open(os.path.join(root, "thunderbird.log"), "w")
     tb = subprocess.Popen([os.path.join(home, ".local/bin/eumail"), "--headless"], env=env, stdout=log, stderr=log, start_new_session=True)
     path = os.path.join(profile, "eumail-test-translate.json")
-    def done():
-        try: return json.load(open(path)).get("stage") == "done"
+    def stage(name):
+        try: return json.load(open(path)).get("stage") == name
         except (OSError, ValueError): return False
-    D.until(done, 150)
+    # the family's door (eumessages' messages): asked from outside, as eumessages asks
+    door = []
+    if D.until(lambda: stage("door") or stage("done"), 150) and stage("door"):
+        sock = os.path.join(run, "eu", "eumail.sock")
+        D.until(lambda: D.ask(sock, {"op": "status"}, 2), 60)
+        say = lambda text, asked=False, sample="": D.ask(sock, {"op": "translate", "text": text, "sample": sample, "asked": asked}) or {}
+        short = "Kommst du <morgen>?\n\nJa & nein"
+        more = "Wir wollen drei Apfelbäume pflanzen und das alte Beet neben dem Haus erneuern, bevor der Winter kommt."
+        door = [D.ask(sock, {"op": "hello"}) or {}, say(short), say(short, sample=short + " " + more), say(short, sample=short + " " + more), say("See you tomorrow at the station, I will bring the plan for the garden."),
+                D.ask(sock, {"op": "never", "language": "de"}) or {}, say(short, sample=short + " " + more)]
+    open(os.path.join(profile, "door-asked"), "w").close()
+    D.until(lambda: stage("done"), 90)
     try: os.kill(tb.pid, signal.SIGTERM); tb.wait(15)
     except Exception: os.killpg(tb.pid, signal.SIGKILL)
     try: r = json.load(open(path))
@@ -114,6 +125,14 @@ def main():
     check("the list of languages is read from the server named (and narrows to a pair)", fl.get("list") == 12 and fl.get("filtered") == 3, r.get("files"))
     check("nothing else was asked of any server by the translator", set(hits) <= {"/good.bin", "/bad.bin", "/lists/translations-models-v2/records", "/lists/translations-wasm-v2/records"} and hits.count("/lists/translations-models-v2/records") == 1, hits)
     check("the engine's own process starts", r.get("process") == "started", r.get("process"))
+    check("the family's door was reached", len(door) == 7 and {"translate", "never"} <= set(door[0].get("offers", [])), door)
+    if len(door) == 7:
+        check("one message too short to tell is left alone", door[1].get("state") == "none", door[1])
+        check("told from its sender's other messages it is translated, its lines and signs kept", door[2].get("state") == "done" and door[2].get("text") == "KOMMST DU <MORGEN>?\n\nJA & NEIN"
+              and door[2].get("fromName") == "German" and door[2].get("toName") == "English", door[2])
+        check("asked twice, translated once", door[3].get("text") == door[2].get("text") and (r.get("door") or {}).get("made") == 1, [door[3], r.get("door")])
+        check("a message in the person's language is left alone", door[4].get("state") == "none", door[4])
+        check("never German, said in eumessages, is eumail's own rule", door[5].get("ok") is True and door[6].get("state") == "none" and (r.get("door") or {}).get("never") == "de", [door[5], door[6], r.get("door")])
     print("PASSED" if not bad else f"FAILED: {bad}")
     if not bad: shutil.rmtree(root, ignore_errors=True)
     else: print("     logs:", root)

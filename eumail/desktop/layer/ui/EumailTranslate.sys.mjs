@@ -257,6 +257,56 @@ async function translatePiece(translator, piece) {
   return parts.join("");
 }
 
+// ── asked by the family (eumessages' messages, through the door: layer/extension/translate) ────────────
+const WAIT = 5000;             // the door answers within its few seconds; "busy" = ask again, the work goes on
+const KEEP = 32;
+const answers = new Map();     // text → { end, value }: a caller who was told "busy" finds it here
+
+const escape = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const unescape = s => s.replace(/<[^>]*>/g, "").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, " ").replace(/&amp;/gi, "&");
+
+async function translateLines(text, from, to) {
+  const translator = await translatorFor(from, to);
+  const out = [];
+  for (const line of text.split("\n")) {
+    const got = line.trim() ? await translator.translate(escape(line.trim()), true) : "";
+    if (got == null) throw new Error("the translator stopped");
+    out.push(unescape(got));
+  }
+  return out.join("\n");
+}
+
+/**
+ * `text`, a message in another family app, by the rules a mail here goes by: the same choice (translate, ask, off),
+ * the same languages, the same files. Its language is told from `sample` (it and its sender's others: one message is
+ * often too short). `asked`: the person pressed Translate. Nothing of it is kept on disk here.
+ */
+export async function ask(text, sample, asked) {
+  if (mode() == "off" || !text.trim()) return { state: "none" };
+  let found = null;
+  try { found = await plan(sample || text); }
+  catch (e) { console.error("eumail translate: telling a message's language", e); return asked ? { state: "failed", why: String(e && e.message || e).slice(0, 200) } : { state: "none" }; }
+  if (!found) return { state: "none" };
+  const said = { from: found.from, to: found.to, fromName: nameOf(found.from), toName: nameOf(found.to) };
+  if (mode() == "ask" && !asked) return { state: "offer", ...said };
+  let work = answers.get(text);
+  if (!work) {
+    work = { end: null };
+    work.value = translateLines(text, found.from, found.to)
+      .then(t => { work.end = { state: "done", text: t }; }, e => { console.error("eumail translate: a message", e); work.end = { state: "failed", why: String(e && e.message || e).slice(0, 200) }; });
+    answers.set(text, work);
+    if (answers.size > KEEP) answers.delete(answers.keys().next().value);
+  }
+  const { setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+  await Promise.race([work.value, new Promise(r => setTimeout(r, WAIT))]);
+  if (!work.end) return { state: "busy", ...said };
+  if (work.end.state != "done") answers.delete(text);   // asked again, it is tried again
+  return { ...work.end, ...said };
+}
+
+/** "Never translate German", said in another family app: the one list, eumail's. */
+export function neverFrom(language) { if (language) setNever(never().concat(language.split("-")[0])); }
+
 /** One mail page (about:message). */
 export function attach(win) {
   const doc = win.document;

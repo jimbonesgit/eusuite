@@ -35,6 +35,12 @@ import org.json.JSONObject
  *                 the server is told as when the person marks it read in eumail). (v2)
  *  - `unread`   → `changed`. extras `ids` = mails' references (what `read` answered):
  *                 each is unread again — the exact way back. (v2)
+ *  - `translate` → a message of the asking app, translated by eumail's own translator and by
+ *                 eumail's own rules (EumailTranslateLine.ask). extras `text`; `sample` = words
+ *                 to tell the language from; `asked` = the person pressed Translate. Answers
+ *                 `state` (none | offer | busy | done | failed), `from`, `to`, `fromName`,
+ *                 `toName`, `text`, `toFetch` (bytes), `why`. "busy" = ask again. (v3)
+ *  - `never`    → arg = a language tag: never translate it, here as in eumail. (v3)
  *
  * A thread: {"id" (Thunderbird's message reference of the thread's newest
  * message), "account", "folder", "subject", "from", "address", "preview",
@@ -53,13 +59,15 @@ class EumailFamilyProvider : ContentProvider() {
         when (method) {
             "hello" -> Bundle().apply {
                 putInt("version", VERSION); putString("app", "eumail")
-                putStringArrayList("offers", arrayListOf("accounts", "inbox", "search", "read", "unread"))
+                putStringArrayList("offers", arrayListOf("accounts", "inbox", "search", "read", "unread", "translate", "never"))
             }
             "accounts" -> Bundle().apply { putString("json", accountsJson().toString()) }
             "inbox" -> inbox(arg?.toIntOrNull()?.coerceIn(1, 200) ?: 60, extras?.getStringArrayList("only"))
             "search" -> Bundle().apply { putString("json", search(arg.orEmpty(), 60).toString()) }
             "read" -> Bundle().apply { putStringArrayList("changed", markThreadsRead(extras?.getStringArrayList("ids").orEmpty())) }
             "unread" -> Bundle().apply { putStringArrayList("changed", markUnread(extras?.getStringArrayList("ids").orEmpty())) }
+            "translate" -> context?.let { com.fsck.k9.ui.messageview.EumailTranslateAsk.translate(it, extras) }
+            "never" -> context?.let { com.fsck.k9.ui.messageview.EumailTranslateAsk.never(it, arg.orEmpty()); Bundle().apply { putBoolean("ok", true) } }
             // eumeter's "Apply to all family apps" (eu-common TonesFamily: method "tones", "on"/"off", only eumeter
             // may ask); the same switch as Settings › Display › "Tones follow the day and seasons".
             "tones" -> tones(arg)
@@ -68,8 +76,8 @@ class EumailFamilyProvider : ContentProvider() {
     }.getOrNull()
 
     private companion object {
-        /** 2 = `read` / `unread` (2026-11-21). */
-        const val VERSION = 2
+        /** 2 = `read` / `unread` (2026-11-21); 3 = `translate` / `never` (2026-12-29). */
+        const val VERSION = 3
     }
 
     /** eu-seam TonesPref.answer's rule, as eumail has no eu-seam: eumeter only, a plain on/off only, else absent. */

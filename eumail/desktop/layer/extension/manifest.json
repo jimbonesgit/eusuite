@@ -1,13 +1,19 @@
 {
   "manifest_version": 2,
   "name": "eumail family door",
-  "description": "Lets the eu family's desktop apps (eumessages) see eumail's inboxes, mark mail read or unread, and open a thread, a reply or a new mail in eumail. Answers only on this computer, through eumail-family (native messaging); keeps nothing.",
-  "version": "1.3",
+  "description": "Lets the eu family's desktop apps (eumessages) see eumail's inboxes, mark mail read or unread, have a message translated by eumail's own translator, and open a thread, a reply or a new mail in eumail. Answers only on this computer, through eumail-family (native messaging); keeps nothing.",
+  "version": "1.4",
   "author": "the eu family",
   "browser_specific_settings": {
     "gecko": {
       "id": "family@eumail.eumeter.com",
       "strict_min_version": "128.0"
+    }
+  },
+  "experiment_apis": {
+    "eumailTranslate": {
+      "schema": "translate/schema.json",
+      "parent": { "scopes": ["addon_parent"], "paths": [["eumailTranslate"]], "script": "translate/parent.js" }
     }
   },
   "background": {

@@ -1,0 +1,24 @@
+[
+  {
+    "namespace": "eumailTranslate",
+    "description": "eumail's own translator (EumailTranslate.sys.mjs), for the family's messages.",
+    "functions": [
+      {
+        "name": "ask",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "text", "type": "string" },
+          { "name": "sample", "type": "string" },
+          { "name": "asked", "type": "boolean" }
+        ]
+      },
+      {
+        "name": "never",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "language", "type": "string" }]
+      }
+    ]
+  }
+]

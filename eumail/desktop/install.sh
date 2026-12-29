@@ -78,7 +78,7 @@ install -Dm755 eumail-family.py "$NEW/eumail-family"
 # lays it in the profile's extensions folder at every start; Thunderbird takes
 # a changed copy as an update (bump "version" in manifest.json with every change).
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-(cd layer/extension && python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED); [z.write(f) for f in sys.argv[2:]]' "$tmp/door.xpi" manifest.json background.js)
+(cd layer/extension && python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED); [z.write(f) for f in sys.argv[2:]]' "$tmp/door.xpi" manifest.json background.js translate/schema.json translate/parent.js)
 install -m644 "$tmp/door.xpi" "$NEW/eumail-family.xpi"
 
 # the launcher: renamed over the old one (a launcher still running keeps reading its own copy)

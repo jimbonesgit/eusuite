@@ -104,6 +104,13 @@
     await wait(win, 1200);
     if (ctx && item) ctx.dispatchEvent(new (mw().Event)("popupshowing"));
     out.menuAsked = { line: line(), text: txt().slice(0, 30), label: item ? item.getAttribute("label") : null };
+    // 8¾. the family's door asks (translate_test.py does, as eumessages would): the stand-in translator still answers
+    Services.prefs.clearUserPref("eumail.translate.never");
+    var asksBefore = asked.length;
+    out.stage = "door"; save(win);
+    var over = Services.dirsvc.get("ProfD", Ci.nsIFile); over.append("door-asked");
+    await until(win, function () { return over.exists(); }, 60000);
+    out.door = { made: asked.length - asksBefore, never: Services.prefs.getCharPref("eumail.translate.never", "") };
     // 9. the real parts, as far as they go without a language's files: the translator's code loads here, the
     // engine's own process starts, and the real plan for German words names a pair
     T.hooks.translator = null;

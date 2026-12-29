@@ -116,7 +116,7 @@ internal object EumailTranslateLine {
     }
 
     /** One mail being translated. It belongs to the mail, not to a screen: it goes on when the screen goes. Main thread. */
-    private class Work(val html: String, val from: String, var to: String) {
+    private class Work(val html: String, val from: String, var to: String, val keep: Boolean = true) {
         var plan: EumailTranslateCore.Plan? = null
         var toFetch = 0L
         var fetched = -1L // files being fetched: so many bytes of [toFetch] so far
@@ -148,9 +148,9 @@ internal object EumailTranslateLine {
      * Translate the mail [html], or join the work already going on for it. [told]: the person has seen what would
      * be fetched (or nothing is to be fetched); when false and files must come over a metered connection, it ends "metered".
      */
-    private fun work(app: Context, html: String, from: String, to: String, known: EumailTranslateCore.Plan?, told: Boolean): Work {
+    private fun work(app: Context, html: String, from: String, to: String, known: EumailTranslateCore.Plan?, told: Boolean, keep: Boolean = true): Work {
         working[html]?.let { return it }
-        val w = Work(html, from, to)
+        val w = Work(html, from, to, keep)
         working[html] = w
         fetching.execute {
             try {
@@ -214,8 +214,10 @@ internal object EumailTranslateLine {
                             override fun done(html: String) {
                                 w.translated = html
                                 val k = Kept(w.html, html, w.from, w.to)
-                                kept[w.html] = k
-                                writeKept(app, k)
+                                if (w.keep) {
+                                    kept[w.html] = k
+                                    writeKept(app, k)
+                                }
                                 ended(w, "done")
                             }
                             override fun failed(message: String) {
@@ -274,6 +276,53 @@ internal object EumailTranslateLine {
                 Log.e(e, "eumail translate: a mail that came in")
             }
         }
+    }
+
+    // ── asked by the family (EumailFamilyProvider "translate": eumessages' messages) ──
+    /** [state]: none (left alone) | offer | busy | done | failed; [toFetch]: bytes that would come from Mozilla first. */
+    internal class Answer(val state: String, val from: String = "", val to: String = "", val text: String = "", val toFetch: Long = 0, val why: String = "")
+
+    // what the family asked for lately, so that a caller who was told "busy" finds it when it asks again. Main thread.
+    private val answers = object : LinkedHashMap<String, Work>(KEEP, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Work>?) = size > KEEP
+    }
+
+    /**
+     * [text], a message in another family app, by the rules a mail here goes by: the same choice (translate, offer,
+     * leave), the same languages, the same files. Its language is told from [sample] (it and its sender's others: one
+     * message is often too short). [asked]: the person pressed Translate. Waits a few seconds at most; "busy" = ask
+     * again, the work goes on. Nothing of it is kept here: the app that asked keeps it with its message. Not the main thread.
+     */
+    internal fun ask(context: Context, text: String, sample: String, asked: Boolean): Answer {
+        val app = context.applicationContext
+        val mode = mode(app)
+        if (mode == EumailTranslateCore.OFF || text.isBlank()) return Answer("none")
+        val found = find(app, EumailTranslateCore.asHtml(sample.ifBlank { text }), mode) ?: return Answer("none")
+        val ready = found.plan != null && (found.toFetch == 0L || (mode == EumailTranslateCore.AUTO && !metered(app)))
+        if (!asked && !ready) return Answer("offer", found.from, found.to, toFetch = found.toFetch)
+        val html = EumailTranslateCore.asHtml(text)
+        val over = java.util.concurrent.CountDownLatch(1)
+        var mine: Work? = null
+        main.post {
+            val w = answers[html] ?: work(app, html, found.from, found.to, found.plan, told = asked, keep = false).also { answers[html] = it }
+            mine = w
+            if (w.end != null) over.countDown() else w.watch = { if (w.end != null) over.countDown() }
+        }
+        val ended = over.await(4500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        val w = mine
+        if (!ended || w == null) return Answer("busy", found.from, w?.to ?: found.to, toFetch = w?.toFetch ?: found.toFetch)
+        if (w.end != "done") main.post { answers.remove(html) } // asked again, it is tried again
+        return when (w.end) {
+            "done" -> Answer("done", w.from, w.to, EumailTranslateCore.asText(text, w.translated.orEmpty()))
+            "metered" -> Answer("offer", w.from, w.to, toFetch = w.toFetch)
+            "none" -> Answer("none")
+            else -> Answer("failed", w.from, w.to, why = w.why)
+        }
+    }
+
+    /** "Never translate German", said in another family app: the one list, eumail's. */
+    internal fun neverFrom(context: Context, language: String) {
+        if (language.isNotBlank()) setNever(context, never(context) + language)
     }
 
     @Volatile
@@ -654,4 +703,28 @@ internal object EumailTranslateLine {
             )
         }
     }
+}
+
+/** The family door's way in: the line itself is this module's own. The shapes are EumailFamilyProvider's. */
+object EumailTranslateAsk {
+    fun translate(context: Context, extras: android.os.Bundle?): android.os.Bundle {
+        val a = try {
+            EumailTranslateLine.ask(context, extras?.getString("text").orEmpty(), extras?.getString("sample").orEmpty(), extras?.getBoolean("asked") == true)
+        } catch (e: Throwable) {
+            Log.e(e, "eumail translate: asked by the family")
+            EumailTranslateLine.Answer("failed", why = e.message ?: e.toString())
+        }
+        return android.os.Bundle().apply {
+            putString("state", a.state)
+            putString("from", a.from)
+            putString("to", a.to)
+            putString("fromName", if (a.from.isEmpty()) "" else EumailTranslateLine.nameOf(a.from))
+            putString("toName", if (a.to.isEmpty()) "" else EumailTranslateLine.nameOf(a.to))
+            putString("text", a.text)
+            putLong("toFetch", a.toFetch)
+            putString("why", a.why)
+        }
+    }
+
+    fun never(context: Context, language: String) = EumailTranslateLine.neverFrom(context, language)
 }

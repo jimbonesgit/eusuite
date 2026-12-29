@@ -214,6 +214,8 @@ marks mail read / unread. Nothing else changes: nothing is moved, deleted or sen
 | `search` | arg = words | `json`: threads |
 | `read` (v2) | extras `ids` = thread ids (as `inbox` / `search` gave them) | `changed`: the references of the mails that went from unread to read (every unread mail of each thread, through Thunderbird's own `MessagingController.setFlag`, so the server learns it as from eumail itself) |
 | `unread` (v2) | extras `ids` = mail references (what `read` answered) | `changed`: each one unread again (the exact way back) |
+| `translate` (v3) | extras `text` (a message of the asking app), `sample` (words to tell its language from), `asked` (the person pressed Translate) | `state` (none, offer, busy = ask again, done, failed), `from`, `to`, `fromName`, `toName`, `text`, `toFetch` (bytes), `why`: by eumail's own translator and choice (§14); nothing of it is kept here |
+| `never` (v3) | arg = a language tag | `ok`: on eumail's own "never translate" list |
 
 eumessages' Mark all read uses `read`, after its Undo chip has gone
 (eumessages holds the batch 5 s, so an Undo in time never reaches eumail);
@@ -230,7 +232,8 @@ Links (VIEW, not BROWSABLE): `eu://eumail/thread/<id>`,
 
 Desktop: the same ops over the family socket `$XDG_RUNTIME_DIR/eu/eumail.sock`
 (`hello`, `status`, `show`, `accounts`, `inbox` {max, only}, `search` {words,
-max}, `open` {link}, `read` {ids: thread ids}, `unread` {ids: Message-IDs});
+max}, `open` {link}, `read` {ids: thread ids}, `unread` {ids: Message-IDs}, `translate` {text, sample, asked}, `never` {language}; these two reach
+EumailTranslate through the door extension's own experiment API, `layer/extension/translate/`);
 the answers carry the same `json` / `unread` / `changed`. On the desktop a
 thread's mails are its subject's within its folder, as the inbox groups them;
 read / unread use `messages.update` (extension 1.2, permission

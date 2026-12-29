@@ -536,6 +536,19 @@ object EumailTranslateCore {
 
     private fun codePoint(cp: Int): String = if (Character.isValidCodePoint(cp) && cp >= 32) String(Character.toChars(cp)) else " "
 
+    /** Plain words (a message another family app asks about) as the translator takes them: a paragraph a line. */
+    fun asHtml(text: String): String = text.lines().filter { it.isNotBlank() }
+        .joinToString("") { "<p>" + it.trim().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</p>" }
+
+    /** The translator's answer to [asHtml] as plain words again, on the lines [text] has them on. */
+    fun asText(text: String, html: String): String {
+        val got = html.split(Regex("</p\\s*>", RegexOption.IGNORE_CASE)).map(::words).filter { it.isNotEmpty() }
+        val lines = text.lines()
+        if (got.size != lines.count { it.isNotBlank() }) return got.joinToString("\n")
+        val next = got.iterator()
+        return lines.joinToString("\n") { if (it.isBlank()) "" else next.next() }
+    }
+
     /** The part of a mail's words the language is told from; null when there is too little to tell. */
     fun sample(html: String): String? {
         val w = words(html)

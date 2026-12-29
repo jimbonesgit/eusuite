@@ -15,6 +15,10 @@
  *   read     → {ok, changed: [Message-ID…]}   req.ids: thread ids as inbox/search gave them;
  *              every unread message of each thread (its subject, in its folder) is marked read
  *   unread   → {ok, changed}                   req.ids: Message-IDs (what read answered), unread again
+ *   translate → {ok, state, from, to, fromName, toName, text, toFetch, why}   req.text, req.sample, req.asked:
+ *              a message of the asking app, translated here by eumail's own translator and rules
+ *              (EumailTranslate.sys.mjs `ask`, reached through this extension's own small door, translate/)
+ *   never    → {ok}                            req.language: never translate it, here as in eumail
  *
  * A thread: {"id","account","folder","subject","from","address","preview",
  * "time","unread","count"}. On the desktop "id" is the newest message's
@@ -73,6 +77,8 @@ async function answer(req) {
     case "open": return open(String(req.link || ""));
     case "read": return { ok: true, changed: await markThreadsRead(strings(req.ids)) };
     case "unread": return { ok: true, changed: await markUnread(strings(req.ids)) };
+    case "translate": return { ok: true, ...(await messenger.eumailTranslate.ask(String(req.text || ""), String(req.sample || ""), req.asked === true)) };
+    case "never": await messenger.eumailTranslate.never(String(req.language || "")); return { ok: true };
     default: return { ok: false, error: "unknown" };
   }
 }

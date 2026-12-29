@@ -17,7 +17,7 @@ it (stdin ends).
   hello  → {ok, app, version, offers}           answered here
   status → {ok, app}                             answered here
   show, accounts, inbox, search, open,           handed to the extension,
-  read, unread
+  read, unread, translate, never
                                                  which answers from Thunderbird
                                                  (shapes: layer/extension/background.js)
   anything else → {ok:false, error:"unknown"}   (a caller reads that as "absent")
@@ -32,12 +32,12 @@ socket nobody answers on is a dead copy's and is taken.
 import json, os, signal, socket, stat, struct, sys, threading
 
 APP = "eumail"
-VERSION = 1
+VERSION = 2
 LIMIT = 64 * 1024
 READ_DEADLINE = 3.0
 ANSWER_DEADLINE = 8.0
-OFFERS = ["accounts", "inbox", "search", "open", "read", "unread"]
-FORWARDED = {"show", "accounts", "inbox", "search", "open", "read", "unread"}
+OFFERS = ["accounts", "inbox", "search", "open", "read", "unread", "translate", "never"]
+FORWARDED = {"show", "accounts", "inbox", "search", "open", "read", "unread", "translate", "never"}
 
 
 def runtime_dir():
