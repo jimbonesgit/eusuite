@@ -1498,6 +1498,14 @@ Jim, 28 December: "its just history of last opened… just do the simple, logica
 
 Tests: `ShelfFootTest`, `PlainRulesTest`, `ReadingTest`; pictures of the shelf looked at (computer, phone, phone on its side).
 
+### Three reader faults a tester found (2026-12-29)
+
+A link that is only "#place" lost its chapter's file as the chapter was read (`Epub.kt`), so a tap on a note's number
+did nothing where the notes stand in the chapter's own file: every book made of a PDF, many EPUBs. The release of
+2026-12-27 has it. A bookmark or a place kept by a PDF's page stands where that page begins in the made book
+(`PdfPlace.inBook`, the "pg-N" marks); a place kept in an earlier making of the same PDF is left alone only while its
+words stand there, else found by them, else as far through (`Store.within`).
+
 ### Open for Jim
 
 - The desktop library's place: `~/Documents/eubooks/` proposed (taken unless Jim says otherwise).

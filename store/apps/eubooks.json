@@ -250,6 +250,8 @@
    "items": [
     "A PDF now opens as a proper book made from it: contents from its chapters and sections, whole paragraphs, footnotes as notes, tables, pictures and captions in place, the printed page numbers kept. Every PDF is made again once, by itself.",
     "The separate view of a PDF's pages is gone, and with it its own menu and settings. The original pages, in the menu at the top, opens the PDF in your PDF reader. Places and highlights kept by the page are found in the book by their words; one that is not found stays in the list.",
+    "A tap on a note's number shows the note also when the notes stand at the foot of the same chapter, as they do in every book made from a PDF.",
+    "Bookmarks and the place you were at in a PDF, kept by an earlier eubooks, are found again in the book made from it.",
     "The books you opened last stand in a row at the bottom of the shelf: the newest larger at the left, the ones before after it. Every book you opened is in it; a press opens it where you left it.",
     "A book marked as read wears a small tick on its cover and in the list.",
     "Simpler: nothing judges any more whether opening a book was reading it, and Not reading this is gone with that. In a book, a tap in the middle shows or hides the bar, with no timer, and Back or Escape always leaves the book.",
