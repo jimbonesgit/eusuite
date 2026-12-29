@@ -15,7 +15,7 @@ if [ -z "${DROP_IN:-}" ]; then
   env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 DROP_IN=1 EUFILES=/tmp/eufiles ${DROP_HAND:+DROP_HAND=1} ${EU_SCALE:+EU_SCALE=$EU_SCALE} ${DROP_PY:+DROP_PY=$DROP_PY} USER="$USER" HOME="$HOME" \
     unshare --user --map-current-user --keep-caps --net \
     sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --unshare-pid --die-with-parent --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" --tmpfs /run/dbus --tmpfs /run/systemd \
-      --ro-bind "$REPO" "$REPO" --bind "$OUT" /tmp/out --ro-bind "$SH/eubrowser/firefox" /tmp/engine-fx --ro-bind "${EUFILES:-/opt/eufiles}" /tmp/eufiles \
+      --ro-bind "$REPO" "$REPO" --bind "$OUT" /tmp/out --ro-bind "$SH/eubrowser/firefox" /tmp/engine-fx --ro-bind-try "$SH/eumail/thunderbird" /tmp/engine-tb --ro-bind "${EUFILES:-/opt/eufiles}" /tmp/eufiles \
       --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --chdir / dbus-run-session -- "$HERE/drag_out_test.sh"; exit
 fi
 chmod 700 "$XDG_RUNTIME_DIR"

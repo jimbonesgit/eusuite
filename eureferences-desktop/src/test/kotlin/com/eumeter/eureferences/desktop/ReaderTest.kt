@@ -29,11 +29,13 @@ import java.util.concurrent.Executor
 class ReaderTest {
     @get:Rule val tmp = TemporaryFolder()
     private val now = Executor { it.run() }
+    private var files = emptyList<File>()
     private var copied = ""; private var html: String? = null; private val opened = ArrayList<String>()
     private val side = object : Side {
         override fun pickFiles(title: String, several: Boolean, done: (List<File>) -> Unit) = done(emptyList())
         override fun saveFile(title: String, suggested: File, done: (File?) -> Unit) = done(null)
         override fun copy(plain: String, html: String?) { copied = plain; this@ReaderTest.html = html }
+        override fun copyFiles(files: List<File>): Boolean { this@ReaderTest.files = files; return true }
         override fun open(address: String) { opened += address }
         override val pdf get() = com.eumeter.eubooks.desktop.DeskPdf
         override fun picture(bytes: ByteArray) = org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
@@ -57,6 +59,16 @@ class ReaderTest {
         val f = paper(File(tmp.root, "okafor-2019.pdf")); val st = Store(dir, s, now, now, never)
         st.fromText(bib); st.brought = null; st.link(st.rows[0].id, f.path, f.name); st.chips.notes.toList().forEach { st.chips.dismiss(it.id) }
         return st to f
+    }
+
+    @Test fun `the PDF of a work is what is dragged out and copied, and a work with none has only its words`() {
+        val (st, f) = library(File(tmp.root, "data")); st.fromText("@book{berg2020, author = {Berg, Anna}, title = {A second made up work}, year = {2020}}"); st.brought = null
+        assertEquals(2, st.rows.size); assertEquals("one file for the two works held", listOf(f), st.pdfsOf(st.rows)); assertTrue(st.pdfsOf(st.rows.filter { it.work.title.startsWith("A second") }).isEmpty())
+        Screen(st, 1280, 800).use {
+            pump(); val o = at("Tidal memory in estuarine sediments"); right(o.x, o.y); press("Copy the PDF"); assertEquals(listOf(f), files)
+            val b = at("A second made up work"); right(b.x, b.y); assertFalse("no such row for a work with no PDF", has("Copy the PDF"))
+        }
+        assertTrue(f.delete()); assertTrue("a file that is gone is not offered", st.pdfsOf(st.rows).isEmpty())
     }
 
     @Test fun `a work's PDF opens here, is read, searched, marked and quoted, and the marks are there next time`() {

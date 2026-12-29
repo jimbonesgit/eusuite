@@ -95,6 +95,7 @@ private object DeskSide : Side {
     override fun pickFiles(title: String, several: Boolean, done: (List<File>) -> Unit) { val start = shown?.dialogStart() ?: Store.home(); aside { val l = Native.pickFiles(title, several, start); onWindow.execute { shown?.dialogUsed(l.firstOrNull()); done(l) } } }
     override fun saveFile(title: String, suggested: File, done: (File?) -> Unit) { val to = if (suggested.absoluteFile.parentFile == Store.home()) File(shown?.dialogStart() ?: Store.home(), suggested.name) else suggested
         aside { val f = Native.saveFile(title, to); onWindow.execute { shown?.dialogUsed(f); done(f) } } }
+    override fun copyFiles(files: List<File>): Boolean = runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(com.eumeter.desk.DragOut.Files(files), null) }.isSuccess
     override fun copy(plain: String, html: String?) { runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(if (html == null) StringSelection(plain) else Rich(plain, html), null) } }
     // the family's PDF reading, eubooks' own (eubooks-desktop PdfDesk.kt, compiled here too)
     override val pdf get() = com.eumeter.eubooks.desktop.DeskPdf

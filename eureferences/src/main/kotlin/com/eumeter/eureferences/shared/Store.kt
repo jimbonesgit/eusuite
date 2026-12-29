@@ -76,6 +76,8 @@ interface Side {
     fun pickFiles(title: String, several: Boolean, done: (List<File>) -> Unit)
     fun saveFile(title: String, suggested: File, done: (File?) -> Unit)
     fun copy(plain: String, html: String?)
+    /** Files put on the clipboard, to paste into a mail or a folder; false where there is no such thing (a phone). */
+    fun copyFiles(files: List<File>): Boolean = false
     /** A web address, or a file, in whatever program the person uses for it. */
     fun open(address: String)
     /** A file to name on a work's page: its path (on a phone, the address Android lets this app read again) and its name. */
@@ -1584,6 +1586,9 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
 
     /** The file of a work that a double click or Enter opens: its first PDF that is here, else its first file that is, else its first. */
     fun mainFile(r: Row): Linked? { val l = r.about.files.filter { !it.path.startsWith("http") }; return l.firstOrNull { it.pdf && it.path !in away } ?: l.firstOrNull { it.path !in away } ?: l.firstOrNull() }
+    /** The PDFs of these works that are on this computer, one for each work that has one: what a drag out of the window and "Copy the PDF" carry. */
+    fun pdfsOf(rows: List<Row>): List<File> = rows.mapNotNull { r -> mainFile(r)?.takeIf { it.pdf && it.path !in away }?.let { File(it.path) } }.filter { it.isFile }.distinct()
+    fun copyPdfs(rows: List<Row>) { val l = pdfsOf(rows); chips.say(if (l.isEmpty() || !side.copyFiles(l)) "No PDF could be copied" else if (l.size == 1) "PDF copied" else "${l.size} PDFs copied") }
     /** Why [f] cannot be opened here, in words; null when it is there. */
     fun whyAway(f: Linked): String? = when {
         f.path.startsWith("http://") || f.path.startsWith("https://") -> null

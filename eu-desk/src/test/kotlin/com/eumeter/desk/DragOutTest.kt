@@ -49,6 +49,17 @@ class DragOutTest {
         assertEquals("<i>A title.</i>", rich.transfer.getTransferData(DragOut.Text.HTML))
     }
 
+    @Test fun `files that have words go as both, the files first, and only ever as a copy`() {
+        val f = File(Files.createTempDirectory("eu-drag").toFile(), "made up.pdf").apply { writeText("x") }
+        val c = DragOut.filesAndText(listOf(f), "Made up, A. (2026). A title.", "<i>A title.</i>")
+        assertEquals(DataFlavor.javaFileListFlavor, c.transfer.transferDataFlavors.first())
+        assertEquals(listOf(f), c.transfer.getTransferData(DataFlavor.javaFileListFlavor))
+        assertEquals("Made up, A. (2026). A title.", c.transfer.getTransferData(DataFlavor.stringFlavor))
+        assertEquals("<i>A title.</i>", c.transfer.getTransferData(DragOut.Text.HTML))
+        assertTrue(c.copyOnly); assertEquals("1 thing: 1 pdf, with words", c.kinds)
+        f.parentFile.deleteRecursively()
+    }
+
     @Test fun `each app's note keeps its last forty lines`() {
         val dir = Files.createTempDirectory("eu-drag-notes").toFile()
         val before = DragOut.Notes.fileOf

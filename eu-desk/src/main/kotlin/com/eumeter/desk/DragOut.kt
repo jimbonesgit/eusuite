@@ -41,7 +41,7 @@ import javax.swing.JWindow
  *   Move stays among the actions offered, so Shift still works anywhere.
  * - **What other programs read**: [Files] (`text/uri-list` as RFC 2483 has it, file:///…, percent-encoded, CRLF, made
  *   by AWT from Java's file list; `x-special/gnome-copied-files`; no plain text, on purpose) and [Text] (plain words,
- *   and the same as HTML where the app has it).
+ *   and the same as HTML where the app has it), or both at once ([FilesAndText]) where the words are not the files' paths.
  * - **The picture under the pointer.** AWT on X11 has no drag images, so a small window of our own follows the
  *   pointer, beside it and never under it (XDND finds the target as the window under the pointer).
  * - **A note of each drag** ([Notes]): kinds and counts only, never a name, for when one does not work on somebody's
@@ -70,6 +70,13 @@ object DragOut {
     /** Words, and the same as HTML where there is such a form. Always a copy: the words stay where they were. */
     fun text(plain: String, html: String? = null, picture: BufferedImage? = null, pictureScale: Float = 1f) =
         Carried(Text(plain, html), "text", if (html != null) "text/plain, text/html; copy" else "text/plain; copy", true, picture, pictureScale)
+
+    /**
+     * Files that also have words (a reference: its PDF, and its citation): a mail, a page that takes files or a file
+     * manager gets the files, a text editor the words. Always a copy.
+     */
+    fun filesAndText(files: List<File>, plain: String, html: String? = null, picture: BufferedImage? = null, pictureScale: Float = 1f) =
+        Carried(FilesAndText(files, plain, html), Notes.kinds(files) + ", with words", "text/uri-list, x-special/gnome-copied-files, text/plain" + (if (html != null) ", text/html" else "") + "; copy", true, picture, pictureScale)
 
     /** A drag of this program's own is under way (from its start until the system says it ended). */
     @Volatile var active = false; private set
@@ -116,6 +123,35 @@ object DragOut {
         steer()
         val card = what.picture
         if (card != null && !DragSource.isDragImageSupported()) runCatching { show(card, what.pictureScale) }
+        watch()
+    }
+
+    /**
+     * A PROGRAM THAT TAKES A DROP AND NEVER SAYS IT IS DONE (GNOME's Text Editor, given a file) left AWT waiting for ever: the
+     * picture stayed on the screen and no drag could start again until the app was started anew (seen 2026-12-29). So the
+     * picture goes when the button is let go, and five seconds later such a drag is ended here. What was dropped can still be read.
+     */
+    private fun watch() {
+        val p = peer ?: return
+        val held = runCatching { p.javaClass.getDeclaredField("dragInProgress").apply { isAccessible = true } }.getOrNull() ?: return
+        var gone = 0L
+        javax.swing.Timer(200) { e ->
+            val timer = e.source as javax.swing.Timer
+            if (!active) timer.stop()
+            else if (!held.getBoolean(p)) {
+                hide(); if (gone == 0L) gone = System.nanoTime()
+                if (System.nanoTime() - gone > 5_000_000_000L) { timer.stop(); runCatching { release(p) } }
+            }
+        }.start()
+    }
+
+    /** AWT's own end of a drag, on its own thread and under its lock ([XToolkit.schedule]); no word to the other program, which has its drop. */
+    private fun release(p: Any) {
+        val end = Runnable {
+            p.javaClass.getDeclaredField("dragProtocol").apply { isAccessible = true }.set(p, null)
+            p.javaClass.getMethod("cleanup", Long::class.javaPrimitiveType).apply { isAccessible = true }.invoke(p, 0L)
+        }
+        Class.forName("sun.awt.X11.XToolkit").getDeclaredMethod("schedule", Runnable::class.java, Long::class.javaPrimitiveType).apply { isAccessible = true }.invoke(null, end, 1L)
     }
 
     /** The system drag never began (nothing to carry, or it refused). */
@@ -279,6 +315,14 @@ object DragOut {
         companion object {
             val HTML = DataFlavor("text/html;class=java.lang.String")
         }
+    }
+
+    /** [Files] and [Text] at once, the files first. */
+    class FilesAndText(files: List<File>, plain: String, html: String? = null) : Transferable {
+        private val parts = listOf(Files(files), Text(plain, html))
+        override fun getTransferDataFlavors(): Array<DataFlavor> = parts.flatMap { it.transferDataFlavors.toList() }.toTypedArray()
+        override fun isDataFlavorSupported(f: DataFlavor) = parts.any { it.isDataFlavorSupported(f) }
+        override fun getTransferData(f: DataFlavor): Any = (parts.firstOrNull { it.isDataFlavorSupported(f) } ?: throw UnsupportedFlavorException(f)).getTransferData(f)
     }
 
     /**

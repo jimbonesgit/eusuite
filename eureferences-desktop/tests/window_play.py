@@ -181,7 +181,8 @@ def walk():
     time.sleep(1.5); T.put("dropwindow", 1200, 40, 400, 900); time.sleep(1)
     T.drag((450, 260), (1400, 400)); time.sleep(1.5); T.drag((450, 286), (1400, 420), pic="11-work-out"); time.sleep(1.5)
     d = (gtk().get("drops") or [{}])[-1]; text = d.get("text") or ""
-    say(len(text) > 40 and "(" in text and "Journal of Currents" in text, "a work dragged into another program arrives as its entry in the list", repr(text[:160]))
+    # (a work with a PDF is its PDF to a program that takes files, with its entry offered beside it: attach_out.py)
+    say(any(u.endswith(".pdf") for u in d.get("uris") or []) or len(text) > 40 and "(" in text and "Journal of Currents" in text, "a work dragged into another program arrives as its PDF, or as its entry in the list", repr(d.get("uris") or text[:160]))
     say(any(t.startswith("text/html") for t in d.get("types", [])), "and with its italics (text/html offered)")
     # onto a folder: in it too, and still after Zotero is read again
     b = lib(); T.drag((450, 338), (115, 587), pic="12-onto-folder"); time.sleep(1.2); a = lib()

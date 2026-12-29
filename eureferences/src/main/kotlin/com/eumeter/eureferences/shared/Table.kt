@@ -398,6 +398,8 @@ internal fun RowMenu(store: Store, shown: List<Row>, ids: Set<String>, r: Row?, 
         if (web != null) m("Open in the browser") { store.side.open(web) }
         if (file != null || web != null) HorizontalDivider()
         m("Copy the citation") { store.copyCitation(works) }; if (ids.size <= 40) m("Cite with pages or other words…") { open(Page.Cite(shown.filter { it.id in ids }.map { it.id })) }; m(if (ids.size == 1) "Copy the entry" else "Copy as a list") { store.copyList(works) }
+        if (!store.side.phone) { val held = shown.filter { it.id in ids }; val n = held.count { h -> store.mainFile(h)?.let { it.pdf && it.path !in store.away } == true }
+            if (n > 0) m(if (n == 1) "Copy the PDF" else "Copy $n PDFs") { store.copyPdfs(held) } }
         m("Folders…") { ask(Ask.Folders(ids)) }
         if (here != null) { m("Move to…") { ask(Ask.MoveTo(ids, here)) }; m("Take out of this folder") { store.unfile(ids, here) } }
         m("Tags…") { ask(Ask.Tags(ids)) }

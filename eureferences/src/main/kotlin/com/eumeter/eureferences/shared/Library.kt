@@ -348,7 +348,7 @@ private fun SeveralPane(store: Store, selection: EuSelection<String>, modifier: 
                 TextButton({ store.relateAll(ids); if (ids.size <= Store.RELATE_MOST) selection.clear() }) { EuLabel("Mark as related") }
             }
             TextButton({ ask(Ask.Delete(ids)) }) { EuLabel("Delete…", color = MaterialTheme.colorScheme.error) }
-            Quiet("Drag them onto a folder at the side to file them, or out of the window to put their entries into a text.")
+            Quiet("Drag them onto a folder at the side to file them, or out of the window to attach their PDFs, or their entries where there is none.")
         }
     }
 }

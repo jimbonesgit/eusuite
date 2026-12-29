@@ -28,7 +28,8 @@ import java.io.File
 // DRAGGING, ON A COMPUTER (the phone's half does none: eureferences/…/phone/Drags.kt). Everything goes by the system's
 // own drag, the family's one starter (eu-look dragOut, eu-desk DragOut), so the same hold of the mouse that files works
 // into a folder at the side carries them out of the window: into a text editor or Word as the list's entry in the style
-// that is set (or the citation in the text, by the switch in Settings), a work's PDF as the file itself.
+// that is set (or the citation in the text, by the switch in Settings), into a mail, a message or a folder as the work's
+// PDF, where it has one (Jim, 2026-12-28: "just drag and drop as the attachment").
 
 /** The works of this window that the running drag holds; empty when the drag is not of works (or not ours). */
 internal object Held {
@@ -48,7 +49,7 @@ private fun card(words: String, back: Int, edge: Int, ink: Int, scale: Float): B
         g.color = java.awt.Color(ink, true); g.font = font; g.drawString(text, (12 * scale).toInt(), (h + fm.ascent - fm.descent) / 2); g.dispose() }
 }.getOrElse { BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB) }
 
-/** Works held by the mouse: out of the window they are their entries as the list writes them, or their citation where Settings says so (plain, and with the italics); over a folder of this window they are themselves ([Held]). */
+/** Works held by the mouse: out of the window they are their PDFs for whatever takes files, and for whatever takes words their entries as the list writes them, or their citation where Settings says so (plain, and with the italics); over a folder of this window they are themselves ([Held]). */
 @Composable
 internal fun Modifier.worksOut(store: Store, rows: () -> List<Row>): Modifier {
     val c = MaterialTheme.colorScheme; val d = LocalDensity.current.density
@@ -59,8 +60,10 @@ internal fun Modifier.worksOut(store: Store, rows: () -> List<Row>): Modifier {
         val (words, html) = store.dragged(l.map { it.work })
         val plain = words.ifEmpty { l.joinToString("; ") { it.work.title } }
         Held.works = l.map { it.id }.toSet()
-        val (back, edge, ink) = look
-        DragOut.text(plain, html, picture = card(if (l.size == 1) l[0].work.title.ifEmpty { plain } else "${l.size} works", back, edge, ink, d), pictureScale = d)
+        val (back, edge, ink) = look; val pdfs = store.pdfsOf(l)
+        val said = if (l.size == 1) l[0].work.title.ifEmpty { plain } else "${l.size} works" + when (pdfs.size) { 0 -> ""; 1 -> ", 1 PDF"; else -> ", ${pdfs.size} PDFs" }
+        val pic = card(said, back, edge, ink, d)
+        if (pdfs.isEmpty()) DragOut.text(plain, html, picture = pic, pictureScale = d) else DragOut.filesAndText(pdfs, plain, html, picture = pic, pictureScale = d)
     }
 }
 
