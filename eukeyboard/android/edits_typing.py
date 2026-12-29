@@ -29,13 +29,19 @@ def edits(edit, must, J):
          "                && mDictionaryFacilitator.hasAtLeastOneInitializedMainDictionary(),\n"
          "            typedWordFirstOccurrenceWordInfo != null || mDictionaryFacilitator.isValidSpellingWord(typedWordString)\n"
          "                || mDictionaryFacilitator.isValidSpellingWord(typedWordString.lowercase(mDictionaryFacilitator.currentLocale)),\n"
-         "            keyboard, mDictionaryFacilitator.currentLocale,\n"
+         "            keyboard, { (mDictionaryFacilitator as? DictionaryFacilitatorImpl)?.euMain(it) == true },\n"
          "            { mDictionaryFacilitator.isValidSpellingWord(it) || mDictionaryFacilitator.isValidSpellingWord(it.lowercase(mDictionaryFacilitator.currentLocale)) },\n"
          "            { part -> mDictionaryFacilitator.getSuggestionResults(com.eumeter.eukeyboard.typing.EuTyping.data(part, keyboard, wordComposer), ngramContext, keyboard,\n"
          "                settingsValuesForSuggestion, SESSION_ID_TYPING, inputStyleIfNotPrediction).firstOrNull()\n"
          "                ?.takeIf { AutoCorrectionUtils.suggestionExceedsThreshold(it, part, mAutoCorrectionThreshold) }?.mWord })\n"
          "        val hasAutoCorrection = com.eumeter.eukeyboard.words.EuMistakes.place(suggestionsContainer, typedWordString, capitalizedTypedWord,\n"
          "            mDictionaryFacilitator.currentLocale, euAutoCorrection,\n")
+
+    edit(J + "latin/DictionaryFacilitatorImpl.kt", "the dictionary of the language being typed can be asked alone",
+         "    private fun isBlacklisted(word: String): Boolean = dictionaryGroups.any { it.isBlacklisted(word) }\n",
+         "    private fun isBlacklisted(word: String): Boolean = dictionaryGroups.any { it.isBlacklisted(word) }\n\n"
+         "    /** eukeyboard: the main dictionary of the language being typed has [word] (not the history, not another language). */\n"
+         "    fun euMain(word: String): Boolean = isValidWord(word, arrayOf(Dictionary.TYPE_MAIN), currentlyPreferredDictionaryGroup)\n")
 
     # ── T16: back on a word the keyboard corrected, the strip offers what was really typed, and words near THAT ──
     must(IL, "a word gone back into is still marked as resumed",
@@ -78,6 +84,53 @@ def edits(edit, must, J):
          "                inputTransaction.setDidAutoCorrect();\n"
          "            }\n")
 
+    # ── T41 (Jim, 2026-12-28: "its WAYY too easy to accidentally be on french"; "bringing up fresh context go back
+    # to default keyboard") ──
+    # The one way to change language without seeing it was a slide to the language key under the comma's hold, two
+    # keys from the emoji that hold is used for. It is no longer there: the language is changed by holding the
+    # space bar (a list), or with the language key when that is switched on.
+    edit(J + "keyboard/internal/keyboard_parser/floris/TextKeyData.kt", "no language switch under the comma's hold",
+         "            if (!params.mId.languageSwitchKeyEnabled && !params.mId.element.isNumberLayout && RichInputMethodManager.canSwitchLanguage())\n"
+         "                keys.add(\"!icon/language_switch_key|!code/key_language_switch\")\n",
+         "            // eukeyboard: no language switch here (a slide from the emoji changed the language unseen)\n")
+    # The keyboard gone, it is back in the person's first language: the next time it comes up it starts there.
+    edit(L, "the keyboard hidden goes back to the first language",
+         "        super.onWindowHidden();\n",
+         "        super.onWindowHidden();\n"
+         "        { final android.view.inputmethod.InputMethodSubtype euBase = com.eumeter.eukeyboard.fit.EuBase.subtype(); // eukeyboard\n"
+         "          if (euBase != null) switchToSubtype(euBase); }\n")
+
+    # T41, the cause (seen on the emulator, 2026-12-29): while the swipe engine for a language is still being made it
+    # has no answer, and the swipe went on to HeliBoard's own code for swipes. That needs Google's closed library,
+    # which is not here and never will be: it read through nothing and the whole keyboard died. Come back, it began
+    # reading the language's words again, and the next swipe killed it again. In French, the longest list, read anew
+    # after every update, that was every swipe for a good while. Where our engine is in the app that code is not asked.
+    edit(J + "latin/DictionaryFacilitatorImpl.kt", "a swipe never reaches the closed library's code",
+         "            }?.let { return it }\n",
+         "            }?.let { return it }\n"
+         "        if (composedData.mIsBatchMode && com.eumeter.eukeyboard.swipe.EuSwipe.available()) // eukeyboard: no answer yet is no answer\n"
+         "            return SuggestionResults(SuggestedWords.MAX_SUGGESTIONS, ngramContext.isBeginningOfSentenceContext, false)\n")
+    # A dictionary is copied out of the APK the first time its language is used after an install or an update. Two
+    # copies can be asked for at once (the keyboard and Android's spell checker, which runs in the same process), and
+    # HeliBoard writes straight into the file: the second reader then found it half written and threw it away. With no
+    # main dictionary there is no swipe typing, no correcting and no suggestion, all three, until the language is
+    # changed again. Now it is written beside the folder and put in place whole, one at a time.
+    edit(J + "latin/utils/DictionaryInfoUtils.kt", "a dictionary is put in place whole",
+         "        try {\n"
+         "            FileUtils.copyStreamToNewFile(\n"
+         "                context.assets.open(ASSETS_DICTIONARY_FOLDER + File.separator + dictionaryFileName),\n"
+         "                targetFile\n"
+         "            )\n",
+         "        try {\n"
+         "            synchronized(this) { // eukeyboard\n"
+         "                if (targetFile.isFile) return targetFile\n"
+         "                val part = File.createTempFile(\"dict\", \".part\", context.cacheDir)\n"
+         "                try {\n"
+         "                    context.assets.open(ASSETS_DICTIONARY_FOLDER + File.separator + dictionaryFileName).use { FileUtils.copyStreamToNewFile(it, part) }\n"
+         "                    if (!part.renameTo(targetFile)) throw IOException(\"could not put $targetFile in place\")\n"
+         "                } finally { part.delete() }\n"
+         "            }\n")
+
     # ── T11 (Jim, 2026-12-28: "hyphenated words are not checked: check the whole and each part"): the spell
     # checker (the red line under a word in an app) took "blue-green" for a mistake when the whole is in no
     # dictionary. The whole first, as before; then each part. Typing is EuTyping.place, above. ──
@@ -98,3 +151,22 @@ def edits(edit, must, J):
          "                if (com.eumeter.eukeyboard.words.EuStrip.drag(motionEvent, this, true, { removeSuggestion(it) }, {})) return@setOnTouchListener true // eukeyboard\n",
          "                if (com.eumeter.eukeyboard.words.EuStrip.drag(motionEvent, this, true, { removeSuggestion(it) }, {})) return@setOnTouchListener true // eukeyboard\n"
          "                if (com.eumeter.eukeyboard.words.EuStrip.alwaysTouch(wordView, motionEvent)) return@setOnTouchListener true // eukeyboard\n")
+
+    # ── T15 (Jim, 2026-12-28: "Canadian spelling but with z (analyze): an easy way to have that"). The app carries
+    # two English dictionaries, British and American, and English (Canada) read the British one alone: "colour"
+    # stood and "analyze" was corrected to "analyse". English (Canada) now reads both, so a word either of them
+    # has is a word: colour, centre, analyze, organize. ──
+    edit(J + "latin/DictionaryFacilitatorImpl.kt", "English (Canada) reads the British and the American dictionary",
+         "                        locales.addAll(getSecondaryLocales(it.extraValue))\n                }\n            }\n            return locales\n",
+         "                        locales.addAll(getSecondaryLocales(it.extraValue))\n                }\n            }\n"
+         "            locales.addAll(com.eumeter.eukeyboard.fit.EuBase.also(mainLocale)) // eukeyboard\n"
+         "            return locales\n")
+    # the language itself stays the first of them (HeliBoard's set had no order of its own)
+    edit(J + "latin/DictionaryFacilitatorImpl.kt", "the language itself is the first of its dictionaries",
+         "            val locales = hashSetOf(mainLocale)\n",
+         "            val locales = linkedSetOf(mainLocale) // eukeyboard (was hashSetOf: no order)\n")
+    # without this the dictionaries would be laid anew at every field, one language being asked for and two there
+    edit(L, "and the keyboard knows it asked for both",
+         "        locales.addAll(mSettings.getCurrent().mSecondaryLocales);\n",
+         "        locales.addAll(mSettings.getCurrent().mSecondaryLocales);\n"
+         "        for (final Locale also : com.eumeter.eukeyboard.fit.EuBase.also(subtypeLocale)) if (!locales.contains(also)) locales.add(also); // eukeyboard\n")

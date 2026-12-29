@@ -22,6 +22,23 @@ class EuCorrectTest {
             assertFalse("$typed → $word", EuCorrect.contraction(typed, word))
     }
 
+    private val english = setOf("don't", "font", "I'm", "I've", "you're", "can't", "cant", "its", "it's", "we're", "were")
+    private fun put(typed: String, offered: List<String> = emptyList()) = EuCorrect.apostrophe(typed, offered) { it in english }
+
+    @Test fun aWordThatIsNoneWithoutItsApostropheIsAlwaysGivenIt() {
+        assertEquals("offered", "don't", put("dont", listOf("font", "don't")))
+        assertEquals("only another word is offered (the third time in a row)", "don't", put("dont", listOf("font", "it")))
+        assertEquals("Don't", put("Dont"))
+        assertEquals("I'm", put("im"))
+        assertEquals("I've", put("ive", listOf("give")))
+        assertEquals("j'ai", EuCorrect.apostrophe("jai", emptyList()) { it == "j'ai" })
+        assertEquals("L'eau", EuCorrect.apostrophe("Leau", emptyList()) { it == "l'eau" })
+    }
+
+    @Test fun aWordThatIsOneStands() {
+        for (w in listOf("its", "were", "cant", "font", "don't", "d0nt", "zorbleth", "a")) assertNull(w, put(w, listOf("it's", "we're", "can't", "don't")))
+    }
+
     // ── T13 ──
     private val near = setOf('c', 'v', 'b', 'n', 'm')
 

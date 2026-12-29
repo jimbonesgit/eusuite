@@ -10,7 +10,6 @@ import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.StringUtils
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.utils.Log
-import java.util.Locale
 
 /**
  * The keyboard's side of [EuCorrect]: asked by HeliBoard's Suggest and InputLogic where edits_typing.py says. Whatever
@@ -24,22 +23,19 @@ object EuTyping {
      * Asked for the word being typed, after HeliBoard decided about its own correction ([ownAuto]) and before the
      * person's own pairs are asked. [list]: the suggestions without the typed word, its first what HeliBoard would
      * correct to. [may]: a correction may happen here at all. [typedKnown]: some dictionary, the person's words or
-     * their history know what was typed. [locale]: the language being typed. [known]: a dictionary has this word.
+     * their history know what was typed. [main]: the dictionary of the language being typed, that one alone,
+     * has this word. [known]: any dictionary, the person's words or their history has it.
      * [correct]: what the keyboard would correct this word to by itself, or null. Returns whether the keyboard corrects,
      * to the first of [list].
      */
     @JvmStatic fun place(list: ArrayList<SuggestedWordInfo>, typed: String?, ownAuto: Boolean, may: Boolean, typedKnown: Boolean,
-                         keyboard: Keyboard?, locale: Locale?, known: (String) -> Boolean, correct: (String) -> String?): Boolean {
+                         keyboard: Keyboard?, main: (String) -> Boolean, known: (String) -> Boolean, correct: (String) -> String?): Boolean {
         try {
             if (!may || typed.isNullOrEmpty() || typed.length < 2) return ownAuto
             // "dont" → "don't": a word of the language being typed, whose dictionary does not have the letters alone
             if (!EuWords.isKept(typed)) {
-                val at = list.indexOfFirst { c ->
-                    EuCorrect.contraction(typed, c.mWord) && c.mSourceDict.mDictType == Dictionary.TYPE_MAIN &&
-                        (locale == null || c.mSourceDict.mLocale?.language == locale.language) &&
-                        !c.mSourceDict.isValidWord(typed) && !c.mSourceDict.isValidWord(typed.lowercase(c.mSourceDict.mLocale ?: Locale.ROOT))
-                }
-                if (at >= 0) { if (at > 0) list.add(0, list.removeAt(at)); return true }
+                val word = EuCorrect.apostrophe(typed, list.map { it.mWord }, main)
+                if (word != null) { first(list, word); return true }
             }
             // "thisbis" → "this is": only where HeliBoard has no correction of its own and the whole is no word
             if (!ownAuto && !typedKnown && keyboard != null) {
@@ -49,12 +45,7 @@ object EuTyping {
             // "wrod-other" → "word-other": the whole is no word and has no correction, so each part is put right
             if (!ownAuto && !typedKnown && '-' in typed) {
                 val whole = EuCorrect.hyphenated(typed, known, correct)
-                if (whole != null) {
-                    list.removeAll { it.mWord == whole }
-                    list.add(0, SuggestedWordInfo(whole, "", SuggestedWordInfo.MAX_SCORE - 1, SuggestedWordInfo.KIND_CORRECTION,
-                        Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
-                    return true
-                }
+                if (whole != null) { first(list, whole); return true }
             }
         } catch (e: Throwable) {
             Log.e(TAG, "place failed: ${e.javaClass.simpleName}")
@@ -91,11 +82,11 @@ object EuTyping {
         } catch (e: Throwable) { composer.composedDataSnapshot }
     }
 
-    /** What was really typed stands first among the suggestions, word for word. */
-    @JvmStatic fun first(list: ArrayList<SuggestedWordInfo>, really: String?) {
-        if (really == null) return
-        list.removeAll { it.mWord == really }
-        list.add(0, SuggestedWordInfo(really, "", SuggestedWordInfo.MAX_SCORE - 1, SuggestedWordInfo.KIND_CORRECTION,
+    /** [word] stands first among the suggestions, word for word (what was really typed, or a word put right here). */
+    @JvmStatic fun first(list: ArrayList<SuggestedWordInfo>, word: String?) {
+        if (word == null) return
+        list.removeAll { it.mWord == word }
+        list.add(0, SuggestedWordInfo(word, "", SuggestedWordInfo.MAX_SCORE - 1, SuggestedWordInfo.KIND_CORRECTION,
             Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
     }
 }

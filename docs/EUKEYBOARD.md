@@ -2788,3 +2788,19 @@ with hyphens is looked at by itself. "Always correct this to that" is a sign at 
 keyboard corrects it; taken back, it is counted from nothing. A word kept where a sentence begins is kept in small letters.
 Only the bin forgets a held word, and Undo puts back what HeliBoard's own forgetting did as well (`ForgetBack`). The
 strip's line goes with the next key. Undo and Redo hold the strip as it is (`strip/EuToolbarHold.kt`, `edits_strip.py`).
+
+### 27.1 French, which did not work (T41), and four more
+
+**The cause, seen on the emulator on 2026/12/29 with the build before.** While the swipe engine for a language was still
+being made, a swipe went on to HeliBoard's own code for swipes. That code needs Google's closed library, which is not in
+the app and never will be; without it, it reads through a null pointer and the keyboard's process ends. Restarted, it
+began reading the 670,922 French words again, at the lowest priority, and the next swipe ended it again. After every
+update the list was read anew. Now a swipe never reaches that code; the list is named after its dictionary and kept
+across updates; the lists of the other languages switched on are read ahead (`swipe/EuSwipe.kt`). A second possible
+cause, found by reading and never seen: two readers copying one dictionary at once could leave a language without any.
+It is now put in place whole (`edits_typing.py`).
+
+The keyboard hidden goes back to the first language (`fit/EuBase.kt`), and the comma's hold has no language in it. A
+contraction that is no word of the language without its apostrophe is always given it (`EuCorrect.apostrophe`). English
+(Canada) reads the American dictionary beside the British one. The emoji page's bottom row is lower and its space bar
+shorter (`edits_emoji.py`).

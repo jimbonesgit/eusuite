@@ -69,6 +69,24 @@ def edits(edit, must, read, J, R):
          f"        if ({EU} != null) {EU}.opened(); // eukeyboard\n"
          "    }\n")
 
+    # ── the room (Jim, 2026-12-28: "The emoji page's space bar is huge; use the room for emoji"): the bottom row is
+    # lower (EuEmoji.BOTTOM), what it gives up goes to the emoji, and the space bar is three tenths of the row ──
+    for layout in ("emoji_bottom_row", "emoji_bottom_row_with_action"):
+        edit(f"app/src/main/assets/layouts/emoji_bottom/{layout}.json", "the emoji page's space bar is small",
+             '    { "label": "space", "width": -1 },\n',
+             '    { "type": "placeholder", "width": -1 },\n    { "label": "space", "width": 0.3 },\n    { "type": "placeholder", "width": -1 },\n')
+    edit(J + "keyboard/internal/keyboard_parser/KeyboardParser.kt", "the emoji page's bottom row is lower",
+         "            params.mOccupiedHeight /= virtualRows\n            params.mBaseHeight /= virtualRows\n",
+         "            params.mOccupiedHeight /= virtualRows\n            params.mBaseHeight /= virtualRows\n"
+         "            if (params.mId.element == KeyboardElement.EMOJI_BOTTOM_ROW) { // eukeyboard\n"
+         "                params.mOccupiedHeight = (params.mOccupiedHeight * com.eumeter.eukeyboard.emoji.EuEmoji.BOTTOM).toInt()\n"
+         "                params.mBaseHeight = (params.mBaseHeight * com.eumeter.eukeyboard.emoji.EuEmoji.BOTTOM).toInt()\n"
+         "            }\n")
+    edit(J + "keyboard/emoji/EmojiLayoutParams.kt", "and the emoji take what it gives up",
+         "        bottomRowKeyboardHeight = (defaultKeyboardHeight - bottomPadding - topPadding) / rowCount - keyVerticalGap / 2\n",
+         "        bottomRowKeyboardHeight = (((defaultKeyboardHeight - bottomPadding - topPadding) / rowCount - keyVerticalGap / 2)\n"
+         "            * com.eumeter.eukeyboard.emoji.EuEmoji.BOTTOM).toInt() // eukeyboard\n")
+
     # ── the one setting: Preferences, under "Show emoji description" ──
     P = J + "settings/screens/PreferencesScreen.kt"
     E = "com.eumeter.eukeyboard.emoji.EuEmoji"

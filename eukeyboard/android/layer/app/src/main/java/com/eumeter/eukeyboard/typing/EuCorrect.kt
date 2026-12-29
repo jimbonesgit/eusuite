@@ -20,6 +20,26 @@ object EuCorrect {
         typed.isNotEmpty() && bare(typed) == typed && word.length > typed.length && bare(word).equals(typed, ignoreCase = true)
 
     /**
+     * The contraction [typed] is ("dont": "don't"; "im": "I'm"), or null: [known] has the letters as a word already, or
+     * no word with one apostrophe among them. [known]: the dictionary of the language being typed, that one alone (not
+     * the typing history, which holds whatever was typed twice). The first of [offered] that is one is taken, so its
+     * capitals are the keyboard's; without one, the apostrophe is put in here.
+     */
+    @JvmStatic fun apostrophe(typed: String, offered: List<String>, known: (String) -> Boolean): String? {
+        if (typed.length < 2 || !typed.all { it.isLetter() }) return null
+        fun word(w: String) = known(w) || known(w.lowercase())
+        fun name(w: String) = w.replaceFirstChar { it.uppercaseChar() }
+        if (word(typed)) return null
+        offered.firstOrNull { contraction(typed, it) && (word(it) || known(name(it.lowercase()))) }?.let { return it }
+        for (i in typed.length - 1 downTo 1) {
+            val w = typed.substring(0, i) + "'" + typed.substring(i)
+            if (word(w)) return w
+            if (known(name(w))) return name(w)
+        }
+        return null
+    }
+
+    /**
      * The first of [candidates] that is [typed] with ONE letter read as a space, that letter being one of [near] (the
      * letters beside the space bar), with a word on each side of it. Null: none. The candidates are the typing
      * engine's, which only ever puts dictionary words on either side of a space.

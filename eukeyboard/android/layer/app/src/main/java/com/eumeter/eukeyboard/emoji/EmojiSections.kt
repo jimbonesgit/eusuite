@@ -7,6 +7,9 @@ object EuEmoji {
     const val PREF_ONE_LIST = "eu_emoji_one_list"
     const val DEFAULT_ONE_LIST = true
 
+    /** The height of the emoji page's bottom row, beside that of a row of letters. */
+    const val BOTTOM = 0.72f
+
     /**
      * The order the one list runs in: what was used lately first, when there is any, then HeliBoard's own order
      * of categories untouched (never by name). With nothing used yet the list begins at the first real category,

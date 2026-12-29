@@ -16,8 +16,10 @@ import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.dictionary.DictionaryFactory
 import helium314.keyboard.latin.utils.DictionaryInfoUtils
 import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.SuggestionResults
 import helium314.keyboard.latin.utils.getSecondaryLocales
+import helium314.keyboard.latin.utils.locale
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
@@ -34,7 +36,7 @@ import java.util.concurrent.Executors
  * Without the model, or for any other language, it matches by the shape of the path.
  *
  * Reading a main dictionary word by word takes seconds, so each language's list is kept in a file the system does
- * not back up, and read again only when the app or a dictionary file is newer. The first swipe after a fresh
+ * not back up, and read again only when a dictionary is another one. The first swipe after a fresh
  * install can therefore find the engine still being made: it then gives nothing, and the next ones work.
  */
 object EuSwipe {
@@ -66,7 +68,7 @@ object EuSwipe {
                 else -> key.height / 2f / height
             }
         }
-        val locales: List<Locale> = (listOf(keyboard.mId.locale) +
+        val locales: List<Locale> = (listOf(keyboard.mId.locale) + com.eumeter.eukeyboard.fit.EuBase.also(keyboard.mId.locale) +
             runCatching { getSecondaryLocales(keyboard.mId.subtype.rawSubtype.extraValue) }.getOrDefault(emptyList())).distinct()
         val id = "$locales ${labels.contentToString()} ${boxes.contentToString()}"
     }
@@ -79,7 +81,8 @@ object EuSwipe {
     private var making: String? = null          // guarded by lock
     private var failed: String? = null          // guarded by lock: not tried again on every swipe
     private var dirty = false                   // guarded by lock: the words changed while an engine was being made
-    private val maker by lazy { Executors.newSingleThreadExecutor { Thread(it, "euswipe-make").apply { priority = Thread.MIN_PRIORITY + 1 } } }
+    // at the ordinary priority: below it Android gives a thread the slow cores only, and somebody waits for this
+    private val maker by lazy { Executors.newSingleThreadExecutor { Thread(it, "euswipe-make").apply { priority = Thread.NORM_PRIORITY } } }
 
     /** What the settings page says of the engine: null when none is made yet. */
     @JvmStatic fun state(): String? = synchronized(lock) {
@@ -94,6 +97,7 @@ object EuSwipe {
         val board = Board(keyboard)
         if (!board.ok) return
         start(context.applicationContext, board, false)
+        ahead(context.applicationContext, board)
     }
 
     /** The person kept, learnt or forgot a word: the engine is made again with the words as they now stand. */
@@ -131,6 +135,15 @@ object EuSwipe {
             }
         }
     }
+
+    /** The lists of the other languages switched on, read before they are first wanted: the first swipe in French finds its words there. */
+    private fun ahead(context: Context, board: Board) {
+        for (locale in SubtypeSettings.getEnabledSubtypes(true).map { it.locale() }.distinct()) {
+            if (locale in board.locales || locale.language == "ja" || !listed.add(locale)) continue
+            maker.execute { runCatching { mainWords(context, locale) }.onFailure { Log.e(TAG, "the words of $locale could not be read", it) } }
+        }
+    }
+    private val listed = java.util.concurrent.ConcurrentHashMap.newKeySet<Locale>()   // once in the life of the app
 
     private fun make(context: Context, board: Board) {
         val unlocked = Build.VERSION.SDK_INT < Build.VERSION_CODES.N ||
@@ -230,7 +243,6 @@ object EuSwipe {
 
     /** "word<TAB>frequency" lines of the main dictionaries of [locale], from the kept list when it is still true. */
     private fun mainWords(context: Context, locale: Locale): ByteArray {
-        val cache = File(context.noBackupFilesDir, "euswipe-words-${locale.toLanguageTag()}.tsv")
         // HeliBoard copies a bundled dictionary out of the APK to files/dicts/<locale>/main.dict the first time it
         // is wanted, writing straight into that file. This thread used to ask for the same copy at the same moment:
         // one of the two then read a file the other was still writing, the process died in HeliBoard's reader, the
@@ -249,10 +261,15 @@ object EuSwipe {
                 ownWanted = true
             } else files.add(file)
         }
+        // The kept list is named after the dictionaries it was read from, not after their dates: an update of the app
+        // brings the same dictionary again, and reading French word by word once more left it without swipe typing
+        // for a good while after every update (Jim, 2026-12-28).
+        val stamps = files.mapNotNull { f -> runCatching { f.inputStream().use(::stamp) }.getOrNull() } +
+            listOfNotNull(if (ownWanted && bundled != null) runCatching { asset(context, bundled).use(::stamp) }.getOrNull() else null)
+        val before = "euswipe-words-${locale.toLanguageTag()}"
+        val cache = File(context.noBackupFilesDir, "$before-%08x.tsv".format(stamps.sorted().hashCode()))
+        if (cache.isFile) return cache.readBytes()
         if (ownWanted && bundled != null && copyOut(context, bundled, own)) files.add(own)
-        val updated = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
-        val newest = maxOf(updated, files.filter { it != own }.maxOfOrNull { maxOf(it.lastModified(), it.parentFile?.lastModified() ?: 0L) } ?: 0L)
-        if (cache.isFile && cache.lastModified() > newest) { own.delete(); return cache.readBytes() }
         val started = System.currentTimeMillis()
         val out = ByteArrayOutputStream()
         for (file in files) {
@@ -282,8 +299,21 @@ object EuSwipe {
             val part = File(cache.parentFile, cache.name + ".part")
             part.writeBytes(bytes)
             if (!part.renameTo(cache)) part.delete()
+            val old = Regex(Regex.escape(before) + "(-[0-9a-f]{8})?\\.tsv")
+            cache.parentFile?.listFiles().orEmpty().forEach { if (it != cache && old.matches(it.name)) it.delete() }
         }
         return bytes
+    }
+
+    /** What tells one dictionary file from another: its first part, where its name and date stand, and its length. */
+    private fun stamp(input: java.io.InputStream): String {
+        val head = ByteArray(4096)
+        var had = 0
+        while (had < head.size) { val n = input.read(head, had, head.size - had); if (n < 0) break; had += n }
+        var whole = had.toLong()
+        val rest = ByteArray(64 * 1024)
+        while (true) { val n = input.read(rest); if (n < 0) break; whole += n }
+        return "$whole ${head.contentHashCode()}"
     }
 
     private const val STALE_MS = 60_000L
