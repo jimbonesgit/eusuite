@@ -306,6 +306,33 @@ class WalkThreeFixesTest {
         assertEquals("no row is rewritten or dropped by opening", setOf("there", "gone"), store.notes(pdf.id).map { it.uid }.toSet())
     }
 
+    // 18b ---- what an earlier eubooks kept in a PDF is found again: a bookmark and a place by the page where that page begins,
+    // a place in an earlier making of the book by its words, else as far through
+    @Test fun whatAnEarlierPdfKeptIsFoundAgain() = Stage(1100, 800) { PdfFixtures.typeset(File(it, "lights.pdf")) }.use {
+        store.chooseHinted(); val title = "On the Keeping of Lights"; until("the shelf", 3000) { has(title) && store.shelf().single().read != null }
+        val pdf = store.shelf().single(); val P = com.eumeter.eubooks.core.PdfPlace
+        fun row(c: Int, o: Int, percent: Int, words: String = "") = com.eumeter.eubooks.Place(pdf.id, c, o, percent, 1L, "d", "D", words)
+        val sixth = com.eumeter.eubooks.core.Epub.open(pdf.read!!).use { e -> val ch = e.chapters; val t = ch.map { it.text }; val total = t.sumOf { it.length }
+            fun far(p: com.eumeter.eubooks.Place) = (t.take(p.chapter).sumOf { it.length } + p.offset) * 100 / total
+            val at = P.inBook(5, ch); assertTrue("the sixth page begins somewhere past the front: $at", at != null && (at.first > 0 || at.second > 0))
+            assertEquals("a place by the page is where the page begins", at, store.within(row(P.chapter(5), 0, 40), pdf.id, ch)!!.let { it.chapter to it.offset })
+            val c = t.indices.last { t[it].length > 400 }; val from = t[c].indexOf(' ', 200) + 1; val words = t[c].substring(from, from + 60)
+            val good = row(c, from, 1, words); assertTrue("a place whose words stand there is left as it is", store.within(good, pdf.id, ch) === good)
+            assertEquals("its words say where it is now, the letters having moved", c to from, store.within(row(c, from + 90, 30, words), pdf.id, ch)!!.let { it.chapter to it.offset })
+            for (old in listOf(row(0, 50_000_000, 30), row(40, 10, 50))) { val now = store.within(old, pdf.id, ch)!!
+                assertTrue("as far through as it was: ${old.percent}% is now ${far(now)}%", now.chapter in t.indices && kotlin.math.abs(far(now) - old.percent) <= 1) }
+            at!! }
+        store.write(Annotation("mark", pdf.id, Kind.BOOKMARK, Anchor("", "", "", P.chapter(5), 0, 0), Placement.PLACED, quote = ""))
+        store.savePlace(pdf.id, 40, 10, 50)
+        press(title); until("open, half way through") { store.myPlace(pdf.id)?.let { it.chapter < 40 && it.percent in 45..55 } == true }
+        shot("w3-earlier-place-half-way")
+        pump(30); move(540f, 420f); move(560f, 400f); until("the bar") { has("View") }; press("Highlights"); pump(30)
+        assertFalse("the bookmark has its place: ${words().map { it.first }.takeLast(12)}", hasPart("Not placed"))
+        shot("w3-earlier-bookmark-listed")
+        assertEquals("no row is rewritten by opening", P.chapter(5), store.notes(pdf.id).single().anchor!!.chapter)
+        assertTrue("page 6 begins at $sixth", sixth.first >= 0)
+    }
+
     // 20 ---- a note is seen on the page and read at a press
     @Test fun aNoteIsReadAtAPress() = Stage { Made.epub(File(it, "sample.epub")) }.use {
         open(); val y = wordsAt(keep = true); press("Highlight"); key(Key.Escape); pump(10); val plain = picture()

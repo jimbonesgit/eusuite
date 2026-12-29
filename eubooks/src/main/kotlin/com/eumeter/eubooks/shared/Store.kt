@@ -890,8 +890,11 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
     /** A place kept in another file of the book, found in this one by the words that stood there; else as far through as it was. */
     internal fun within(p: Place?, book: String, chapters: List<com.eumeter.eubooks.core.Chapter>): Place? {
         // (a place kept by the page of a PDF, from when eubooks showed a PDF's pages itself, is as far through the book made of it)
-        val byPage = p != null && com.eumeter.eubooks.core.PdfPlace.isPage(p.chapter)
-        if (p == null || p.book == book && !byPage) return p
+        if (p == null) return null
+        val byPage = com.eumeter.eubooks.core.PdfPlace.isPage(p.chapter)
+        if (byPage) com.eumeter.eubooks.core.PdfPlace.inBook(com.eumeter.eubooks.core.PdfPlace.page(p.chapter), chapters)?.let { (c, o) -> return p.copy(chapter = c, offset = o) }
+        // the same file: as it was kept, while the words kept with it stand there. (A book made of a PDF is made anew when the making is bettered, and its letters move: then by the words, then as far through.)
+        if (p.book == book && !byPage && chapters.getOrNull(p.chapter)?.text?.let { t -> p.offset in 0..t.length && t.startsWith(p.words, p.offset) } == true) return p
         if (!byPage && p.words.length >= 12) Refind.inOther(Anchor(p.words, chapter = p.chapter, start = p.offset, end = p.offset + p.words.length), chapters) { com.eumeter.eubooks.core.BookText(chapters.map { it.text }) }?.let { return p.copy(chapter = it.anchor.chapter, offset = it.anchor.start) }
         val total = chapters.sumOf { it.text.length.toLong() }.coerceAtLeast(1)
         val same = p.chapter in chapters.indices && p.offset <= chapters[p.chapter].text.length && kotlin.math.abs((chapters.take(p.chapter).sumOf { it.text.length.toLong() } + p.offset) * 100 / total - p.percent) <= 1

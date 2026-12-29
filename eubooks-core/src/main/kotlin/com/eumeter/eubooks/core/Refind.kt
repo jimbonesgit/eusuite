@@ -30,7 +30,7 @@ object Refind {
     }
 
     /** Whether [a]'s numbers name its own words in [chapters]. */
-    fun stands(a: Anchor, chapters: List<Chapter>): Boolean = a.exact.isEmpty() || chapters.getOrNull(a.chapter)?.text?.regionMatches(a.start, a.exact, 0, a.exact.length) == true
+    fun stands(a: Anchor, chapters: List<Chapter>): Boolean = a.exact.isEmpty() && a.chapter in chapters.indices || chapters.getOrNull(a.chapter)?.text?.regionMatches(a.start, a.exact, 0, a.exact.length) == true
 
     /**
      * THE SAME PLACE IN ANOTHER FILE OF THE BOOK (its details written in anew, a newer edition): the words as they were,

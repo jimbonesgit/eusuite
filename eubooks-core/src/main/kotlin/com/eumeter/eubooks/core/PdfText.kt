@@ -348,6 +348,11 @@ object PdfPlace {
     fun chapter(page: Int) = BASE + page
     fun isPage(chapter: Int) = chapter >= BASE
     fun page(chapter: Int) = chapter - BASE
+    /** Where the PDF's page [page] begins in the book made of it (its parts carry a mark "pg-N" at each page's start): chapter and letter; null when it has none. */
+    fun inBook(page: Int, chapters: List<Chapter>): Pair<Int, Int>? { val id = "pg-${page + 1}"
+        for ((c, ch) in chapters.withIndex()) ch.ids[id]?.let { return c to it }
+        return null
+    }
     /** How far a page is through a book of [count] pages: the first 0, the last 100. */
     fun percent(page: Int, count: Int): Int = if (count <= 1) 100 else (page.toLong() * 100 / (count - 1)).toInt().coerceIn(0, 100)
 }

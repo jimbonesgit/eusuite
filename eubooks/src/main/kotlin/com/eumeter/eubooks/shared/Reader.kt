@@ -149,6 +149,9 @@ private fun placedIn(ob: OpenBook, store: Store, moves: Boolean): List<Annotatio
     val folded by lazy { com.eumeter.eubooks.core.BookText(chapters.map { it.text }) }
     return store.within(store.notes(ob.id), ob.id, chapters).map { a ->
         if (!(moves || a.anchor?.chapter in ob.readings) || a.anchor == null || a.placement == Placement.UNPLACED) return@map a
+        // (a bookmark kept by a PDF's page, from when eubooks showed the pages themselves, has no words: it is where that page begins in the book made of it)
+        if (a.anchor!!.exact.isEmpty() && com.eumeter.eubooks.core.PdfPlace.isPage(a.anchor!!.chapter)) return@map com.eumeter.eubooks.core.PdfPlace.inBook(com.eumeter.eubooks.core.PdfPlace.page(a.anchor!!.chapter), chapters)
+            ?.let { (c, o) -> a.copy(anchor = a.anchor!!.copy(chapter = c, start = o, end = o)) } ?: a.copy(placement = Placement.UNPLACED)
         val at = com.eumeter.eubooks.core.Refind.at(a.anchor!!, chapters)
         // (never drawn over words that are not its own)
         if (com.eumeter.eubooks.core.Refind.stands(at, chapters)) a.copy(anchor = at)
