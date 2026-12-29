@@ -45,17 +45,19 @@ fun CaptureAskHost(store: DesktopStore) {
     androidx.compose.runtime.key(ask) {
         val e = ask.entry
         val r = ask.reminder
+        val set = ask.set
         // in a room's session its own metrics come first, named as the room's (an entry there goes into the room's record)
         val roomChoices = remember { if (e != null) DesktopCapture.roomDurationMetrics(ask.room) else emptyList() }
         val roomName = remember { DesktopCapture.roomName(ask.room) }
         val choices = remember { roomChoices + (if (e != null) DesktopCapture.durationMetrics(store) else DesktopCapture.reminderTiles(store)) }
         val newUid = "\u0000new"
         var into by remember { mutableStateOf(e?.metricUid?.takeIf { u -> choices.any { it.optString("uid") == u } } ?: choices.firstOrNull()?.optString("uid") ?: newUid) }
-        var always by remember { mutableStateOf(false) }
+        // a set comes by itself at every save: its first Add is the yes, unless the person switches this off
+        var always by remember(ask) { mutableStateOf(set != null) }
         fun decline() = DesktopCapture.done(ask, FamilySocket.err("declined"))
         AlertDialog(
             onDismissRequest = ::decline,
-            title = { Text(if (e != null) "A length of time from ${ask.app}" else "A reminder from ${ask.app}") },
+            title = { Text(if (e != null) "A length of time from ${ask.app}" else if (ask.add.size > 1) "${ask.add.size} reminders from ${ask.app}" else "A reminder from ${ask.app}") },
             text = {
                 Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
                     if (e != null) {
@@ -63,6 +65,12 @@ fun CaptureAskHost(store: DesktopStore) {
                         Text(
                             (e.start?.let { whenFmt.format(java.util.Date(it)) + " – " } ?: "Ended ") + whenFmt.format(java.util.Date(e.at)) +
                                 (e.note?.let { " · $it" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+                        )
+                    } else if (set != null) {
+                        for (one in ask.add) Text("“${one.optString("text")}”", style = MaterialTheme.typography.bodyLarge)
+                        Text("For the events that have a reminder; a changed or deleted event's follows it · opens it in ${ask.app}",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
                         )
@@ -96,11 +104,14 @@ fun CaptureAskHost(store: DesktopStore) {
                             if (always) DesktopCapture.allowEntries(ask.app)
                             FamilySocket.ok().put(FamilyCapture.KEY_METRIC, uid).put(FamilyCapture.KEY_METRIC_NAME, name)
                         }
-                    } else r?.let { rem ->
-                        DesktopCapture.addReminder(store, rem, target)?.let { name ->
+                    } else {
+                        var name: String? = null
+                        val put = { items: List<org.json.JSONObject> -> name = DesktopCapture.addReminders(store, items, target); name != null }
+                        val written = if (set != null) DesktopCapture.takeSet(store, ask.app, set, put) != null else put(listOf(FamilyCapture.reminderItem(r!!)))
+                        if (!written) null else {
                             val uid = target ?: DesktopCapture.reminderTiles(store).lastOrNull()?.optString("uid")
                             if (always && uid != null) DesktopCapture.allowReminders(ask.app, uid)
-                            FamilySocket.ok().put(FamilyCapture.KEY_METRIC_NAME, name)
+                            FamilySocket.ok().apply { name?.let { put(FamilyCapture.KEY_METRIC_NAME, it) } }
                         }
                     }
                     DesktopCapture.done(ask, reply ?: FamilySocket.err("failed"))

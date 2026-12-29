@@ -58,7 +58,7 @@ class PersonDayScenesTest {
         override fun arm(a: FamilyClock.Arm) = false
         override fun edit(e: FamilyClock.Edit) = false
         override fun open(row: Shown) = false
-        override fun remind(text: String, atMs: Long, link: String, done: (Boolean) -> Unit) = done(false)
+        override fun remindAll(itemsText: String, done: (Boolean) -> Unit) = done(false)
     }
 
     private suspend fun ImageComposeScene.settle(ms: Long = 600) {

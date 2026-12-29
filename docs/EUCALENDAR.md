@@ -99,15 +99,23 @@ manifest now asks for READ_CALENDAR alone), the permission ask on save, `DeskRem
 - **The reminder itself stays.** It is part of the event and of its file (VALARM): read, shown on the event's page,
   set in the editor (and as the default for a new event in Settings), written back unchanged (`ReminderChoices` holds
   the choices and their words).
-- **eumeter delivers it.** An own event's page has "Remind me in eumeter" (it was "Also remind me in eumeter"). It
-  hands eumeter one reminder through the family's capture ask (eumeter asks the person before adding it) and eumeter's
-  own engine reminds. The line under the button says eucalendar does not remind by itself.
+- **eumeter delivers it, with no button (2026-12-28).** Saving an own event that has a reminder hands it to eumeter
+  through the family's capture ask (eumeter asks the person which tile the first time; "without asking" stands on in
+  that question, since every save would ask again) and eumeter's own engine reminds. All of eucalendar's reminders go
+  as one set (`core/Handover`, eu-common `FamilyCapture.ReminderSet`), after every save and once at each start, only
+  when the set changed. An event that repeats every N days or weeks for good is one repeating reminder; any other is
+  reminded at each of its coming times, a year ahead and 24 at most, and later ones follow at the next start. An event
+  with no reminder is not handed.
+- **What eumeter takes back** is only what this device's eucalendar handed it and nobody touched: eumeter keeps that
+  list on the device (`ReminderSet.change`). A changed event's reminder is replaced; a deleted event's, or a removed
+  calendar's, is withdrawn. A reminder the person changed in eumeter is theirs and stays; one they deleted or did does
+  not come back until its event changes; one switched off stays off while its time stays. One handed by eucalendar on
+  the person's other device is that device's to take back. A calendar that could not be read withdraws nothing.
+- **"Not now", or an eumeter older than this**, takes nothing: eucalendar says so in one line and hands the set again
+  at the next save or start.
 - **Without eumeter** (not installed, or not answering): one muted line where the reminder is set and shown, saying
-  eucalendar does not remind by itself and eumeter does, and that nothing will ring. No button, no colour.
-- **What the hand-over carries**: ONE reminder, for the next occurrence still to come (`Store.remindInEumeter`,
-  `Occurrences.nextStart`), at the event's reminder time (or at its start when the event has none). A repeating event
-  is not handed over as a repeat: after that occurrence the person taps again. A later change to the event (its time,
-  its reminder, its deletion) does not follow it into eumeter. Nothing is handed over by saving: it is the person's tap.
+  eucalendar does not remind by itself and eumeter does, and that nothing will ring. It is handed as soon as
+  eucalendar sees eumeter again.
 - **eutime alone cannot take it.** eutime has no door for another app's dated reminder: its family door offers
   triggers and switches, and Android's SET_ALARM (which it answers) carries a time of day and weekdays, not a date,
   and needs a permission in the caller. Nothing was built for it.

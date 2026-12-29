@@ -64,7 +64,7 @@ interface DeviceCalendars {
     fun rows(from: LocalDate, to: LocalDate, zone: ZoneId, off: Set<String>, order: Int, dayEnd: Int = 0): List<Shown>
 }
 
-/** eumeter's alarms and reminders, read through the family seam (phone) or its family socket (computer). All blocking but [open] and [remind]. */
+/** eumeter's alarms and reminders, read through the family seam (phone) or its family socket (computer). All blocking but [open] and [remindAll]. */
 interface EumeterSide {
     /** eumeter is here and answers. */
     fun present(): Boolean
@@ -86,20 +86,21 @@ interface EumeterSide {
     /** One of eumeter's rows opened in eumeter itself, when the person asks for that. False when nothing took it. */
     fun open(row: Shown): Boolean
     /**
-     * Hands eumeter a reminder ([text] at [atMs], with a [link] back to the event): eumeter asks the person the
-     * first time, then keeps it in a reminders tile and its own engine reminds. [done] false when eumeter is not there.
+     * Hands eumeter every reminder eucalendar's events ask for, as one set ([itemsText], eu-common
+     * FamilyCapture.ReminderSet): eumeter asks the person the first time, then keeps them in a reminders tile in
+     * place of the set it had, and its own engine reminds. [done] false when eumeter did not take it.
      */
-    fun remind(text: String, atMs: Long, link: String, done: (Boolean) -> Unit)
+    fun remindAll(itemsText: String, done: (Boolean) -> Unit)
 }
 
 /**
  * WHO REMINDS. eucalendar shows no notification of its own and arms nothing (the question put to Jim on
  * 2026-12-14, "Remove it, or keep it as a quiet fallback?": "remove"). An event's reminder stays part of the
- * event and of its file (VALARM); it reaches the person through eumeter, handed over from the event's page
- * ([EumeterSide.remind]). One muted line, said wherever a reminder is set or shown.
+ * event and of its file (VALARM); it reaches the person through eumeter, handed over when the event is saved
+ * ([EumeterSide.remindAll], core Handover). One muted line, said wherever a reminder is set or shown.
  */
 fun reminderAbout(eumeterHere: Boolean, device: String): String =
-    if (eumeterHere) "eucalendar does not remind by itself: eumeter does. “Remind me in eumeter” on the event's page hands it over."
+    if (eumeterHere) "eumeter reminds you."
     else "eucalendar does not remind by itself: eumeter does. eumeter is not on this $device, or is not answering, so the reminder is kept with the event and nothing will ring."
 
 val LocalCalHost = staticCompositionLocalOf<CalHost> { error("no host") }

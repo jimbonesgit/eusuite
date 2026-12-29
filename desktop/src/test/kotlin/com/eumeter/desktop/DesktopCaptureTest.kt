@@ -75,6 +75,91 @@ class DesktopCaptureTest {
     }
 
     /**
+     * AN APP'S WHOLE SET (eucalendar's events): the set handed again takes the place of the one before, an empty
+     * set withdraws it, and what the person or another app put in the tile is never touched.
+     */
+    @Test fun `an app's set of reminders is replaced and withdrawn, and nobody else's is touched`() {
+        val s = DesktopStore(folder, "desk").also { it.load() }
+        val tile = Ops.createMetric(s, "Reminders", "REMINDER")
+        val uid = tile.getString("uid")
+        DesktopCapture.allowReminders("eucalendar", uid)
+        DesktopCapture.allowReminders("eumessages", uid)
+        fun texts(): List<String> = JSONObject(s.row(T.METRICS, uid)!!.getString("config")).optJSONArray("reminders")
+            ?.let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("text") } }.orEmpty()
+        fun hand(vararg items: JSONObject) = DesktopCapture.answer(s, "eucalendar", FamilyCapture.ReminderSet(items.toList()).toJson("eucalendar"), { FamilySocket.ok() }, { FamilySocket.err(it) })
+        val tz = java.util.TimeZone.getTimeZone("Europe/Paris")
+        val at = java.time.ZonedDateTime.of(2027, 3, 4, 18, 50, 0, 0, tz.toZoneId()).toInstant().toEpochMilli()
+        fun dinner(words: String, ms: Long) = FamilyCapture.setItem(words, "eu://eucalendar/event/cal/dinner", listOf(FamilyCapture.onceAt(ms, tz)))!!
+
+        assertTrue(DesktopCapture.answer(s, "eumessages", FamilyCapture.Reminder("Answer Ada", null, "").toJson("eumessages"), { FamilySocket.ok() }, { FamilySocket.err(it) }).optBoolean("ok"))
+        assertTrue(hand(dinner("Dinner · 19:00", at)).optBoolean("ok"))
+        assertEquals(listOf("Answer Ada", "Dinner · 19:00"), texts())
+
+        // the event moved an hour: one reminder still, the new one
+        assertTrue(hand(dinner("Dinner · 20:00", at + 3_600_000L)).optBoolean("ok"))
+        assertEquals(listOf("Answer Ada", "Dinner · 20:00"), texts())
+
+        // the same set again changes nothing
+        assertTrue(hand(dinner("Dinner · 20:00", at + 3_600_000L)).optBoolean("ok"))
+        assertEquals(listOf("Answer Ada", "Dinner · 20:00"), texts())
+
+        // an item with someone else's link is not eucalendar's to hand
+        assertTrue(hand(dinner("Dinner · 20:00", at + 3_600_000L), FamilyCapture.setItem("Not mine", "eu://eumessages/x", listOf(FamilyCapture.onceAt(at, tz)))!!).optBoolean("ok"))
+        assertEquals(listOf("Answer Ada", "Dinner · 20:00"), texts())
+
+        // eumeter's own list of reminders written back whole (its form's words, not the app's) is still the app's to follow
+        s.row(T.METRICS, uid)!!.getString("config").let { c -> s.editRow(T.METRICS, uid) { put("config", com.eumeter.ui.time.configWithReminders(c, com.eumeter.ui.util.parseReminderEditItems(c))) } }
+
+        // the event deleted: its reminder goes, the other stays
+        assertTrue(hand().optBoolean("ok"))
+        assertEquals(listOf("Answer Ada"), texts())
+    }
+
+    /** A tile with [first] in it, put there by nobody's set; then each of [sets] handed by eucalendar. The words left. */
+    private fun after(first: List<JSONObject>, vararg sets: List<JSONObject>, between: (String) -> String = { it }): List<String> {
+        val s = DesktopStore(folder, "desk").also { it.load() }
+        val uid = Ops.createMetric(s, "Reminders", "REMINDER").getString("uid")
+        DesktopCapture.allowReminders("eucalendar", uid)
+        s.editRow(T.METRICS, uid) { put("config", FamilyCapture.ReminderSet.added("{}", first)) }
+        for (set in sets) {
+            assertTrue(DesktopCapture.answer(s, "eucalendar", FamilyCapture.ReminderSet(set).toJson("eucalendar"), { FamilySocket.ok() }, { FamilySocket.err(it) }).optBoolean("ok"))
+            s.editRow(T.METRICS, uid) { put("config", between(getString("config"))) }
+        }
+        return JSONObject(s.row(T.METRICS, uid)!!.getString("config")).getJSONArray("reminders").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("text") } }
+    }
+    private fun event(uid: String, words: String) = FamilyCapture.setItem(words, "eu://eucalendar/event/own/$uid", listOf(FamilyCapture.onceAt(1_900_000_000_000L)))!!
+
+    @Test fun `what eucalendar handed on the person's other device is not this computer's to take back`() =
+        assertEquals(listOf("Rehearsal"), after(listOf(event("p", "Rehearsal")), listOf(event("d", "Dinner")), emptyList()))
+
+    @Test fun `a reminder the person changed in eumeter is theirs, and stays when its event is deleted`() =
+        assertEquals(listOf("Dinner, bring wine"), after(emptyList(), listOf(event("d", "Dinner")), emptyList()) { it.replace("\"Dinner\"", "\"Dinner, bring wine\"") })
+
+    /** Asked the first time; a set handed while the question about an earlier one stands takes its place, and only the last is written. */
+    @Test fun `a later set takes the place of a question still open`() {
+        val s = DesktopStore(folder, "desk").also { it.load() }
+        val uid = Ops.createMetric(s, "Reminders", "REMINDER").getString("uid")
+        val tz = java.util.TimeZone.getTimeZone("Europe/Paris")
+        fun one(words: String, ms: Long) = FamilyCapture.setItem(words, "eu://eucalendar/event/cal/dinner", listOf(FamilyCapture.onceAt(ms, tz)))!!
+        fun hand(item: JSONObject) = java.util.concurrent.CompletableFuture.supplyAsync {
+            DesktopCapture.answer(s, "eucalendar", FamilyCapture.ReminderSet(listOf(item)).toJson("eucalendar"), { FamilySocket.ok() }, { FamilySocket.err(it) })
+        }
+        fun asked(words: String): DesktopCapture.Ask {
+            val end = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < end) { DesktopCapture.asks.value.singleOrNull()?.takeIf { it.add.single().getString("text") == words }?.let { return it }; Thread.sleep(10) }
+            throw AssertionError("not asked about $words: ${DesktopCapture.asks.value.map { it.add }}")
+        }
+        val first = hand(one("Dinner · 19:00", 1_900_000_000_000L)); asked("Dinner · 19:00")
+        val second = hand(one("Dinner · 20:00", 1_900_003_600_000L)); val ask = asked("Dinner · 20:00")
+        assertEquals(false, first.get(5, java.util.concurrent.TimeUnit.SECONDS).optBoolean("ok"))
+        assertEquals(emptyList<JSONObject>(), DesktopCapture.takeSet(s, "eucalendar", ask.set!!) { DesktopCapture.addReminders(s, it, uid) != null })
+        DesktopCapture.done(ask, FamilySocket.ok())
+        assertTrue(second.get(5, java.util.concurrent.TimeUnit.SECONDS).optBoolean("ok"))
+        val all = JSONObject(s.row(T.METRICS, uid)!!.getString("config")).getJSONArray("reminders")
+        assertEquals(1, all.length()); assertEquals("Dinner · 20:00", all.getJSONObject(0).getString("text"))
+    }
+
+    /**
      * ROOMS (the phone's LogMetricEntryUseCase): while the room in view runs
      * the person's session, its metrics are offered and an entry into one
      * goes into the ROOM'S record, stamped with the session; the main record

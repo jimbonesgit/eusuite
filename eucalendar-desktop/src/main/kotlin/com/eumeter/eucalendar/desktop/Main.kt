@@ -136,14 +136,15 @@ class DeskHost(private val backs: DeskBack, /** A stand-in for eumeter (tests: n
         }
 
         /** eumeter's own capture ask, in its window; the reply waits while the person answers there. */
-        override fun remind(text: String, atMs: Long, link: String, done: (Boolean) -> Unit) {
+        override fun remindAll(itemsText: String, done: (Boolean) -> Unit) {
             Thread {
                 val reply = FamilySocket.ask(
                     EuApps.EUMETER,
-                    FamilyCapture.Reminder(text, atMs, link).toJson(EuApps.EUCALENDAR.name).put("op", FamilyCapture.OP),
+                    JSONObject().put(FamilyCapture.KEY_APP, EuApps.EUCALENDAR.name).put(FamilyCapture.KEY_KIND, FamilyCapture.KIND_SET)
+                        .put(FamilyCapture.KEY_ITEMS, itemsText).put("op", FamilyCapture.OP),
                     FamilyCapture.ASK_WAIT_MS,
                 )
-                javax.swing.SwingUtilities.invokeLater { done(reply != null) }
+                javax.swing.SwingUtilities.invokeLater { done(reply?.optBoolean("ok") == true) }
             }.apply { isDaemon = true }.start()
         }
     }

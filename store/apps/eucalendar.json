@@ -108,11 +108,7 @@
  "together": [
   {
    "app": "eumeter",
-   "text": "Shows your events in the calendar under its greeting, and takes an event's reminder when you tap Remind me in eumeter. Your day ends when eumeter's does, in both."
-  },
-  {
-   "app": "eutime",
-   "text": "Without eumeter, an event's reminder can be handed to eutime."
+   "text": "Shows your events in the calendar under its greeting, and reminds you of an event that has a reminder. Your day ends when eumeter's does, in both."
   }
  ],
  "needs": {
@@ -127,7 +123,7 @@
   "system": "Phone: Android 8 or newer. Computer: 64-bit Linux, Ubuntu or Debian."
  },
  "notyet": [
-  "It shows no notification of its own: a reminder is handed to eumeter or eutime from the event's page.",
+  "It shows no notification of its own: eumeter reminds you of an event. Without eumeter, nothing rings.",
   "The phone's other calendars can be seen but not changed here.",
   "It does not sync with an online calendar. Bring in a newer file instead.",
   "A block in the week or the day cannot be dragged to another time yet: open it and edit."
@@ -167,7 +163,8 @@
    "items": [
     "On the computer, choosing a file to open, bring in or attach opens eufiles' chooser where eufiles stands in GNOME Files' place. Before, it was the system's.",
     "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it.",
-    "The day no longer asks \"Up after midnight?\". When your day ends is in Settings, as before."
+    "The day no longer asks \"Up after midnight?\". When your day ends is in Settings, as before.",
+    "With eumeter, an event with a reminder reminds you by itself: saving the event hands it to eumeter, changing it changes the reminder, deleting it takes the reminder away. The button Remind me in eumeter is gone."
    ]
   },
   {

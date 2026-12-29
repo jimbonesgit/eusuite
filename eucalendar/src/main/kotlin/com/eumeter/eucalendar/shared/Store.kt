@@ -4,9 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.eumeter.common.FamilyCalendar
+import com.eumeter.common.FamilyCapture
 import com.eumeter.eucalendar.core.Agenda
 import com.eumeter.eucalendar.core.Event
+import com.eumeter.eucalendar.core.Handover
 import com.eumeter.eucalendar.core.EvTime
 import com.eumeter.eucalendar.core.Ical
 import com.eumeter.eucalendar.core.IcalFile
@@ -19,6 +20,7 @@ import com.eumeter.look.EuChips
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -108,6 +110,8 @@ class Store(val host: CalHost) {
             alone = !here && !runCatching { host.eumeter.installed() }.getOrDefault(false)
             // what they hold may have changed while this window was away: the rows are read again, not only the list of who is here
             if (here || list.isNotEmpty() || wasHere) changes++
+            // what was saved while eumeter was away, and later times of events already saved: once each time it is there
+            if (!here) handedOnceHere = false else if (ready && !handedOnceHere) { handedOnceHere = true; remind() }
             wasHere = here
         }
     }
@@ -182,6 +186,7 @@ class Store(val host: CalHost) {
         scope.launch(disk) {
             runCatching { shelf.write(cal, events, other) }.onFailure { chips.say("“${cal.name}” could not be saved: ${it.message ?: "the disk refused"}.") }
         }
+        remind()
     }
 
     fun set(change: Shelf.Settings.() -> Shelf.Settings) {
@@ -265,6 +270,7 @@ class Store(val host: CalHost) {
             files = files - id
             keep(state.copy(calendars = state.calendars - cal))
             scope.launch(disk) { shelf.delete(id) }
+            remind()
             chips.say("“${cal.name}” removed. Its file could not be read and is kept: ${shelf.asideOf(id).path}")
             if (ownCalendars.isEmpty()) addOwn(Shelf.FIRST_NAME)
             return
@@ -272,6 +278,7 @@ class Store(val host: CalHost) {
         files = files - id
         keep(state.copy(calendars = state.calendars - cal))
         scope.launch(disk) { shelf.delete(id) }
+        remind()
         chips.offer("“${cal.name}” removed.") {
             if (calendar(id) == null) {
                 keep(state.copy(calendars = state.calendars.toMutableList().also { it.add(at.coerceIn(0, it.size), cal) }))
@@ -340,15 +347,33 @@ class Store(val host: CalHost) {
 
     // ── eumeter ──────────────────────────────────────────────────────────
 
-    /** The next occurrence of [e]'s reminder, handed to eumeter as a reminder of its own with a link back here. */
-    fun remindInEumeter(calId: String, e: Event) {
-        val min = e.reminderMin ?: 0
-        val next = Occurrences.nextStart(eventsOf(calId), e, System.currentTimeMillis() + min * 60_000L, zone)
-        if (next == null) { chips.say("Nothing was handed to eumeter: this event has no day still to come."); return }
-        val title = e.summary.ifBlank { "Event" }
-        val words = if (next.allDay) title else title + " · " + Agenda.clock(next.startMs, zone)
-        host.eumeter.remind(words, next.startMs - min * 60_000L, FamilyCalendar.eventLink(calId, e.uid, title).format()) { ok ->
-            if (!ok) chips.say("eumeter is not here: nothing was handed over.")
+    private var handedOnceHere = false
+    @Volatile private var handing = 0
+    private var reminding: kotlinx.coroutines.Job? = null
+
+    /**
+     * AN EVENT WITH A REMINDER REMINDS: every own event's reminder goes to eumeter as one set (core Handover), after
+     * every save and once at each start, when it differs from what eumeter was last handed. A changed event's
+     * reminder is replaced there, a deleted event's withdrawn. Nothing is said when eumeter is not here: the line
+     * under the reminder says so already. A calendar that could not be read hands nothing: its events are unknown,
+     * not gone.
+     */
+    private fun remind() {
+        reminding?.cancel()
+        reminding = scope.launch(Dispatchers.IO) {
+            delay(400)   // an event moved to another calendar is two saves: one hand-over
+            val f = files
+            if (ownCalendars.any { f[it.id]?.unreadable == true }) return@launch
+            val items = Handover.items(ownCalendars.map { it.id to f[it.id]?.events.orEmpty() }, System.currentTimeMillis(), zone)
+            val mark = Handover.mark(items)
+            if (mark == settings.handedMark) return@launch
+            if (!runCatching { host.eumeter.present() }.getOrDefault(false)) { eumeterHere = false; handedOnceHere = false; return@launch }
+            val mine = ++handing
+            host.eumeter.remindAll(FamilyCapture.ReminderSet(items).itemsText()) { ok ->
+                if (mine != handing) return@remindAll
+                if (ok) keep(state.copy(settings = settings.copy(handedMark = mark)))
+                else if (items.isNotEmpty()) chips.say("eumeter did not take the reminder, so it will not remind you.")
+            }
         }
     }
 

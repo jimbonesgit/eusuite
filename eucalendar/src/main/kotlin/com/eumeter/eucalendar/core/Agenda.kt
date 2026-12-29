@@ -223,8 +223,8 @@ object Agenda {
 /**
  * THE REMINDER AN EVENT CARRIES, in words. It is part of the event and of its
  * file (VALARM, read and written by Ical.kt). eucalendar itself never shows
- * or arms one (2026-12-14): the event's page hands it to eumeter, whose
- * engine reminds (shared/Host.kt `reminderAbout`, Store.remindInEumeter).
+ * or arms one (2026-12-14): saving the event hands it to eumeter, whose
+ * engine reminds (shared/Host.kt `reminderAbout`, core Handover).
  */
 object ReminderChoices {
     /** The reminder choices an event's editor offers, in minutes before (null = none), and their words. */

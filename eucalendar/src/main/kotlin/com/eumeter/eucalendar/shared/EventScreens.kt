@@ -145,21 +145,8 @@ internal fun DetailScreen(store: Store, row: Shown, day: LocalDate, back: () -> 
                     Spacer(Modifier.height(14.dp))
                     if (own) {
                         Line("Reminder", ReminderChoices.choiceWords(e.reminderMin))
-                        // without eumeter: one muted line, no more (with it, the action below says the same)
-                        if (!store.eumeterHere) Text(reminderAbout(false, host.device), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                        Text(reminderAbout(store.eumeterHere, host.device), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                     } else Line("Reminder", "The file asks for one ${ReminderChoices.choiceWords(e.reminderMin).replaceFirstChar { it.lowercase() }}. eucalendar does not remind for imported calendars: the service it came from does.")
-                }
-                if (own && e != null && store.eumeterHere) {
-                    Spacer(Modifier.height(14.dp))
-                    // THE WAY A REMINDER REACHES THE PERSON: eumeter's own engine reminds; a tile of reminders keeps it
-                    // (the family's capture ask). eucalendar shows nothing of its own.
-                    androidx.compose.foundation.text.selection.DisableSelection {
-                        FilledTonalButton(onClick = { store.remindInEumeter(row.calendarId, e) }) { EuLabel("Remind me in eumeter") }
-                    }
-                    Text("eucalendar does not remind by itself: eumeter does. This hands eumeter one reminder for the next time this happens" +
-                        (if (e.reminderMin != null) " (${ReminderChoices.choiceWords(e.reminderMin).replaceFirstChar { it.lowercase() }})" else " (when it starts)") +
-                        "; eumeter asks before it adds it. A later change to the event here does not follow it there.",
-                        style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 }
             }
         }

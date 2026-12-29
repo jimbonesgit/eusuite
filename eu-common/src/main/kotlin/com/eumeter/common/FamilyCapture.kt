@@ -18,6 +18,11 @@ import org.json.JSONObject
  *    [KEY_NOTE]. Reply: `{ok, metric, metricName}`.
  *  - kind absent ([KIND_REMINDER]): [KEY_TEXT] (required), [KEY_AT] (ms;
  *    absent = no time), [KEY_LINK] (eu://…) → a reminder in a reminders tile.
+ *  - kind [KIND_SET]: EVERY reminder the app keeps in eumeter, as it is now
+ *    ([KEY_ITEMS]; [ReminderSet]): eucalendar's events that have a reminder.
+ *    eumeter puts the set in the place of what that app handed it before ON
+ *    THIS DEVICE, so a changed event's reminder is replaced and a deleted
+ *    event's is withdrawn. A reminder the person made or changed is theirs.
  */
 object FamilyCapture {
     const val OP = "capture"
@@ -26,6 +31,11 @@ object FamilyCapture {
     const val KEY_KIND = "kind"
     const val KIND_ENTRY = "entry"
     const val KIND_REMINDER = "reminder"
+    const val KIND_SET = "reminders"
+    /** [KIND_SET]: a JSON array of reminder items (as text on the phone, where it travels as an extra). */
+    const val KEY_ITEMS = "items"
+    /** An item of a set: what it is for, as it stands (an event before and after it is changed are two). Not kept in the tile. */
+    const val KEY_OF = "of"
     const val KEY_TEXT = "text"
     const val KEY_AT = "at"
     const val KEY_LINK = "link"
@@ -150,5 +160,126 @@ object FamilyCapture {
         }
         put("armed", true)
         if (r.link.isNotBlank()) put("link", r.link)
+    }
+
+    // ── an app's whole set of reminders (KIND_SET) ───────────────────────
+
+    /** One time of a reminder, in a reminders tile's own grammar: once, on the local day and at the local time of [at]. */
+    fun onceAt(at: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): JSONObject = reminderItem(Reminder("x", at), zone).apply { remove("text"); remove("armed") }
+
+    /** One time of a reminder that repeats: every [n] days or weeks ([unit]) at [time] ("HH:mm"), counted from the day [from] ("YYYY-MM-DD") and never before it. */
+    fun everyFrom(n: Int, unit: String, time: String, from: String): JSONObject = JSONObject().put("every", n).put("unit", unit).put("time", time).put("from", from)
+
+    /** One reminder of a set: [text], the [link] of what it is for, and its [times] ([onceAt], [everyFrom]); null with no time. [of]: [KEY_OF]. */
+    fun setItem(text: String, link: String, times: List<JSONObject>, of: String = ""): JSONObject? {
+        val first = times.firstOrNull() ?: return null
+        return JSONObject(first.toString()).put("text", text).put("link", link).put("armed", true).apply {
+            if (times.size > 1) put("also", org.json.JSONArray().apply { times.drop(1).forEach { put(JSONObject(it.toString()).put("armed", true)) } })
+            if (of.isNotBlank()) put(KEY_OF, of)
+        }
+    }
+
+    /**
+     * EVERY REMINDER [app] KEEPS IN EUMETER NOW. Only what a reminder item is made of is taken ([TIME_KEYS]), and only
+     * items whose link is the app's own: an app replaces and withdraws its own reminders and no one else's.
+     */
+    class ReminderSet(val items: List<JSONObject>) {
+        fun toJson(app: String): JSONObject = JSONObject().put(KEY_APP, app).put(KEY_KIND, KIND_SET).put(KEY_ITEMS, itemsText())
+        fun itemsText(): String = org.json.JSONArray().apply { items.forEach { put(it) } }.toString()
+
+        companion object {
+            private val TIME_KEYS = listOf("anchor", "once", "date", "every", "unit", "time", "from")
+
+            /** The set in [itemsText] as [app] may hand it; null when it is not a list. */
+            fun parse(app: String, itemsText: String?): ReminderSet? {
+                val a = runCatching { org.json.JSONArray(itemsText ?: return null) }.getOrNull() ?: return null
+                return ReminderSet((0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { clean(app, it) })
+            }
+
+            private fun time(o: JSONObject): JSONObject? = JSONObject().apply { for (k in TIME_KEYS) if (o.has(k)) put(k, o.get(k)) }.takeIf { it.length() > 0 }
+
+            private fun clean(app: String, o: JSONObject): JSONObject? {
+                val text = o.optString(KEY_TEXT).trim().take(500).ifBlank { return null }
+                val link = o.optString(KEY_LINK).takeIf { isOf(app, it) } ?: return null
+                val also = o.optJSONArray("also")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull(::time) }.orEmpty()
+                return setItem(text, link, listOf(time(o) ?: return null) + also, o.optString(KEY_OF))
+            }
+
+            /** Is [link] one of [app]'s own (under any name it had)? */
+            fun isOf(app: String, link: String?): Boolean = EuLink.parse(link)?.app?.let { it in EuApps.everNamed(app) } == true
+
+            /** What makes two items the same reminder: the words, the link and every time. Switches are not part of it. */
+            fun same(o: JSONObject): String = buildString {
+                append(o.optString(KEY_TEXT).trim()).append('|').append(o.optString(KEY_LINK))
+                fun times(t: JSONObject) { for (k in TIME_KEYS) append('|').append(if (t.has(k)) t.get(k).toString() else "") }
+                times(o)
+                o.optJSONArray("also")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { append("+"); times(it) } }
+            }
+
+            /**
+             * What a set changes: the tiles' new [configs] (only those that change), what is new and still to [add]
+             * (through [added]), and what to keep as "handed on this device": [handed] until [add] is written, [all] once it is.
+             */
+            class Change(val configs: Map<String, String>, val add: List<JSONObject>, val handed: String, val all: String)
+
+            /**
+             * [set] IN THE PLACE OF WHAT [app] HANDED BEFORE on this device ([before]: the last [Change.all]), over
+             * the reminders [tiles] (key to config).
+             *
+             * Goes: a reminder handed before, still as it was handed, that the set no longer has. Nothing else ever
+             * goes: not one the person made or changed, not one another device's app handed (the record is synced,
+             * what was handed is not). Stays as it stands: one the set still has. Added: the rest, but not where the
+             * person has changed, deleted or done the reminder and what it is for ([KEY_OF]) is the same as then.
+             */
+            fun change(app: String, set: ReminderSet, tiles: Map<String, String?>, before: String?): Change {
+                val was = runCatching { org.json.JSONArray(before ?: "[]") }.getOrDefault(org.json.JSONArray())
+                    .let { a -> (0 until a.length()).mapNotNull { a.optJSONArray(it) }.map { it.optString(0) to it.optString(1) } }
+                val wasFor = was.map { it.first }.toSet(); val wasHanded = was.map { it.second }.toSet()
+                val wanted = set.items.map(::same).toSet()
+                val held = HashSet<String>(); val gone = HashMap<String, JSONObject>(); val configs = LinkedHashMap<String, String>()
+                for ((tile, config) in tiles) {
+                    val cfg = runCatching { JSONObject(config ?: "{}") }.getOrNull() ?: continue
+                    val arr = cfg.optJSONArray("reminders") ?: org.json.JSONArray()
+                    val kept = org.json.JSONArray()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i)
+                        val s = o?.takeIf { isOf(app, it.optString(KEY_LINK)) }?.let(::same)
+                        if (s != null && s in wanted) held += s
+                        else if (s != null && s in wasHanded) { gone[o.optString(KEY_LINK)] = o; continue }
+                        kept.put(arr.get(i))
+                    }
+                    cfg.optJSONArray("doneReminders")?.let { d -> for (i in 0 until d.length()) d.optJSONObject(i)?.let(::same)?.takeIf { it in wanted }?.let(held::add) }
+                    if (kept.length() != arr.length()) configs[tile] = cfg.put("reminders", kept).toString()
+                }
+                val add = set.items.filter { same(it) !in held && (it.optString(KEY_LINK) in gone || whatFor(it) !in wasFor) }
+                fun list(items: List<JSONObject>) = org.json.JSONArray().apply { items.forEach { put(org.json.JSONArray().put(whatFor(it)).put(same(it))) } }.toString()
+                return Change(configs, add.map { switchedAs(it, gone[it.optString(KEY_LINK)]) }, list(set.items - add.toSet()), list(set.items))
+            }
+
+            private fun whatFor(o: JSONObject) = o.optString(KEY_OF).ifBlank { same(o) }
+
+            /** [o]'s times, each with its own switch. */
+            private fun times(o: JSONObject): List<Pair<String, Boolean>> = listOf(time(o).toString() to o.optBoolean("mainArmed", true)) +
+                (o.optJSONArray("also")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { time(it).toString() to it.optBoolean("armed", true) } }.orEmpty())
+
+            /** [o] in the place of [old]: a time both have keeps the switch the person gave it. */
+            private fun switchedAs(o: JSONObject, old: JSONObject?): JSONObject {
+                val was = times(old ?: return o).toMap(); val now = times(o)
+                if (now.none { it.first in was }) return o
+                return JSONObject(o.toString()).apply {
+                    if (!old.optBoolean("armed", true)) put("armed", false)
+                    if (was[now.first().first] == false) put("mainArmed", false)
+                    now.drop(1).forEachIndexed { i, t -> if (was[t.first] == false) getJSONArray("also").getJSONObject(i).put("armed", false) }
+                }
+            }
+
+            /** [config] with [add] at the end of its reminders. */
+            fun added(config: String?, add: List<JSONObject>): String {
+                val cfg = runCatching { JSONObject(config ?: "{}") }.getOrDefault(JSONObject())
+                val arr = cfg.optJSONArray("reminders") ?: org.json.JSONArray()
+                add.forEach { arr.put(JSONObject(it.toString()).apply { remove(KEY_OF) }) }
+                return cfg.put("reminders", arr).toString()
+            }
+        }
     }
 }

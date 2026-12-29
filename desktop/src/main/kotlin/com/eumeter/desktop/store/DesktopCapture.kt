@@ -6,7 +6,6 @@ import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.isLive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CompletableFuture
@@ -32,7 +31,11 @@ import java.util.concurrent.TimeUnit
  *    ([com.eumeter.desktop.FamilyDoor.captureRoom]): a session that ended
  *    meanwhile takes its room's metrics with it;
  *  - reminder: appended to a reminders tile, read fresh at the write; a new
- *    tile on the home if asked.
+ *    tile on the home if asked;
+ *  - an app's whole set of reminders (eu-common FamilyCapture.ReminderSet;
+ *    eucalendar's events that have one): what the app handed on this computer
+ *    before and no longer names goes, unasked; one the person made or changed
+ *    never does. What is new is added as a single reminder is.
  */
 object DesktopCapture {
     private val file get() = File(Prefs.dir, "family-capture.json")
@@ -105,7 +108,9 @@ object DesktopCapture {
     }
 
     /** Appended to [metricUid]'s reminders (read fresh), or to a new reminders tile on the home when null. Returns its name. */
-    fun addReminder(store: DesktopStore, r: FamilyCapture.Reminder, metricUid: String?): String? {
+    fun addReminder(store: DesktopStore, r: FamilyCapture.Reminder, metricUid: String?): String? = addReminders(store, listOf(FamilyCapture.reminderItem(r)), metricUid)
+
+    fun addReminders(store: DesktopStore, items: List<JSONObject>, metricUid: String?): String? {
         if (store.roomMode) return null
         val metric = metricUid?.let { u -> reminderTiles(store).firstOrNull { it.optString("uid") == u } }
             ?: Ops.createMetric(store, Ops.freeMetricName(store, "Reminders"), "REMINDER").also { m ->
@@ -114,19 +119,35 @@ object DesktopCapture {
             }
         val uid = metric.optString("uid")
         val fresh = store.row(T.METRICS, uid) ?: return null
-        val cfg = runCatching { JSONObject(fresh.optString("config").ifBlank { "{}" }) }.getOrDefault(JSONObject())
-        val arr = cfg.optJSONArray("reminders") ?: JSONArray()
-        arr.put(FamilyCapture.reminderItem(r))
-        cfg.put("reminders", arr)
-        store.editRow(T.METRICS, uid) { put("config", cfg.toString()) }
+        val config = FamilyCapture.ReminderSet.added(fresh.optString("config").ifBlank { "{}" }, items)
+        store.editRow(T.METRICS, uid) { put("config", config) }
         return fresh.optString("name")
+    }
+
+    /** What each app handed as a set on this computer (FamilyCapture.ReminderSet.change): only those are its own to take back. */
+    private val handedFile get() = File(Prefs.dir, "family-handed.json")
+
+    /**
+     * [set] in the place of what [app] handed on this computer before. What is new goes in through [write]; with
+     * none it comes back, to be asked about. Empty: all is in place. Null: it could not be written.
+     */
+    @Synchronized fun takeSet(store: DesktopStore, app: String, set: FamilyCapture.ReminderSet, write: ((List<JSONObject>) -> Boolean)? = null): List<JSONObject>? {
+        val kept = runCatching { JSONObject(handedFile.readText()) }.getOrDefault(JSONObject())
+        val tiles = reminderTiles(store).associate { t -> t.optString("uid") to t.optString("config").ifBlank { null } }
+        val c = FamilyCapture.ReminderSet.change(app, set, tiles, kept.optString(app).ifBlank { null })
+        for ((uid, config) in c.configs) store.editRow(T.METRICS, uid) { put("config", config) }
+        val written = write != null && (c.add.isEmpty() || write(c.add))
+        runCatching { SafeFile.writeText(handedFile, kept.put(app, if (written) c.all else c.handed).toString(), ownerOnly = true) }
+        return if (written) emptyList() else if (write != null) null else c.add
     }
 
     // ── asks waiting for the person ──────────────────────────────────────
 
     /** One ask on screen; [answer] completes the caller's reply. */
     /** [room] = the room in view when it was asked (its metrics are offered while its session runs). */
-    class Ask(val app: String, val entry: FamilyCapture.Entry?, val reminder: FamilyCapture.Reminder?, val room: DesktopStore? = null) {
+    class Ask(val app: String, val entry: FamilyCapture.Entry?, val reminder: FamilyCapture.Reminder?, val room: DesktopStore? = null,
+              /** The new reminders of an app's [set], still to add (the rest of it is in place already). */
+              val add: List<JSONObject> = emptyList(), val set: FamilyCapture.ReminderSet? = null) {
         val answer = CompletableFuture<JSONObject>()
     }
 
@@ -148,10 +169,20 @@ object DesktopCapture {
         store: DesktopStore, app: String, req: JSONObject, ok: () -> JSONObject, err: (String) -> JSONObject,
         room: DesktopStore? = com.eumeter.desktop.FamilyDoor.captureRoom,
     ): JSONObject {
-        val entry = FamilyCapture.Entry.parse(req)
-        val reminder = if (entry == null) FamilyCapture.Reminder.parse(req) else null
-        if (entry == null && reminder == null) return err("malformed")
+        val isSet = req.optString(FamilyCapture.KEY_KIND) == FamilyCapture.KIND_SET
+        val entry = if (isSet) null else FamilyCapture.Entry.parse(req)
+        val reminder = if (entry == null && !isSet) FamilyCapture.Reminder.parse(req) else null
+        val set = if (isSet) FamilyCapture.ReminderSet.parse(app, req.optString(FamilyCapture.KEY_ITEMS)) else null
+        if (entry == null && reminder == null && set == null) return err("malformed")
         if (store.roomMode) return err("busy")
+        // an app's whole set: what it took back is gone now; with nothing new there is nothing to ask
+        val add = set?.let { s ->
+            // a question about an earlier set is answered by this one
+            _asks.value.filter { it.app == app && it.set != null }.forEach { done(it, err("declined")) }
+            val into = reminderTarget(app)?.takeIf { t -> reminderTiles(store).any { it.optString("uid") == t } }
+            takeSet(store, app, s, into?.let { t -> { items -> addReminders(store, items, t) != null } }) ?: return err("failed")
+        }
+        if (add != null && add.isEmpty()) return ok()
         if (entry != null && entry.metricUid != null && entriesAllowed(app) &&
             (roomDurationMetrics(room) + durationMetrics(store)).any { it.optString("uid") == entry.metricUid }
         ) {
@@ -162,7 +193,7 @@ object DesktopCapture {
             val name = addReminder(store, reminder, t) ?: return err("failed")
             return ok().put(FamilyCapture.KEY_METRIC, t).put(FamilyCapture.KEY_METRIC_NAME, name)
         }
-        val ask = Ask(app, entry, reminder, room)
+        val ask = Ask(app, entry, reminder, room, add.orEmpty(), set)
         synchronized(this) { _asks.value = _asks.value + ask }
         com.eumeter.desk.SelfWindow.raise()
         return runCatching { ask.answer.get(FamilyCapture.ASK_WAIT_MS, TimeUnit.MILLISECONDS) }

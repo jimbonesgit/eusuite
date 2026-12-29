@@ -43,7 +43,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 import javax.inject.Inject
 
@@ -61,6 +60,13 @@ import javax.inject.Inject
  *
  * Extras: `text` (required), `at` (ms; absent = no time), `link` (eu://…).
  * Result: RESULT_OK when added.
+ *
+ * AN APP'S WHOLE SET (`kind` = "reminders", `items`; eu-common
+ * FamilyCapture.ReminderSet): eucalendar's events that have a reminder. What
+ * the app handed on this phone before and no longer names goes, with no
+ * question; one the person made or changed never does. What is new is added
+ * exactly as a single reminder is: asked the first time, then into the tile
+ * the person chose.
  */
 @AndroidEntryPoint
 class CaptureActivity : ComponentActivity() {
@@ -78,11 +84,13 @@ class CaptureActivity : ComponentActivity() {
             entry(app)
             return
         }
+        // an app's whole set, or one reminder
+        val set = if (intent.getStringExtra(EXTRA_KIND) == com.eumeter.common.FamilyCapture.KIND_SET && app != null)
+            com.eumeter.common.FamilyCapture.ReminderSet.parse(app.name, intent.getStringExtra(com.eumeter.common.FamilyCapture.KEY_ITEMS)) else null
         val text = intent.getStringExtra(EXTRA_TEXT)?.trim().orEmpty().take(500)
-        if (app == null || app == EuApps.EUMETER || text.isBlank()) { setResult(Activity.RESULT_CANCELED); finish(); return }
+        if (app == null || app == EuApps.EUMETER || (set == null && text.isBlank())) { setResult(Activity.RESULT_CANCELED); finish(); return }
         val at = intent.getLongExtra(EXTRA_AT, 0L).takeIf { it > 0 }
         val link = intent.getStringExtra(EXTRA_LINK)?.takeIf { com.eumeter.common.EuLink.parse(it) != null }.orEmpty()
-        val item = itemJson(text, at, link)
 
         lifecycleScope.launch {
             val choices = withContext(Dispatchers.IO) {
@@ -92,8 +100,12 @@ class CaptureActivity : ComponentActivity() {
             val allowedInto = Consent.target(this@CaptureActivity, app.name)?.let { uid ->
                 withContext(Dispatchers.IO) { choices.firstOrNull { metrics.getMetricUid(it.id) == uid } }
             }
+            // what is to add: the one reminder, or what is new in the set (what the app took back is gone by now)
+            val add = if (set == null) listOf(itemJson(text, at, link))
+                else withContext(Dispatchers.IO) { runCatching { takeSet(choices, app.name, set, allowedInto?.id) }.getOrNull() } ?: run { setResult(Activity.RESULT_CANCELED); finish(); return@launch }
+            if (add.isEmpty()) { setResult(Activity.RESULT_OK); finish(); return@launch }
             if (allowedInto != null) {
-                val ok = withContext(Dispatchers.IO) { runCatching { addTo(allowedInto.id, item) }.isSuccess }
+                val ok = withContext(Dispatchers.IO) { runCatching { addTo(allowedInto.id, add) }.isSuccess }
                 done(ok, allowedInto.name)
                 return@launch
             }
@@ -102,16 +114,18 @@ class CaptureActivity : ComponentActivity() {
                 val accent by settings.themeColorHex.collectAsState(initial = null)
                 EumeterTheme(darkTheme = dark, accentHex = accent) {
                     var into by remember { mutableStateOf(choices.firstOrNull()?.id ?: NEW) }
-                    var always by remember { mutableStateOf(false) }
+                    // a set comes by itself at every save: its first Add is the yes, unless the person switches this off
+                    var always by remember { mutableStateOf(set != null) }
                     AlertDialog(
                         onDismissRequest = { setResult(Activity.RESULT_CANCELED); finish() },
-                        title = { Text("A reminder from ${app.name}") },
+                        title = { Text(if (add.size == 1) "A reminder from ${app.name}" else "${add.size} reminders from ${app.name}") },
                         text = {
                             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                                Text("“$text”", style = MaterialTheme.typography.bodyLarge)
+                                for (one in add) Text("“${one.optString("text")}”", style = MaterialTheme.typography.bodyLarge)
                                 Text(
-                                    (at?.let { "At " + when_(this@CaptureActivity, it) } ?: "No time") +
-                                        if (link.isNotBlank()) " · opens it in ${com.eumeter.common.EuLink.parse(link)?.app ?: app.name}" else "",
+                                    (if (set != null) "For the events that have a reminder; a changed or deleted event's follows it"
+                                        else at?.let { "At " + when_(this@CaptureActivity, it) } ?: "No time") +
+                                        if (set != null || link.isNotBlank()) " · opens it in ${com.eumeter.common.EuLink.parse(add.first().optString("link"))?.app ?: app.name}" else "",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
@@ -128,13 +142,14 @@ class CaptureActivity : ComponentActivity() {
                         confirmButton = {
                             TextButton(onClick = {
                                 lifecycleScope.launch {
+                                    var ok = true
                                     val (id, name) = withContext(Dispatchers.IO) {
                                         val target = if (into == NEW) newTile() else into
-                                        runCatching { addTo(target, item) }
+                                        ok = runCatching { if (set != null) takeSet(choices, app.name, set, target) else addTo(target, add) }.isSuccess
                                         target to (metrics.getMetricById(target)?.name ?: "Reminders")
                                     }
                                     if (always) withContext(Dispatchers.IO) { metrics.getMetricUid(id) }?.let { Consent.allow(this@CaptureActivity, app.name, it) }
-                                    done(true, name)
+                                    done(ok, name, add.size)
                                 }
                             }) { EuLabel("Add") }
                         },
@@ -251,20 +266,29 @@ class CaptureActivity : ComponentActivity() {
         }
     }
 
-    private fun done(ok: Boolean, into: String) {
-        if (ok) Toast.makeText(this, "Reminder added to $into", Toast.LENGTH_SHORT).show()
+    private fun done(ok: Boolean, into: String, count: Int = 1) {
+        if (ok) Toast.makeText(this, if (count == 1) "Reminder added to $into" else "$count reminders added to $into", Toast.LENGTH_SHORT).show()
         setResult(if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED)
         finish()
     }
 
     /** Appends to the tile's reminders, read fresh at the write (never a stale copy over the record). */
-    private suspend fun addTo(metricId: Long, item: JSONObject) {
+    private suspend fun addTo(metricId: Long, items: List<JSONObject>) {
         val m = metrics.getMetricById(metricId) ?: error("gone")
-        val cfg = runCatching { JSONObject(m.config ?: "{}") }.getOrDefault(JSONObject())
-        val arr = cfg.optJSONArray("reminders") ?: JSONArray()
-        arr.put(item)
-        cfg.put("reminders", arr)
-        metrics.updateMetric(m.copy(config = cfg.toString()))
+        metrics.updateMetric(m.copy(config = com.eumeter.common.FamilyCapture.ReminderSet.added(m.config, items)))
+    }
+
+    /**
+     * [set] in the place of what [app] handed on this phone before (each tile read fresh at the write). What is new
+     * goes into [into]; with none chosen yet it comes back, to be asked about. Empty: all is in place.
+     */
+    private suspend fun takeSet(tiles: List<Metric>, app: String, set: com.eumeter.common.FamilyCapture.ReminderSet, into: Long?): List<JSONObject> {
+        val now = tiles.mapNotNull { metrics.getMetricById(it.id) }.associateBy { it.id.toString() }
+        val c = com.eumeter.common.FamilyCapture.ReminderSet.change(app, set, now.mapValues { it.value.config }, Consent.handed(this, app))
+        for ((id, config) in c.configs) metrics.updateMetric(now.getValue(id).copy(config = config))
+        if (into != null && c.add.isNotEmpty()) addTo(into, c.add)
+        Consent.keepHanded(this, app, if (into != null) c.all else c.handed)
+        return if (into != null) emptyList() else c.add
     }
 
     /** A new reminders tile on the main home's first page with room. */
@@ -312,6 +336,9 @@ class CaptureActivity : ComponentActivity() {
             .mapKeys { it.key.removePrefix("into-") }.mapValues { it.value.toString() }
         /** Entries (lengths of time) without asking: per app, into the metric it names. Listed by [allowed] as "<app> · entries". */
         fun entriesAllowed(ctx: Context, app: String): Boolean = names(app).any { prefs(ctx).contains("into-$it$ENTRIES") }
+        /** The reminders [app] handed as a set on this phone (FamilyCapture.ReminderSet.change): only those are its own to take back. */
+        fun handed(ctx: Context, app: String): String? = prefs(ctx).getString("handed-$app", null)
+        fun keepHanded(ctx: Context, app: String, list: String) = prefs(ctx).edit().putString("handed-$app", list).apply()
         fun allowEntries(ctx: Context, app: String) = prefs(ctx).edit().putString("into-$app$ENTRIES", "*").apply()
         const val ENTRIES = " · entries"
     }

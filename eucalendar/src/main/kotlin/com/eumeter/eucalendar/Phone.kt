@@ -123,13 +123,13 @@ class PhoneHost(private val activity: MainActivity) : CalHost {
             return EuSeam.open(app, FamilyClock.inEumeter(row.eumeterUid, row.eumeterKind, row.title))
         }
 
-        override fun remind(text: String, atMs: Long, link: String, done: (Boolean) -> Unit) {
+        override fun remindAll(itemsText: String, done: (Boolean) -> Unit) {
             val pkg = EuApps.EUMETER.androidPackage
             if (pkg == null || !EuSeam.installed(app, EuApps.EUMETER)) { done(false); return }
             // eumeter's own capture ask (family/CaptureActivity): started for a result so Android names the caller
             val i = Intent().setComponent(ComponentName(pkg, "com.eumeter.app.family.CaptureActivity"))
-                .putExtra(FamilyCapture.KEY_TEXT, text).putExtra(FamilyCapture.KEY_AT, atMs).putExtra(FamilyCapture.KEY_LINK, link)
-            activity.startCapture(i, done)
+                .putExtra(FamilyCapture.KEY_KIND, FamilyCapture.KIND_SET).putExtra(FamilyCapture.KEY_ITEMS, itemsText)
+            activity.runOnUiThread { activity.startCapture(i, done) }
         }
     }
 
