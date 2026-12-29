@@ -417,10 +417,15 @@ class LockModel(
     val protect: ProtectModel? = platform.protect?.let { ProtectModel(this, ProtectRunner(it, clock = System::currentTimeMillis), scope) }
 
     fun start() {
+        // whatever an earlier run opened and could not remove (it was killed) goes, but NOBODY WAITS FOR IT AT THE UNLOCK (2026-12-27,
+        // docs/EUSAFE.md §14.59): it stood before the reading of the record, and so before the first page. What waits for it is only what it
+        // could take away: a file opened now ([openFile]).
+        // (not the model behind autofill's sheet: it opens no file, and the app's own vault may be open beside it)
+        if (offersQuick) kotlinx.coroutines.CompletableDeferred<Unit>().let { s ->
+            sweep = s
+            scope.launch { try { withContext(Dispatchers.IO) { runCatching { platform.clearOpened() } } } finally { s.complete(Unit) } }
+        }
         scope.launch {
-            // whatever an earlier run opened and could not remove (it was killed): gone before anything else
-            // (not the model behind autofill's sheet: it opens no file, and the app's own vault may be open beside it)
-            if (offersQuick) withContext(Dispatchers.IO) { runCatching { platform.clearOpened() } }
             val r = withContext(Dispatchers.IO) { platform.loadDevice()?.let(::withoutDeadQuick) }
             record = r
             lastFailAt = clock()
@@ -433,6 +438,9 @@ class LockModel(
             if (r != null) protect?.started(r.deviceId)
         }
     }
+
+    /** What an earlier run left open is being removed ([start]); null: nothing to wait for. */
+    @Volatile private var sweep: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     // ---- setting up -------------------------------------------------------
 
@@ -1507,6 +1515,7 @@ class LockModel(
         val s = session ?: return@work
         val why = try {
             whole(s, ref)
+            sweep?.await(); sweep = null   // (it removes everything in the place this file goes to)
             openedAny = true
             platform.openFile(ref.name, ref.type) { out -> s.readFile(ref, out) }.also { if (it == null) filesOpened = true }
         } catch (e: Exception) { e.message ?: e.javaClass.simpleName } finally { filesHere = s.filesHere }

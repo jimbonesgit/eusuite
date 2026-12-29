@@ -8199,3 +8199,8 @@ The fault of finding 1 did not show in that walk on the build before either, so 
 **Figures.** The two builds put on in turn in one sitting, eight taps a turn. From the tap to the card handed to Android for drawing: 0.48 to 0.69 s before (five turns with the PIN), 0.23 to 0.32 s now (five).
 What was on that screen was no sooner complete: Android drew it 0.7 to 0.85 s later in both, the emulator's own graphics being made ready, so the keyboard stood at 1.3 s and the finger was asked for
 at 1.4 s before and now. How much of it a phone keeps is not known; never tried on one. Twelve of the thirteen parts taken out one by one were caught by the tests, the thirteenth does not compile.
+
+### 14.59 The cleaning after a killed run holds up no unlock, 2026-12-27
+
+At its start eusafe removes the unsealed copies of files a killed run left opened, and it did so before it read its record, so before the first page. The two go side by side now.
+Only a file opened in that moment waits for the cleaning, which would take it away.

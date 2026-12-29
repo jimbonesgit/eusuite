@@ -107,6 +107,12 @@ class PhoneFlowTest {
 
         override fun dropQuick(quick: JSONObject?) {}
         override fun quickUsable(quick: JSONObject) = !keyGone
+        /** Unsealed copies in the stand-in's place for opened files, and a cleaning of it that can be held up. */
+        val openedHere: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        @Volatile var sweepHeld: java.util.concurrent.CountDownLatch? = null
+        override val opensFiles get() = true
+        override fun openFile(name: String, type: String, write: (java.io.OutputStream) -> Unit): String? { write(java.io.ByteArrayOutputStream()); openedHere += name; return null }
+        override fun clearOpened() { sweepHeld?.await(); openedHere.clear() }
         override fun copy(text: String, sensitive: Boolean, clearSeconds: Int) { copies += text to sensitive; clears += clearSeconds }
 
         @Composable override fun FolderButton(text: String, startAt: String, weighty: Boolean, onPicked: (ref: String, label: String) -> Unit) {
@@ -790,6 +796,21 @@ class PhoneFlowTest {
         assertNull("a link is taken for a one-time-code key only", m.scannedWifi)
         lock(m)
         assertNull(m.scannedCode); assertNull(m.scannedBatch); assertNull(m.codeFrom)
+    }
+
+    /** 2026-12-27, docs/EUSAFE.md §14.59: the unlock does not wait for the cleaning up after a killed run, and a file opened meanwhile is not taken by it. */
+    @Test fun theCleaningAfterAKilledRunHoldsUpNoUnlockAndTakesNoFileOpenedSince() {
+        val p = phone("sweep"); val (m, words) = setUp(p, accept = false); val uid = m.vault.live.single().uid
+        m.addFile(uid, "deed.pdf", { ByteArray(3000) { 7 }.inputStream() }); waitFor("the file") { !m.busy && m.vault.entry(uid)!!.files.size == 1 }; m.closeNow()
+        p.openedHere += "left by a killed run"; val held = java.util.concurrent.CountDownLatch(1); p.sweepHeld = held
+        val n = modelOn(p)
+        try {
+            waitFor("the locked page") { n.screen == LockModel.Screen.Locked }; assertEquals("not cleaned yet", setOf("left by a killed run"), p.openedHere.toSet())
+            n.unlockPhrase(words); waitFor("open") { if (n.screen is LockModel.Screen.Quick) n.skipQuick((n.screen as LockModel.Screen.Quick).phrase); n.screen == LockModel.Screen.Open }
+            n.openFile(n.vault.entry(uid)!!.files.single()); Thread.sleep(300); assertEquals("it waits: it would be taken away", setOf("left by a killed run"), p.openedHere.toSet())
+        } finally { held.countDown() }
+        waitFor("opened") { !n.busy && n.filesOpened }; assertEquals("the old one gone, the new one there", setOf("deed.pdf"), p.openedHere.toSet())
+        p.sweepHeld = null; lock(n); waitFor("and gone with the lock") { p.openedHere.isEmpty() }
     }
 
     /** 2026-12-27, docs/EUSAFE.md §14.54, found on the walk: the screen went off, eusafe locked and asked for the finger in the dark, and never again. */
