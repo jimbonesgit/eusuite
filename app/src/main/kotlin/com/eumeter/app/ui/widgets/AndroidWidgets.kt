@@ -127,6 +127,18 @@ fun launchableApps(context: Context): List<LaunchableApp> = runCatching {
 }.getOrDefault(emptyList())
 
 /**
+ * IS [pkg] LAUNCHABLE HERE: it is in the list of apps, or the phone itself says so ([ask], asked once and kept in
+ * [asked]). The list alone is not enough: it is last time's until it is read again, so an app put on since then
+ * stood as a dead tile whose press said "Choose an app" until the list caught up (Jim, 2026-12-28).
+ */
+internal fun launchableHere(pkg: String, listed: Set<String>?, asked: MutableMap<String, Boolean>, ask: (String) -> Boolean): Boolean =
+    listed?.contains(pkg) == true || asked.getOrPut(pkg) { ask(pkg) }
+
+/** The packages that came or went between two lists of apps; none when there was no list before. */
+internal fun appsChanged(before: Set<String>?, now: Set<String>): Set<String> =
+    if (before == null) emptySet() else (before - now) + (now - before)
+
+/**
  * The phone's widget actions. Torch state is snapshot state, kept true to
  * the hardware by the camera service's own torch callback — so another
  * app (or the quick settings tile) turning the torch off shows here too.
@@ -500,16 +512,16 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         else -> false
     }
 
-    /** Launchable here? Answered from the app list once it is loaded, else
-     *  asked once per package and remembered: this runs for every app panel
-     *  in composition, ON MAIN, and a package-manager call per panel per
-     *  frame was 1.3 s of the home's load after unlock (freeze.log,
-     *  2026-10-30). The list refreshes on each start and drawer open. */
+    /** Launchable here? Answered from the app list, and for an app the list
+     *  does not have, asked once per package and remembered ([launchableHere]):
+     *  this runs for every app panel in composition, ON MAIN, and a
+     *  package-manager call per panel per frame was 1.3 s of the home's load
+     *  after unlock (freeze.log, 2026-10-30). The list refreshes on each
+     *  start and drawer open, and what was remembered is asked again then. */
     fun installed(pkg: String): Boolean {
         if (pkg.isBlank()) return false
         if (pkg == context.packageName) return true   // the list leaves eumeter out
-        launchableSet()?.let { return pkg in it }
-        return installedAsked.getOrPut(pkg) { context.packageManager.getLaunchIntentForPackage(pkg) != null }
+        return launchableHere(pkg, launchableSet(), installedAsked) { context.packageManager.getLaunchIntentForPackage(it) != null }
     }
     private val installedAsked = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     /** [apps] as a set, rebuilt only when the list itself is replaced. */
@@ -597,8 +609,14 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
     }.getOrNull()
     fun cachedIcon(pkg: String): ImageBitmap? = icons[pkg]
     suspend fun loadIcon(pkg: String): ImageBitmap? = icons[pkg] ?: withContext(Dispatchers.IO) { iconOf(pkg) }
+    /** The apps on this phone, read now. An app that came or went since the last reading is looked at afresh by its tiles. */
     suspend fun loadApps(): List<LaunchableApp> = withContext(Dispatchers.IO) { launchableApps(context) }
-        .also { if (it.isNotEmpty()) { apps = it; writeCachedApps(it) } }
+        .also { live ->
+            if (live.isEmpty()) return@also
+            val changed = appsChanged(launchableSet(), live.mapTo(HashSet()) { it.packageName })
+            installedAsked.clear(); apps = live; writeCachedApps(live)
+            if (changed.isNotEmpty()) { changed.forEach(::forget); appsRev++ }
+        }
 
     override fun iconFor(spec: WidgetSpec): ImageBitmap? {
         val pkg = packageHere(spec)

@@ -1671,8 +1671,11 @@ fun HomeScreen(
     if (organiseOpen) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
         val layerPanels = (uiState as? HomeUiState.Success)?.panels ?: emptyList()
-        val apps by androidx.compose.runtime.produceState(initialValue = emptyList<com.eumeter.app.ui.widgets.LaunchableApp>()) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.eumeter.app.ui.widgets.launchableApps(ctx) }
+        // ONE list of the phone's apps, the widget host's: what is offered here is what a tile then finds (it read a
+        // list of its own, so an app the host had not heard of yet got a tile that stood dead; Jim, 2026-12-28)
+        val apps by androidx.compose.runtime.produceState(initialValue = androidWidgetHost?.apps ?: emptyList(), androidWidgetHost) {
+            value = androidWidgetHost?.loadApps()?.ifEmpty { value }
+                ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.eumeter.app.ui.widgets.launchableApps(ctx) }
         }
         val elsewhere by androidx.compose.runtime.produceState(initialValue = emptyMap<String, OrgAway>(), layerPanels) {
             value = viewModel.organiseElsewhere()
