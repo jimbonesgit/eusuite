@@ -281,6 +281,7 @@
     "Each account's colour comes from its address, the same on the phone and the computer. Once, every account is brought to it; a colour you choose after that stays.",
     "On the phone, a mail opens as its conversation in one column: the newest open, the others above it, your own replies among them. Press one to open it in place.",
     "On the phone, Sent is kept up to date like the inbox, so what you have just sent is there, and search finds it.",
+    "On the phone, translating a mail works: the translation is kept, and a mail that arrives in another language is translated ready for you once that language is on the phone.",
     "On the phone, the line under an account says when new mail arrives at once, and what Android still holds back.",
     "On the computer, a file copied elsewhere, a PDF copied in eureferences too, is attached when you paste it into a mail."
    ]

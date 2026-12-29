@@ -33,6 +33,16 @@ $A install "$APK" 2>&1 | tail -1
 $A push "$T/phone_walk_accounts.k9s" /sdcard/Download/eumail-walk.k9s >/dev/null
 $A shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/eumail-walk.k9s" >/dev/null 2>&1
 $A shell input keyevent KEYCODE_WAKEUP; $A shell wm dismiss-keyguard >/dev/null 2>&1
+# nothing is pressed until the phone has settled: just started, it may end programs of its own accord (the sixth run lost
+# eumail and the launcher to it). Settled: both still the same processes after a minute.
+both() { echo "$($A shell pidof com.eumeter.eumail | tr -d '\r') $($A shell pidof com.google.android.apps.nexuslauncher | tr -d '\r')"; }
+settled=""
+for i in 1 2 3 4 5 6; do
+  $A shell monkey -p com.eumeter.eumail -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 5
+  was="$(both)"; sleep 60; now="$(both)"; echo "settling $i: eumail and the launcher were [$was], a minute later [$now]"
+  case "$was" in [0-9]*" "[0-9]*) [ "$was" = "$now" ] && { settled=1; break; } ;; esac
+done
+[ -n "$settled" ] || { echo "NOT RUN: the phone did not settle in six minutes"; exit 2; }
 python3 -I "$T/phone_walk.py" "emulator-$PORT" "$O" "$O/state.json" "$WT" "$APK" "${EUMAIL_STANDIN_APK:-/nowhere}"; code=$?
 echo "walk ended with $code"
 exit $code

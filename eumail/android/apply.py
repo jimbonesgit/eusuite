@@ -567,6 +567,13 @@ def main(src):
         overlay(f"{mv}/{f}", source=os.path.join(layer, "kotlin", f))
     for f in TRANSLATE_ASSETS:
         overlay(f"{TRANSLATE_ASSET_DIR}/{f}", source=os.path.join(layer, "assets", "eumail-translate", f))
+    # a foreign mail is translated when it ARRIVES (T23, Jim 2026-12-28): the controller's list of extensions,
+    # empty upstream, names the layer's listener (EumailTranslateArrival.kt)
+    edit("legacy/common/src/main/java/com/fsck/k9/LegacyCommonAppModule.kt", "a mail that comes in is considered for translating",
+         "    single(named(\"controllerExtensions\")) { emptyList<ControllerExtension>() }\n",
+         "    single(named(\"controllerExtensions\")) {\n"
+         "        listOf<ControllerExtension>(com.fsck.k9.ui.messageview.EumailTranslateArrival) // eumail (layer file)\n"
+         "    }\n")
     # Mozilla's glue file is taken whole from the desktop engine (docs/EUMAIL.md §14 says which release and how to
     # renew it); its major version and EumailTranslateCore.WASM_MAJOR go together. Fail here if it is not that file.
     glue = open(os.path.join(layer, "assets", "eumail-translate", "bergamot-translator.js"), encoding="utf-8").read()
@@ -1012,7 +1019,8 @@ def main(src):
 LAYER_VALUES = ("values", "values-de", "values-fr", "values-ja")
 
 # Translating on the phone (3f): the layer's Kotlin beside the message view, and the engine's page.
-TRANSLATE_KT = ("EumailTranslateLine.kt", "EumailTranslateEngine.kt", "EumailTranslateCore.kt", "EumailZstd.kt")
+TRANSLATE_KT = ("EumailTranslateLine.kt", "EumailTranslateEngine.kt", "EumailTranslateCore.kt", "EumailZstd.kt",
+                "EumailTranslateArrival.kt")
 TRANSLATE_ASSET_DIR = "legacy/ui/legacy/src/main/assets/eumail-translate"
 TRANSLATE_ASSETS = ("engine.html", "engine.js", "worker.js", "bergamot-translator.js")
 

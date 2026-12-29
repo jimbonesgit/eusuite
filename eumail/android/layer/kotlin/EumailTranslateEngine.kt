@@ -28,7 +28,8 @@ import org.json.JSONObject
  * them (already checked and unpacked), the mail in hand, and "not there" for anything else. So the page has no
  * way to a network, and the mail goes from here to the page and back, nowhere else.
  *
- * One job at a time; a newer job replaces the one in hand. The translator stays loaded for the next mail in
+ * One job at a time, the others wait their turn (a mail that arrives while another is translated; 2026-12-28:
+ * before, a newer job replaced the one in hand). The translator stays loaded for the next mail in
  * the same language and is let go after [IDLE_MS] without work (a language's model takes a lot of memory).
  * All calls on the main thread.
  */
@@ -51,12 +52,15 @@ internal object EumailTranslateEngine {
         fun failed(message: String)
     }
 
-    private class Job(val id: Int, val listener: Listener, val json: String)
+    private class Job(val id: Int, val listener: Listener, val plan: EumailTranslateCore.Plan, val files: Map<String, File>, val html: String)
 
     private val main = Handler(Looper.getMainLooper())
     private var view: WebView? = null
     private var ready = false
     private var job: Job? = null
+    private var sending = ""
+    private val waiting = java.util.ArrayDeque<Job>()
+    private var app: Context? = null
     private var nextId = 1
     private val served = ConcurrentHashMap<String, File>()
 
@@ -71,54 +75,70 @@ internal object EumailTranslateEngine {
      * unpacked file). Answers on the main thread through [listener]. Returns the job's number for [cancel].
      */
     fun translate(context: Context, plan: EumailTranslateCore.Plan, files: Map<String, File>, html: String, listener: Listener): Int {
-        val id = nextId++
+        val j = Job(nextId++, listener, plan, files, html)
+        app = context.applicationContext
+        if (job == null) begin(j) else waiting.add(j)
+        return j.id
+    }
+
+    private fun begin(j: Job) {
         val address = { record: EumailTranslateCore.Record ->
             val token = EumailTranslateCore.keptName(record)
-            served[token] = files.getValue(record.id)
+            served[token] = j.files.getValue(record.id)
             "file/$token"
         }
         val models = org.json.JSONArray()
-        for (step in plan.steps) {
+        for (step in j.plan.steps) {
             val parts = JSONObject()
             for ((type, record) in step.files) parts.put(type, JSONObject().put("url", address(record)).put("name", record.name))
             models.put(JSONObject().put("from", step.from).put("to", step.to).put("files", parts))
         }
-        val json = JSONObject()
-            .put("id", id)
-            .put("key", plan.records.joinToString(",") { it.id + ":" + it.hash.take(8) })
-            .put("wasm", address(plan.wasm))
+        sending = JSONObject()
+            .put("id", j.id)
+            .put("key", j.plan.records.joinToString(",") { it.id + ":" + it.hash.take(8) })
+            .put("wasm", address(j.plan.wasm))
             .put("models", models)
-            .put("mail", "mail/$id")
+            .put("mail", "mail/${j.id}")
             .toString()
-        mail = id to html.toByteArray(Charsets.UTF_8)
-        job = Job(id, listener, json)
+        mail = j.id to j.html.toByteArray(Charsets.UTF_8)
+        job = j
         main.removeCallbacks(letGo)
         try {
-            if (view == null) start(context.applicationContext)
+            if (view == null) start(app!!)
         } catch (e: Throwable) { // no web view on this phone just now (being updated, or none)
             job = null
             mail = null
-            main.post { listener.failed(e.message ?: "this phone's web view could not be started") }
-            return id
+            main.post {
+                j.listener.failed(e.message ?: "this phone's web view could not be started")
+                next()
+            }
+            return
         }
         if (ready) send()
         watch()
-        return id
     }
 
-    /** Stop the job [id] if it is the one in hand; its listener hears nothing more. */
+    /** The job in hand has ended: the one that waited longest starts, or the translator rests. */
+    private fun next() {
+        if (job != null) return
+        val j = waiting.poll()
+        if (j == null) rest() else begin(j)
+    }
+
+    /** Stop the job [id], in hand or waiting; its listener hears nothing more. */
     fun cancel(id: Int) {
+        if (waiting.removeAll { it.id == id }) return
         if (job?.id != id) return
         job = null
         mail = null
         main.removeCallbacks(silent)
         if (ready) view?.evaluateJavascript("eumail.cancel()", null)
-        rest()
+        next()
     }
 
     private fun send() {
-        val j = job ?: return
-        view?.evaluateJavascript("eumail.run(" + JSONObject.quote(j.json) + ")", null)
+        if (job == null) return
+        view?.evaluateJavascript("eumail.run(" + JSONObject.quote(sending) + ")", null)
     }
 
     private fun watch() {
@@ -139,10 +159,21 @@ internal object EumailTranslateEngine {
         main.removeCallbacks(silent)
         stop() // whatever state it is in: the next mail starts it afresh
         j.listener.failed(message)
+        next()
+    }
+
+    /** The language files are being removed: every job, in hand or waiting, fails and says so. */
+    fun drop() {
+        val all = listOfNotNull(job) + waiting
+        job = null
+        mail = null
+        waiting.clear()
+        stop()
+        for (j in all) j.listener.failed("the language's files were removed")
     }
 
     /** Let the translator and its memory go. */
-    fun stop() {
+    private fun stop() {
         main.removeCallbacks(letGo)
         main.removeCallbacks(silent)
         ready = false
@@ -259,8 +290,8 @@ internal object EumailTranslateEngine {
                 job = null
                 mail = null
                 main.removeCallbacks(silent)
-                rest()
                 j.listener.done(html)
+                next()
             }
         }.let { }
 

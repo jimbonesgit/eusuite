@@ -431,9 +431,10 @@ def translating():
     if front(): adb("shell", "input", "keyevent", "4"); time.sleep(3)
     left = time.time()
     if not open_mail("Gartenplan"): return
-    time.sleep(1); t = [w for w in texts(dump()) if "German" in w]; shot("reopened")
+    time.sleep(1); t = [w for w in texts(dump()) if "German" in w or w == "Show translation"]; shot("reopened")
     say("   gone back and opened again, the line says:", t)
-    check("opened again it is not started afresh: further on, or done", any("Translated from" in w for w in t) or (said and any(w.startswith("Translating") and w != said[0] for w in t)), t)
+    check("opened again it is not started afresh: further on, or done", "Show translation" in t or any("Translated from" in w for w in t) or (said and any(w.startswith("Translating") and w != said[0] for w in t)), t)
+    if "Show translation" in t: press("Show translation")
     check("it finishes and the English is shown", english(60)); shot("translated")
     n = json.loads(ask("/asked")); say("   the made-up file server was asked:", n)
     # the app ended whole and started again: kept

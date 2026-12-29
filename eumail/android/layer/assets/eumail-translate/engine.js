@@ -140,8 +140,9 @@
     });
   }
 
-  /** How many pieces go in one call: enough for Bergamot to batch, small enough that the line shows progress. */
-  const BATCH = 24;
+  /** What goes in one call: enough for Bergamot to batch, small enough that the line's figure moves (a call of 24 long
+   *  paragraphs could be silent for longer than the app waits, 2 minutes, and was then given up as unanswered). */
+  const BATCH = 24, LETTERS = 2000;
 
   const SKIP = new Set(["SCRIPT", "STYLE", "CODE", "TEXTAREA", "NOSCRIPT", "TITLE", "HEAD"]);
   const ownWords = node => Array.from(node.childNodes).some(n => n.nodeType == 3 && n.nodeValue.trim().length > 1);
@@ -170,9 +171,10 @@
     return out;
   }
 
-  /** A plain-text mail's block: only words, line breaks and links inside (then its paragraphs go one by one). */
+  /** A plain-text mail's block: only words, line breaks and links inside (then its paragraphs go one by one).
+   *  Thunderbird for Android lays the text in a <div> inside the <pre>, not in the <pre> itself (2026-12-29). */
   function plainBlock(piece) {
-    if (piece.nodeName.toUpperCase() != "PRE") {
+    if (!piece.closest("pre")) {
       return false;
     }
     return Array.from(piece.children).every(c => {
@@ -211,8 +213,14 @@
       }
       let changed = 0;
       const touched = new Set();
-      for (let k = 0; k < jobs.length; k += BATCH) {
-        const some = jobs.slice(k, k + BATCH);
+      host.progress(job.id, 0, jobs.length);
+      for (let k = 0, some; k < jobs.length; k += some.length) {
+        let n = 1;
+        for (let letters = jobs[k].text.length; k + n < jobs.length && n < BATCH; n++) {
+          letters += jobs[k + n].text.length;
+          if (letters > LETTERS) break;
+        }
+        some = jobs.slice(k, k + n);
         const out = await translateMany(some.map(j => j.text), true);
         if (mine != turn) {
           return;
@@ -230,7 +238,7 @@
           }
           changed++;
         });
-        host.progress(job.id, Math.min(k + BATCH, jobs.length), jobs.length);
+        host.progress(job.id, k + some.length, jobs.length);
       }
       // plain-text pieces put back whole, their blank lines as they were
       for (const j of touched) {

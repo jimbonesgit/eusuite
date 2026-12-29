@@ -6,6 +6,7 @@
     <string name="eumail_translate_in_fetch_metered">This mail is in %1$s. Translating it fetches this language\'s files from Mozilla once (%2$d MB), and the phone is on a metered connection now; the mail stays on this phone.</string>
     <string name="eumail_translate_to">Translate to %1$s</string>
     <string name="eumail_translate_busy">Translating from %1$s…</string>
+    <string name="eumail_translate_busy_part">Translating from %1$s… %2$d of %3$d</string>
     <string name="eumail_translate_fetching">Translating from %1$s… This language\'s files are fetched from Mozilla once (%2$d of %3$d MB); the mail stays on this phone.</string>
     <string name="eumail_translate_done">Translated from %1$s on this phone.</string>
     <string name="eumail_translate_show_original">Show original</string>

@@ -2478,8 +2478,8 @@ module they stand on): it builds.
 
 - Seen since (29 December, an emulator in airplane mode, two made-up accounts, `eumail/android/tests/unified_walk.sh`):
   the row, how it folds, the six lists and their titles, the figures, the fetch on opening, a reply from every account's
-  Sent leaving by its own account with its copy in that account's own Sent, nothing added with one account. Not seen:
-  a changed draft saved back into its own account (the walk stopped at the question Thunderbird asks first).
+  Sent leaving by its own account with its copy in that account's own Sent, nothing added with one account. A
+  changed draft is saved back into its own account's drafts (the sixth run, 38 of 38).
 - A real phone, and real providers. Gmail in particular: a starred mail that Gmail keeps in two of its folders shows
   twice in Starred if the phone has fetched both.
 - One account on a device (the rule "one account: nothing added" is held by the test, and is one line).
@@ -2500,7 +2500,7 @@ module they stand on): it builds.
    2026-12-08 round was of the same size.
 6. Starred holds what the phone has fetched, never a search on the servers. Recommended: leave it so.
 
-## 26. Round 2026-12-28/29 (phone): a mail is its conversation, Sent is there, the line says what is true (T21, T22, T24)
+## 26. Round 2026-12-28/29 (phone): a mail is its conversation, Sent is there, a translation is kept, the line says what is true (T21 to T24)
 
 Jim's words are in docs/TESTING_2026-12-28.md. Colours (T36): §24.4.
 
@@ -2513,6 +2513,18 @@ Jim's words are in docs/TESTING_2026-12-28.md. Colours (T36): §24.4.
 - **T22, Sent.** Cause: Thunderbird checks only folders whose sync switch is on, and turns it on for the Inbox alone.
   Sent gets the switch once (`EumailSent.kt`); it is read right after a send that the server files itself (Gmail);
   "load more" goes ahead of background work in the one queue. Upstream lines: `MessagingController` 3.
+- **T23, translating.** Cause: on the web view tried (145) the translator had never run at all. Its page was handed over as
+  text (`loadDataWithBaseURL`), whose own `data:` request came to our client, which answers "not there" to what is not
+  ours: a blank page, two minutes' wait, "the translator did not answer". Loaded by its address, the page is ready in half
+  a second (proved both ways with a small app on the emulator). Beside that: leaving the mail threw the work away, a
+  second mail took the first one's place, results were kept in memory only, and a call of 24 paragraphs said nothing
+  until it ended. The engine will be slower here than in Firefox: Mozilla's glue uses arithmetic built into Firefox,
+  which Android's web view does not have. How long a real mail takes is not known (no language files on this computer).
+  Now a translation belongs to the mail: it goes on when the screen goes, waits its turn, says "8 of 20", is kept on the
+  phone (`files/eumail-translated`, the newest 300), and a foreign mail is translated when it arrives
+  (`EumailTranslateArrival.kt`), where the language's files are already on the phone or "Translate" is chosen.
+  A plain-text mail is cut into its paragraphs again: Thunderbird lays it in a `<div>` inside the `<pre>`, which the
+  cutter did not know, so the whole mail went in one call with no figure. Test: `tests/translate_page_test.js`.
 - **T24, the line under the account.** Push on and battery use Unrestricted: "New mail arrives at once". Push on without
   that: "New mail at once while eumail is open · otherwise checks every 15 minutes · tap", which is what Android allows.
 - **Computer: a copied file is pasted as an attachment.** Cause: while the clipboard holds only files, Gecko offers no
@@ -2522,4 +2534,8 @@ Jim's words are in docs/TESTING_2026-12-28.md. Colours (T36): §24.4.
 **Walk:** `eumail/android/tests/phone_walk.sh` (emulator, airplane mode, made-up accounts on 127.0.0.1).
 Seen in its fifth run (29 December): a mail sent from an account whose server files its own copy stood in Sent 18 seconds
 after the server had it, without a pull, and search found it; the person's reply opened in the mail's own column and
-closed again; both texts of the line. Its T23 part needs a build of its own and says so when there is none.
+closed again; both texts of the line. Its T23 part needs a build of its own, whose translator is a stand-in
+(`standin_translator.js`; Mozilla's files are never fetched here), and says so when there is none.
+In the seventh, T23: a German mail translated on the press; there to show after going back and after
+eumail was ended and started again; a German mail that came in was ready at its first opening. Not seen in the app: the
+moving figure (the cutter was mended after that run; the page test shows it). The unified folders' walk: 38 of 38.

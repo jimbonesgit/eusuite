@@ -52,6 +52,12 @@ import net.thunderbird.legacy.logging.Log
  * In "offer", opening a mail asks no server anything: the lists are read from Mozilla only when the person taps
  * (after that, the kept lists let the line say the size beforehand).
  *
+ * A translation is the mail's, not the screen's (2026-12-28, Jim: minutes, and "when I went back before it finished
+ * and reopen it's like nothing"): it goes on when the screen goes, a reopened mail joins it and says how far it is,
+ * and what was translated is kept on the phone beside the mail store (filesDir/eumail-translated), so it is shown
+ * at once the next time. A foreign mail is translated when it ARRIVES ([arrived], from EumailTranslateArrival)
+ * where the view would do it without asking: "translate" is chosen, or the language's files are already here.
+ *
  * Two hooks in MessageContainerView (apply.py): [consider] where a mail's text is shown, [shown] where the view
  * redraws what it shows (so "Show pictures" keeps a translation on screen).
  */
@@ -74,6 +80,200 @@ internal object EumailTranslateLine {
     private const val KEEP = 16
     private val kept = object : LinkedHashMap<String, Kept>(KEEP, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Kept>?) = size > KEEP
+    }
+
+    // kept on the phone too: one small file per mail, named by the mail's text, the newest KEEP_FILES of them
+    private const val KEEP_FILES = 300
+    private fun keptFile(app: Context, html: String): File {
+        val sum = java.security.MessageDigest.getInstance("SHA-256").digest(html.toByteArray(Charsets.UTF_8))
+        return File(File(app.filesDir, "eumail-translated"), sum.joinToString("") { "%02x".format(it) })
+    }
+
+    /** On the [quick] thread. */
+    private fun readKept(app: Context, html: String): Kept? = try {
+        val file = keptFile(app, html)
+        if (!file.isFile) null else {
+            val parts = file.readText(Charsets.UTF_8).split("\n", limit = 3)
+            if (parts.size == 3 && parts[2].isNotEmpty()) Kept(html, parts[2], parts[0], parts[1]) else null
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun writeKept(app: Context, k: Kept) = quick.execute {
+        try {
+            val file = keptFile(app, k.original)
+            val folder = file.parentFile!!
+            folder.mkdirs()
+            val part = File(folder, file.name + ".part")
+            part.writeText(k.from + "\n" + k.to + "\n" + k.translated, Charsets.UTF_8)
+            part.renameTo(file)
+            val all = folder.listFiles().orEmpty()
+            if (all.size > KEEP_FILES) all.sortedBy { it.lastModified() }.take(all.size - KEEP_FILES).forEach { it.delete() }
+        } catch (e: Exception) {
+            Log.e(e, "eumail translate: keeping a translation")
+        }
+    }
+
+    /** One mail being translated. It belongs to the mail, not to a screen: it goes on when the screen goes. Main thread. */
+    private class Work(val html: String, val from: String, var to: String) {
+        var plan: EumailTranslateCore.Plan? = null
+        var toFetch = 0L
+        var fetched = -1L // files being fetched: so many bytes of [toFetch] so far
+        var done = 0 // pieces translated, of [of]
+        var of = 0
+        var end: String? = null // null while working; then done | failed | none | metered
+        var translated: String? = null
+        var why = ""
+        var job = -1
+        var stopped = false
+        var watch: (() -> Unit)? = null // the line showing this mail just now, if any
+    }
+    private val working = HashMap<String, Work>()
+
+    private fun ended(w: Work, end: String) {
+        if (w.stopped) return
+        working.remove(w.html)
+        w.end = end
+        w.watch?.invoke()
+    }
+
+    private fun stopWork(w: Work) {
+        w.stopped = true
+        working.remove(w.html)
+        EumailTranslateEngine.cancel(w.job)
+    }
+
+    /**
+     * Translate the mail [html], or join the work already going on for it. [told]: the person has seen what would
+     * be fetched (or nothing is to be fetched); when false and files must come over a metered connection, it ends "metered".
+     */
+    private fun work(app: Context, html: String, from: String, to: String, known: EumailTranslateCore.Plan?, told: Boolean): Work {
+        working[html]?.let { return it }
+        val w = Work(html, from, to)
+        working[html] = w
+        fetching.execute {
+            try {
+                val src = source(app)
+                val plan = known ?: run {
+                    val models = src.records(EumailTranslateCore.MODELS)!!
+                    val wasm = src.records(EumailTranslateCore.WASM)!!
+                    EumailTranslateCore.plan(models, wasm, from, own())
+                }
+                if (plan == null) {
+                    main.post { ended(w, "none") }
+                    return@execute
+                }
+                val total = src.toFetch(plan.records)
+                if (total > 0 && !told && metered(app)) {
+                    main.post {
+                        w.plan = plan
+                        w.to = plan.to
+                        w.toFetch = total
+                        ended(w, "metered")
+                    }
+                    return@execute
+                }
+                val files = HashMap<String, File>()
+                var before = 0L
+                var saidAt = 0L
+                for (record in plan.records) {
+                    val had = src.has(record)
+                    files[record.id] = src.ready(record) { got ->
+                        val now = System.currentTimeMillis()
+                        if (!had && now - saidAt > 400) {
+                            saidAt = now
+                            val sofar = before + got
+                            main.post {
+                                w.toFetch = total
+                                w.fetched = sofar
+                                w.watch?.invoke()
+                            }
+                        }
+                    }
+                    if (!had) before += record.size
+                }
+                main.post {
+                    if (w.stopped) return@post
+                    w.plan = plan
+                    w.to = plan.to
+                    w.toFetch = 0
+                    w.fetched = -1
+                    w.watch?.invoke()
+                    w.job = EumailTranslateEngine.translate(
+                        app,
+                        plan,
+                        files,
+                        html,
+                        object : EumailTranslateEngine.Listener {
+                            override fun progress(done: Int, total: Int) {
+                                w.done = done
+                                w.of = total
+                                w.watch?.invoke()
+                            }
+                            override fun done(html: String) {
+                                w.translated = html
+                                val k = Kept(w.html, html, w.from, w.to)
+                                kept[w.html] = k
+                                writeKept(app, k)
+                                ended(w, "done")
+                            }
+                            override fun failed(message: String) {
+                                w.why = message
+                                ended(w, "failed")
+                            }
+                        },
+                    )
+                }
+            } catch (e: Throwable) {
+                Log.e(e, "eumail translate")
+                val why = if (e is OutOfMemoryError) "the phone ran out of memory unpacking the language's files" else (e.message ?: e.toString())
+                main.post {
+                    w.why = why
+                    ended(w, "failed")
+                }
+            }
+        }
+        return w
+    }
+
+    /** What a mail's language is and how it would be translated; null: it is left alone. On the [quick] thread. */
+    private class Found(val from: String, val to: String, val plan: EumailTranslateCore.Plan?, val toFetch: Long)
+    private fun find(app: Context, html: String, mode: String): Found? {
+        val sample = EumailTranslateCore.sample(html) ?: return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val own = own()
+        val language = EumailTranslateCore.decide(EumailTranslateCore.told(guesses(app, sample)), own, never(app)) ?: return null
+        val src = source(app)
+        // "offer": no server is asked just because a mail was opened or came in; the kept lists serve if there are any
+        val mayFetch = mode == EumailTranslateCore.AUTO
+        val models = src.records(EumailTranslateCore.MODELS, mayFetch)
+        val wasm = src.records(EumailTranslateCore.WASM, mayFetch)
+        if (models == null || wasm == null) return Found(language, EumailTranslateCore.firstOther(language, own) ?: return null, null, 0)
+        val plan = EumailTranslateCore.plan(models, wasm, language, own) ?: return null
+        return Found(plan.from, plan.to, plan, src.toFetch(plan.records))
+    }
+
+    /**
+     * A new mail has come in ([html]: its text as its view will show it). Translated now, so that it is ready when
+     * opened, where opening it would translate without asking anything new: the language's files are here, or
+     * "translate" is chosen and the connection is not metered. Any thread.
+     */
+    fun arrived(context: Context, html: String?) {
+        val app = context.applicationContext
+        val mode = mode(app)
+        if (html.isNullOrEmpty() || mode == EumailTranslateCore.OFF) return
+        quick.execute {
+            try {
+                if (readKept(app, html) != null) return@execute
+                val found = find(app, html, mode) ?: return@execute
+                val plan = found.plan ?: return@execute
+                if (found.toFetch > 0 && (mode != EumailTranslateCore.AUTO || metered(app))) return@execute
+                main.post { if (kept[html] == null) work(app, html, found.from, found.to, plan, told = true) }
+            } catch (e: Throwable) {
+                Log.e(e, "eumail translate: a mail that came in")
+            }
+        }
     }
 
     @Volatile
@@ -156,7 +356,6 @@ internal object EumailTranslateLine {
         private val stop = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle)
         private var turn = 0 // a newer mail (or a newer ask) makes every older step stop
         private var state: State? = null
-        private var job = -1
 
         init {
             val dp = { v: Int -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), context.resources.displayMetrics).toInt() }
@@ -192,9 +391,8 @@ internal object EumailTranslateLine {
             container.addOnAttachStateChangeListener(
                 object : View.OnAttachStateChangeListener {
                     override fun onViewAttachedToWindow(v: View) = Unit
-                    override fun onViewDetachedFromWindow(v: View) { // the mail's screen is gone: its job too (files being fetched are still kept)
+                    override fun onViewDetachedFromWindow(v: View) { // the mail's screen is gone; the translating goes on ([Work])
                         turn++
-                        EumailTranslateEngine.cancel(job)
                     }
                 },
             )
@@ -218,40 +416,43 @@ internal object EumailTranslateLine {
 
         fun consider(html: String?, resolver: AttachmentResolver?) {
             val mine = ++turn
-            EumailTranslateEngine.cancel(job)
             state = null
             box.visibility = View.GONE
             val mode = mode(context)
             if (html.isNullOrEmpty() || mode == EumailTranslateCore.OFF) return
-            kept[html]?.let { kept ->
-                if (kept.original == html && EumailTranslateCore.decide(kept.from, own(), never(context)) != null) {
-                    val s = State(html, resolver, kept.from, kept.to).also { it.translated = kept.translated }
-                    state = s
-                    if (mode == EumailTranslateCore.AUTO) showTranslation(s) else offer(s)
+            val have = { k: Kept ->
+                val s = State(html, resolver, k.from, k.to).also { it.translated = k.translated }
+                state = s
+                if (mode == EumailTranslateCore.AUTO) showTranslation(s) else offer(s)
+            }
+            kept[html]?.let { k ->
+                if (EumailTranslateCore.decide(k.from, own(), never(context)) != null) {
+                    have(k)
                     return
                 }
+            }
+            working[html]?.let { w -> // being translated already (it came in just now, or its screen was left): joined
+                val s = State(html, resolver, w.from, w.to)
+                state = s
+                follow(s, w)
+                return
             }
             val app = context.applicationContext
             quick.execute {
                 try {
-                    val sample = EumailTranslateCore.sample(html) ?: return@execute
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@execute
-                    val own = own()
-                    val language = EumailTranslateCore.decide(EumailTranslateCore.told(guesses(app, sample)), own, never(app)) ?: return@execute
-                    val src = source(app)
-                    // "offer": no server is asked just because a mail was opened; the kept lists serve if there are any
-                    val mayFetch = mode == EumailTranslateCore.AUTO
-                    val models = src.records(EumailTranslateCore.MODELS, mayFetch)
-                    val wasm = src.records(EumailTranslateCore.WASM, mayFetch)
-                    val s: State
-                    if (models != null && wasm != null) {
-                        val plan = EumailTranslateCore.plan(models, wasm, language, own) ?: return@execute
-                        s = State(html, resolver, plan.from, plan.to)
-                        s.plan = plan
-                        s.toFetch = src.toFetch(plan.records)
-                    } else {
-                        s = State(html, resolver, language, EumailTranslateCore.firstOther(language, own) ?: return@execute)
+                    val k = readKept(app, html)
+                    if (k != null && EumailTranslateCore.decide(k.from, own(), never(app)) != null) {
+                        main.post {
+                            if (mine != turn) return@post
+                            kept[html] = k
+                            have(k)
+                        }
+                        return@execute
                     }
+                    val found = find(app, html, mode) ?: return@execute
+                    val s = State(html, resolver, found.from, found.to)
+                    s.plan = found.plan
+                    s.toFetch = found.toFetch
                     val onMetered = metered(app)
                     main.post {
                         if (mine != turn) return@post
@@ -290,98 +491,53 @@ internal object EumailTranslateLine {
             say(context.getString(R.string.eumail_translate_failed, nameOf(s.from), why.take(140)), context.getString(R.string.eumail_translate_again), s.from)
         }
 
-        /**
-         * Translate the mail. [told]: the person has seen what would be fetched (or nothing is to be fetched);
-         * when false and it turns out files must come over a metered connection, the line says so and waits.
-         */
+        /** Translate the mail ([told] as in [work]), or show what was kept. */
         private fun translate(s: State, told: Boolean) {
-            // already translated (kept from before): shown at once
             if (s.translated != null) { showTranslation(s); return }
+            follow(s, work(context.applicationContext, s.html, s.from, s.to, s.plan, told))
+        }
+
+        /** This line says what [w] is doing, as long as it shows the same mail. */
+        private fun follow(s: State, w: Work) {
             val mine = turn
             s.shown = "busy"
-            say(context.getString(R.string.eumail_translate_busy, nameOf(s.from)), null, null)
-            val app = context.applicationContext
-            fetching.execute {
-                try {
-                    val src = source(app)
-                    val plan = s.plan ?: run {
-                        val models = src.records(EumailTranslateCore.MODELS)!!
-                        val wasm = src.records(EumailTranslateCore.WASM)!!
-                        EumailTranslateCore.plan(models, wasm, s.from, own())
-                    }
-                    if (plan == null) {
-                        main.post {
-                            if (mine != turn) return@post
-                            s.shown = "none"
-                            say(context.getString(R.string.eumail_translate_cannot, nameOf(s.from)), null, s.from)
-                        }
-                        return@execute
-                    }
-                    s.plan = plan
-                    s.to = plan.to
-                    val total = src.toFetch(plan.records)
-                    s.toFetch = total
-                    if (total > 0 && !told && metered(app)) {
-                        main.post { if (mine == turn) offer(s) }
-                        return@execute
-                    }
-                    val files = HashMap<String, File>()
-                    var before = 0L
-                    var saidAt = 0L
-                    for (record in plan.records) {
-                        val had = src.has(record)
-                        files[record.id] = src.ready(record) { got ->
-                            val now = System.currentTimeMillis()
-                            if (!had && now - saidAt > 400) {
-                                saidAt = now
-                                val sofar = before + got
-                                main.post {
-                                    if (mine == turn && s.shown == "busy") {
-                                        say(
-                                            context.getString(
-                                                R.string.eumail_translate_fetching,
-                                                nameOf(s.from),
-                                                EumailTranslateCore.megabytes(sofar),
-                                                EumailTranslateCore.megabytes(total),
-                                            ),
-                                            null,
-                                            null,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (!had) before += record.size
-                    }
-                    main.post {
-                        if (mine != turn) return@post
+            val tell = tell@{
+                if (mine != turn || state !== s) return@tell
+                w.plan?.let { s.plan = it }
+                s.to = w.to
+                when (w.end) {
+                    null -> say(
+                        when {
+                            w.fetched >= 0 -> context.getString(
+                                R.string.eumail_translate_fetching,
+                                nameOf(s.from),
+                                EumailTranslateCore.megabytes(w.fetched),
+                                EumailTranslateCore.megabytes(w.toFetch),
+                            )
+                            w.of > 0 -> context.getString(R.string.eumail_translate_busy_part, nameOf(s.from), w.done, w.of)
+                            else -> context.getString(R.string.eumail_translate_busy, nameOf(s.from))
+                        },
+                        null,
+                        null,
+                    )
+                    "done" -> {
+                        s.translated = w.translated
                         s.toFetch = 0
-                        say(context.getString(R.string.eumail_translate_busy, nameOf(s.from)), null, null)
-                        job = EumailTranslateEngine.translate(
-                            app,
-                            plan,
-                            files,
-                            s.html,
-                            object : EumailTranslateEngine.Listener {
-                                override fun progress(done: Int, total: Int) = Unit
-                                override fun done(html: String) {
-                                    if (mine != turn) return
-                                    s.translated = html
-                                    kept[s.html] = Kept(s.html, html, s.from, s.to)
-                                    showTranslation(s)
-                                }
-                                override fun failed(message: String) {
-                                    if (mine == turn) failed(s, message)
-                                }
-                            },
-                        )
+                        showTranslation(s)
                     }
-                } catch (e: Throwable) {
-                    Log.e(e, "eumail translate")
-                    val why = if (e is OutOfMemoryError) "the phone ran out of memory unpacking the language's files" else (e.message ?: e.toString())
-                    main.post { if (mine == turn) failed(s, why) }
+                    "none" -> {
+                        s.shown = "none"
+                        say(context.getString(R.string.eumail_translate_cannot, nameOf(s.from)), null, s.from)
+                    }
+                    "metered" -> {
+                        s.toFetch = w.toFetch
+                        offer(s)
+                    }
+                    else -> failed(s, w.why)
                 }
             }
+            w.watch = tell
+            tell()
         }
 
         private fun onAct() {
@@ -406,7 +562,7 @@ internal object EumailTranslateLine {
         private fun onNever() {
             val s = state ?: return
             turn++
-            EumailTranslateEngine.cancel(job)
+            working[s.html]?.let { stopWork(it) }
             if (s.shown == "translated") show(s.html, s)
             setNever(context, never(context) + s.from.substringBefore('-'))
             s.shown = "never"
@@ -484,7 +640,7 @@ internal object EumailTranslateLine {
                         MaterialAlertDialogBuilder(context)
                             .setMessage(R.string.eumail_translate_files_remove_ask)
                             .setPositiveButton(R.string.eumail_translate_files_remove) { _, _ ->
-                                EumailTranslateEngine.stop()
+                                EumailTranslateEngine.drop()
                                 fetching.execute {
                                     source(context).clear()
                                     main.post { preference.isVisible = false }

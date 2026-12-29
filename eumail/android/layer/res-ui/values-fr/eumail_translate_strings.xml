@@ -6,6 +6,7 @@
     <string name="eumail_translate_in_fetch_metered">Ce mail est en %1$s. Pour le traduire, les fichiers de cette langue sont récupérés une fois chez Mozilla (%2$d Mo), et le téléphone utilise en ce moment une connexion limitée ; le mail reste sur ce téléphone.</string>
     <string name="eumail_translate_to">Traduire en %1$s</string>
     <string name="eumail_translate_busy">Traduction depuis : %1$s…</string>
+    <string name="eumail_translate_busy_part">Traduction depuis : %1$s… %2$d sur %3$d</string>
     <string name="eumail_translate_fetching">Traduction depuis : %1$s… Les fichiers de cette langue sont récupérés une fois chez Mozilla (%2$d sur %3$d Mo) ; le mail reste sur ce téléphone.</string>
     <string name="eumail_translate_done">Traduit sur ce téléphone depuis : %1$s.</string>
     <string name="eumail_translate_show_original">Afficher l\'original</string>
