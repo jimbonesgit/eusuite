@@ -46,6 +46,8 @@ extra["euDesktopJvmArgs"] = { maxHeap: String ->
         // the last step before Java's exit (eu-desk EndSure): without it one close in some hundred leaves the process behind
         "--add-opens=java.base/java.lang=ALL-UNNAMED",
         "--add-opens=java.desktop/sun.awt=ALL-UNNAMED",
+        // Swing's look (GTK's) is not set before the first window: eu-desk sets it once that window is drawn (SwingLook)
+        "-Dskiko.rendering.laf.global=false",
     )
 }
 

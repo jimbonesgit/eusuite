@@ -416,6 +416,8 @@ object WindowMemory {
         private fun painted() {
             if (drawn) return
             drawn = true
+            // (Swing's own look, left out of the start, is set from now on: SwingLook)
+            SwingLook.afterFirstFrame()
             // a beat for the drawn frame to reach the screen
             if (restored) Timer(40) { lift() }.apply { isRepeats = false }.start()
         }
@@ -470,6 +472,8 @@ object WindowMemory {
         }
 
         fun start() {
+            // (where no first frame can be watched, a window without Compose's renderer, Swing's look is set a moment later all the same)
+            Timer(4000) { SwingLook.afterFirstFrame() }.apply { isRepeats = false }.start()
             // made but not yet shown (a Compose window is made displayable before it is shown): see-through now;
             // not yet made: as soon as it is, before it is shown
             if (!frame.isShowing) { if (frame.isDisplayable) veilFirst() else frame.addHierarchyListener(firstShow) }
