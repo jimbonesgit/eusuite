@@ -15,9 +15,9 @@ import android.content.Context
  * The dedupe rule (docs/EUMESSAGES_CLIENTS.md §3): once eumessages carries
  * an app's conversations itself, that app's notifications for what it
  * carries are no longer taken in — the same message would otherwise land
- * twice ([supersedes]). For a linked Signal that is one-to-one text only:
- * groups and pictures, which the link does not carry, still come from
- * Signal's notifications (signal/SignalRule, InboxService.take).
+ * twice ([supersedes]). For a linked Signal that is every person, and every
+ * group it knows; a group Signal couldn't be asked about yet still comes
+ * from its notifications (signal/SignalRule, InboxService.take).
  */
 object OwnRoutes {
 

@@ -221,7 +221,7 @@
  },
  "notyet": [
   "Pictures in texts (MMS) cannot be sent or shown yet.",
-  "In Signal, groups are seen only through their notifications; pictures and voice messages cannot be sent.",
+  "In Signal, pictures and voice messages cannot be sent, and a group is made or changed in Signal itself.",
   "Linking to Signal has been tried only against a stand-in, not a real account.",
   "Reading the phone nearby over Bluetooth has not been tried between real devices.",
   "For apps read by notification, only what a notification said is known: what you send in the app itself, reactions and a group's community may be missing.",
@@ -272,7 +272,15 @@
    "caption": "The same strip and places in the window on the computer"
   }
  ],
- "new": [
+"new": [
+  {
+   "date": "2026-12-29",
+   "items": [
+    "A tap on a conversation always opens it in eumessages. The small arrow and its setting are gone; Open in the conversation's own app is in its menu.",
+    "Text can be selected across several messages in a row and copied, on the phone and on the computer. Each message comes on its own line.",
+    "With Signal linked, groups are proper: their name, picture and members, and you can write, react, answer, edit and take back in them. Not yet tried with a real account."
+   ]
+  },
   {
    "date": "2026-12-26",
    "items": [

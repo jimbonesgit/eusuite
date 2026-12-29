@@ -194,7 +194,7 @@ row's menu, the selection bar, Mark all read, eumessages' own notification
 and the computer link all go through `Reading.markRead`: texts → the
 phone's message store (only as the SMS app; Mark unread puts the newest
 text back to unread there too); Signal one-to-one → read receipt (if the
-account sends them) + read sync; Signal groups → here only; a
+account sends them, in a group to each writer) + read sync; a
 notification-sourced chat → here, and the app's own "mark as read" button
 when "Reading here marks it read there" is on (or the press means the app,
 as eumessages' own notification's Mark read); eumail's threads → not
@@ -262,8 +262,7 @@ apps are unaffected (they don't contain libsignal).
   message they name), edits (new words shown, the first ones kept behind
   "Edited"), messages taken back (kept, marked), pictures (fetched from
   Signal's server, checked, opened: `SignalPictures`), other files (as
-  "[attachment: name]" lines), group messages (in a "Signal group"
-  thread), messages sent from the person's other devices, read syncs.
+  "[attachment: name]" lines), group messages (below), messages sent from the person's other devices, read syncs.
   Acknowledged to the server only once written down.
 - Send: one-to-one text (sessions from the server's key bundles, device
   list corrected on 409/410), plus a sent transcript to the person's own
@@ -277,8 +276,36 @@ apps are unaffected (they don't contain libsignal).
   foreground service: battery). Notifications from eumessages follow the
   existing "eumessages delivers the notifications" switch.
 
-**Not yet (S2):** sending to groups (sender keys), group names (groups v2
-fetch with zkgroup credentials), sending pictures and files, showing
+**Groups (2026-12-28, T27; `SignalGroups.kt`).** A group message carries
+only the group's key. From it eumessages asks Signal's storage server for
+the sealed group, showing a zkgroup credential that proves membership and
+names nobody, and opens its name, picture, members (with their profile
+keys, so names follow), disappearing time and "only admins write". Asked
+when a group is first seen, when a message carries a higher revision, and
+once a day; a refusal is tried again after five minutes.
+- One route: a group the link knows is the link's, and Signal's
+  notification of a group of that name is passed over. A group known
+  before from notifications becomes the linked one when it alone has that
+  name (`Store.nameGroup`), so there is no second one beside it. Until
+  Signal has answered, the notification carries it as before.
+- Writing, reactions, quoted answers, edits and taking back go to each
+  member by itself (not with sender keys: Signal's own fallback, more
+  requests but the same message), then to the person's own devices. A
+  member it did not reach is tried once more and then named in a notice.
+- Who wrote what is kept (`signal.db` author table): reactions, quotes,
+  receipts and read marks name a message by its writer.
+- Mentions show the name. Arrived / Read is said once anyone's Signal says it.
+- Members: in the conversation's menu.
+- Not sealed-sender: Signal's server sees that this device writes to these
+  people, as it already does for chats of two here.
+- Not done: asking a sender again for a message that could not be opened
+  (counted, as before); groups listed before anyone writes in them; making
+  or changing a group.
+- Proved offline only (`SignalGroupsTest`: libsignal's own server half plays
+  the server). First to try on a real group: the name and picture appear,
+  a message goes and arrives, a reaction lands on the right message.
+
+**Not yet (S2):** sending pictures and files, showing
 voice messages and videos, contacts sync, stories (ignored).
 
 **Tests (offline):** `SignalCoreTest` runs libsignal itself on the JVM
@@ -591,7 +618,7 @@ order; `PlacesTest`, `ByAppTest`):
 - **An app's own place** says in one head what it is: "WhatsApp · Reply here",
   the line that explains it, **what is not here** (`ByApp.lacks`: what you
   write in the app itself, others' reactions, read marks, voice and video; for
-  a linked Signal: writing to a group, a group's name, pictures), the one
+  a linked Signal: sending pictures and files, voice, video), the one
   button **Open WhatsApp**, and once, "Link it to see everything here". Under
   it: that app's conversations with Unread, Archived, Sent, Reactions and the
   rest, and its search.
@@ -599,10 +626,8 @@ order; `PlacesTest`, `ByAppTest`):
   another app inside itself, and that is not a permission eumessages could
   ask for. So:
   - Texts (eumessages as the SMS app): **the app itself**. Everything here.
-  - Signal linked: **the app itself for chats of two**; groups are read (from
-    Signal's notifications, which know their names) and answered through the
-    notification while it is up; writing to a group otherwise is in Signal,
-    and the place says so.
+  - Signal linked: **the app itself**, chats of two and groups; pictures and
+    files are sent in Signal, and the place says so.
   - WhatsApp with its page linked: **WhatsApp's own page**, whole, in the
     place (tabs: Its own page | Kept here).
   - Every other app, and those three unlinked: **its conversations as its

@@ -14,9 +14,8 @@ import android.content.Context
  *   puts the newest text back to unread there ([Sms.markUnread]).
  * - **Signal**, linked here: a read receipt to the sender (when the account
  *   sends them) and a read sync to the person's other devices
- *   ([com.eumeter.eumessages.signal.SignalLink.markRead]). Groups: here only
- *   (S1 keeps no sender ids to sync group reads by). Unread: here only
- *   (Signal has no "unread" to tell).
+ *   ([com.eumeter.eumessages.signal.SignalLink.markRead]), in a group to each
+ *   message's own sender. Unread: here only (Signal has no "unread" to tell).
  * - **A conversation taken from another app's notification**: here, and —
  *   when "Reading here marks it read there" is on, or the press means the app
  *   too (eumessages' own notification's Mark read) — the app's own "mark as
@@ -40,7 +39,7 @@ object Reading {
     /** The route for a conversation (plain, so the rule is tested without a phone). */
     fun route(pkg: String, key: String, smsApp: Boolean, signalOwns: Boolean, tellApp: Boolean, appHasButton: Boolean): Route = when {
         pkg == Sms.PKG -> if (smsApp) Route.SMS else Route.HERE_ONLY
-        signalOwns -> if (key.startsWith("aci:")) Route.SIGNAL else Route.HERE_ONLY
+        signalOwns -> Route.SIGNAL
         tellApp && appHasButton -> Route.APP_BUTTON
         else -> Route.HERE_ONLY
     }
@@ -55,7 +54,7 @@ object Reading {
         val name = if (conv.pkg == SIGNAL) "Signal" else appLabel(context, conv.pkg)
         return when (routeOf(context, store, conv, tellApp)) {
             Route.SMS, Route.SIGNAL, Route.APP_BUTTON -> name to null
-            // eumessages' own texts while it isn't the SMS app, a Signal group: kept here only. "Stays unread there" is
+            // eumessages' own texts while it isn't the SMS app: kept here only. "Stays unread there" is
             // said only where it is not known to be read there: WhatsApp's page saying the chat has nothing unread is known.
             Route.HERE_ONLY -> null to name.takeIf { com.eumeter.eumessages.web.WaWeb.unreadThere.value[conv.id] != 0 }
         }

@@ -518,6 +518,26 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         return true
     }
 
+    /**
+     * The group whose own id is [key] is called [title]: the conversation takes the name. One known only from
+     * notifications (they carry no such id) is the same group when it alone has that name: it becomes this one, with
+     * all it holds, rather than a second one beside it.
+     */
+    @Synchronized
+    fun nameGroup(pkg: String, key: String, title: String) {
+        if (title.isBlank()) return
+        val db = writableDatabase
+        val held = convByKey(pkg, key)
+        if (held != null) {
+            if (held.title == title) return
+            db.execSQL("UPDATE conv SET title=? WHERE id=?", arrayOf(title, held.id))
+        } else {
+            val same = db.rawQuery("SELECT id FROM conv WHERE pkg=? AND grp=1 AND title=? AND key NOT LIKE 'grp:%'", arrayOf(pkg, title)).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+            db.execSQL("UPDATE conv SET key=? WHERE id=?", arrayOf(key, same.singleOrNull() ?: return))
+        }
+        bump()
+    }
+
     /** The message sent at [stamp], for the words a reaction's line quotes. */
     fun messageAt(conv: Long, stamp: Long, out: Boolean): Msg? = rowAt(readableDatabase, conv, stamp, out)?.let { r ->
         readableDatabase.rawQuery("SELECT $msgCols FROM msg WHERE id=?", arrayOf(r.toString())).use { if (it.moveToFirst()) msg(it) else null }

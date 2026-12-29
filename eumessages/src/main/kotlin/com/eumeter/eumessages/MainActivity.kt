@@ -9,6 +9,7 @@ import com.eumeter.look.EuLabel
 import com.eumeter.look.EuShapes
 import com.eumeter.look.EuSwitchRow
 import com.eumeter.eumessages.signal.SignalLink
+import com.eumeter.eumessages.signal.SignalMembers
 import com.eumeter.eumessages.signal.SignalWords
 import com.eumeter.eumessages.web.WaWeb
 import com.eumeter.look.EuTopBar
@@ -1053,6 +1054,7 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
     // an open ask or small editor (and what was typed in it) stays through a rotation
     var askDelete by rememberSaveable(c.id) { mutableStateOf(false) }
     var grouping by rememberSaveable(c.id) { mutableStateOf(false) }
+    var membersOpen by rememberSaveable(c.id) { mutableStateOf(false) }
     var details by remember { mutableStateOf<String?>(null) }
     var more by remember { mutableStateOf(false) }
     var laterOpen by rememberSaveable(c.id) { mutableStateOf(false) }
@@ -1082,7 +1084,8 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
             },
             { dismiss(); toWaPage(c.id) },
         )
-        if (!OwnRoutes.owns(c.pkg, c.key)) EuMenuItem({ EuLabel("Open in $app") }, { dismiss(); if (!InboxService.open(context, c.pkg, c.key)) chips.say("$app didn't open.") })
+        if (c.pkg != Sms.PKG) EuMenuItem({ EuLabel("Open in $app") }, { dismiss(); if (!InboxService.open(context, c.pkg, c.key)) chips.say("$app didn't open.") })
+        if (c.group && SignalLink.owns(c.pkg, c.key)) EuMenuItem({ EuLabel("Members") }, { dismiss(); membersOpen = true })
         EuMenuItem({ EuLabel(if (c.pinned) "Unpin" else "Pin to top") }, { io { store.setPinned(c.id, !c.pinned) } })
         // WHERE IT GOES, said under it (ReadReach): "Also in Signal" / "Here only · WhatsApp stays unread there"
         val reachLine by produceState("", expanded, c.id, c.unread) {
@@ -1152,6 +1155,7 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
         if (more) EuMenuItem({ EuLabel(if (c.archived) "Unarchive" else "Archive") }, { io { store.setArchived(c.id, !c.archived) }; if (!c.archived) onGone() })
         if (more) { HorizontalDivider(); EuMenuItem({ EuLabel("Delete…", color = MaterialTheme.colorScheme.error) }, { dismiss(); askDelete = true }) }
     }
+    if (membersOpen) SignalMembers(c) { membersOpen = false }
     if (grouping) GroupDialog(store, c) { grouping = false }
     if (laterOpen) LaterDialog(store, c) { laterOpen = false }
     if (colouring) ColourDialog(store, c) { colouring = false }
@@ -1606,7 +1610,7 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
                 chips.say("That button went with $app's notification.")
         },
         linked = if (!com.eumeter.eumessages.signal.SignalLink.owns(conv.pkg, conv.key) || !canReply) null else LinkedDoors(
-            react = { m, emoji, remove -> sayAbout(m, SignalLink.About.React(emoji, remove), if (remove) "The reaction wasn't taken back: Signal couldn't be reached." else "The reaction didn't go: Signal couldn't be reached.") },
+            react = { m, emoji, remove -> sayAbout(m, SignalLink.About.React(emoji, remove), if (remove) "The reaction wasn't taken back: Signal didn't take it." else "The reaction didn't go: Signal didn't take it.") },
             answer = { m -> stopAbout(); aboutId = m.id; aboutEdit = false },
             edit = { m -> stopAbout(); aside = draft; draft = m.text; aboutId = m.id; aboutEdit = true },
             unsend = { m -> sayAbout(m, SignalLink.About.Unsend, "It wasn't taken back: Signal couldn't be reached.") },
@@ -1794,7 +1798,7 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
             }
         }
         if (canReply) Spacer(Modifier.height(8.dp)) else Text(
-            "Opens $app on this chat with your words ready to send. Sending from here returns with the next message.",
+            (if (conv.group) SignalLink.whyNot(context, conv.key)?.let { "$it Opens $app with your words." } else null) ?: "Opens $app on this chat with your words ready to send. Sending from here returns with the next message.",
             Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 6.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

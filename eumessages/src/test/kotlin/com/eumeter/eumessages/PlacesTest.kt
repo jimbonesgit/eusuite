@@ -49,7 +49,7 @@ class PlacesTest {
     @Test fun anAppsPlaceSaysWhatIsNotHere() {
         assertTrue(ByApp.lacks("WhatsApp", ByApp.Reach.REPLY)!!.contains("what you write in WhatsApp itself"))
         assertTrue(ByApp.lacks("Slack", ByApp.Reach.READ)!!.startsWith("Not here: answering"))
-        assertTrue(ByApp.lacks("Signal", ByApp.Reach.HERE, ByApp.Own.SIGNAL)!!.contains("writing to a Signal group"))
+        assertTrue(ByApp.lacks("Signal", ByApp.Reach.HERE, ByApp.Own.SIGNAL)!!.contains("sending pictures"))
         assertNull(ByApp.lacks("WhatsApp", ByApp.Reach.HERE, ByApp.Own.PAGE))
     }
 

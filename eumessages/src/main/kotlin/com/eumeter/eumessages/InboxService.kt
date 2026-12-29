@@ -144,7 +144,7 @@ class InboxService : NotificationListenerService() {
         if (linkedSignal) com.eumeter.eumessages.signal.SignalLink.nudge(this)
         val label = appLabel(sbn.packageName)
         val whole = runCatching { parse(sbn, label) }.getOrNull()
-        val parsed = if (linkedSignal && whole != null) com.eumeter.eumessages.signal.SignalRule.fromNotification(whole) ?: return else whole
+        val parsed = if (linkedSignal && whole != null) com.eumeter.eumessages.signal.SignalRule.fromNotification(whole) { com.eumeter.eumessages.signal.SignalLink.carriesGroup(this, it) } ?: return else whole
         if (parsed == null) {
             if (runCatching { hidesContent(sbn, label) }.getOrDefault(false)) io.execute { store.noteHidden(sbn.packageName, sbn.postTime) }
             // looked like a message and was not taken as one: how it described itself is kept for the person to see

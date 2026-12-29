@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -212,21 +216,23 @@ private fun SignalCarries(notificationAccess: Boolean) {
     SelectionContainer {
         Column {
             head("Through the link")
-            line("One-to-one messages in words, both ways. They arrive here and you can answer here at any time, not only while a notification is up.")
+            line("Messages in words, both ways, with one person and in groups. They arrive here and you can answer here at any time, not only while a notification is up.")
             line("What you write in Signal on your other devices shows here too.")
-            line("Read: reading a one-to-one conversation here marks it read on your other Signal devices and, if your Signal sends read receipts, tells the sender. Reading there marks it read here.")
+            line("Read: reading a conversation here marks it read on your other Signal devices and, if your Signal sends read receipts, tells the sender. Reading there marks it read here.")
             line("Reactions, quoted answers, edits and messages taken back, both ways: tap a message for React, Answer, Edit and Take back (your own, for a day after sending, as in Signal). What someone edits or takes back stays readable here and is marked.")
             line("Pictures you are sent, and those you send from Signal itself.")
             line("Whether your message arrived and was read, when the other side's Signal tells.")
             line("People's Signal profile names.")
+            line("Groups, under their own names and pictures, with their members (in the conversation's menu). A group shows here from its first message after the link. What you write goes to each member by itself, so in a large group it takes a moment.")
             head("Not through the link")
+            line("Making a group, or changing its name, picture or members: that is done in Signal.")
             line(
-                if (notificationAccess) "Groups. They keep coming from Signal's notifications, under their own names, and can be answered here only while that notification is up."
-                else "Groups. With notification access they come from Signal's notifications, under their own names. Without it, the link lands them as “${SignalLink.GROUP_UNNAMED}”, and they can't be answered here.",
+                if (notificationAccess) "While Signal can't be asked about a group, its messages come from Signal's notifications, and can be answered here only while that notification is up."
+                else "While Signal can't be asked about a group, it stands here as “${SignalLink.GROUP_UNNAMED}”, and can't be answered.",
             )
             line("Voice messages, videos and files: the conversation says that one arrived, and its name. None can be sent from here, nor can a picture.")
             line("Disappearing messages do not disappear here. eumessages keeps them.")
-            line("Calls, stories, and everything from before the link. A person you already have here from notifications gets a second, linked conversation; the old one stays as it is.")
+            line("Calls, stories, and everything from before the link. A person you already have here from notifications gets a second, linked conversation; the old one stays as it is. (A group goes on in the one you have.)")
             line("A warning when someone's safety number changes. Signal shows it; eumessages doesn't.")
             head("When messages arrive")
             line("While eumessages is open: at once.")
@@ -240,6 +246,29 @@ private fun SignalCarries(notificationAccess: Boolean) {
             line("Linking turns them on: eumessages notifies you of each message the link brings, with no other switch. Signal on this phone keeps showing its own notification for the same message. If you don't want both, silence one in its notification settings.")
         }
     }
+}
+
+/** A linked group's members (T27), by their Signal names; the names still missing are asked for while it is open. */
+@Composable
+internal fun SignalMembers(c: com.eumeter.eumessages.Conv, close: () -> Unit) {
+    val context = LocalContext.current
+    var round by remember { mutableStateOf(0) }
+    val names by produceState<List<String>?>(null, round) { value = withContext(Dispatchers.IO) { SignalLink.members(context, c.key) } }
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { SignalLink.askNames(context, c.key) { round++ } } }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(c.title) },
+        text = {
+            SelectionContainer {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    val n = names.orEmpty()
+                    if (names != null) Text(if (n.isEmpty()) "Its members aren't known here yet." else if (n.size == 1) "1 member" else "${n.size} members", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    for (name in n) Text(name, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = { TextButton(close) { EuLabel("Close") } },
+    )
 }
 
 private fun qr(text: String, size: Int): ImageBitmap {

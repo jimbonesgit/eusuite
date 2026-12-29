@@ -55,15 +55,21 @@ internal object SignalPictures {
     private fun download(context: Context, a: SignalProtos.Attachment): ByteArray {
         val host = if (a.cdnNumber == 0) "cdn.signal.org" else "cdn${a.cdnNumber}.signal.org"
         val what = a.cdnKey?.let { URLEncoder.encode(it, "UTF-8") } ?: java.lang.Long.toUnsignedString(a.cdnId)
-        val c = URL("https://$host/attachments/$what").openConnection() as HttpsURLConnection
+        return get(context, "https://$host/attachments/$what", MOST + (1 shl 20))
+    }
+
+    /** What lies at [url] on one of Signal's own servers, and nowhere else; a [SignalWords.Refused] when it says no. */
+    fun get(context: Context, url: String, most: Long, headers: Map<String, String> = emptyMap()): ByteArray {
+        val c = URL(url).openConnection() as HttpsURLConnection
+        for ((k, v) in headers) c.setRequestProperty(k, v)
         c.sslSocketFactory = trusting(context).socketFactory
         c.connectTimeout = 20_000; c.readTimeout = 30_000; c.instanceFollowRedirects = false
         try {
-            check(c.responseCode == 200) { "answer ${c.responseCode}" }
+            if (c.responseCode != 200) throw SignalWords.Refused(c.responseCode)
             val out = ByteArrayOutputStream()
             c.inputStream.use { s ->
                 val b = ByteArray(1 shl 16)
-                while (true) { val n = s.read(b); if (n < 0) break; out.write(b, 0, n); check(out.size() <= MOST + (1 shl 20)) { "too big" } }
+                while (true) { val n = s.read(b); if (n < 0) break; out.write(b, 0, n); check(out.size() <= most) { "too big" } }
             }
             return out.toByteArray()
         } finally { c.disconnect() }

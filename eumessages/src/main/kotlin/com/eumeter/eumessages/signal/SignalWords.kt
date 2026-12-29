@@ -83,6 +83,13 @@ object SignalWords {
         else -> "Signal refused."
     }
 
+    /** [body] with the people named in it by name: Signal sends a stand-in character where someone is mentioned, and who it is apart. */
+    fun named(body: String, mentions: List<Pair<Int, String>>, name: (String) -> String): String {
+        val b = StringBuilder(body)
+        for ((at, aci) in mentions.sortedByDescending { it.first }) if (at in b.indices && b[at] == '\uFFFC') b.replace(at, at + 1, "@" + name(aci).ifBlank { "someone" })
+        return b.toString()
+    }
+
     /** What stands for something sent that is not shown here: a sound, a film, a file by its name. */
     fun attached(name: String?, type: String?): String = when {
         type?.startsWith("audio/") == true -> "[audio]"
@@ -108,20 +115,20 @@ object SignalWords {
  *   themselves (SignalPictures), and what is said of a message later
  *   (edits, taking back, reactions), and it can be answered at any time.
  *   Its notification is passed over, or each would show twice.
- * - GROUPS: the notification (it has the group's real name and a Reply
- *   while it is up; the link has neither a name nor a way to write to a
- *   group). So the link does not ALSO land group messages — unless Signal's
- *   notifications aren't reaching eumessages on this device at all, when the
- *   link is the only route there is.
+ * - GROUPS: the link too, from the moment it knows the group (its name and
+ *   members, SignalGroups); the notification of a group of that name is then
+ *   passed over. Until then (Signal couldn't be asked just now) the
+ *   notification carries it, or, where none reaches eumessages, the link
+ *   lands it under a plain placeholder.
  */
 object SignalRule {
 
-    /** What of a Signal notification is taken in while linked; null = nothing (the link carries all of it). */
-    fun fromNotification(p: Parsed): Parsed? = p.takeIf { it.group }
+    /** What of a Signal notification is taken in while linked; null = nothing (the link carries all of it). [carried] = the link knows a group of this name. */
+    fun fromNotification(p: Parsed, carried: (String) -> Boolean): Parsed? = p.takeIf { it.group && !carried(it.title) }
 
     /**
-     * Does the link land a group message? Only when the notification route
-     * is not there to: eumessages has no notification access, Signal is
+     * Does the link land a message of a group it does NOT know? Only when the
+     * notification route is not there to: eumessages has no notification access, Signal is
      * switched off as a source, or no Signal notification has been seen on
      * this device since linking (Signal lives on another phone).
      */

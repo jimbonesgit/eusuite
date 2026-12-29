@@ -21,6 +21,8 @@ object SignalProtos {
         val pniIdentityPublic: ByteArray?, val pniIdentityPrivate: ByteArray?,
         val aci: String?, val pni: String?, val number: String?, val provisioningCode: String?,
         val profileKey: ByteArray?, val readReceipts: Boolean, val masterKey: ByteArray?, val accountEntropyPool: String?,
+        /** What stands for the number's own id in a group credential, on an account whose number has none. */
+        val authSalt: ByteArray? = null,
     )
 
     fun provisionMessage(b: ByteArray): ProvisionMessage {
@@ -30,7 +32,7 @@ object SignalProtos {
             pniIdentityPublic = f.bytes(11), pniIdentityPrivate = f.bytes(12),
             aci = f.str(8) ?: f.bytes(17)?.let(::uuidOf)?.toString(), pni = f.str(10) ?: f.bytes(18)?.let(::uuidOf)?.toString(),
             number = f.str(3), provisioningCode = f.str(4), profileKey = f.bytes(6), readReceipts = f.bool(7),
-            masterKey = f.bytes(13), accountEntropyPool = f.str(15),
+            masterKey = f.bytes(13), accountEntropyPool = f.str(15), authSalt = f.bytes(19),
         )
     }
 
@@ -60,6 +62,10 @@ object SignalProtos {
         val groupMasterKey: ByteArray?, val profileKey: ByteArray?, val deleteTargetTimestamp: Long?,
         /** A group's admin took someone's message away: whose, and when it was sent. */
         val adminDelete: Pair<String?, Long>? = null,
+        /** The group's own count of changes when this was written: a higher one than is held here means its name or members changed. */
+        val groupRevision: Int = 0,
+        /** Where someone is named in the words (a stand-in character in [body]), and who. */
+        val mentions: List<Pair<Int, String>> = emptyList(),
     )
 
     object ReceiptType { const val DELIVERY = 0; const val READ = 1; const val VIEWED = 2 }
@@ -112,6 +118,8 @@ object SignalProtos {
             profileKey = f.bytes(6),
             deleteTargetTimestamp = f.bytes(17)?.let { d -> ProtoReader.read(d).long(1) },
             adminDelete = f.bytes(29)?.let { d -> val g = ProtoReader.read(d); g.who(0, 1) to (g.long(2) ?: 0) },
+            groupRevision = f.bytes(15)?.let { g -> ProtoReader.read(g).long(2) }?.toInt() ?: 0,
+            mentions = f.all(18).mapNotNull { r -> val g = ProtoReader.read(r); g.who(3, 5)?.let { (g.long(1) ?: 0).toInt() to it } },
         )
     }
 
@@ -120,14 +128,18 @@ object SignalProtos {
         body: String?, timestamp: Long, quote: Quote? = null, reaction: Reaction? = null, groupMasterKey: ByteArray? = null, profileKey: ByteArray? = null,
         /** The message taken back, by its sent time. */
         unsend: Long? = null,
+        groupRevision: Int = 0,
+        /** Disappearing messages, in seconds: a group's messages carry the group's own setting. */
+        timer: Int = 0,
     ): ByteArray = ProtoWriter()
         .str(1, body)
+        .long(5, timer.takeIf { it > 0 }?.toLong())
         .bytes(6, profileKey)
         .long(7, timestamp)
         .msg(8, quote?.let { ProtoWriter().long(1, it.id).str(5, it.authorAci).str(3, it.text).bytes(8, idBytes(it.authorAci)) })
         // "a client that knows reactions": what Signal's apps ask of the reader of one
         .long(12, if (reaction != null) 4 else null)
-        .msg(15, groupMasterKey?.let { ProtoWriter().bytes(1, it) })
+        .msg(15, groupMasterKey?.let { ProtoWriter().bytes(1, it).long(2, groupRevision.toLong()) })
         .msg(16, reaction?.let { ProtoWriter().str(1, it.emoji).bool(2, it.remove).str(4, it.targetAuthorAci).long(5, it.targetSentTimestamp).bytes(6, idBytes(it.targetAuthorAci)) })
         .msg(17, unsend?.let { ProtoWriter().long(1, it) })
         .toBytes()
@@ -143,6 +155,11 @@ object SignalProtos {
     fun contentWithEdit(target: Long, data: ByteArray): ByteArray = ProtoWriter().msg(11, editMsg(target, data)).toBytes()
     fun contentWithSentEdit(destination: String, timestamp: Long, target: Long, data: ByteArray): ByteArray =
         ProtoWriter().msg(2, ProtoWriter().msg(1, ProtoWriter().long(2, timestamp).str(7, destination).msg(10, editMsg(target, data)).bytes(12, idBytes(destination)))).toBytes()
+    /** What the person wrote to a group, told to their own other devices: who it went to in place of whom; [edit] = the sent time of the message it rewords. */
+    fun contentWithGroupTranscript(members: List<String>, timestamp: Long, data: ByteArray, edit: Long? = null): ByteArray =
+        ProtoWriter().msg(2, ProtoWriter().msg(1, ProtoWriter().long(2, timestamp).bytes(3, data.takeIf { edit == null }).also { w ->
+            members.forEach { m -> w.msg(5, ProtoWriter().bool(2, false).str(3, m).bytes(6, idBytes(m))) }
+        }.msg(10, edit?.let { editMsg(it, data) }))).toBytes()
     fun contentWithReadSync(marks: List<ReadMark>): ByteArray =
         ProtoWriter().msg(2, ProtoWriter().also { w -> marks.forEach { m -> w.msg(5, ProtoWriter().long(2, m.timestamp).str(3, m.senderAci).bytes(4, idBytes(m.senderAci))) } }).toBytes()
 

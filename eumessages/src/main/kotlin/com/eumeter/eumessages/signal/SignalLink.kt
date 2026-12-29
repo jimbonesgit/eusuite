@@ -33,8 +33,8 @@ import org.signal.libsignal.protocol.ecc.ECPrivateKey
 import org.signal.libsignal.protocol.groups.GroupSessionBuilder
 import org.signal.libsignal.protocol.message.SenderKeyDistributionMessage
 import org.signal.libsignal.provisioning.RecvProvisionCiphertextState
-import org.signal.libsignal.zkgroup.groups.GroupMasterKey
-import org.signal.libsignal.zkgroup.groups.GroupSecretParams
+import org.signal.libsignal.zkgroup.auth.AuthCredentialWithPni
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -57,12 +57,13 @@ import java.util.concurrent.TimeUnit
  *
  * S1 carries: one-to-one text both ways, messages sent from the person's
  * other devices, read state both ways (read here sends a read receipt when
- * the account allows them, and a read sync), reactions and quoted replies
- * as they arrive (shown as lines). NOT YET: sending to groups, sending a
- * reaction or a quote, attachments' contents, group names, edits.
+ * the account allows them, and a read sync), reactions, quoted replies,
+ * edits and takings back both ways, pictures received; and the same in
+ * GROUPS (2026-12-28, SignalGroups), under the group's own name and picture.
+ * NOT YET: sending pictures or files, voice messages and video.
  *
- * What the link cannot carry whole keeps coming from Signal's own
- * notifications (groups): [SignalRule] says which route each kind
+ * A group the link does not know yet comes from Signal's own notifications:
+ * [SignalRule] says which route each kind
  * of message takes, so nothing shows twice. The settings page lists all of
  * this for the person BEFORE they link (SignalSettings, U22) — when this
  * list changes, that one changes with it.
@@ -101,12 +102,22 @@ object SignalLink {
 
     // ── what OwnRoutes asks ─────────────────────────────────────────────────
     fun owns(pkg: String, key: String): Boolean = pkg == SIGNAL && (key.startsWith(ACI) || key.startsWith(GROUP))
-    fun canSend(context: Context, key: String): Boolean = linked(context) && key.startsWith(ACI)
+    fun canSend(context: Context, key: String): Boolean = linked(context) &&
+        (key.startsWith(ACI) || key.startsWith(GROUP) && SignalStore.get(context).account()?.aci?.let { group(context, key)?.mayWrite(it) } == true)
+    /** Why a linked group can't be written to from here, in words. */
+    fun whyNot(context: Context, key: String): String? = if (!key.startsWith(GROUP) || !linked(context)) null else group(context, key).let { g ->
+        val me = SignalStore.get(context).account()?.aci
+        when {
+            g == null -> "eumessages doesn't know this group's members yet, so it can't write to it. It asks Signal again with the next message."
+            g.ended || g.members.none { it.aci == me } -> "You are no longer in this group."
+            else -> "Only this group's admins write here."
+        }
+    }
     fun supersedes(context: Context, pkg: String): Boolean = pkg == SIGNAL && linked(context)
 
     const val ACI = "aci:"
     const val GROUP = "grp:"
-    /** The title of a group the link had to land itself: its real name is not in what the link receives. */
+    /** The title of a group the link had to land before Signal could be asked its name. */
     const val GROUP_UNNAMED = "Signal group (name not known here)"
 
     // ── linking ─────────────────────────────────────────────────────────────
@@ -210,10 +221,11 @@ object SignalLink {
         val r = unauth.send(ChatConnection.Request("PUT", "/v1/devices/link", mapOf("Authorization" to auth, "Content-Type" to "application/json"), body.toString().toByteArray(), 30_000)).get(40, TimeUnit.SECONDS)
         runCatching { unauth.disconnect() }
         if (r.status() !in 200..299) throw SignalWords.Refused(r.status())
+        p.authSalt?.let { store.put(SALT, Sealer.seal(it)) }
         val linked = SignalCore.linkedFrom(String(r.body() ?: ByteArray(0)))
         store.saveAccount(SignalStore.Account(linked.aci, linked.pni ?: p.pni, number, linked.deviceId, password, aciIdentity, pniIdentity, regId, pniRegId, p.profileKey, p.readReceipts))
         store.storeSignedPreKey(aciKeys.signed.id, aciKeys.signed); store.storeLastResortKyber(aciKeys.lastResort)
-        say("Linked. One-to-one messages arrive here from now on.")
+        say("Linked. Messages arrive here from now on.")
         connect(context, quietly = true)
         refillKeys(context)
         schedule(context)
@@ -223,7 +235,7 @@ object SignalLink {
     fun unlink(context: Context) {
         io.execute {
             runCatching { chat?.disconnect() }; chat = null
-            SignalStore.get(context).wipe()
+            SignalStore.get(context).wipe(); groups.clear(); right = null
             WorkManager.getInstance(context).cancelUniqueWork(WORK)
             say("Unlinked here. Remove “eumessages” in Signal › Settings › Linked devices as well.")
         }
@@ -339,29 +351,112 @@ object SignalLink {
             d.profileKey?.let { k -> sstore.setProfileKey(opened.senderAci, k); learnName(context, opened.senderAci) }
             land(context, store, sstore, opened.senderAci, d, out = false)
         }
-        c.sync?.sent?.let { s -> s.message?.let { d -> land(context, store, sstore, s.destinationServiceId ?: return@let, d, out = true) } }
-        c.edit?.let { (target, d) -> reworded(store, opened.senderAci, target, d, out = false) }
-        c.sync?.sent?.let { s -> s.edit?.let { (target, d) -> reworded(store, s.destinationServiceId ?: return@let, target, d, out = true) } }
-        c.receipt?.let { r -> store.receipt(SIGNAL, ACI + opened.senderAci, r.timestamps, read = r.type != SignalProtos.ReceiptType.DELIVERY, at = env.serverTimestamp) }
+        c.sync?.sent?.let { s -> s.message?.let { d -> land(context, store, sstore, s.destinationServiceId ?: if (d.groupMasterKey != null) acct.aci else return@let, d, out = true) } }
+        c.edit?.let { (target, d) -> reworded(store, sstore, opened.senderAci, target, d, out = false) }
+        c.sync?.sent?.let { s -> s.edit?.let { (target, d) -> reworded(store, sstore, s.destinationServiceId ?: if (d.groupMasterKey != null) acct.aci else return@let, target, d, out = true) } }
+        c.receipt?.let { r -> for ((key, times) in r.timestamps.groupBy { sstore.groupOf(acct.aci, it) ?: (ACI + opened.senderAci) }) store.receipt(SIGNAL, key, times, read = r.type != SignalProtos.ReceiptType.DELIVERY, at = env.serverTimestamp) }
         // read on another of the person's devices: read here too
-        c.sync?.read?.mapNotNull { it.senderAci }?.distinct()?.forEach { aci -> store.markRead(SIGNAL, ACI + aci) }
+        c.sync?.read?.mapNotNull { m -> m.senderAci?.let { sstore.groupOf(it, m.timestamp) ?: (ACI + it) } }?.distinct()?.forEach { store.markRead(SIGNAL, it) }
     }
 
-    private fun groupKey(master: ByteArray): String =
-        GROUP + SignalCore.enc(GroupSecretParams.deriveFromMasterKey(GroupMasterKey(master)).publicParams.groupIdentifier.serialize())
+    // ── groups ──────────────────────────────────────────────────────────────
 
-    /** Words changed by their sender after they arrived: the message takes them and keeps the ones it came with. (A group's edits come by its notification.) */
-    private fun reworded(store: Store, other: String, target: Long, d: SignalProtos.DataMessage, out: Boolean) {
-        if (d.groupMasterKey != null) return
-        val conv = store.convByKey(SIGNAL, ACI + other)?.id ?: return
-        val words = words(d)
+    private const val SALT = "authSalt"
+    private const val GROUP_KV = "group:"
+    private val groups = ConcurrentHashMap<String, SignalGroups.State>()
+    private val asked = ConcurrentHashMap<String, Long>()
+    private val zk by lazy { SignalGroups.server() }
+    /** Today's right to ask after groups, and the day it is for. */
+    private var right: Pair<Long, AuthCredentialWithPni>? = null
+
+    /** The group behind a conversation, as last heard. */
+    fun group(context: Context, key: String): SignalGroups.State? = groups[key]
+        ?: SignalStore.get(context).get(GROUP_KV + key)?.let { b -> runCatching { SignalGroups.stateOf(String(b, Charsets.UTF_8)) }.getOrNull() }?.also { groups[key] = it }
+
+    /** Does the link know a group of this name (so its notification says nothing new)? */
+    fun carriesGroup(context: Context, title: String): Boolean = runCatching { SignalStore.get(context).groupTitles(GROUP_KV).any { it == title } }.getOrDefault(false)
+
+    /** The members by name, the person first and named "You"; whose name Signal hasn't given yet is said so. */
+    fun members(context: Context, key: String): List<String> {
+        val sstore = SignalStore.get(context); val me = sstore.account()?.aci
+        val g = group(context, key) ?: return emptyList()
+        return g.members.sortedWith(compareByDescending<SignalGroups.Member> { it.aci == me }.thenBy { sstore.person(it.aci).second.ifBlank { "\uFFFF" }.lowercase() })
+            .map { m -> (if (m.aci == me) "You" else sstore.person(m.aci).second.ifBlank { "Someone whose name isn't here yet" }) + if (m.admin) " · admin" else "" }
+    }
+
+    private fun keep(context: Context, key: String, g: SignalGroups.State) { SignalStore.get(context).put(GROUP_KV + key, g.json().toByteArray()); groups[key] = g }
+
+    /**
+     * The group with [master], asked of Signal when it is not held, has changed since ([revision]) or was last asked
+     * a day ago; what is held otherwise, or when Signal can't be asked (tried again after a few minutes).
+     */
+    private fun learnGroup(context: Context, master: ByteArray, revision: Int): SignalGroups.State? {
+        val key = SignalGroups.key(master)
+        val held = group(context, key)
+        val now = System.currentTimeMillis()
+        if (held != null && revision <= held.revision && now - held.at < 24 * 3_600_000L) return held
+        if (now - (asked[key] ?: 0) < 5 * 60_000L) return held
+        val sstore = SignalStore.get(context)
+        val acct = sstore.account() ?: return held
+        return try {
+            val day = SignalGroups.day(now)
+            val credential = right?.takeIf { it.first == day }?.second ?: run {
+                val r = request(context, "GET", SignalGroups.credentialPath(day))
+                if (r.status() != 200) throw IllegalStateException("credentials: ${r.status()}")
+                SignalGroups.credential(zk, String(r.body()), acct.aci, sstore.get(SALT)?.let { s -> runCatching { Sealer.open(s) }.getOrNull() }, day).also { right = day to it }
+            }
+            val answer = SignalPictures.get(context, SignalGroups.STORAGE, 16L shl 20, mapOf("Authorization" to SignalGroups.signIn(zk, master, credential), "Content-Type" to "application/x-protobuf"))
+            val (g, keys) = SignalGroups.open(master, answer, now)
+            keep(context, key, g)
+            if (g.revision < revision) asked[key] = now else asked.remove(key)
+            for ((aci, k) in keys) if (sstore.person(aci).first == null) sstore.setProfileKey(aci, k)
+            // names one at a time, so messages waiting to be taken in are not held up behind a large group's
+            for (m in g.members) if (m.aci != acct.aci && sstore.person(m.aci).second.isBlank()) io.execute { learnName(context, m.aci) }
+            val store = Store.get(context)
+            store.nameGroup(SIGNAL, key, g.title)
+            if (g.avatar.isNotEmpty() && g.avatar != held?.avatar) io.execute { groupPicture(context, key, g) }
+            g
+        } catch (e: Exception) {
+            asked[key] = now
+            // Signal says this account is not in it: kept as it was, without the person among its members
+            if ((SignalWords.root(e) as? SignalWords.Refused)?.status == 403 && held != null)
+                SignalGroups.State(master, held.revision, held.title, held.members.filter { it.aci != acct.aci }, held.avatar, held.timer, held.adminsOnly, held.ended, now).also { keep(context, key, it) }
+            else held
+        }
+    }
+
+    /** The group's own picture, as the conversation's face. */
+    private fun groupPicture(context: Context, key: String, g: SignalGroups.State) = runCatching {
+        val store = Store.get(context)
+        val conv = store.convByKey(SIGNAL, key)?.id ?: return@runCatching
+        val bytes = SignalGroups.picture(g.master, SignalPictures.get(context, SignalGroups.CDN + java.net.URLEncoder.encode(g.avatar, "UTF-8").replace("+", "%20"), 8L shl 20)) ?: return@runCatching
+        val whole = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching
+        val f = store.avatarFile(conv); val tmp = java.io.File(f.parentFile, f.name + ".tmp")
+        tmp.outputStream().use { android.graphics.Bitmap.createScaledBitmap(whole, 160, 160, true).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        tmp.renameTo(f); store.bump()
+    }
+
+    /** Opening a group's members: names still missing are asked for again. */
+    fun askNames(context: Context, key: String, done: () -> Unit) {
+        val app = context.applicationContext
+        val sstore = SignalStore.get(app)
+        for (m in group(app, key)?.members.orEmpty()) if (sstore.person(m.aci).second.isBlank() && m.aci != sstore.account()?.aci) io.execute { learnName(app, m.aci); done() }
+    }
+
+    /** Words changed by their sender after they arrived: the message takes them and keeps the ones it came with. */
+    private fun reworded(store: Store, sstore: SignalStore, other: String, target: Long, d: SignalProtos.DataMessage, out: Boolean) {
+        val key = d.groupMasterKey?.let(SignalGroups::key) ?: (ACI + other)
+        val conv = store.convByKey(SIGNAL, key)?.id ?: return
+        // in a group, only one's own words can be changed: whose the message was is known by its writer
+        if (d.groupMasterKey != null && sstore.writer(key, target)?.let { it != other } == true) return
+        val words = words(d, sstore)
         // an edit of a message that never came here (it was sent before the link): the new words are all there is to show
         if (words.isNotBlank()) store.reword(conv, target, out, words, d.timestamp)
     }
 
-    private fun words(d: SignalProtos.DataMessage): String = listOfNotNull(
+    private fun words(d: SignalProtos.DataMessage, sstore: SignalStore): String = listOfNotNull(
         d.quote?.text?.let { "↩ “$it”" },
-        d.body?.takeIf { it.isNotBlank() },
+        d.body?.takeIf { it.isNotBlank() }?.let { SignalWords.named(it, d.mentions) { aci -> if (aci == sstore.account()?.aci) "You" else sstore.person(aci).second } },
         // a picture is fetched and shown as one (land); a file's line names it
         d.attachments.filterNot(SignalPictures::isPicture).takeIf { it.isNotEmpty() }?.joinToString(" ") { SignalWords.attached(it.fileName, it.contentType) },
     ).joinToString("\n")
@@ -371,28 +466,35 @@ object SignalLink {
     /** One message, written down as it came (raw), in its conversation. */
     private fun land(context: Context, store: Store, sstore: SignalStore, other: String, d: SignalProtos.DataMessage, out: Boolean) {
         val group = d.groupMasterKey != null
-        // one message, one route (SignalRule): a group's messages come from Signal's notification, which knows the
-        // group's name — unless that route isn't there on this device, when they land here under a plain placeholder
-        if (group && !SignalRule.linkLandsGroups(InboxService.enabled(context), SIGNAL !in store.excluded(), sstore.counter(SAW_NOTIFICATION, 0) == 1)) return
-        val key = if (group) groupKey(d.groupMasterKey!!) else ACI + other
+        // one message, one route (SignalRule): a group the link doesn't know yet comes from Signal's notification, which
+        // has its name, unless that route isn't there on this device, when it lands here under a plain placeholder
+        val g = d.groupMasterKey?.let { learnGroup(context, it, d.groupRevision) }
+        if (group && g?.title.isNullOrBlank() && !SignalRule.linkLandsGroups(InboxService.enabled(context), SIGNAL !in store.excluded(), sstore.counter(SAW_NOTIFICATION, 0) == 1)) return
+        val key = if (group) SignalGroups.key(d.groupMasterKey!!) else ACI + other
+        if (group && !out && sstore.person(other).second.isBlank()) learnName(context, other)
         val name = sstore.person(other).second.ifBlank { store.convByKey(SIGNAL, ACI + other)?.title ?: "" }
-        // a group's name is not in its messages (only the group's key; the name sits sealed on Signal's server, a
-        // fetch S1 does not make): the placeholder says so rather than pass for a name
-        val title = if (group) store.convByKey(SIGNAL, key)?.title ?: GROUP_UNNAMED else name.ifBlank { "Signal contact" }
+        // a group's name is not in its messages, only the group's key (learnGroup): until it is known, the placeholder
+        // says so rather than pass for a name
+        val title = if (group) g?.title?.ifBlank { null } ?: store.convByKey(SIGNAL, key)?.title ?: GROUP_UNNAMED else name.ifBlank { "Signal contact" }
         d.adminDelete?.let { (author, at) -> store.convByKey(SIGNAL, key)?.let { store.takenBack(it.id, at, out = author == sstore.account()?.aci) }; return }
         // the message a reaction is about, named by its author and sent time: no guessing by its words
-        val about = d.reaction?.let { r -> if (group) null else store.convByKey(SIGNAL, key)?.let { store.messageAt(it.id, r.targetSentTimestamp, out = r.targetAuthorAci != other) } }
+        val about = d.reaction?.let { r -> store.convByKey(SIGNAL, key)?.let { store.messageAt(it.id, r.targetSentTimestamp, out = if (group) r.targetAuthorAci == sstore.account()?.aci else r.targetAuthorAci != other) } }
         val text = when {
             d.reaction != null -> {
                 // a reaction, as a line the inbox already knows how to place (a chip under the message it is about)
                 reactLine(d.reaction.emoji, d.reaction.remove, about?.text.orEmpty())
             }
             // taken back by its sender: what arrived is kept, and marked
-            d.deleteTargetTimestamp != null -> { store.convByKey(SIGNAL, key)?.let { store.takenBack(it.id, d.deleteTargetTimestamp, out) }; return }
-            else -> words(d)
+            d.deleteTargetTimestamp != null -> { if (!group || sstore.writer(key, d.deleteTargetTimestamp)?.let { it != other } != true) store.convByKey(SIGNAL, key)?.let { store.takenBack(it.id, d.deleteTargetTimestamp, out) }; return }
+            else -> words(d, sstore)
         }
         val pictures = d.attachments.filter(SignalPictures::isPicture)
         if (text.isBlank() && pictures.isEmpty()) return
+        if (group) {
+            sstore.wrote(key, d.timestamp, other)
+            // Signal's notification brought it before the group was known here (nameGroup took that conversation over)
+            if (store.convByKey(SIGNAL, key)?.let { store.messageAt(it.id, d.timestamp, out)?.text } == text) return
+        }
         val sender = if (out) "" else if (group) sstore.person(other).second.ifBlank { "Signal contact" } else title
         fun parsed(vararg m: Incoming) = Parsed(key, title, group = group, styled = true, messages = m.toList(), own = true)
         // the first picture sits with the words, under the message's own time; any others follow, a moment apart
@@ -415,7 +517,7 @@ object SignalLink {
         val (key, known) = sstore.person(aci)
         if (key == null || known.isNotBlank()) return
         runCatching {
-            val r = request(context, "GET", "/v1/profile/$aci")
+            val r = request(context, "GET", SignalGroups.profilePath(aci, key))
             if (r.status() != 200) return
             val sealed = JSONObject(String(r.body())).optString("name").ifEmpty { return }
             SignalCore.profileName(key, sealed)?.let { sstore.setName(aci, it) }
@@ -425,7 +527,7 @@ object SignalLink {
     // ── sending ─────────────────────────────────────────────────────────────
 
     /**
-     * Sends [text] to the one-to-one conversation [key]: true = taken in hand (it goes on eumessages' own thread;
+     * Sends [text] to the conversation [key], a person's or a group's: true = taken in hand (it goes on eumessages' own thread;
      * if it then can't go, the conversation's notification line says so, and the words stay in the thread).
      */
     fun send(context: Context, key: String, text: String, row: Long = -1): Boolean {
@@ -446,7 +548,7 @@ object SignalLink {
     }
 
     /**
-     * What can be said about one message ([m]) of a one-to-one conversation: a reaction to it (or its removal), new
+     * What can be said about one message ([m]) of a linked conversation: a reaction to it (or its removal), new
      * words for one's own, or taking one's own back. [done] is told on eumessages' own thread whether it went; only
      * then is it written down here.
      */
@@ -470,26 +572,21 @@ object SignalLink {
     }
 
     private fun sayNow(context: Context, conv: Conv, m: com.eumeter.eumessages.Msg, what: About): Boolean {
-        val to = conv.key.removePrefix(ACI)
         val acct = SignalStore.get(context).account() ?: return false
         val store = Store.get(context)
         val now = System.currentTimeMillis()
-        // what the other side gets, and the same told to the person's own other devices
-        val (theirs, mine) = when (what) {
-            is About.React -> SignalProtos.dataMessageBytes(null, now, profileKey = acct.profileKey,
-                reaction = SignalProtos.Reaction(what.emoji, what.remove, if (m.out) acct.aci else to, m.stamp))
-                .let { SignalProtos.contentWithData(it) to SignalProtos.contentWithSentTranscript(to, now, it) }
-            About.Unsend -> SignalProtos.dataMessageBytes(null, now, profileKey = acct.profileKey, unsend = m.stamp)
-                .let { SignalProtos.contentWithData(it) to SignalProtos.contentWithSentTranscript(to, now, it) }
-            is About.Edit -> SignalProtos.dataMessageBytes(what.text, now, profileKey = acct.profileKey)
-                .let { SignalProtos.contentWithEdit(m.stamp, it) to SignalProtos.contentWithSentEdit(to, now, m.stamp, it) }
+        val g = if (conv.group) group(context, conv.key) ?: return false else null
+        val went = when (what) {
+            is About.React -> carry(context, conv.key, now, SignalProtos.dataMessageBytes(null, now, profileKey = acct.profileKey, groupMasterKey = g?.master, groupRevision = g?.revision ?: 0, timer = g?.timer ?: 0,
+                reaction = SignalProtos.Reaction(what.emoji, what.remove, writer(context, conv.key, m) ?: return false, m.stamp)))
+            About.Unsend -> carry(context, conv.key, now, SignalProtos.dataMessageBytes(null, now, profileKey = acct.profileKey, groupMasterKey = g?.master, groupRevision = g?.revision ?: 0, unsend = m.stamp))
+            is About.Edit -> carry(context, conv.key, now, SignalProtos.dataMessageBytes(what.text, now, profileKey = acct.profileKey, groupMasterKey = g?.master, groupRevision = g?.revision ?: 0, timer = g?.timer ?: 0), edit = m.stamp)
         }
-        if (!deliver(context, to, theirs, now)) return false
-        runCatching { deliver(context, acct.aci, mine, now, excludeSelf = true) }
+        if (!went) return false
         when (what) {
             is About.React -> {
                 val line = reactLine(what.emoji, what.remove, m.text)
-                store.ingest(SIGNAL, Parsed(conv.key, conv.title, group = false, styled = true, messages = listOf(Incoming("", line, now, true)), own = true))
+                store.ingest(SIGNAL, Parsed(conv.key, conv.title, group = conv.group, styled = true, messages = listOf(Incoming("", line, now, true)), own = true))
                 store.placeOn(conv.id, now, line, what.emoji, m.id)
             }
             About.Unsend -> store.takenBack(conv.id, m.time, out = true)
@@ -500,19 +597,59 @@ object SignalLink {
 
     private val QUOTED = Regex("^↩ “(.*?)”\\n(.+)$", RegexOption.DOT_MATCHES_ALL)
 
+    /** Who wrote [m], as Signal knows them. A group message that came by a notification says only a name: the one member of that name. */
+    private fun writer(context: Context, key: String, m: com.eumeter.eumessages.Msg): String? {
+        val sstore = SignalStore.get(context)
+        return when {
+            m.out -> sstore.account()?.aci
+            key.startsWith(ACI) -> key.removePrefix(ACI)
+            else -> sstore.writer(key, m.stamp) ?: group(context, key)?.members?.filter { sstore.person(it.aci).second == m.sender }?.singleOrNull()?.aci
+        }
+    }
+
+    /**
+     * Hands [data] to whom the conversation [key] is with, then to the person's own other devices, so it shows there
+     * too. [edit] = the sent time of the message it rewords. To a group each member gets it by itself, once more
+     * where it failed (under one sent time, so nobody sees it twice); it went if it reached anyone, and whom it
+     * did not reach is told.
+     */
+    private fun carry(context: Context, key: String, now: Long, data: ByteArray, edit: Long? = null): Boolean {
+        val sstore = SignalStore.get(context)
+        val acct = sstore.account() ?: return false
+        val theirs = if (edit != null) SignalProtos.contentWithEdit(edit, data) else SignalProtos.contentWithData(data)
+        fun to(aci: String) = runCatching { deliver(context, aci, theirs, now) }.getOrDefault(false)
+        val mine = if (key.startsWith(ACI)) {
+            val to = key.removePrefix(ACI)
+            if (!to(to)) return false
+            if (edit != null) SignalProtos.contentWithSentEdit(to, now, edit, data) else SignalProtos.contentWithSentTranscript(to, now, data)
+        } else {
+            val others = (group(context, key) ?: return false).members.map { it.aci }.filter { it != acct.aci }
+            val missed = others.filterNot(::to).filterNot(::to)
+            if (others.isNotEmpty() && missed.size == others.size) return false
+            sstore.wrote(key, now, acct.aci)
+            if (missed.isNotEmpty()) runCatching {
+                val store = Store.get(context)
+                val who = missed.map { sstore.person(it).second }.filter { it.isNotBlank() }.takeIf { it.size == missed.size && it.size <= 4 }?.joinToString() ?: "${missed.size} of ${others.size} people"
+                store.convByKey(SIGNAL, key)?.let { Notifier.note(context, store, it.id, "What you sent to ${it.title} didn't reach $who.") }
+            }
+            SignalProtos.contentWithGroupTranscript(others - missed.toSet(), now, data, edit)
+        }
+        runCatching { deliver(context, acct.aci, mine, now, excludeSelf = true) }
+        return true
+    }
+
     private fun sendNow(context: Context, key: String, text: String, now: Long): Boolean {
-        val to = key.removePrefix(ACI)
         val acct = SignalStore.get(context).account() ?: return false
         // an answer to one message (kept as "↩ “its words”", then the answer): sent as Signal's own quoted reply
         val quoted = QUOTED.matchEntire(text)
         val about = quoted?.let { q -> Store.get(context).let { st -> st.convByKey(SIGNAL, key)?.let { c -> st.page(c.id, 400).msgs.lastOrNull { !it.gone && quoteOf(it) == q.groupValues[1] } } } }
-        val data = if (about != null) SignalProtos.dataMessageBytes(quoted.groupValues[2], now, profileKey = acct.profileKey,
-            quote = SignalProtos.Quote(about.stamp, if (about.out) acct.aci else to, about.text))
-        else SignalProtos.dataMessageBytes(text, now, profileKey = acct.profileKey)
-        val ok = runCatching { deliver(context, to, SignalProtos.contentWithData(data), now) }.getOrDefault(false)
-        // the person's own other devices get the transcript, so the message shows there too
-        if (ok) runCatching { deliver(context, acct.aci, SignalProtos.contentWithSentTranscript(to, now, data), now, excludeSelf = true) }
-        return ok
+        val whose = about?.let { writer(context, key, it) }
+        // the group as it stands now: someone who joined or left since is told, or not told, rightly
+        val g = if (key.startsWith(GROUP)) group(context, key)?.let { runCatching { learnGroup(context, it.master, it.revision) }.getOrNull() ?: it } ?: return false else null
+        if (g != null && !g.mayWrite(acct.aci)) return false
+        val quote = if (about != null && whose != null) SignalProtos.Quote(about.stamp, whose, about.text) else null
+        return carry(context, key, now, SignalProtos.dataMessageBytes(if (quote != null) quoted!!.groupValues[2] else text, now, profileKey = acct.profileKey,
+            quote = quote, groupMasterKey = g?.master, groupRevision = g?.revision ?: 0, timer = g?.timer ?: 0))
     }
 
     /** The words an answer shows of the message it answers: its own, without what it quoted itself, on one line. */
@@ -554,18 +691,19 @@ object SignalLink {
 
     /** Read here: the sender is told when the account sends read receipts, and the person's other devices mark it read. */
     fun markRead(context: Context, conv: Conv) {
-        if (!conv.key.startsWith(ACI)) return
-        val to = conv.key.removePrefix(ACI)
         val store = Store.get(context)
         // which messages were unread, read NOW (before the count here goes to 0: Reading.markRead calls this first)
-        val times = runCatching { store.unreadMessages(conv.id, max = conv.unread.coerceIn(1, 50), count = conv.unread).map { it.time } }.getOrDefault(emptyList())
-        if (times.isEmpty()) return
+        val unread = runCatching { store.unreadMessages(conv.id, max = conv.unread.coerceIn(1, 50), count = conv.unread) }.getOrDefault(emptyList())
+        if (unread.isEmpty()) return
         io.execute {
             runCatching {
                 val acct = SignalStore.get(context).account() ?: return@runCatching
                 val now = System.currentTimeMillis()
-                if (acct.readReceipts) deliver(context, to, SignalProtos.contentWithReceipt(SignalProtos.ReceiptType.READ, times), now)
-                deliver(context, acct.aci, SignalProtos.contentWithReadSync(times.map { SignalProtos.ReadMark(to, it) }), now, excludeSelf = true)
+                // each to its own writer: in a group they are several (one that came by a notification names nobody: left out)
+                val by = unread.mapNotNull { m -> writer(context, conv.key, m)?.let { it to m.time } }.groupBy({ it.first }, { it.second })
+                if (acct.readReceipts) for ((to, times) in by) runCatching { deliver(context, to, SignalProtos.contentWithReceipt(SignalProtos.ReceiptType.READ, times), now) }
+                val marks = by.flatMap { (to, times) -> times.map { SignalProtos.ReadMark(to, it) } }
+                if (marks.isNotEmpty()) deliver(context, acct.aci, SignalProtos.contentWithReadSync(marks), now, excludeSelf = true)
             }
         }
     }

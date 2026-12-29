@@ -76,14 +76,27 @@ class SignalWordsTest {
     private fun parsed(group: Boolean, vararg m: Incoming) = Parsed("shortcut-7", if (group) "Climbing" else "Ada", group = group, styled = true, messages = m.toList())
 
     @Test fun oneToOneIsTheLinksSoItsNotificationIsPassedOver() {
-        assertNull(SignalRule.fromNotification(parsed(false, text("hello", 1), text("you there?", 2), text("yes", 3, out = true))))
+        assertNull(SignalRule.fromNotification(parsed(false, text("hello", 1), text("you there?", 2), text("yes", 3, out = true))) { false })
         // pictures too, now that the link carries them itself: taken from both, each showed twice
-        assertNull(SignalRule.fromNotification(parsed(false, Incoming("Ada", "look", 2, false, media = "content://x/1"), text("[audio]", 3))))
+        assertNull(SignalRule.fromNotification(parsed(false, Incoming("Ada", "look", 2, false, media = "content://x/1"), text("[audio]", 3))) { false })
+    }
+
+    @Test fun aGroupTheLinkKnowsIsTheLinksToo() {
+        val p = parsed(true, text("hello", 1))
+        assertNull(SignalRule.fromNotification(p) { it == "Climbing" })
+        assertEquals(p, SignalRule.fromNotification(p) { it == "Choir" })
+    }
+
+    @Test fun someoneNamedInTheWordsIsCalledByName() {
+        val names = mapOf("a" to "Ada", "b" to "")
+        assertEquals("@Ada and @someone, tea?", SignalWords.named("\uFFFC and \uFFFC, tea?", listOf(0 to "a", 6 to "b")) { names[it].orEmpty() })
+        // a place that is not a stand-in is left alone
+        assertEquals("hi", SignalWords.named("hi", listOf(0 to "a", 9 to "a")) { "Ada" })
     }
 
     @Test fun aGroupIsTakenWholeFromTheNotification() {
         val p = parsed(true, text("hello", 1), text("me too", 2, out = true))
-        assertEquals(p, SignalRule.fromNotification(p))
+        assertEquals(p, SignalRule.fromNotification(p) { false })
     }
 
     @Test fun theLinkLandsGroupsOnlyWhereTheNotificationRouteIsMissing() {

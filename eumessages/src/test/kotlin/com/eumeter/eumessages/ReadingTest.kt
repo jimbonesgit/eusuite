@@ -13,9 +13,9 @@ class ReadingTest {
         assertEquals(Route.HERE_ONLY, Reading.route(Sms.PKG, "sms:700900123", smsApp = false, signalOwns = false, tellApp = true, appHasButton = true))
     }
 
-    @Test fun signalOneToOneSendsReadsGroupsStayHere() {
+    @Test fun signalIsToldOfReadsInGroupsToo() {
         assertEquals(Route.SIGNAL, Reading.route("org.thoughtcrime.securesms", "aci:abc", smsApp = false, signalOwns = true, tellApp = false, appHasButton = false))
-        assertEquals(Route.HERE_ONLY, Reading.route("org.thoughtcrime.securesms", "grp:xyz", smsApp = false, signalOwns = true, tellApp = true, appHasButton = true))
+        assertEquals(Route.SIGNAL, Reading.route("org.thoughtcrime.securesms", "grp:xyz", smsApp = false, signalOwns = true, tellApp = true, appHasButton = true))
     }
 
     @Test fun notificationChatsPressTheAppsButtonOnlyWhenAskedAndThereIsOne() {

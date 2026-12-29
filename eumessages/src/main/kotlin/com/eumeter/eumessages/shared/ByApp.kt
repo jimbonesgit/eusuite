@@ -163,7 +163,7 @@ object ByApp {
      */
     fun lacks(app: String, reach: Reach, own: Own = Own.NO): String? = when {
         own == Own.PAGE -> null
-        own == Own.SIGNAL -> "Not here: writing to a Signal group, a group's name where Signal hasn't notified of it, sending pictures and files, voice messages and video. For those, open Signal."
+        own == Own.SIGNAL -> "Not here: sending pictures and files, voice messages and video. For those, open Signal."
         own == Own.TEXTS -> "Not here yet: sending a picture by text."
         reach == Reach.HERE -> null
         reach == Reach.REPLY -> "Not here: what you write in $app itself, reactions to other people's messages, whether yours was read, voice messages and video. A new chat starts in $app."

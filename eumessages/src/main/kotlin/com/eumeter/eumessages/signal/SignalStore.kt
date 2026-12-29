@@ -38,7 +38,7 @@ import javax.crypto.spec.GCMParameterSpec
  * protocol's working state (sessions, one-time keys) is libsignal's own
  * serialised records, kept as they are.
  */
-class SignalStore private constructor(context: Context) : SQLiteOpenHelper(context, "signal.db", null, 1), SignalProtocolStore {
+class SignalStore private constructor(context: Context) : SQLiteOpenHelper(context, "signal.db", null, 2), SignalProtocolStore {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE kv(k TEXT PRIMARY KEY, v BLOB NOT NULL)")
@@ -51,8 +51,16 @@ class SignalStore private constructor(context: Context) : SQLiteOpenHelper(conte
         db.execSQL("CREATE TABLE senderkey(addr TEXT NOT NULL, dist TEXT NOT NULL, rec BLOB NOT NULL, PRIMARY KEY(addr, dist))")
         // people: profile key and name learnt from their messages, so threads carry names
         db.execSQL("CREATE TABLE person(aci TEXT PRIMARY KEY, profile_key BLOB, name TEXT NOT NULL DEFAULT '')")
+        authors(db)
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { if (oldVersion < 2) authors(db) }
+    /** Who wrote which group message (by its sent time): a reaction, an answer and a read receipt name the writer, not the name shown. */
+    private fun authors(db: SQLiteDatabase) = db.execSQL("CREATE TABLE IF NOT EXISTS author(grp TEXT NOT NULL, ts INTEGER NOT NULL, aci TEXT NOT NULL, PRIMARY KEY(grp, ts, aci))")
+
+    fun wrote(group: String, ts: Long, aci: String) { writableDatabase.execSQL("INSERT OR IGNORE INTO author(grp, ts, aci) VALUES(?, ?, ?)", arrayOf(group, ts, aci)) }
+    fun writer(group: String, ts: Long): String? = readableDatabase.rawQuery("SELECT aci FROM author WHERE grp=? AND ts=?", arrayOf(group, ts.toString())).use { if (it.moveToFirst() && it.count == 1) it.getString(0) else null }
+    /** The group [aci] wrote to at [ts]; null = not to a group. */
+    fun groupOf(aci: String, ts: Long): String? = readableDatabase.rawQuery("SELECT grp FROM author WHERE aci=? AND ts=?", arrayOf(aci, ts.toString())).use { if (it.moveToFirst()) it.getString(0) else null }
 
     // ── the account, sealed ─────────────────────────────────────────────────
 
@@ -89,12 +97,16 @@ class SignalStore private constructor(context: Context) : SQLiteOpenHelper(conte
     /** Unlinking: everything this device held goes (the account itself lives on in the person's phone). */
     fun wipe() {
         val db = writableDatabase
-        for (t in listOf("kv", "identity", "session", "prekey", "signed", "kyber", "kyber_used", "senderkey", "person")) db.delete(t, null, null)
+        for (t in listOf("kv", "identity", "session", "prekey", "signed", "kyber", "kyber_used", "senderkey", "person", "author")) db.delete(t, null, null)
         cached = null
     }
 
     fun get(k: String): ByteArray? = readableDatabase.rawQuery("SELECT v FROM kv WHERE k=?", arrayOf(k)).use { if (it.moveToFirst()) it.getBlob(0) else null }
     fun put(k: String, v: ByteArray) { writableDatabase.insertWithOnConflict("kv", null, ContentValues().apply { put("k", k); put("v", v) }, SQLiteDatabase.CONFLICT_REPLACE) }
+    /** The names of the groups held under [prefix] (SignalLink.group). */
+    fun groupTitles(prefix: String): List<String> = readableDatabase.rawQuery("SELECT v FROM kv WHERE k LIKE ?", arrayOf("$prefix%")).use { c ->
+        buildList { while (c.moveToNext()) runCatching { JSONObject(String(c.getBlob(0), Charsets.UTF_8)).getString("title") }.getOrNull()?.let { add(it) } }
+    }
     fun counter(k: String, start: Int): Int = get(k)?.let { String(it).toIntOrNull() } ?: start
     fun setCounter(k: String, v: Int) = put(k, v.toString().toByteArray())
 
