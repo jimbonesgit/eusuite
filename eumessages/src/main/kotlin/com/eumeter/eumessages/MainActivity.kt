@@ -64,6 +64,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
@@ -1665,15 +1666,17 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
             if (unreadThere) TextButton(onClick = { if (!InboxService.markReadThere(context, conv.pkg, conv.key)) chips.say("$app's own “mark as read” has gone with its notification."); store.bump() }) { EuLabel("Mark read there") }
         }
         HorizontalDivider()
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, reverseLayout = true, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+        // the whole conversation is one selection: it runs on from message to message (WordsEnd)
+        com.eumeter.look.EuSelectable(Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, reverseLayout = true, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
             items(lines.size, key = { i -> lines[i].key }) { i ->
                 when (val l = lines[i]) {
-                    is Line.Day -> Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                    is Line.Day -> DisableSelection { Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                         // the day, said quietly between its messages
                         Text(l.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    } }
                     // a call: one line with its app's door, never a bubble (shared/Calls.kt)
-                    is Line.Bubble -> if (l.m.call != null) CallRow(store, conv, l.m)
+                    is Line.Bubble -> if (l.m.call != null) DisableSelection { CallRow(store, conv, l.m) }
                     // a reaction to a message that isn't held: its line as it came, between the messages, never a message's bubble
                     else if (l.m.react != null) ReactionLine(l.m.react!!, l.m.text, if (com.eumeter.look.EuClock.hidden) "" else clock(context, l.m.time), ring = marked == l.m.id || (finding && current == i))
                     else BubbleRow(
@@ -1693,6 +1696,7 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
                     ) { shown = it }
                 }
             }
+        }
         }
         // written and waiting: for its time, or for the seconds in which it can still be taken back
         for (p in pending) Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalAlignment = Alignment.End) {
@@ -1861,7 +1865,7 @@ private fun BubbleRow(
     // app showed them; their initial where no picture came. The rest of the run keeps the same gutter.
     if (l.faceOf < 0) { BubbleBody(store, l, picked, pick, doors, find, found, retry, putBack, remove, showThere, show); return }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Box(Modifier.padding(top = if (l.showSender) 20.dp else 0.dp).width(30.dp)) { if (l.showSender) SenderFace(store, l.faceOf, l.m.sender, 28) }
+        Box(Modifier.padding(top = if (l.showSender) 20.dp else 0.dp).width(30.dp)) { if (l.showSender) DisableSelection { SenderFace(store, l.faceOf, l.m.sender, 28) } }
         Spacer(Modifier.width(4.dp))
         Box(Modifier.weight(1f)) { BubbleBody(store, l, picked, pick, doors, find, found, retry, putBack, remove, showThere, show) }
     }
@@ -1905,7 +1909,7 @@ private fun BubbleBody(
     val unsent = m.out && m.state != Sending.SENT
     val stateLine = if (m.out) Sending.line(m.state, doors.app) else null
     Column(Modifier.fillMaxWidth().padding(top = if (l.first) (if (look.compact) 4.dp else 6.dp) else 2.dp), horizontalAlignment = if (m.out) Alignment.End else Alignment.Start) {
-        if (l.showSender) Text(m.sender, Modifier.padding(start = if (plain) 2.dp else 12.dp, bottom = 2.dp), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+        if (l.showSender) DisableSelection { Text(m.sender, Modifier.padding(start = if (plain) 2.dp else 12.dp, bottom = 2.dp), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant) }
         Column(
             Modifier.widthIn(max = 320.dp).clip(shape)
                 .then(if (plain) Modifier else if (unsent) Modifier.border(1.dp, if (m.state == Sending.FAILED) c.error else c.outline, shape) else Modifier.background(fill))
@@ -1930,13 +1934,15 @@ private fun BubbleBody(
             }
             val words = if (there != null) com.eumeter.eumessages.wabackup.WaMedia.withoutFileLine(m.text) else m.text
             // all shown text is selectable; web addresses in it open. A message its sender deleted keeps its words, greyed.
-            if ((file == null || m.text != "[picture]") && words.isNotBlank()) SelectionContainer {
+            if ((file == null || m.text != "[picture]") && words.isNotBlank()) {
                 Text(linked(words, c.primary, find, c.primary.copy(alpha = 0.28f)), style = MaterialTheme.typography.bodyLarge, color = if (m.gone) c.onSurfaceVariant else c.onSurface)
+                WordsEnd()
             }
             if (showWas && m.was != null) SelectionContainer {
                 Text("Before: " + m.was, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             }
             // under EVERY message: when it came, and what became of it — small and muted
+            DisableSelection {
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 if (m.star) { Icon(Icons.Outlined.Bookmark, "Kept", Modifier.size(12.dp), tint = c.primary); Spacer(Modifier.width(4.dp)) }
                 // what is KNOWN of it there: arrived, read (a linked Signal's receipts, WhatsApp's page's ticks); unknown says nothing
@@ -1948,7 +1954,9 @@ private fun BubbleBody(
                     modifier = if (m.was != null) Modifier.clickable { showWas = !showWas } else Modifier,
                 )
             }
+            }
         }
+        DisableSelection {
         if (l.reactions.isNotEmpty() || !m.wreact.isNullOrBlank()) ReactionChips(l.reactions, m.out, m.wreact)
         // NOT SENT: Retry in sight under the bubble, without a tap to find it. HANDED: eumessages can't see the
         // other app send it, so the line says only what it knows, and the words can be put back.
@@ -1985,6 +1993,7 @@ private fun BubbleBody(
                 runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, m.text), null)) }
                     .onFailure { chips.say("No app on this phone took the share.") }
             }
+        }
         }
     }
 }

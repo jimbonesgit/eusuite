@@ -36,6 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -1518,14 +1519,16 @@ private fun ThreadPane(
                 for (o in elsewhere) Chip(Sources.label(o.pkg), false, small = true, icon = o.pkg) { openOther(o.id) }
             }
             androidx.compose.runtime.CompositionLocalProvider(LocalShowPicture provides { shown = it }) {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), state = list) {
+            // the whole conversation is one selection: it runs on from message to message (WordsEnd)
+            com.eumeter.look.EuSelectable(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = list) {
                 items(rows, key = { it.key }) { l ->
                     when (l) {
-                        is Line.Day -> Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                        is Line.Day -> DisableSelection { Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                             Text(l.label, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-                        }
+                        } }
                         // a call: one line with its program's door, never a bubble (shared Calls)
-                        is Line.Bubble -> if (l.m.call != null) CallRow(store, conv, l.m)
+                        is Line.Bubble -> if (l.m.call != null) DisableSelection { CallRow(store, conv, l.m) }
                         // a reaction to a message that isn't held: its line as it came, never a message's bubble
                         else if (l.m.react != null) ReactionLine(l.m.react, l.m.text, if (com.eumeter.look.EuClock.hidden) "" else clock(l.m.time), ring = marked == l.m.id || current == l.m.id)
                         else BubbleRow(
@@ -1543,6 +1546,7 @@ private fun ThreadPane(
                         )
                     }
                 }
+            }
             }
             }
             shown?.let { f -> DeskPictureView(f) { shown = null } }
@@ -1643,7 +1647,7 @@ private fun BubbleRow(
     val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     Column(Modifier.fillMaxWidth().hoverable(hover).padding(top = if (l.first) (if (look.compact) 4.dp else 6.dp) else 2.dp), horizontalAlignment = if (m.out) Alignment.End else Alignment.Start) {
-        if (l.showSender) Text(m.sender, Modifier.padding(start = if (plain) 2.dp else 12.dp, bottom = 2.dp), style = MaterialTheme.typography.labelMedium, color = c.secondary)
+        if (l.showSender) DisableSelection { Text(m.sender, Modifier.padding(start = if (plain) 2.dp else 12.dp, bottom = 2.dp), style = MaterialTheme.typography.labelMedium, color = c.secondary) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             // what can be done with a message has a door that can be seen: ⋮ beside it while the pointer is on its line
             // (a click on the bubble is the shortcut)
@@ -1663,17 +1667,19 @@ private fun BubbleRow(
             ) {
                 if (m.media != null) Picture(store, m.media, app)
                 // all shown text is selectable; web addresses in it open
-                if (m.text.isNotEmpty() || m.media == null) SelectionContainer {
+                if (m.text.isNotEmpty() || m.media == null) {
                     Text(linked(m.text, c.primary, marks, c.tertiary.copy(alpha = 0.40f)), style = MaterialTheme.typography.bodyLarge, color = if (plain && m.out) c.primary else c.onSurface)
+                    com.eumeter.eumessages.WordsEnd()
                 }
-                if (l.last || m.star) Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                if (l.last || m.star) DisableSelection { Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                     if (m.star) { Icon(Icons.Outlined.Bookmark, "Kept", Modifier.size(12.dp), tint = c.primary); Spacer(Modifier.width(4.dp)) }
                     // the clock hidden (eu-look EuClock; docs/FAMILY_UI.md §15): no time under a message
                     if (l.last && !com.eumeter.look.EuClock.hidden) Text(clock(m.time), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-                }
+                } }
             }
             if (!m.out) BubbleMore(hovered || picked, pick)
         }
+        DisableSelection {
         if (l.reactions.isNotEmpty() || !m.wreact.isNullOrBlank()) ReactionChips(l.reactions, m.out, m.wreact)
         // what is KNOWN of it there (WhatsApp's page's ticks, which carry no clock); unknown says nothing
         val reached = if (!m.out || sending || failed) null else if (m.seen > 0) "Read" else if (m.got > 0) "Arrived" else null
@@ -1701,6 +1707,7 @@ private fun BubbleRow(
             // handed over: eumessages can't see the other program send it, so the words can be put back
             if (handed) TextButton(onClick = putBack) { EuLabel("Put back in the box") }
             if (!failed) TextButton(onClick = delete) { EuLabel(if (handed) "Remove this line" else "Delete", color = c.error) }
+        }
         }
     }
 }
