@@ -49,8 +49,8 @@ typealias Answer = ChooserAnswer<UInt32, Map<String, Variant<*>>>
  *
  *  - FILES TO OPEN go to eufiles' own chooser ([PickMode], a window of its own), the chosen paths back as addresses;
  *  - A FOLDER, and WHERE TO SAVE, eufiles' chooser cannot ask yet: those calls are passed on, unchanged, to the
- *    desktop's own chooser program ([fallback], GTK's), and its answer is handed back. So is a file ask when
- *    eufiles' chooser cannot start;
+ *    chooser program this desktop had before ([fallbacks], the first that answers), and its answer is handed back.
+ *    So is a file ask when eufiles' chooser cannot start, or when the switch is off;
  *  - it ends by itself once nothing has been asked for [idleMs] (close means close: nothing of eufiles' stays
  *    running with no window).
  *
@@ -60,8 +60,8 @@ class PortalChooser(
     private val busAddress: String? = null,
     /** eufiles' chooser: the files chosen, empty when its window was closed, null when it could not be started. */
     private val choose: (Ask, onProcess: (Process) -> Unit) -> List<File>? = ::pickWithEufiles,
-    /** The desktop's own chooser program, asked what eufiles cannot. */
-    private val fallback: String = GTK,
+    /** The names on the bus of the desktop's own chooser programs, in order: asked what eufiles cannot. */
+    private val fallbacks: List<String> = listOf(GTK),
     private val idleMs: Long = 30_000,
 ) {
     /** One "choose files" as the asking program put it. */
@@ -126,21 +126,27 @@ class PortalChooser(
     /**
      * The same call, as it came, to the desktop's own chooser program; its answer as it is. The wait has no end of
      * its own (a person may leave a chooser open for an hour): it ends when that program answers or leaves the bus.
+     * One that is not there, or could not show its chooser, leaves the ask to the next.
      */
     private fun passOn(method: String, handle: DBusPath, appId: String, parentWindow: String, title: String, options: Map<String, Variant<*>>): Answer {
         val c = conn ?: return FAILED
-        return runCatching {
-            val bus = c.getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
-            val there = runCatching { bus.NameHasOwner(fallback) }.getOrDefault(false) || runCatching { bus.StartServiceByName(fallback, UInt32(0)); true }.getOrDefault(false)
-            if (!there) return FAILED
-            val gtk = c.getRemoteObject(fallback, PATH, ImplFileChooser::class.java)
-            val reply = c.callMethodAsync(gtk, method, handle, appId, parentWindow, title, options)
-            while (!reply.hasReply()) {
-                Thread.sleep(150)
-                if (!runCatching { bus.NameHasOwner(fallback) }.getOrDefault(false)) return FAILED
-            }
-            @Suppress("UNCHECKED_CAST") (reply.reply as? Answer) ?: FAILED
-        }.getOrDefault(FAILED)
+        val bus = runCatching { c.getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java) }.getOrNull() ?: return FAILED
+        var closed = false
+        for (name in fallbacks) {
+            val there = runCatching { bus.NameHasOwner(name) }.getOrDefault(false) || runCatching { bus.StartServiceByName(name, UInt32(0)); true }.getOrDefault(false)
+            if (!there) continue
+            val closer = closeable(handle) { closed = true; runCatching { c.getRemoteObject(name, handle.path, ImplRequest::class.java).Close() } }
+            val answer = try {
+                runCatching {
+                    val reply = c.callMethodAsync(c.getRemoteObject(name, PATH, ImplFileChooser::class.java), method, handle, appId, parentWindow, title, options)
+                    while (!reply.hasReply() && runCatching { bus.NameHasOwner(name) }.getOrDefault(false)) Thread.sleep(150)
+                    @Suppress("UNCHECKED_CAST") if (reply.hasReply()) reply.reply as? Answer else null
+                }.getOrNull()
+            } finally { closer() }
+            if (answer != null && (closed || answer.response.toInt() != 2)) return answer
+            if (closed) break
+        }
+        return FAILED
     }
 
     companion object {
@@ -148,6 +154,11 @@ class PortalChooser(
         const val PATH = "/org/freedesktop/portal/desktop"
         const val GTK = "org.freedesktop.impl.portal.desktop.gtk"
         const val ARG = "--portal"
+
+        /** For `eufiles --portal`: as the person's switch says. Off (the desktop's service may name eufiles until the next login), everything is passed on. */
+        fun asSwitched(role: ChooserRole = ChooserRole()): PortalChooser =
+            PortalChooser(choose = { ask, onProcess -> if (role.on) pickWithEufiles(ask, onProcess) else null }, fallbacks = role.others())
+
         private val FAILED get() = Answer(UInt32(2), emptyMap())
 
         /** A file as the address programs expect: `file:///home/…`, spaces and the like escaped. */
@@ -208,76 +219,103 @@ class PortalChooser(
 
 /**
  * THE SWITCH for [PortalChooser] ("Choose files for other programs", eufiles' Settings): off until the person
- * turns it on, and everything it wrote is taken away again when it is turned off. On, three small files in the
- * person's own folders, nothing of the system's:
+ * turns it on.
  *
- *  1. `~/.local/share/xdg-desktop-portal/portals/eufiles.portal`: tells the desktop's service that eufiles can
- *     draw the file chooser;
- *  2. `~/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.eufiles.service`: lets the session bus
- *     start `eufiles --portal` for a call;
- *  3. one line in `~/.config/xdg-desktop-portal/portals.conf`, `org.freedesktop.impl.portal.FileChooser=eufiles`
- *     under `[preferred]`: the person's choice of chooser. Every other line of that file stays; what the line said
- *     before is kept and put back.
+ * What says that eufiles CAN draw the chooser, and how the bus starts it, are two files of eufiles' own package
+ * (`eufiles-desktop/package/usr/share`), so they go when eufiles goes. The switch writes ONE LINE of the person's own:
+ * `org.freedesktop.impl.portal.FileChooser=eufiles;<what the desktop had before>`. The service takes the first of the
+ * list that is there, so with eufiles removed the next one answers.
  *
- * The desktop's service reads these when it starts, so the change counts from the next login. Nothing of the
- * person's session is restarted for it.
+ * THE FILE IT STANDS IN. Version 1.21.1 of the service reads one file in every folder, the person's first, and goes on
+ * to the system's for what the person's does not say (seen in its -v output, 2026-12-29). portals.conf(5) does not
+ * promise that it goes on, and a service that stops at the first file would lose the rest (GNOME's says who keeps
+ * secrets). So the file we make says all that the system's says, and is right either way.
+ *  - The first it reads is the person's own: the line is set there, every other line stays.
+ *  - It is the system's: a copy of it, with the line, is made in the person's folder under the same name, which only
+ *    that desktop reads (`gnome-portals.conf`).
+ * Turned off, the line says what it said before, and a file made for it is deleted.
+ *
+ * The service reads this when it starts, so it counts from the next login. Nothing of the session is restarted.
  */
 class ChooserRole(
     private val configDir: File = File(com.eumeter.desk.XdgPaths.config, "eufiles"),
-    private val dataHome: File = com.eumeter.desk.XdgPaths.data,
     private val configHome: File = com.eumeter.desk.XdgPaths.config,
+    private val dataHome: File = com.eumeter.desk.XdgPaths.data,
     private val launcher: () -> String? = SystemFiles::installedLauncher,
-    private val reloadBus: () -> Unit = {},
+    private val env: (String) -> String? = System::getenv,
+    private val etc: File = File("/etc"),
+    private val share: File = File("/usr/share"),
 ) : SystemRole {
     private val stateFile get() = File(configDir, "chooser-role.json")
-    val portalFile get() = File(dataHome, "xdg-desktop-portal/portals/eufiles.portal")
-    val serviceFile get() = File(dataHome, "dbus-1/services/${PortalChooser.NAME}.service")
-    val portalsConf get() = File(configHome, "xdg-desktop-portal/portals.conf")
+    private fun state(): JSONObject? = runCatching { JSONObject(stateFile.readText()) }.getOrNull()
 
-    override val on: Boolean get() = runCatching { JSONObject(stateFile.readText()).optBoolean("on") }.getOrDefault(false)
+    override val on: Boolean get() = state()?.optBoolean("on") == true
 
     override fun turn(on: Boolean): String = synchronized(this) { if (on) turnOn() else turnOff() }
 
+    private fun dirs(name: String, otherwise: List<File>) = env(name)?.split(':')?.filter { it.startsWith("/") }?.map(::File)?.ifEmpty { null } ?: otherwise
+    private val dataDirs get() = listOf(dataHome) + dirs("XDG_DATA_DIRS", listOf(File("/usr/local/share"), share)) + share
+    private val desktops get() = env("XDG_CURRENT_DESKTOP").orEmpty().split(':').filter { it.isNotBlank() }.map { it.lowercase() }
+    private val ownFolder get() = File(configHome, "xdg-desktop-portal")
+
+    /** The portals.conf files the desktop's service reads, looked for where and in the order it does: one in each folder. */
+    private fun read(): List<File> = (listOf(configHome) + dirs("XDG_CONFIG_DIRS", listOf(File(etc, "xdg"))) + etc + dataDirs).distinct().mapNotNull { d ->
+        (desktops.map { "$it-portals.conf" } + "portals.conf").map { File(d, "xdg-desktop-portal/$it") }.firstOrNull { it.isFile }
+    }
+
     private fun turnOn(): String {
-        val exe = launcher() ?: return "eufiles isn't installed on this computer (only this copy runs), so other programs can't be given its chooser."
+        launcher() ?: return "eufiles isn't installed on this computer (only this copy runs), so other programs can't be given its chooser."
+        if (dataDirs.none { File(it, "xdg-desktop-portal/portals/$VALUE.portal").isFile }) return "This eufiles was installed without the part that lets other programs ask it. Nothing was changed."
+        val files = read(); val now = files.firstOrNull()
+        if (desktops.isEmpty() && now == null) return "eufiles can't tell which desktop this is, so other programs keep its own chooser. Nothing was changed."
+        val said = now?.let(::preferred).orEmpty()
+        // what the desktop asks today, eufiles never counted; where nothing says it, whichever program is there
+        val others = files.map(::preferred).flatMap { names(it[KEY] ?: it["default"]) }.distinct().ifEmpty { listOf("*") }
+        val was = state()?.takeIf { it.optBoolean("on") && it.optString("file") == now?.path }
+        val theirs = now != null && now.parentFile == ownFolder
+        val file = if (theirs) now!! else File(ownFolder, now?.name?.takeIf { it != "portals.conf" } ?: ((desktops.firstOrNull()?.let { "$it-" } ?: "") + "portals.conf"))
         return runCatching {
-            val was = runCatching { JSONObject(stateFile.readText()) }.getOrNull()
-            // what the person's file said before eufiles (never eufiles itself), and whether the file was theirs at all
-            val before = preferred().takeIf { it != null && it != VALUE } ?: was?.optString("before")?.takeIf { it.isNotEmpty() }
-            val made = if (was?.optBoolean("on") == true) was.optBoolean("made") else !portalsConf.exists()
-            configDir.mkdirs()
-            SafeFile.write(stateFile, JSONObject().put("on", true).put("before", before ?: "").put("made", made).toString(2).toByteArray())
-            portalFile.parentFile.mkdirs()
-            SafeFile.writeText(portalFile, "[portal]\nDBusName=${PortalChooser.NAME}\nInterfaces=$KEY;\n")
-            serviceFile.parentFile.mkdirs()
-            SafeFile.writeText(serviceFile, "[D-BUS Service]\nName=${PortalChooser.NAME}\nExec=$exe ${PortalChooser.ARG}\n")
-            setPreferred(VALUE)
-            reloadBus()
+            val lines = now?.readLines().orEmpty()
+            val text = (if (theirs) "" else "# Made by eufiles: ${now?.path ?: "no file was there"}, with eufiles first for choosing files. Its switch takes this away.\n") +
+                withLine(lines, (listOf(VALUE) + others).joinToString(";", postfix = ";"))
+            configDir.mkdirs(); ownFolder.mkdirs()
+            SafeFile.write(stateFile, JSONObject().put("on", true).put("file", file.path).put("others", others.joinToString(";"))
+                .put("before", if (was != null) was.optString("before") else said[KEY].orEmpty())
+                .put("made", if (was != null) was.optString("made") else if (theirs) "" else text).toString(2).toByteArray())
+            SafeFile.writeText(file, text)
             "From the next time you log in, programs that ask the desktop for a file to open or attach choose it in eufiles. A folder, or where to save, is still asked by the desktop's own chooser."
         }.getOrElse { turnOff(); "eufiles could not be made the chooser: ${it.message ?: it.javaClass.simpleName}. Nothing was changed." }
     }
 
     private fun turnOff(): String {
-        val was = runCatching { JSONObject(stateFile.readText()) }.getOrNull()
-        val before = was?.optString("before").orEmpty()
-        runCatching {
-            if (preferred() == VALUE) setPreferred(before.ifEmpty { null })
-            // a file that was made only for this line, and holds nothing else now, goes with it
-            if (was?.optBoolean("made") == true && portalsConf.isFile && portalsConf.readLines().all { it.isBlank() || it.trim() == "[preferred]" }) portalsConf.delete()
+        val was = state()
+        was?.optString("file")?.takeIf { it.isNotEmpty() }?.let(::File)?.takeIf { it.isFile }?.let { file ->
+            runCatching {
+                // made for the line and untouched since: gone with it. Else only the line, and only while it names eufiles
+                if (file.readText() == was.optString("made")) file.delete()
+                else if (VALUE in preferred(file)[KEY].orEmpty().split(';').map { it.trim() }) SafeFile.writeText(file, withLine(file.readLines(), was.optString("before").ifEmpty { null }))
+            }
         }
-        portalFile.delete(); serviceFile.delete()
         configDir.mkdirs()
-        runCatching { SafeFile.write(stateFile, JSONObject().put("on", false).toString(2).toByteArray()) }
-        reloadBus()
-        return "Other programs get the desktop's own file chooser again, from the next time you log in."
+        runCatching { SafeFile.write(stateFile, JSONObject().put("on", false).put("others", was?.optString("others").orEmpty()).toString(2).toByteArray()) }
+        return "Other programs get the desktop's own file chooser again."
     }
 
-    /** What the person's portals.conf names for the file chooser, or null. */
-    fun preferred(): String? = com.eumeter.desk.DesktopApps.readIni(portalsConf)["preferred"]?.get(KEY)?.takeIf { it.isNotBlank() }
+    private fun names(list: String?) = list.orEmpty().split(';').map { it.trim() }.filter { it.isNotEmpty() && it != VALUE }
+    private fun preferred(file: File): Map<String, String> = com.eumeter.desk.DesktopApps.readIni(file)["preferred"].orEmpty()
 
-    /** The one line under `[preferred]` set to [value], or taken out (null); every other line as it was. */
-    private fun setPreferred(value: String?) {
-        val lines = if (portalsConf.isFile) portalsConf.readLines() else emptyList()
+    /** The bus names of the desktop's own chooser programs, in the order it had them ([PortalChooser] passes on to these); GTK's last, as the service itself does. */
+    fun others(): List<String> {
+        fun busName(portal: File): String? = com.eumeter.desk.DesktopApps.readIni(portal)["portal"]?.takeIf { KEY in it["Interfaces"].orEmpty().split(';') }?.get("DBusName")
+        val folders = dataDirs.map { File(it, "xdg-desktop-portal/portals") }
+        return (names(state()?.optString("others")).flatMap { name ->
+            if (name == "*") folders.flatMap { it.listFiles { f -> f.name.endsWith(".portal") }.orEmpty().sortedBy { f -> f.name } }.mapNotNull(::busName)
+            else listOfNotNull(folders.map { File(it, "$name.portal") }.firstOrNull { it.isFile }?.let(::busName))
+        } + PortalChooser.GTK).distinct() - PortalChooser.NAME
+    }
+
+    /** [lines] with the one line under `[preferred]` set to [value], or taken out (null); every other line as it was. */
+    private fun withLine(lines: List<String>, value: String?): String {
         val out = ArrayList<String>()
         var inPreferred = false
         var at = -1
@@ -291,9 +329,7 @@ class ChooserRole(
             if (at < 0) { if (out.isNotEmpty() && out.last().isNotBlank()) out += ""; out += "[preferred]"; at = out.size }
             out.add(at, "$KEY=$value")
         }
-        if (out == lines) return
-        portalsConf.parentFile.mkdirs()
-        SafeFile.writeText(portalsConf, out.joinToString("\n", postfix = "\n"))
+        return out.joinToString("\n", postfix = "\n")
     }
 
     companion object {

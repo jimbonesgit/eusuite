@@ -1387,8 +1387,8 @@ Settings), else in the system's chooser. A folder, and where to save, are still 
 
 **Other programs** have a switch of their own in eufiles' Settings, off: "Choose files for other programs"
 (`PortalChooser`, `ChooserRole`). On, the desktop's own service (xdg-desktop-portal) asks `eufiles --portal`, which
-shows the same chooser and ends by itself; a folder and a save are passed on to GTK's. It writes three small files in
-the person's own folders and counts from the next login. **eubrowser and eumail** follow the same switch: their layer
+shows the same chooser and ends by itself; a folder and a save are passed on to the chooser this desktop had before.
+It counts from the next login. **eubrowser and eumail** follow the same switch: their layer
 then has the engine ask the desktop (`widget.use-xdg-desktop-portal.file-picker`), read when they start.
 
 **A family program starts another without its own launcher's words** (eu-desk `withoutOurLauncher`): the packager's
@@ -1396,5 +1396,15 @@ launcher leaves `_JPACKAGE_LAUNCHER` in its program's environment, and a second 
 starts. Found by this walk; the same held for a closed family app opened from another (a link, a tile, Open with).
 
 **Seen** in real windows on the private desktop (`eufiles-desktop/tests/chooser_walk.py`): euview, a page's upload in eubrowser, eumail's Attach; `PortalChooserTest` runs the
-real service on a bus of its own. Not tried: Jim's session. If eufiles is removed with the switch on, programs that
-go through the desktop's service find no chooser until the line in `~/.config/xdg-desktop-portal/portals.conf` goes.
+real service on a bus of its own. Not tried: Jim's session.
+
+**It cannot leave the desktop without a chooser.** What tells the desktop that eufiles can choose files, and how to
+start it, are two files of eufiles' own package under `/usr/share` (`eufiles-desktop/package`), so they go with it. The
+switch writes one line of the person's, a list: `org.freedesktop.impl.portal.FileChooser=eufiles;gnome;gtk;`, eufiles
+first and then what this desktop's own `portals.conf` files say. With eufiles removed the service takes the next.
+Until the next login the service that is already running still asks eufiles: a program then gets "no file", at once.
+
+**Nothing but the file chooser changes.** The line stands in the file the service reads first: the person's own when
+they keep one (`gnome-portals.conf` before `portals.conf`), else a copy of the system's under the same name, which the
+switch deletes again. xdg-desktop-portal 1.21.1 would read on into the system's file by itself; the copy is for a
+version that stops at the first. All of it is run with the real service on a private bus (`PortalChooserTest`).

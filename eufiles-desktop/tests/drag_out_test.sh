@@ -8,7 +8,7 @@
 #     eufiles-desktop/tests/chooser_walk.py).
 #   DROP_HAND=1: instead of the test, runs each <folder>/cmd.py put there (to look into something by hand).
 # (dpkg's list is hidden with EUFILES: the packager's launcher asks it where /opt/eufiles keeps its Java, and would be
-#  told of the installed copy, which has none of its own)
+#  told of the installed copy, which has none of its own; the package's own files for /usr/share stand beside it)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 if [ -z "${EU_JOB:-}" ]; then exec "$REPO/scripts/eu-run" --heavy --mem 8G --hours 1 eufiles-drag -- "$0" "$@"; fi
@@ -18,7 +18,7 @@ if [ -z "${DROP_IN:-}" ]; then
   env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 DROP_IN=1 EUFILES=/tmp/eufiles ${DROP_HAND:+DROP_HAND=1} ${EU_SCALE:+EU_SCALE=$EU_SCALE} ${DROP_PY:+DROP_PY=$DROP_PY} USER="$USER" HOME="$HOME" \
     unshare --user --map-current-user --keep-caps --net \
     sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --unshare-pid --die-with-parent --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" --tmpfs /run/dbus --tmpfs /run/systemd \
-      --ro-bind "$REPO" "$REPO" --bind "$OUT" /tmp/out --ro-bind "$SH/eubrowser/firefox" /tmp/engine-fx --ro-bind-try "$SH/eumail/thunderbird" /tmp/engine-tb --ro-bind "${EUFILES:-/opt/eufiles}" /tmp/eufiles ${EUFILES:+--ro-bind "$EUFILES" /opt/eufiles --tmpfs /var/lib/dpkg} \
+      --ro-bind "$REPO" "$REPO" --bind "$OUT" /tmp/out --ro-bind "$SH/eubrowser/firefox" /tmp/engine-fx --ro-bind-try "$SH/eumail/thunderbird" /tmp/engine-tb --ro-bind "${EUFILES:-/opt/eufiles}" /tmp/eufiles ${EUFILES:+--ro-bind "$EUFILES" /opt/eufiles --tmpfs /var/lib/dpkg --ro-bind "$REPO/eufiles-desktop/package/usr/share" /tmp/eu-share --setenv XDG_DATA_DIRS /tmp/eu-share:/usr/local/share:/usr/share} \
       --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --chdir / dbus-run-session -- "$HERE/drag_out_test.sh"; exit
 fi
 chmod 700 "$XDG_RUNTIME_DIR"

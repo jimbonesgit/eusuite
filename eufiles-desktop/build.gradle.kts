@@ -40,6 +40,8 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
     val debDirProvider = layout.buildDirectory.dir("compose/binaries/main/deb")
     val euOpen = rootProject.file("scripts/desktop-runtime/eu-open").absolutePath
     inputs.file(euOpen)
+    val ownShare = layout.projectDirectory.dir("package/usr/share").asFile
+    inputs.dir(ownShare)
     doLast {
         val debDir = debDirProvider.get().asFile
         val deb = debDir.listFiles()?.firstOrNull { it.name.endsWith(".deb") }
@@ -80,6 +82,12 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             echo 'GenericName=Files' >> "${'$'}f"
             echo 'Comment=Browse, move and open the files and folders on this computer' >> "${'$'}f"
             echo 'Keywords=folder;file manager;documents;downloads;' >> "${'$'}f"
+            # EUFILES CAN BE THE DESKTOP'S FILE CHOOSER (PortalChooser): what tells the desktop so, and how the bus starts it,
+            # are the package's own files, so they go when eufiles is removed. Nothing asks for them until the switch is on.
+            for one in xdg-desktop-portal/portals/eufiles.portal dbus-1/services/org.freedesktop.impl.portal.desktop.eufiles.service; do
+                install -D -m 644 "${ownShare.path}/${'$'}one" "patch-work/usr/share/${'$'}one"
+            done
+            chmod 755 patch-work/usr patch-work/usr/share patch-work/usr/share/xdg-desktop-portal patch-work/usr/share/xdg-desktop-portal/portals patch-work/usr/share/dbus-1 patch-work/usr/share/dbus-1/services
             for s in postinst prerm; do
                 sed -i 's|eufiles-eufiles\.desktop|eufiles.desktop|g' "patch-work/DEBIAN/${'$'}s"
                 if ! grep -q -- '--novendor' "patch-work/DEBIAN/${'$'}s"; then

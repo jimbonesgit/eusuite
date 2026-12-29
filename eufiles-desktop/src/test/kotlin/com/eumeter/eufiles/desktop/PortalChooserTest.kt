@@ -39,7 +39,7 @@ interface PortalRequest : DBusInterface {
  * EUFILES AS THE DESKTOP'S FILE CHOOSER FOR OTHER PROGRAMS (Jim, 2026-12-27: "attach window opened by some apps
  * still brings up nautilus"), on a PRIVATE bus made for the test (its own dbus-daemon that knows no service of this
  * computer's, never the session's bus) in the test's throwaway home (docs/TESTS.md). The first test starts THE REAL
- * xdg-desktop-portal there, with the files the switch wrote, and asks it for files as any program would: the
+ * xdg-desktop-portal there, with the package's files and the one the switch wrote, and asks it for files as any program would: the
  * question must reach eufiles, and eufiles' answer the asker. eufiles' chooser window itself is stood in for.
  */
 class PortalChooserTest {
@@ -70,10 +70,10 @@ class PortalChooserTest {
     }
 
     private fun chooser(addr: String, fallback: String = "org.eu.test.gtk", choose: (PortalChooser.Ask, (Process) -> Unit) -> List<File>?) =
-        PortalChooser(addr, choose, fallback).also { opened += AutoCloseable { it.stop() }; assertTrue(it.start()) }
+        PortalChooser(addr, choose, listOf("org.eu.test.gone", fallback)).also { opened += AutoCloseable { it.stop() }; assertTrue(it.start()) }
 
     /** The desktop's own chooser program, stood in for: says what it was asked, answers with a made-up place. */
-    private fun standInGtk(addr: String, asked: MutableList<String>) {
+    private fun standInGtk(addr: String, asked: MutableList<String>, name: String = "org.eu.test.gtk") {
         val c = connect(addr)
         c.exportObject(PortalChooser.PATH, object : ImplFileChooser {
             override fun getObjectPath() = PortalChooser.PATH
@@ -82,41 +82,79 @@ class PortalChooserTest {
             override fun SaveFile(handle: DBusPath, appId: String, parentWindow: String, title: String, options: Map<String, Variant<*>>) = answer("SaveFile", title)
             override fun SaveFiles(handle: DBusPath, appId: String, parentWindow: String, title: String, options: Map<String, Variant<*>>) = answer("SaveFiles", title)
         })
-        c.getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java).RequestName("org.eu.test.gtk", UInt32(4))
+        c.getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java).RequestName(name, UInt32(4))
     }
     private fun uris(a: Answer) = (a.results["uris"]?.value as? List<*>).orEmpty().map { it.toString() }
 
-    @Test fun `the real desktop service, told by the switch's files, brings a program's ask to eufiles and eufiles' answer back`() {
-        val xdp = File("/usr/libexec/xdg-desktop-portal")
-        assumeTrue("no xdg-desktop-portal here", xdp.canExecute())
-        val configHome = File(System.getenv("XDG_CONFIG_HOME") ?: ""); val dataHome = File(System.getenv("XDG_DATA_HOME") ?: "")
-        assertTrue("not a test home: $configHome", configHome.path.contains("/build/eu-test/") && dataHome.path.contains("/build/eu-test/"))
-        val addr = bus()
-        val role = ChooserRole(File(configHome, "eufiles"), dataHome, configHome, launcher = { "/opt/eufiles/bin/eufiles" })
-        role.turn(true); assertTrue(role.on)
-        try {
-            val asks = CopyOnWriteArrayList<PortalChooser.Ask>()
-            chooser(addr) { ask, _ -> asks += ask; listOf(File("/made-up/One.pdf"), File("/made-up/Two with space.txt")) }
-            val out = File(tmp, "xdp.out")
-            started += ProcessBuilder(xdp.path, "-v").apply {
-                environment()["DBUS_SESSION_BUS_ADDRESS"] = addr; environment()["XDG_CURRENT_DESKTOP"] = "GNOME"
-                environment().remove("DISPLAY"); environment().remove("WAYLAND_DISPLAY")
-            }.redirectErrorStream(true).redirectOutput(out).start()
-            val c = connect(addr)
-            val names = c.getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
-            until("the desktop's service is on the private bus\n" + runCatching { out.readText() }.getOrDefault("")) { names.NameHasOwner("org.freedesktop.portal.Desktop") }
-            val got = CopyOnWriteArrayList<PortalRequest.Response>()
-            opened += c.addSigHandler(PortalRequest.Response::class.java) { got += it }
-            val portal = c.getRemoteObject("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", PortalFileChooser::class.java)
-            val handle = portal.OpenFile("", "Attach files", mapOf("multiple" to Variant(true)))
-            until("the answer comes back to the asking program\n" + runCatching { out.readText().lines().filter { "eufiles" in it || "WARNING" in it }.joinToString("\n") }.getOrDefault("")) { got.isNotEmpty() }
-            assertEquals(handle.path, got[0].path)
-            assertEquals(0, got[0].response.toInt())
-            assertEquals(listOf("file:///made-up/One.pdf", "file:///made-up/Two%20with%20space.txt"), (got[0].results["uris"]?.value as List<*>).map { it.toString() })
-            assertEquals(PortalChooser.Ask("Attach files", true, null, emptyList()), asks.single())
-            assertTrue("the service chose eufiles by the person's portals.conf", out.readText().contains("Using eufiles.portal for org.freedesktop.impl.portal.FileChooser"))
-        } finally { role.turn(false) }
-        assertFalse(role.portalFile.exists()); assertFalse(role.serviceFile.exists()); assertFalse(role.portalsConf.exists())
+    // ── the real service ──────────────────────────────────────────────────────────────────────────────────────────
+
+    private val packageShare = File("package/usr/share")
+    /** This test's own /usr/share: the desktop's files as GNOME ships them, and eufiles' package's when [withEufiles]. */
+    private fun share(withEufiles: Boolean): File = File(tmp, "share").apply {
+        deleteRecursively(); val d = File(this, "xdg-desktop-portal"); File(d, "portals").mkdirs()
+        val gtk = listOf("FileChooser", "AppChooser", "Print", "Notification", "Inhibit", "Access", "Account", "Email", "DynamicLauncher", "Lockdown", "Settings")
+        val gnome = gtk - setOf("Inhibit", "Email") + listOf("Background", "Clipboard", "GlobalShortcuts", "InputCapture", "RemoteDesktop", "ScreenCast", "Screenshot", "Usb", "Wallpaper")
+        for ((name, bus, has) in listOf(Triple("gnome", "org.eu.test.gnome", gnome), Triple("gtk", "org.eu.test.gtk", gtk), Triple("gnome-keyring", "org.eu.test.secrets", listOf("Secret"))))
+            File(d, "portals/$name.portal").writeText("[portal]\nDBusName=$bus\nInterfaces=${has.joinToString(";") { "org.freedesktop.impl.portal.$it" }};\nUseIn=gnome\n")
+        File(d, "gnome-portals.conf").writeText("[preferred]\ndefault=gnome;gtk;\norg.freedesktop.impl.portal.Secret=gnome-keyring;\n")
+        if (withEufiles) packageShare.copyRecursively(this, overwrite = true)
+    }
+    private fun role(config: File, desktop: String? = "ubuntu:GNOME", launcher: () -> String? = { "/opt/eufiles/bin/eufiles" }) = ChooserRole(File(config, "eufiles"), config, File(tmp, "data"), launcher,
+        env = { mapOf("XDG_CURRENT_DESKTOP" to desktop, "XDG_DATA_DIRS" to File(tmp, "share").path, "XDG_CONFIG_DIRS" to File(tmp, "xdg").path)[it] }, etc = File(tmp, "etc"), share = File(tmp, "share"))
+
+    private class Service(val process: Process, val out: File) {
+        /** Which program it chose for each part of the desktop. */
+        fun chose(): Map<String, String> = Regex("""Using (\S+)\.portal for org\.freedesktop\.impl\.portal\.(\w+)""").findAll(out.readText()).groupBy({ it.groupValues[2] }, { it.groupValues[1] }).mapValues { it.value.distinct().joinToString("+") }
+    }
+    /** The real xdg-desktop-portal on the private bus, with [config] as the person's ~/.config. */
+    private fun service(addr: String, config: File): Service {
+        val xdp = File("/usr/libexec/xdg-desktop-portal"); assumeTrue("no xdg-desktop-portal here", xdp.canExecute())
+        val out = File(tmp, "xdp${started.size}.out")
+        val p = ProcessBuilder(xdp.path, "-v").apply {
+            environment() += mapOf("DBUS_SESSION_BUS_ADDRESS" to addr, "XDG_CURRENT_DESKTOP" to "ubuntu:GNOME", "XDG_DATA_DIRS" to File(tmp, "share").path, "XDG_CONFIG_HOME" to config.path,
+                "XDG_CONFIG_DIRS" to File(tmp, "xdg").path, "XDG_DATA_HOME" to File(tmp, "data").path, "GSETTINGS_SCHEMA_DIR" to "/usr/share/glib-2.0/schemas", "GSETTINGS_BACKEND" to "memory")
+            environment().remove("DISPLAY"); environment().remove("WAYLAND_DISPLAY")
+        }.redirectErrorStream(true).redirectOutput(out).start().also { started += it }
+        val names = connect(addr).getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
+        runCatching { until("the desktop's service is on the private bus") { names.NameHasOwner("org.freedesktop.portal.Desktop") } }.onFailure { throw AssertionError("${it.message}; it said\n" + out.readText().takeLast(900)) }
+        return Service(p, out)
+    }
+    private fun ask(addr: String, title: String): PortalRequest.Response {
+        val c = connect(addr); val got = CopyOnWriteArrayList<PortalRequest.Response>()
+        opened += c.addSigHandler(PortalRequest.Response::class.java) { got += it }
+        val handle = c.getRemoteObject("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", PortalFileChooser::class.java).OpenFile("", title, mapOf("multiple" to Variant(true)))
+        until("the answer to '$title' comes back") { got.any { it.path == handle.path } }
+        return got.first { it.path == handle.path }
+    }
+    private fun chosen(r: PortalRequest.Response) = (r.results["uris"]?.value as? List<*>).orEmpty().map { it.toString() }
+
+    @Test fun `the real desktop service - on, a program's ask comes to eufiles - eufiles removed with the switch still on, the desktop's own answers - and nothing else ever changes`() {
+        val config = File(tmp, "config"); val addr = bus()
+        fun restarted(old: Service): Service {
+            old.process.destroy(); old.process.waitFor()
+            val names = connect(addr).getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
+            until("the old one left") { !names.NameHasOwner("org.freedesktop.portal.Desktop") }
+            return service(addr, config)
+        }
+        // installed, the switch off: as without eufiles
+        share(withEufiles = true)
+        var s = service(addr, config); val before = s.chose()
+        assertEquals(mapOf("FileChooser" to "gnome", "ScreenCast" to "gnome", "Screenshot" to "gnome", "Settings" to "gnome+gtk", "Secret" to "gnome-keyring"), before.filterKeys { it in setOf("FileChooser", "ScreenCast", "Screenshot", "Settings", "Secret") })
+        // on: only the file chooser is another
+        val role = role(config); assertTrue(role.turn(true).contains("next time you log in")); assertTrue(role.on)
+        val asks = CopyOnWriteArrayList<PortalChooser.Ask>()
+        val eufiles = chooser(addr) { ask, _ -> asks += ask; listOf(File("/made-up/One.pdf"), File("/made-up/Two with space.txt")) }
+        s = restarted(s); assertEquals(before + ("FileChooser" to "eufiles"), s.chose())
+        val r = ask(addr, "Attach files"); assertEquals(0, r.response.toInt())
+        assertEquals(listOf("file:///made-up/One.pdf", "file:///made-up/Two%20with%20space.txt"), chosen(r))
+        assertEquals(PortalChooser.Ask("Attach files", true, null, emptyList()), asks.single())
+        // eufiles removed, the switch and its line still there
+        eufiles.stop(); share(withEufiles = false); assertTrue(role.on)
+        // (the service that runs since the login still names eufiles: it says the chooser could not be shown, and hangs nobody)
+        assertEquals(2, ask(addr, "Attach now").response.toInt())
+        s = restarted(s); assertEquals(before, s.chose())
+        val asked = CopyOnWriteArrayList<String>(); standInGtk(addr, asked, "org.eu.test.gnome")
+        assertEquals(listOf("file:///made-up/by-gtk/OpenFile"), chosen(ask(addr, "Attach again"))); assertEquals(listOf("OpenFile: Attach again"), asked.toList())
     }
 
     @Test fun `a folder and where to save go on to the desktop's own chooser, and so does a file when eufiles' chooser cannot start`() {
@@ -169,35 +207,42 @@ class PortalChooserTest {
         assertFalse(begun.single().isAlive)
     }
 
-    @Test fun `the switch writes three files of the person's own and takes them away again, their portals conf otherwise as it was`() {
-        val config = File(tmp, "config"); val data = File(tmp, "data")
-        var reloads = 0
-        val role = ChooserRole(File(config, "eufiles"), data, config, launcher = { "/opt/eufiles/bin/eufiles" }, reloadBus = { reloads++ })
-        assertFalse(role.on)
-        // the person already keeps a portals.conf, with a chooser of their own choice
-        role.portalsConf.parentFile.mkdirs()
-        role.portalsConf.writeText("# mine\n[preferred]\ndefault=gnome;gtk;\norg.freedesktop.impl.portal.FileChooser=kde\norg.freedesktop.impl.portal.Secret=gnome-keyring;\n")
-        assertTrue(role.turn(true).contains("next time you log in")); assertTrue(role.on)
-        assertEquals("[portal]\nDBusName=org.freedesktop.impl.portal.desktop.eufiles\nInterfaces=org.freedesktop.impl.portal.FileChooser;\n", role.portalFile.readText())
-        assertEquals("[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.eufiles\nExec=/opt/eufiles/bin/eufiles --portal\n", role.serviceFile.readText())
-        assertEquals(listOf("# mine", "[preferred]", "org.freedesktop.impl.portal.FileChooser=eufiles", "default=gnome;gtk;", "org.freedesktop.impl.portal.Secret=gnome-keyring;"), role.portalsConf.readLines())
-        role.turn(true)   // twice: what was there before eufiles is still remembered
-        assertTrue(role.turn(false).contains("desktop's own")); assertFalse(role.on)
-        assertFalse(role.portalFile.exists()); assertFalse(role.serviceFile.exists())
-        assertEquals(listOf("# mine", "[preferred]", "org.freedesktop.impl.portal.FileChooser=kde", "default=gnome;gtk;", "org.freedesktop.impl.portal.Secret=gnome-keyring;"), role.portalsConf.readLines())
-        assertEquals(3, reloads)
+    private val key = "org.freedesktop.impl.portal.FileChooser"
 
-        // no portals.conf of their own: made for the one line, gone with it
-        role.portalsConf.delete()
-        role.turn(true); assertEquals(listOf("[preferred]", "org.freedesktop.impl.portal.FileChooser=eufiles"), role.portalsConf.readLines())
-        role.turn(false); assertFalse(role.portalsConf.exists())
-        // a line they changed themselves meanwhile is theirs: left alone
-        role.turn(true); role.portalsConf.writeText("[preferred]\norg.freedesktop.impl.portal.FileChooser=gtk\n")
-        role.turn(false); assertEquals("gtk", role.preferred())
+    @Test fun `the switch copies the system's file with its one line, and takes the copy away again`() {
+        share(withEufiles = true); val config = File(tmp, "config"); val role = role(config); val made = File(config, "xdg-desktop-portal/gnome-portals.conf")
+        assertFalse(role.on); role.turn(true); role.turn(true)
+        assertEquals(listOf("[preferred]", "$key=eufiles;gnome;gtk;", "default=gnome;gtk;", "org.freedesktop.impl.portal.Secret=gnome-keyring;"), made.readLines().filter { !it.startsWith("#") })
+        assertEquals(listOf("org.eu.test.gnome", "org.eu.test.gtk", PortalChooser.GTK), role.others())
+        role.turn(false); assertFalse(role.on); assertFalse(made.exists())
+        assertEquals("off, an ask that still comes is passed on", listOf("org.eu.test.gnome", "org.eu.test.gtk", PortalChooser.GTK), role.others())
+        // the person wrote in the copy meanwhile: only the line goes
+        role.turn(true); made.appendText("org.freedesktop.impl.portal.Print=gtk\n"); role.turn(false)
+        assertFalse(made.readText().contains(key)); assertTrue(made.readText().contains("Print=gtk")); assertTrue(made.readText().contains("default=gnome;gtk;"))
+    }
 
-        // only a copy from a build runs: nothing is written
-        val none = ChooserRole(File(tmp, "c2/eufiles"), File(tmp, "d2"), File(tmp, "c2"), launcher = { null })
-        assertTrue(none.turn(true).contains("isn't installed")); assertFalse(none.on); assertFalse(File(tmp, "d2").exists()); assertFalse(File(tmp, "c2").exists())
+    @Test fun `a file of the person's own is the one it writes in, the desktop's before the general one`() {
+        share(withEufiles = true); val config = File(tmp, "config"); val role = role(config)
+        val general = File(config, "xdg-desktop-portal/portals.conf"); val gnome = File(config, "xdg-desktop-portal/gnome-portals.conf"); general.parentFile.mkdirs()
+        val mine = "# mine\n[preferred]\ndefault=gnome;gtk;\n$key=kde\norg.freedesktop.impl.portal.Secret=gnome-keyring;\n"
+        general.writeText(mine)
+        role.turn(true)
+        assertEquals(listOf("# mine", "[preferred]", "$key=eufiles;kde;gnome;gtk;", "default=gnome;gtk;", "org.freedesktop.impl.portal.Secret=gnome-keyring;"), general.readLines()); assertFalse(gnome.exists())
+        role.turn(false); assertEquals(mine.lines().toSet(), general.readText().lines().toSet())
+        // both: the service reads the desktop's own first, so the line goes there
+        gnome.writeText("[preferred]\ndefault=gtk\n"); val g = general.readText()
+        role.turn(true); assertEquals(listOf("[preferred]", "$key=eufiles;gtk;gnome;", "default=gtk"), gnome.readLines()); assertEquals(g, general.readText())
+        // they name another chooser themselves meanwhile: theirs, left alone
+        gnome.writeText("[preferred]\n$key=kde\n"); role.turn(false); assertEquals("[preferred]\n$key=kde\n", gnome.readText())
+    }
+
+    @Test fun `it is not turned on where it could not work, and nothing is written`() {
+        share(withEufiles = true); val config = File(tmp, "config")
+        assertTrue(role(config, launcher = { null }).turn(true).contains("isn't installed"))
+        File(tmp, "share/xdg-desktop-portal/gnome-portals.conf").delete()
+        assertTrue(role(config, desktop = null).turn(true).contains("can't tell which desktop"))
+        share(withEufiles = false); assertTrue(role(config).turn(true).contains("without the part"))
+        assertFalse(File(config, "xdg-desktop-portal").exists()); assertFalse(role(config).on)
     }
 
     @Test fun `what a program asks for is read as eufiles' chooser takes it`() {

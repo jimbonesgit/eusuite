@@ -55,14 +55,11 @@ def euview():
     subprocess.run(["pkill", "-f", exe[:-11]]); time.sleep(1)
 
 def portal_on():
-    # the three files ChooserRole writes (PortalChooserTest proves they are these), and what a login does: the bus reads them
-    role("chooser", True); N = "org.freedesktop.impl.portal"
-    for p, s in {".local/share/xdg-desktop-portal/portals/eufiles.portal": f"[portal]\nDBusName={N}.desktop.eufiles\nInterfaces={N}.FileChooser;\n",
-                 f".local/share/dbus-1/services/{N}.desktop.eufiles.service": f"[D-BUS Service]\nName={N}.desktop.eufiles\nExec=/opt/eufiles/bin/eufiles --portal\n",
-                 ".config/xdg-desktop-portal/portals.conf": f"[preferred]\n{N}.FileChooser=eufiles\n"}.items():
-        os.makedirs(os.path.dirname(f"{HOME}/{p}"), exist_ok=True); open(f"{HOME}/{p}", "w").write(s)
+    # the file the switch writes (PortalChooserTest proves it is this; the package's own two files are in the sandbox), and what a login does
+    role("chooser", True); d = HOME + "/.config/xdg-desktop-portal"; os.makedirs(d, exist_ok=True)
+    conf = open("/usr/share/xdg-desktop-portal/gnome-portals.conf").read().replace("[preferred]", "[preferred]\norg.freedesktop.impl.portal.FileChooser=eufiles;gnome;gtk;")
+    open(d + "/gnome-portals.conf", "w").write(conf)
     subprocess.run(["pkill", "-f", "xdg-desktop-portal"]); time.sleep(1)
-    subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/", "--method", "org.freedesktop.DBus.ReloadConfig"], stdout=subprocess.DEVNULL)
 
 def eubrowser():
     G.PAGE = PAGE; G.serve(); G.lay_eubrowser()
