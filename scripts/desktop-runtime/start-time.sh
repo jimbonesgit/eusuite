@@ -10,6 +10,11 @@
 #   EU_VAULT, EU_RECORD: a made-up eusafe home and a made-up eumeter record, copied in (start_time.py says how they are made).
 #   EU_SCALE=2: a dense screen as Jim's.   ST_ONLY="eufiles eusafe": only those apps (or names).
 #   EU_DETAIL=1: one more start of each with Java telling which classes it read from where (classes-<name>.txt).
+#   EU_STACKS=1: what the app's threads were doing, every 15 ms (in its .log).
+#   EU_MAX=1: the windows were left as large as the screen (else moved and left there).
+#   EU_LOOK=1: what the screen showed from the window made on, picture after picture (look/<start>/<ms>.png; its times are no figures).
+#   EU_REST=10: what the window costs once it stands and nobody touches it, over so many seconds, in front and put away.
+#   EU_SOFT=1: the app draws without the graphics card (else it may use the computer's, through the invisible desktop).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 if [ -z "${EU_JOB:-}" ]; then exec "$REPO/scripts/eu-run" --alone --mem 7G --hours 1 start-time -- "$0" "$@"; fi
@@ -23,7 +28,7 @@ if [ -z "${ST_IN:-}" ]; then
   done
   for v in EU_VAULT EU_RECORD; do [ -z "${!v:-}" ] || binds+=(--ro-bind "$(realpath "${!v}")" "/tmp/in/$v"); done
   [ -d /opt/euruntime ] && binds+=(--ro-bind /opt/euruntime /opt/euruntime)
-  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 ST_IN=1 RUNS="${RUNS:-5}" EU_DETAIL="${EU_DETAIL:-}" ST_ONLY="${ST_ONLY:-}" ${EU_SCALE:+EU_SCALE=$EU_SCALE} USER="$USER" HOME="$HOME" \
+  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 EU_JOB=1 ST_IN=1 RUNS="${RUNS:-5}" EU_DETAIL="${EU_DETAIL:-}" ST_ONLY="${ST_ONLY:-}" EU_LOOK="${EU_LOOK:-}" EU_STACKS="${EU_STACKS:-}" EU_MAX="${EU_MAX:-}" EU_REST="${EU_REST:-}" ${EU_SOFT:+LIBGL_ALWAYS_SOFTWARE=1} ${EU_SCALE:+EU_SCALE=$EU_SCALE} USER="$USER" HOME="$HOME" \
     unshare --user --map-current-user --keep-caps --net \
     sh -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all bwrap "$@"' _ --unshare-pid --die-with-parent --bind / / --dev-bind /dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --tmpfs "/run/user/$(id -u)" --tmpfs /run/dbus --tmpfs /run/systemd --tmpfs /var/lib/dpkg --tmpfs /opt \
       --ro-bind "$REPO" "$REPO" --bind "$OUT" /tmp/out "${binds[@]}" \

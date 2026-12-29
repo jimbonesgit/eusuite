@@ -122,6 +122,27 @@ class TabSpeedHarnessTest {
         assertTrue(java.io.File(out, "data.json").length() > 1_000_000)
     }
 
+    /**
+     * HOME AT REST IS NOT DRAWN AGAIN AND AGAIN (2026-12-29, docs/DESKTOP_START.md): endless animations (the Pulse button's
+     * glow, a sync icon's turning that nobody saw) had the whole window drawn at every picture of the screen, some sixty a
+     * second, for as long as Home was shown. Only the glow is left, twenty a second.
+     */
+    @Test fun `home at rest changes no more often than the glow does`() {
+        val s = seeded()
+        val t0 = System.nanoTime()
+        val scene = ui { ImageComposeScene(width = 1200, height = 900, density = Density(1f)) { EumeterTheme { MainScaffold(s, onRelink = {}) } } }
+        try {
+            // (what is counted is something changing, which is what has a window drawn again)
+            val n = java.util.concurrent.atomic.AtomicInteger()
+            fun rest(ms: Long) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { if (ui { scene.hasInvalidations() }) { ui { scene.render(System.nanoTime() - t0).close() } }; Thread.sleep(5) } }
+            rest(5_000)
+            val count = androidx.compose.runtime.snapshots.Snapshot.registerApplyObserver { _, _ -> n.incrementAndGet() }
+            rest(3_000); count.dispose()
+            println("HOMEREST ${n.get()} changes in 3 s")
+            assertTrue("something of home at rest changed ${n.get()} times in 3 s", n.get() <= 90)
+        } finally { ui { scene.close() } }
+    }
+
     @Test fun `every way of moving between tabs`() {
         val s = seeded()
         val note = s.rows(com.eumeter.desktop.model.T.METRICS).first { it.optString("inputType") == "NOTE" }.optString("uid")

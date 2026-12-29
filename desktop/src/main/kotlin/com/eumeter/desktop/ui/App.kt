@@ -47,7 +47,6 @@ import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.Refresh
 import com.eumeter.desktop.store.EusyncCall
-import androidx.compose.ui.draw.rotate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.EditNote
@@ -402,6 +401,23 @@ fun FolderPicker(onPicked: (String) -> Unit) {
  *  the room's own store (its folder = its sole record) while Home/Rooms/
  *  Settings stay on the main record. */
 class OpenRoomHandle(val name: String, val store: DesktopStore)
+
+/**
+ * Turning, for a sync icon while something is carried. Asked for only then: an endless animation has the window drawn
+ * again at every picture of the screen for as long as it exists, seen or not (docs/DESKTOP_START.md).
+ */
+@Composable
+internal fun turning(): Modifier {
+    val angle = androidx.compose.animation.core.rememberInfiniteTransition(label = "sync-spin").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.LinearEasing),
+        ),
+        label = "sync-angle",
+    )
+    return Modifier.graphicsLayer { rotationZ = angle.value }
+}
 
 @Composable
 fun MainScaffold(
@@ -1569,19 +1585,6 @@ IconButton(
                     // by default; Settings can make it a full check), then
                     // reads the folder back so anything that arrived is on
                     // screen. eusync owns the schedule; this is "do it now".
-                    val syncSpin = androidx.compose.animation.core
-                        .rememberInfiniteTransition(label = "sync-spin")
-                    val syncAngle by syncSpin.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 360f,
-                        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                            animation = androidx.compose.animation.core.tween(
-                                1100,
-                                easing = androidx.compose.animation.core.LinearEasing,
-                            ),
-                        ),
-                        label = "sync-angle",
-                    )
                     // NEW NOTE, before sync: the daily act (§16).
                     LabelTooltip("New note (Ctrl+N)") {
 IconButton(
@@ -1632,11 +1635,7 @@ IconButton(
                                 if (Prefs.syncMode() == "full") "Full check" else "Quick sync",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
-                                .then(
-                                    if (syncing || eusyncCarrying) {
-                                        Modifier.rotate(syncAngle)
-                                    } else Modifier,
-                                ),
+                                .then(if (syncing || eusyncCarrying) turning() else Modifier),
                         )
                     }
 }

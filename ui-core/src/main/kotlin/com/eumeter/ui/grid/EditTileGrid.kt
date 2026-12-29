@@ -366,8 +366,8 @@ fun <T> EditTileGrid(
         }
 
         // Pulsing glow animation shown on the compound target tile.
-        val compoundGlowTransition = rememberInfiniteTransition(label = "compoundGlow")
-        val compoundGlowAlpha by compoundGlowTransition.animateFloat(
+        // (only while there is one: an endless animation keeps the whole screen being drawn again, seen or not)
+        val compoundGlowAlpha = if (compoundTargetId == null) 0f else rememberInfiniteTransition(label = "compoundGlow").animateFloat(
             initialValue   = 0.25f,
             targetValue    = 0.75f,
             animationSpec  = infiniteRepeatable(
@@ -375,7 +375,7 @@ fun <T> EditTileGrid(
                 repeatMode   = RepeatMode.Reverse,
             ),
             label = "compoundGlowAlpha",
-        )
+        ).value
 
         Box(
             modifier = Modifier

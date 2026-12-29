@@ -70,8 +70,38 @@ eumeter from another tab to Home is not a start and is measured by
    Now Home is laid out once the window is uncovered: seen at 0.7 s and not
    1.5 s, Home at the same moment as before.
 
+3. **eumeter's Home is drawn twenty times a second and not sixty**
+   (2026-12-29). Three endless animations ran for as long as Home was shown:
+   the Pulse button's glow, the turning of the sync icon while nothing was
+   carried, and the mark of a tile being held over another in the tile
+   editor. An endless animation has the whole window drawn again at every
+   picture of the screen, whether or not anything shows it. The last two now
+   exist only while they are seen; the glow keeps its look, moves twenty
+   times a second and rests while another window is in front.
+
+   eumeter at rest, percent of one processor (`EU_REST=10`; `EU_SOFT=1` for
+   the second line):
+
+   | | before, in front | after, in front | before, put away | after, put away |
+   |---|---|---|---|---|
+   | with the graphics card | 35 | 17 | 2 | 1 |
+   | drawn without one | 52 | 18 | 56 | 0 |
+
+4. **eusafe is drawn at its size on a dense screen** (2026-12-29). `Early`
+   brought up the drawing library before Compose had told it to sense the
+   screen's scale, which it does once, as it comes up. A window kept from
+   before is reopened as large as it was on the screen, so it is small for its
+   contents until it is made larger once.
+
 Tried and left out, each measured:
 
+- **The window uncovered at its first finished picture** (2026-12-29): asked
+  every 8 ms whether it stands as it will stay (AWT's own word and the X
+  server's) and uncovered 40 ms after the first picture drawn since. No jump at
+  scale 1 and 2, floating and maximised, but only 72 to 118 ms sooner (eufiles
+  1130 to 1043, eumeter 709 to 591, eusafe 1001 to 929, eutime 897 to 791,
+  euview 885 to 797; seven starts each, alone), for some 80 lines in the code
+  every window depends on. The four looks stay.
 - An archive of each app's own classes on top of the family's (AppCDS): no
   gain to the first picture (eusafe, euview) nor to eumeter's Home (1506 to
   1525 ms against 1507 to 1531).
@@ -92,17 +122,16 @@ Tried and left out, each measured:
   that draws its own bar (eufiles, euhome) is never corrected and could be
   uncovered at its first picture.
 - eufiles: its folder's rows are drawn 150 ms after the window is made.
-- eumeter: 0.7 to 0.9 s between the first page and Home: the record read, then
-  the whole app laid out for the first time, cold. Asked for its threads in
-  that time, the window's thread was laying out for most of it.
-- eumeter's Home never stands still: the Pulse button's glow
-  (ui-core `capture/PulseButton.kt`) has the window drawn again some 60 times a
-  second for as long as Home is shown. On the invisible desktop, which draws
-  without a graphics card, that was most of a processor.
+- eumeter: 0.6 to 0.9 s between the first page and Home: the record read, then
+  Home laid out for the first time, cold. Only the tab shown is laid out, and
+  Home's rows out of view already come later (`rememberArrivingRows`). Asked for
+  its threads in that time, the window's thread was measuring the text of the
+  tiles in view and loading classes. Sooner would take tiles drawn first without their
+  words, or their text measured on another thread before the window asks.
 
 ## Not measured
 
 Jim's own session: his record, vault and folders (never read), his graphics
-card (the invisible desktop draws in software), a disk that has not read the
+card (the invisible desktop uses this computer's, but shows nothing on a real screen), a disk that has not read the
 programs yet (the first start after the computer is switched on), and the
 computer while it does other work.

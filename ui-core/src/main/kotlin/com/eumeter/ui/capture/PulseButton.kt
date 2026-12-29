@@ -1,17 +1,14 @@
 package com.eumeter.ui.capture
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,11 +21,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import com.eumeter.ui.theme.AmberGlow
 import kotlin.math.sqrt
@@ -41,6 +40,18 @@ private const val CANCEL_RADIUS_DP = 52f
  *  Accidental quick taps that lift before this threshold are silently ignored. */
 private const val PULSE_HOLD_MS = 120L
 
+private const val GLOW_LOW = 0.15f
+private const val GLOW_HIGH = 0.35f
+private const val GLOW_WAY_MS = 1_800L
+private const val GLOW_STEP_MS = 50L
+
+/** How strong the glow is [ms] into it: up and down again, evenly. */
+internal fun glowAlphaAt(ms: Long): Float {
+    val t = ms % (2 * GLOW_WAY_MS)
+    val up = (if (t <= GLOW_WAY_MS) t else 2 * GLOW_WAY_MS - t).toFloat() / GLOW_WAY_MS
+    return GLOW_LOW + (GLOW_HIGH - GLOW_LOW) * up
+}
+
 @Composable
 fun PulseButton(
     isActive: Boolean,
@@ -52,16 +63,21 @@ fun PulseButton(
     onSingleTap: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse_glow")
-    val glowAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.15f,
-        targetValue  = 0.35f,
-        animationSpec = infiniteRepeatable(
-            animation  = tween(1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "glow_alpha",
-    )
+    // THE GLOW, 0.15 to 0.35 and back, 1.8 s each way. Every change of it has the computer draw the whole window again, and at
+    // the screen's own rate that was sixty times a second for as long as the button was shown (2026-12-29,
+    // docs/DESKTOP_START.md). So it moves twenty times a second, each step at most two of a colour's 256 shades, rests
+    // where it is while the window is not the one in front, and is read only where it is drawn, never laid out again.
+    val glow = remember { mutableFloatStateOf(GLOW_LOW) }
+    val inFront = LocalWindowInfo.current.isWindowFocused
+    val glowAt = remember { longArrayOf(0L) }
+    LaunchedEffect(inFront) {
+        val from = System.nanoTime() - glowAt[0]
+        while (inFront) {
+            glowAt[0] = System.nanoTime() - from
+            glow.floatValue = glowAlphaAt(glowAt[0] / 1_000_000)
+            delay(GLOW_STEP_MS)
+        }
+    }
 
     val cancelRadiusPx = with(LocalDensity.current) { CANCEL_RADIUS_DP.dp.toPx() }
     var lastQuickTapMs by remember { mutableStateOf(0L) }
@@ -84,7 +100,7 @@ fun PulseButton(
                 drawCircle(
                     brush  = Brush.radialGradient(
                         colors = listOf(
-                            AmberGlow.copy(alpha = if (isActive) glowAlpha + 0.2f else glowAlpha),
+                            AmberGlow.copy(alpha = if (isActive) glow.floatValue + 0.2f else glow.floatValue),
                             Color.Transparent,
                         ),
                         radius = size.minDimension * 1.0f,
@@ -177,7 +193,7 @@ fun PulseButton(
         // Logo-as-button: animate alpha between idle-dim and active-bright
         EumeterLogo(
             size  = 60.dp,
-            alpha = if (isActive) 1f else 0.55f + glowAlpha * 0.8f,
+            modifier = Modifier.graphicsLayer { alpha = if (isActive) 1f else 0.55f + glow.floatValue * 0.8f; clip = true },
         )
     }
 }

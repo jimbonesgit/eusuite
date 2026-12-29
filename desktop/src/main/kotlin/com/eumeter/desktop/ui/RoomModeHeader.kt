@@ -31,8 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
-import androidx.compose.animation.core.animateFloat
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -213,17 +211,6 @@ fun RoomModeHeader(
                 var pressedAt by remember { mutableStateOf(0L) }
                 var spinning by remember { mutableStateOf(false) }
                 val syncScope = androidx.compose.runtime.rememberCoroutineScope()
-                val spin = androidx.compose.animation.core.rememberInfiniteTransition(label = "room-sync-spin")
-                val angle by spin.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                        animation = androidx.compose.animation.core.tween(
-                            1100, easing = androidx.compose.animation.core.LinearEasing,
-                        ),
-                    ),
-                    label = "room-sync-angle",
-                )
                 IconButton(
                     onClick = {
                         pressedAt = System.currentTimeMillis()
@@ -254,7 +241,7 @@ fun RoomModeHeader(
                         androidx.compose.material.icons.Icons.Outlined.Sync,
                         contentDescription = "Sync this room",
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = if (spinning) Modifier.rotate(angle) else Modifier,
+                        modifier = if (spinning) turning() else Modifier,
                     )
                 }
             }

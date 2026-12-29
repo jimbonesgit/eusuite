@@ -26,8 +26,17 @@ def shell(js):
 # every normal window's life, by the desktop's own clock (ms since 1970): made, first drawn, each later drawing, the keyboard
 HOOK = """global.euLog = []; if (!global.euHook) { const G = imports.gi.GLib; const say = (what) => { if (global.euLog.length < 20000) global.euLog.push([G.get_real_time() / 1000, what]); };
 global.euHook = global.display.connect('window-created', (d, w) => { if (w.get_window_type() !== 0) return; say('made'); const a = w.get_compositor_private();
-if (a) { a.connect('first-frame', () => say('frame')); a.connect('damaged', () => say('drawn')); } });
+if (a) { a.connect('first-frame', () => say('frame')); a.connect('damaged', () => say('drawn')); }
+const at = () => { const r = w.get_frame_rect(); say(`at ${r.x},${r.y} ${r.width}x${r.height}`); }; at(); w.connect('size-changed', at); w.connect('position-changed', at); });
 global.display.connect('notify::focus-window', () => { if (global.display.focus_window) say('keyboard'); }); } 1""".replace("\n", " ")
+# EU_LOOK=1: what the screen showed, a picture every 16 ms or so, from the window made on (a dense screen's are four times
+# as large: fewer of them, or they fill the memory this is given)
+LOOK = """global.euPics = []; (async () => { const G = imports.gi.GLib, Sh = imports.gi.Shell; const end = G.get_monotonic_time() + 6e6; let from = 0;
+while (G.get_monotonic_time() < end && global.euPics.length < (global.stage.width * global.stage.height > 2e6 || imports.gi.St.ThemeContext.get_for_stage(global.stage).scale_factor > 1 || global.display.get_monitor_scale(0) > 1 ? 30 : 90) && (!from || G.get_monotonic_time() < from + 2.5e6)) {
+if (!global.euLog.some(l => l[1] === 'made')) { await new Promise(r => G.timeout_add(0, 5, () => { r(); return false; })); continue; }
+from ||= G.get_monotonic_time(); const t = G.get_real_time() / 1000; const [c, s] = await new Sh.Screenshot().screenshot_stage_to_content(); global.euPics.push([t, c.get_texture(), s]); await new Promise(r => G.timeout_add(0, 14, () => { r(); return false; })); }
+for (const [t, x, s] of global.euPics) { const st = imports.gi.Gio.File.new_for_path(`/tmp/out/look/${global.euTag}/${Math.round(t)}.png`).replace(null, false, 0, null);
+await Sh.Screenshot.composite_to_stream(x, 0, 0, -1, -1, s, null, 0, 0, 1, st); st.close(null); } global.euPics = 'done'; imports.system.gc(); })().catch(e => { global.euPics = 'done'; global.euWhy = `${e}`; }); 1""".replace("\n", " ")
 log = lambda: shell("global.euLog") or []
 now = lambda: time.time() * 1000
 
@@ -172,11 +181,30 @@ CASES = {
 }
 
 
+def rest(row, pid, secs):
+    """EU_REST: what the window costs while nobody touches it, in front and then put away: the app's and this desktop's own
+    processor time (percent of one processor), and drawings a second."""
+    me = int(subprocess.run(["pgrep", "-o", "-x", "gnome-shell"], capture_output=True, text=True).stdout)
+    for what, js in (("in front", "1"), ("put away", "(() => { for (const a of global.get_window_actors()) if (a.meta_window.get_window_type() === 0) a.meta_window.minimize(); return 1; })()")):
+        shell(js); time.sleep(4); shell("global.euLog = []; 1"); a, g, t = cpu(pid), cpu(me), time.time(); time.sleep(secs)
+        took = time.time() - t; a, g = cpu(pid) - a, cpu(me) - g
+        row[f"{what}: app %"], row[f"{what}: desktop %"] = 100 * a / took, 100 * g / took
+        row[f"{what}: drawings a second"] = len([1 for t, w in log() if w == "drawn"]) / took
+
+
 def one(exe, app, args, after, tag, env=None):
     shell(HOOK); shell("global.euLog = []; 1"); seen = Uncovered(); mk = f"{OUT}/marks-{tag}.txt"
     if os.path.exists(mk): os.unlink(mk)
+    if os.environ.get("EU_LOOK"): os.makedirs(f"{OUT}/look/{tag}", exist_ok=True); shell(f"global.euTag = {json.dumps(tag)}; 1"); shell(LOOK)
     t0 = now(); b0 = busy(); w0 = works()
     p = subprocess.Popen([exe] + args, env=dict(os.environ, EUFILES_MARKS=mk, EUSAFE_STEPS="1", **(env or {})), stdout=open(f"{OUT}/{tag}.log", "w"), stderr=subprocess.STDOUT)
+    # EU_STACKS=1: what the app's threads are doing, asked every 15 ms of the first four seconds (into its .log; its times are no figures)
+    if os.environ.get("EU_STACKS"):
+        def ask():
+            while time.time() * 1000 < t0 + 4000 and p.poll() is None:
+                if time.time() * 1000 > t0 + 300: p.send_signal(3)
+                time.sleep(.015)
+        threading.Thread(target=ask, daemon=True).start()
     # (two seconds of quiet: eumeter draws a first light page, reads the record and only then draws Home; with less,
     # the light page was taken for the end)
     last, n = still(t0, quiet=2000, most=8)
@@ -191,6 +219,14 @@ def one(exe, app, args, after, tag, env=None):
     # shown to the person: drawn AND uncovered (a window with no see-through is shown when first drawn)
     w1 = works(); took = sorted(((w1[k][1] - w0.get(k, ("", 0))[1], w1[k][0]) for k in w1 if k != p.pid), reverse=True)[:4]
     row["the others"] = [f"{n} {s:.1f} s" for s, n in took if s >= 0.1]
+    if os.environ.get("EU_LOOK"):
+        end = time.time() + 60
+        while time.time() < end and shell("global.euPics === 'done'") is not True: time.sleep(.2)
+        for f in os.listdir(f"{OUT}/look/{tag}"): os.rename(f"{OUT}/look/{tag}/{f}", f"{OUT}/look/{tag}/{int(f[:-4]) - round(t0):05d}.png")
+        if shell("global.euWhy ?? null"): print("look:", shell("global.euWhy"))
+    # where the window stood, each change of it; and the changes AFTER it could be seen, of which there may be none
+    row["places"] = [(round(t - t0), w[3:]) for t, w in e if w.startswith("at ")]
+    row["changed when seen"] = len({w for t, w in row["places"] if row["uncovered"] is not None and t > row["uncovered"]} - {[w for t, w in row["places"] if t <= (row["uncovered"] or 1e9)][-1]}) if row["places"] else 0
     # each drawing's moment (in the file, not the table): what was on the window before it was uncovered
     row["drawn at"] = [round(t - t0) for t, w in e if w == "drawn"][:40]
     # drawn again after a pause of 400 ms or more: what came once something was read (eumeter's Home after its light page)
@@ -203,6 +239,7 @@ def one(exe, app, args, after, tag, env=None):
             for k in ("main", "window", "manager", "rows "):
                 if name.startswith(k): row.setdefault("· " + k.strip(), int(t) - t0)
     except OSError: pass
+    if os.environ.get("EU_REST") and row["processor s"] is not None: rest(row, p.pid, float(os.environ["EU_REST"]))
     if after and last is not None: after(row, t0, app, f"{OUT}/{tag}.log")
     return row, p
 
@@ -218,9 +255,15 @@ def main():
     for app, copies in apps.items():
         for case, args, after in CASES.get(app, [("nothing named", [], None)]):
             tag = lambda name: f"{name}-{app}-{case.split()[1] if len(case.split()) > 1 else case}".replace(",", "")
-            # one start of each that is not counted: the settings are made, the files are in memory
+            # starts of each that are not counted: the settings are made, the files are in memory
+            first = {}
             for name, exe in copies:
-                one(exe, app, args, None, tag(name) + "-0"); time.sleep(1.5); shot(tag(name) + "-first"); stop(app)
+                first[name], p = one(exe, app, args, None, tag(name) + "-0"); time.sleep(1.5); shot(tag(name) + "-first")
+                # moved as a person moves it (EU_MAX=1: and made as large as the screen): the counted starts open it where it
+                # was left, and one more start that is not counted lets it learn its title bar, as every start in use has
+                shell("(() => { const w = global.display.focus_window ?? global.get_window_actors().map(a => a.meta_window).find(w => w.get_window_type() === 0); if (!w) return 0; w.move_frame(true, 210, 90); if (%s) imports.gi.GLib.timeout_add(0, 900, () => { w.set_maximize_flags ? w.set_maximize_flags(3) : 0; w.maximize(3); return false; }); return 1; })()" % ("true" if os.environ.get("EU_MAX") else "false"))
+                time.sleep(2.5); stop(app)
+                one(exe, app, args, None, tag(name) + "-00"); time.sleep(1); stop(app)
             # THE COPIES TAKE TURNS, start by start: what else the computer does meanwhile falls on all of them alike
             rows = {name: [] for name, exe in copies}
             for i in range(RUNS):
@@ -238,9 +281,9 @@ def main():
                 for r in rows[name]:
                     for k in r:
                         if k not in keysof: keysof.append(k)
-                keysof = [k for k in keysof if k not in ("drawn at", "the others")]
+                keysof = [k for k in keysof if k not in ("drawn at", "the others", "places")]
                 mid = {k: statistics.median([r[k] for r in rows[name] if r.get(k) is not None]) for k in keysof if any(r.get(k) is not None for r in rows[name])}
-                allr[f"{name} {app}: {case}"] = {"middle": mid, "runs": rows[name]}
+                allr[f"{name} {app}: {case}"] = {"middle": mid, "first start": first[name], "runs": rows[name]}
                 print(f"{name:10} {app:8} {case:28} " + "; ".join(f"{k} {v:.0f}" if k not in ("processor s", "others at work") else f"{k} {v:.1f}" for k, v in mid.items()), flush=True)
             json.dump(allr, open(f"{OUT}/times.json", "w"), indent=1)
 
