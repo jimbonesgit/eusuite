@@ -232,6 +232,9 @@ object FillPlan {
     fun idLine(webDomain: String?, pkg: String, unproven: Boolean): String? =
         if (webDomain != null && !unproven) siteLine(webDomain) else if (pkg.isBlank()) null else "App id: $pkg"
 
+    /** The page a seal vouches for ([FillSeal.place]: "w" and its address), or null: an app's own screen, or a page nobody vouches for. */
+    fun sealedPage(site: String): String? = if (site.startsWith("w")) site.substring(1).ifEmpty { null } else null
+
     /**
      * What Android's own fingerprint prompt says under its title (2026-12-24, §14.45): the prompt comes up over the
      * card that names the place, so the place is said IN it. Short enough that the prompt shows it whole: the place

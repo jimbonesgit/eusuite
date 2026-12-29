@@ -75,10 +75,10 @@ class MainActivity : ComponentActivity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         // OPENED WITH SOMETHING IN HAND, OR IN SOMEBODY ELSE'S TASK: not this screen, a clean one ([MainDoor]). Before anything of
         // the vault is touched; and gone first, or Android would hand the clean start to this very screen.
-        if (!MainDoor.clean(intent) || (!isTaskRoot && MainDoor.once(SystemClock.elapsedRealtime()))) {
-            val action = intent?.action?.takeIf { it == ACTION_SEARCH || it == ACTION_CODES }
+        val answer = MainDoor.answer(MainDoor.clean(intent), isTaskRoot, SystemClock.elapsedRealtime())
+        if (answer != MainDoor.Answer.GO_ON) {
             if (isTaskRoot) finishAndRemoveTask() else finish()
-            startActivity(Intent(this, MainActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (answer == MainDoor.Answer.ANEW) startActivity(anew(intent))
             return
         }
         Obscured.hide(this)
@@ -110,7 +110,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); takeDoor(intent) }
+    // (a start that reaches the screen while it runs gets the same answer: Android has the task carry what came last, so a clean one
+    //  follows it at once; the screen itself, with whatever is being typed on it, stays as it is)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!MainDoor.clean(intent)) { startActivity(anew(intent)); return }
+        takeDoor(intent)
+    }
+
+    /** The clean start that answers [came]: eusafe's own screen, in a task of its own, and of all that came at most which of eusafe's two shortcuts it was. */
+    private fun anew(came: Intent?): Intent =
+        Intent(this, MainActivity::class.java).setAction(came?.action?.takeIf { it == ACTION_SEARCH || it == ACTION_CODES }).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /**
      * A launcher shortcut (a long press on eusafe's icon: "Search", "Codes").
@@ -235,9 +245,20 @@ internal object MainDoor {
 
     fun clean(i: Intent?): Boolean = i == null || clean(i.action, i.data != null, i.type, i.clipData != null, if (android.os.Build.VERSION.SDK_INT >= 29) i.identifier else null, i.categories, i.selector != null)
 
+    enum class Answer { GO_ON, /** this one ends, a clean one is started */ ANEW, /** this one ends, and nothing is started */ END }
+
     private var at = Long.MIN_VALUE
-    /** A clean start that still lands in another's task is asked for once more and then left as it is: never a ring. */
-    @Synchronized fun once(now: Long): Boolean = (at == Long.MIN_VALUE || now - at !in 0..5_000).also { if (it) at = now }
+    /**
+     * ONLY A CLEAN START AT THE ROOT OF ITS OWN TASK EVER GOES ON (2026-12-27, the tenth read's finding 1). In another app's task eusafe's
+     * real screen stood where that app may lay a see-through one over it. Until this read the second such start within five seconds
+     * went on there, so that there would be no ring; now it ends and starts nothing, which is no ring either.
+     */
+    @Synchronized fun answer(clean: Boolean, root: Boolean, now: Long): Answer = when {
+        clean && root -> Answer.GO_ON
+        root -> Answer.ANEW   // (the clean one that follows is clean: once each)
+        at == Long.MIN_VALUE || now - at !in 0..5_000 -> { at = now; Answer.ANEW }
+        else -> Answer.END
+    }
 }
 
 /**

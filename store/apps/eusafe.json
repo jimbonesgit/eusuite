@@ -303,6 +303,13 @@
  ],
  "new": [
   {
+   "date": "2026-12-29",
+   "items": [
+    "On the phone, the box that unlocks eusafe for a fill is made before everything else, and takes your PIN while the rest is still being read.",
+    "On the phone, another app can no longer get eusafe's own screen opened inside its own."
+   ]
+  },
+  {
    "date": "2026-12-26",
    "items": [
     "If two shared collections claim the same entries, eusafe names who made each one, by your own name for them, and since when you are in it. You can look at what each holds before you leave either.",

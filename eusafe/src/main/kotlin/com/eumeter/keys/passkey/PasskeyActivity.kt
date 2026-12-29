@@ -145,7 +145,8 @@ class PasskeyActivity : ComponentActivity() {
                             }
                             // WHO ASKS, BEFORE THE FINGER (2026-12-24, docs/EUSAFE.md §14.44): the lock page named neither site
                             // nor app and the fingerprint prompt came at once, so the finger was given to an unnamed asker.
-                            model.screen == LockModel.Screen.Locked && !told -> Intro(errand)
+                            // (and it does not wait for eusafe's own record: who asks is known before that; 2026-12-27, docs/EUSAFE.md §14.58)
+                            model.screen == LockModel.Screen.Loading || (model.screen == LockModel.Screen.Locked && !told) -> Intro(errand)
                             model.screen == LockModel.Screen.Locked -> LockedScreen(model)
                             model.screen == LockModel.Screen.Open -> when (errand) {
                                 is Errand.Listing -> LaunchedEffect(Unit) { list(errand) }
@@ -153,7 +154,6 @@ class PasskeyActivity : ComponentActivity() {
                                 is Errand.Making -> MakeScreen(errand)
                                 is Errand.Refused -> {}
                             }
-                            model.screen == LockModel.Screen.Loading -> {}
                             else -> Page("eusafe", onBack = { cancel(errand) }) {
                                 Hint("eusafe isn't set up on this phone yet: open it once and finish setting it up.")
                                 FilledTonalButton(onClick = { startActivity(Intent(this@PasskeyActivity, MainActivity::class.java)); cancel(errand) }) { Label("Open eusafe") }

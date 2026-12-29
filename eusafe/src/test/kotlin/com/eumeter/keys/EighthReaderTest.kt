@@ -26,12 +26,20 @@ class EighthReaderTest {
         assertTrue(c()); assertTrue("a launcher", c("android.intent.action.MAIN", cat = setOf("android.intent.category.LAUNCHER"))); assertTrue(c(MainActivity.ACTION_SEARCH)); assertTrue(c(MainActivity.ACTION_CODES))
         assertFalse("a link sent by name", c("android.intent.action.VIEW", data = true)); assertFalse("a key in any of the words Android writes down", c("otpauth://totp/x?secret=JBSWY3DP"))
         assertFalse(c(data = true)); assertFalse(c(type = "text/JBSWY3DP")); assertFalse(c(clip = true)); assertFalse(c(id = "JBSWY3DP")); assertFalse(c(cat = setOf("JBSWY3DP"))); assertFalse(c(sel = true))
-        assertTrue(MainDoor.once(10_000)); assertFalse("never a ring", MainDoor.once(10_500)); assertTrue(MainDoor.once(20_000))
+        // ONLY a clean start at its own task's root goes on; in another's task never, however often and however quickly (the tenth read)
+        val go = MainDoor.Answer.GO_ON; val anew = MainDoor.Answer.ANEW; val end = MainDoor.Answer.END
+        assertEquals(go, MainDoor.answer(clean = true, root = true, now = 9_000)); assertEquals("a link by name", anew, MainDoor.answer(clean = false, root = true, now = 9_000))
+        assertEquals("the first in another's task", anew, MainDoor.answer(clean = true, root = false, now = 10_000))
+        for (t in 10_001L..10_010L) for (c in listOf(true, false)) assertEquals("and no ring", end, MainDoor.answer(c, root = false, now = t))
+        assertEquals(end, MainDoor.answer(true, false, 15_000)); assertEquals(anew, MainDoor.answer(true, false, 15_001)); assertEquals("its own task is not held up by it", go, MainDoor.answer(true, true, 15_002))
+        assertEquals("nor by a clock put back", anew, MainDoor.answer(true, false, 1))
         // before anything of the vault, and gone before the clean one is started
-        val src = File("src/main/kotlin/com/eumeter/keys/MainActivity.kt").readText().substringAfter("class MainActivity").substringAfter("override fun onCreate").substringBefore("setContent")
-        val gone = src.indexOf("finishAndRemoveTask()"); val anew = src.indexOf("startActivity("); val vault = src.indexOf("Held.attach(")
-        assertTrue("$gone $anew $vault", gone in 0 until anew && anew < vault && "!MainDoor.clean(intent) || (!isTaskRoot" in src)
-        assertTrue("nothing of what came goes on", "startActivity(Intent(this, MainActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))" in src)
+        val all = File("src/main/kotlin/com/eumeter/keys/MainActivity.kt").readText().substringAfter("class MainActivity"); val src = all.substringAfter("override fun onCreate").substringBefore("setContent")
+        val gone = src.indexOf("finishAndRemoveTask()"); val start = src.indexOf("startActivity(anew(intent))"); val out = src.indexOf("return", start); val vault = src.indexOf("Held.attach(")
+        assertTrue("$gone $start $out $vault", gone in 0 until start && start < out && out < vault && "if (answer != MainDoor.Answer.GO_ON) {" in src && "if (answer == MainDoor.Answer.ANEW) startActivity" in src)
+        // and the same where it runs already: a clean start follows, before anything of what came is read
+        val late = all.substringAfter("override fun onNewIntent").substringBefore("private fun anew"); assertTrue(late, late.indexOf("if (!MainDoor.clean(intent)) { startActivity(anew(intent)); return }") in 0 until late.indexOf("takeDoor(intent)"))
+        assertTrue("nothing of what came goes on", "Intent(this, MainActivity::class.java).setAction(came?.action?.takeIf { it == ACTION_SEARCH || it == ACTION_CODES }).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)" in all)
     }
 
     /** A code link is taken by a screen of its own that is not among the recent apps, and once. */

@@ -7937,6 +7937,10 @@ whenever eusafe was opened from there with its process gone. Links come in throu
   name with "tell me the answer", Android built a second `MainActivity` in the asking app's task, and its record held the link, key and all. A
   start of `MainActivity` that carries anything but what a launcher or eusafe's shortcuts say (`MainDoor`), or that lands in another's task, ends
   before it touches the vault and is started anew, clean, in a task of eusafe's own.
+  *Said here more than was true, found by the tenth read and mended on 2026-12-27:* the SECOND such start within five seconds went on in the
+  stranger's task, eusafe's real screen with the finger asked for, where that app may lay a see-through screen over it. Now none ever goes on there:
+  the first is answered by a clean start, those that follow within five seconds end and start nothing. And a link sent by name to a `MainActivity` that
+  was already running was not looked at (`onNewIntent`), so by Android's rules its task carried it; a clean start follows such a one at once.
 - *What it takes.* A VIEW of exactly `otpauth:`, 1 to 2,000 characters, not from Android's own record. An app that names the
   screen outright is held to no filter, so the screen checks for itself (`CodeDoor.takes`). It reads the action, the
   link, and on Android 14 and later the sender as Android gives it; never the extras.
@@ -8155,3 +8159,43 @@ What stays: a program of the account can still hold the lock and so keep eusafe 
 failed; `boxprobe` and `fillwalk` (45 checks) pass on the package with eubrowser's real engine; eubrowser's fill test passes. Eight parts of the two sections taken
 out one by one, each caught. The tenth reader's probe: a stranger is named, two starts are one, also where the first place cannot be opened. Never tried: Jim's
 own session, a home on the network.
+
+### 14.58 The phone: eusafe's screen in nobody else's task, and the unlock first, everything else behind it, 2026-12-27
+
+**The tenth reader's findings 1 and 4** (a tenth fresh reader; the computer's are §14.57). (1) An app that asked for `MainActivity` by name, wanting an
+answer, twice within five seconds, had eusafe's real screen built and going on in ITS task, where it may lay a see-through screen over it whenever
+it likes; the guard of §14.54 had let the second one through so that there would be no ring. `MainDoor.answer` has three answers now: go on, only for a
+clean start at the root of its own task; start anew, clean; or end and start nothing, for every further one in another's task within five seconds.
+(4) A link sent by name to a `MainActivity` that was already running was not asked about: it gets a clean start after it at once, which the task then carries
+in its place, and the screen that runs, with whatever is being typed on it, stays.
+
+Jim: "eusafe when browser or other program prompts to bring up should be very very snappy and immediate because it doesnt need to load much visually
+quite yet to start unlocking ... and keep loading in background other stuff." (The computer's side is §14.56.)
+
+**What the person waited for.** A tap on "Unlock eusafe" under a box: the whole screen of the other app was taken out of the tap and read, on the
+thread that draws; then who the app is, and which others carry its name; then eusafe's own record; and only then the card and its box. Until
+then the app was dark with nothing on it, and a PIN typed at once went nowhere.
+
+**The order now** (`FillActivity`). (1) The seal of the line that was tapped (`FillSeal`): eusafe's own, small, and it says which app and site the line was
+made for. Without a true one there is no card, as before. (2) The card, with its box alive. While the record is being read it stands as it stood the
+last time (`CardHint`: which ways in, digits or not; nothing secret). An Enter given then is kept and is the first try once the record is there, counted like
+any (`EarlyEnter`). (3) Behind it, off the drawing thread: the other app's screen, held against the seal both ways, and who the app is (`judge`).
+(4) THE ANSWER WAITS FOR ALL OF IT. Nothing of the vault is matched, listed, shown or filled before the verdict (`judged`), whichever comes first, the
+unlock or the verdict. A screen that turns out not to be the one the line was made for: it is said, nothing is answered, and what was unlocked for it is
+locked again.
+
+**What is not hurried.** Android's own fingerprint prompt covers the card, and its words cannot be changed once it is up. So it comes at once only for a page
+the seal itself vouches for, whose address it then names. For an app, or a page nobody vouches for, it comes when the asker has been judged, with its name and id in
+it as before. The passkey sheet names who asks before it wants a finger, as before; that page no longer waits for the record.
+
+**What stays:** a PIN can be typed before the asking screen has been judged. It goes to eusafe and to nobody else, on a card only a true seal brings up. A start in another's task
+that was a person's own press (none is known) and comes within five seconds of a stranger's is ended too: the next press opens.
+
+**Seen (2026-12-29), on an emulator with its network gone, a made-up vault of 303 logins and a made-up app.** The release over the one before it: every entry there, the folder
+byte for byte the same. Every honest start opens it, with eusafe not running, behind and in front: the launcher, the way a family app starts it, the tile's way, both shortcuts, a code link. Filling, a
+passkey made with eusafe not running and with it running. A login offered "for the app from now on" goes in after the unlock, and at once while eusafe is open. Two and ten starts by name in a row and a link by name: no screen of eusafe's in the sender's task, no key in Android's records, no ring.
+The fault of finding 1 did not show in that walk on the build before either, so the mend is proved by its test and not by this. A picture of the open list is black.
+
+**Figures.** The two builds put on in turn in one sitting, eight taps a turn. From the tap to the card handed to Android for drawing: 0.48 to 0.69 s before (five turns with the PIN), 0.23 to 0.32 s now (five).
+What was on that screen was no sooner complete: Android drew it 0.7 to 0.85 s later in both, the emulator's own graphics being made ready, so the keyboard stood at 1.3 s and the finger was asked for
+at 1.4 s before and now. How much of it a phone keeps is not known; never tried on one. Twelve of the thirteen parts taken out one by one were caught by the tests, the thirteenth does not compile.
