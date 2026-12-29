@@ -53,7 +53,6 @@ import java.awt.datatransfer.StringSelection
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
-import javax.swing.JFileChooser
 
 /**
  * The time the waits and the locking count by: milliseconds since this computer started, time asleep included,
@@ -471,78 +470,21 @@ class DesktopPlatform(
 }
 
 /**
- * The desktop's own folder dialog (zenity, kdialog), Swing only as a last
- * resort — as eumeter's desktop does. It opens at [startAt] (the folder in
- * use) when that still exists, else at home.
+ * The desktop's own folder dialog, through the family's one call (eu-desk
+ * FilePick). It opens at [startAt] (the folder in use) when that still
+ * exists, else at home.
  */
-fun pickFolderNative(startAt: String = ""): String? {
-    val title = "Choose the folder for your eusafe vault"
-    val start = File(startAt).takeIf { startAt.isNotEmpty() && it.isDirectory }?.absolutePath ?: System.getProperty("user.home") ?: "/"
-    val candidates = listOf(
-        listOf("zenity", "--file-selection", "--directory", "--title=$title", "--filename=$start/"),
-        listOf("kdialog", "--getexistingdirectory", start),
-    )
-    for (cmd in candidates) {
-        try {
-            val p = ProcessBuilder(cmd).start()
-            val out = p.inputStream.bufferedReader().readText().trim()
-            val code = p.waitFor()
-            if (code == 0 && out.isNotBlank()) return out
-            if (code == 1) return null
-        } catch (_: Exception) {
-            // not installed — try the next
-        }
-    }
-    val chooser = JFileChooser(start).apply {
-        dialogTitle = title
-        fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
-        preferredSize = java.awt.Dimension(820, 540)
-    }
-    return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile.absolutePath else null
-}
+fun pickFolderNative(startAt: String = ""): String? =
+    com.eumeter.desk.FilePick.folder("Choose the folder for your eusafe vault", File(startAt).takeIf { startAt.isNotEmpty() && it.isDirectory })?.absolutePath
 
-/** Where to save a file named [name], through the desktop's own dialog (zenity, kdialog), Swing last; null if cancelled. */
-fun saveFileNative(name: String, title: String = "Save the export"): String? {
-    val start = File(System.getProperty("user.home") ?: "/", name).path
-    val candidates = listOf(
-        listOf("zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=$title", "--filename=$start"),
-        listOf("kdialog", "--getsavefilename", start),
-    )
-    for (cmd in candidates) {
-        try {
-            val p = ProcessBuilder(cmd).start()
-            val out = p.inputStream.bufferedReader().readText().trim()
-            val code = p.waitFor()
-            if (code == 0 && out.isNotBlank()) return out
-            if (code == 1) return null
-        } catch (_: Exception) {
-            // not installed — try the next
-        }
-    }
-    val chooser = JFileChooser().apply { dialogTitle = title; selectedFile = File(start); preferredSize = java.awt.Dimension(820, 540) }
-    return if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile.absolutePath else null
-}
+/** Where to save a file named [name], through the desktop's own dialog (eu-desk FilePick); null if cancelled. */
+fun saveFileNative(name: String, title: String = "Save the export"): String? =
+    com.eumeter.desk.FilePick.save(title, File(System.getProperty("user.home") ?: "/", name))?.absolutePath
 
-/** One export file, through the desktop's own dialog (zenity, kdialog), Swing last. */
-fun pickFileNative(title: String = "Choose the export file", exports: Boolean = true): String? {
-    val candidates = listOf(
-        listOf("zenity", "--file-selection", "--title=$title") + (if (exports) listOf("--file-filter=Exports | *.1pux *.csv *.zip *.json *.xml") else emptyList()) + "--file-filter=All files | *",
-        listOf("kdialog", "--getopenfilename", System.getProperty("user.home") ?: "/") + (if (exports) listOf("*.1pux *.csv *.zip *.json *.xml") else emptyList()),
-    )
-    for (cmd in candidates) {
-        try {
-            val p = ProcessBuilder(cmd).start()
-            val out = p.inputStream.bufferedReader().readText().trim()
-            val code = p.waitFor()
-            if (code == 0 && out.isNotBlank()) return out
-            if (code == 1) return null
-        } catch (_: Exception) {
-            // not installed — try the next
-        }
-    }
-    val chooser = JFileChooser().apply { dialogTitle = title; preferredSize = java.awt.Dimension(820, 540) }
-    return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile.absolutePath else null
-}
+/** One export file, through the family's one chooser (eu-desk FilePick: eufiles where the person put it in GNOME Files' place, else the desktop's own dialog). */
+fun pickFileNative(title: String = "Choose the export file", exports: Boolean = true): String? =
+    com.eumeter.desk.FilePick.open(title, filter = if (exports) com.eumeter.desk.FilePick.Filter("Exports", listOf("*.1pux", "*.csv", "*.zip", "*.json", "*.xml")) else null)
+        .firstOrNull()?.absolutePath
 
 /**
  * A window of eusafe's comes to the front WITH THE KEYBOARD WHERE IT WAS IN IT. Asked of the window itself

@@ -4224,24 +4224,8 @@ private fun StatusLine(status: String, error: String?) {
     }
 }
 
-/** Native directory picker (zenity/kdialog), like the eumeter desktop app. */
-fun pickDirNative(): String? {
-    val candidates = listOf(
-        listOf("zenity", "--file-selection", "--directory", "--title=Choose your eumeter folder"),
-        listOf("kdialog", "--getexistingdirectory", System.getProperty("user.home") ?: "/"),
-    )
-    for (cmd in candidates) {
-        try {
-            val p = ProcessBuilder(cmd).start()
-            val out = p.inputStream.bufferedReader().readText().trim()
-            val code = p.waitFor()
-            if (code == 0 && out.isNotBlank()) return out
-            if (code == 1) return null
-        } catch (_: Exception) {
-        }
-    }
-    return null
-}
+/** The system's own folder dialog, through the family's one call (eu-desk FilePick). */
+fun pickDirNative(): String? = com.eumeter.desk.FilePick.folder("Choose your eumeter folder")?.absolutePath
 
 internal fun Int.dp2p() = androidx.compose.ui.unit.Dp(this.toFloat())
 

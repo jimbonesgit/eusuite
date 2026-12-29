@@ -111,11 +111,6 @@ object DeskImport {
             { sender, text, time, out -> Incoming(sender, text, time, out) }, store::importMessages)
     }
 
-    /** The system's own file dialog (native chrome). Null = nothing chosen. */
-    fun pick(title: String, several: Boolean = false): List<File> {
-        val d = java.awt.FileDialog(null as java.awt.Frame?, title, java.awt.FileDialog.LOAD)
-        d.isMultipleMode = several
-        d.isVisible = true
-        return d.files.orEmpty().filter { it.isFile }
-    }
+    /** The family's one chooser (eu-desk FilePick). Empty = nothing chosen. Blocking. */
+    fun pick(title: String, several: Boolean = false): List<File> = com.eumeter.desk.FilePick.open(title, several = several).filter { it.isFile }
 }

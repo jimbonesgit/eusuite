@@ -45,19 +45,15 @@ object NearbyActions {
         }, "eusync-nearby-clip").apply { isDaemon = true }.start()
     }
 
-    /** A file chooser (several at once), then the files go one after another. */
+    /** The chooser (several at once), then the files go one after another. */
     fun chooseAndSendFiles() {
-        javax.swing.SwingUtilities.invokeLater {
-            val chooser = javax.swing.JFileChooser(System.getProperty("user.home")).apply {
-                isMultiSelectionEnabled = true
-                dialogTitle = "Send to ${Nearby.desk.home.deviceName.ifBlank { "the phone" }}"
-            }
-            if (chooser.showDialog(null, "Send") != javax.swing.JFileChooser.APPROVE_OPTION) return@invokeLater
-            val paths = chooser.selectedFiles.map { it.absolutePath }
-            Thread({
-                Nearby.desk.sendFiles(paths)?.let { Nearby.RealPorts.notify("Not sent to the phone", it, null) }
-            }, "eusync-nearby-files").apply { isDaemon = true }.start()
-        }
+        // the family's one chooser (eu-desk FilePick), off the window's thread: it waits for the person
+        Thread({
+            val paths = com.eumeter.desk.FilePick.open("Send to ${Nearby.desk.home.deviceName.ifBlank { "the phone" }}", several = true, wants = "files to send")
+                .map { it.absolutePath }
+            if (paths.isEmpty()) return@Thread
+            Nearby.desk.sendFiles(paths)?.let { Nearby.RealPorts.notify("Not sent to the phone", it, null) }
+        }, "eusync-nearby-files").apply { isDaemon = true }.start()
     }
 }
 

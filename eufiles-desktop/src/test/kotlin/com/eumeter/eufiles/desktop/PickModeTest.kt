@@ -11,12 +11,12 @@ import java.io.File
  * is opened.
  */
 class PickModeTest {
-    private fun stage(multiple: Boolean, act: suspend Stage.(MutableList<List<String>>) -> Unit) {
+    private fun stage(multiple: Boolean, accept: List<String> = emptyList(), act: suspend Stage.(MutableList<List<String>>) -> Unit) {
         val got = mutableListOf<List<String>>()
         Stage.play("Docs", set = { home ->
             File(home, "Docs/Folder").mkdirs(); File(home, "Docs/Folder/inside.pdf").writeText("%PDF")
             listOf("a.pdf", "b.txt").forEach { File(home, "Docs/$it").writeText("x") }
-        }, host = { lib -> PickMode.host(lib, multiple, "files to attach", say = { lib.problem = it }) { got += it } }) { act(got) }
+        }, host = { lib -> PickMode.host(lib, multiple, "files to attach", accept, say = { lib.problem = it }) { got += it } }) { act(got) }
     }
 
     @Test fun `several are ticked and sent back as paths, nothing opened`() = stage(multiple = true) { got ->
@@ -32,5 +32,14 @@ class PickModeTest {
         click("inside.pdf"); until("chosen") { got.isNotEmpty() }
         assertEquals(listOf("inside.pdf"), got.single().map { File(it).name })
         assertEquals(emptyList<String>(), opened)
+    }
+
+    /** The asker's filter (eu-desk FilePick, 2026-12-27): only the kinds it takes are handed back; another is turned down in words. */
+    @Test fun `only the asked-for kinds are chosen`() = stage(multiple = false, accept = listOf("*.pdf")) { got ->
+        click("b.txt"); until("turned down") { lib.problem?.contains("b.txt") == true }
+        assertEquals(emptyList<List<String>>(), got.toList())
+        click("a.pdf"); until("chosen") { got.isNotEmpty() }
+        assertEquals(listOf("a.pdf"), got.single().map { File(it).name })
+        assertTrue(PickMode.accepts(listOf("*.ICS", "*.zip"), "Work.ics")); assertTrue(PickMode.accepts(emptyList(), "x")); assertTrue(!PickMode.accepts(listOf("*.ics"), "ics"))
     }
 }

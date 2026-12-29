@@ -361,48 +361,15 @@ private fun dropTarget(onFiles: (List<File>) -> Unit) = object : java.awt.dnd.Dr
 }
 
 /**
- * THE SYSTEM'S OWN FILE DIALOGS (native chrome stays native, the family's rule): zenity on GNOME,
- * kdialog on KDE, Swing's chooser only where neither exists — as euview desktop's. All blocking.
+ * THE FILE DIALOGS, through the family's one call (eu-desk FilePick): files to bring in are chosen in eufiles
+ * where the person put eufiles in GNOME Files' place, else in the system's own dialog (native chrome stays
+ * native); a folder and where to save are the system's. All blocking.
  */
 object Native {
-    private fun dialog(candidates: List<List<String>>): List<String>? {
-        for (cmd in candidates) {
-            try {
-                val p = ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-                val out = p.inputStream.bufferedReader().readText().trim()
-                val code = p.waitFor()
-                if (code == 0 && out.isNotBlank()) return out.lines().map { it.trim() }.filter { it.isNotBlank() }
-                if (code == 1) return emptyList()
-            } catch (_: Exception) { /* not installed: the next one */ }
-        }
-        return null
-    }
-
-    fun pickFiles(start: File): List<File> {
-        dialog(listOf(
-            listOf("zenity", "--file-selection", "--multiple", "--separator=\n", "--title=Choose files", "--filename=${start.absolutePath}/"),
-            listOf("kdialog", "--getopenfilename", start.absolutePath, "--multiple", "--separate-output", "--title", "Choose files"),
-        ))?.let { return it.map(::File) }
-        val ch = javax.swing.JFileChooser(start).apply { dialogTitle = "Choose files"; isMultiSelectionEnabled = true }
-        return if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFiles.toList() else emptyList()
-    }
+    fun pickFiles(start: File): List<File> = com.eumeter.desk.FilePick.open("Choose files", several = true, start = start)
 
     /** Where to save a file, offered as [suggested]; null when the person chose nothing. The system asks before writing over one. */
-    fun saveFile(suggested: File): File? {
-        dialog(listOf(
-            listOf("zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=Save as", "--filename=${suggested.absolutePath}"),
-            listOf("kdialog", "--getsavefilename", suggested.absolutePath, "--title", "Save as"),
-        ))?.let { return it.firstOrNull()?.let(::File) }
-        val ch = javax.swing.JFileChooser(suggested.parentFile).apply { dialogTitle = "Save as"; selectedFile = suggested }
-        return if (ch.showSaveDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile else null
-    }
+    fun saveFile(suggested: File): File? = com.eumeter.desk.FilePick.save("Save as", suggested)
 
-    fun pickFolder(start: File): File? {
-        dialog(listOf(
-            listOf("zenity", "--file-selection", "--directory", "--title=Choose a folder", "--filename=${start.absolutePath}/"),
-            listOf("kdialog", "--getexistingdirectory", start.absolutePath, "--title", "Choose a folder"),
-        ))?.let { return it.firstOrNull()?.let(::File) }
-        val ch = javax.swing.JFileChooser(start).apply { dialogTitle = "Choose a folder"; fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY }
-        return if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile else null
-    }
+    fun pickFolder(start: File): File? = com.eumeter.desk.FilePick.folder("Choose a folder", start)
 }

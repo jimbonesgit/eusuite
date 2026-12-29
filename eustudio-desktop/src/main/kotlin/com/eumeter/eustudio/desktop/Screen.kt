@@ -421,64 +421,20 @@ private fun RecordPanel(s: Studio, modifier: Modifier) {
 }
 
 /**
- * One question put by the system's own dialog (native chrome stays native):
- * each of [commands] in turn until one is installed (zenity, kdialog), and
- * [swing] where none is. Off the window's thread; [onChosen] back on it.
+ * One question put through the family's one call (eu-desk FilePick: eufiles' chooser for a file where the person
+ * put eufiles in GNOME Files' place, else the system's own dialog). Off the window's thread; [onChosen] back on it.
  */
-private fun systemDialog(commands: List<List<String>>, swing: () -> File?, onChosen: (File) -> Unit) {
-    Thread {
-        var chosen: File? = null
-        var asked = false
-        for (cmd in commands) {
-            try {
-                val pr = ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-                val out = pr.inputStream.bufferedReader().readText().trim()
-                val code = pr.waitFor()
-                if (code == 0 || code == 1) { asked = true; if (code == 0 && out.isNotBlank()) chosen = File(out.lines().first()); break }
-            } catch (_: Exception) { /* not installed: the next one */ }
-        }
-        if (!asked) chosen = swing()
-        chosen?.let { f -> javax.swing.SwingUtilities.invokeLater { onChosen(f) } }
-    }.apply { isDaemon = true }.start()
+private fun ask(question: () -> File?, onChosen: (File) -> Unit) {
+    Thread { question()?.let { f -> javax.swing.SwingUtilities.invokeLater { onChosen(f) } } }.apply { isDaemon = true }.start()
 }
 
-/** The system's own folder dialog: zenity, kdialog, or Swing's where neither exists. */
-fun chooseFolder(start: File, onChosen: (File) -> Unit) = systemDialog(
-    listOf(
-        listOf("zenity", "--file-selection", "--directory", "--title=Open a song's folder", "--filename=${start.absolutePath}/"),
-        listOf("kdialog", "--getexistingdirectory", start.absolutePath, "--title", "Open a song's folder"),
-    ),
-    swing = {
-        val ch = javax.swing.JFileChooser(start).apply { dialogTitle = "Open a song's folder"; fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY }
-        if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile else null
-    },
-    onChosen = onChosen,
-)
+/** A song's folder. */
+fun chooseFolder(start: File, onChosen: (File) -> Unit) = ask({ com.eumeter.desk.FilePick.folder("Open a song's folder", start) }, onChosen)
 
-/** The system's own dialog for choosing a sound file to bring into the project. */
-fun chooseSoundFile(start: File, onChosen: (File) -> Unit) = systemDialog(
-    listOf(
-        listOf("zenity", "--file-selection", "--title=Add a sound file", "--filename=${start.absolutePath}/", "--file-filter=WAV sound | *.wav *.WAV"),
-        listOf("kdialog", "--getopenfilename", start.absolutePath, "*.wav *.WAV|WAV sound", "--title", "Add a sound file"),
-    ),
-    swing = {
-        val ch = javax.swing.JFileChooser(start).apply { dialogTitle = "Add a sound file"; fileFilter = javax.swing.filechooser.FileNameExtensionFilter("WAV sound", "wav") }
-        if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile else null
-    },
-    onChosen = onChosen,
-)
+/** A sound file to bring into the project. */
+fun chooseSoundFile(start: File, onChosen: (File) -> Unit) =
+    ask({ com.eumeter.desk.FilePick.open("Add a sound file", start = start, filter = com.eumeter.desk.FilePick.Filter("WAV sound", listOf("*.wav", "*.WAV")), wants = "a WAV sound file").firstOrNull() }, onChosen)
 
-/** The system's own "save as" dialog for the exported sound file, opened on [suggested]; it asks before a file is replaced. */
-fun chooseSaveFile(suggested: File, onChosen: (File) -> Unit) = systemDialog(
-    listOf(
-        listOf("zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=Export as a sound file", "--filename=${suggested.absolutePath}", "--file-filter=WAV sound | *.wav"),
-        listOf("kdialog", "--getsavefilename", suggested.absolutePath, "*.wav|WAV sound", "--title", "Export as a sound file"),
-    ),
-    swing = {
-        val ch = javax.swing.JFileChooser(suggested.parentFile).apply { dialogTitle = "Export as a sound file"; selectedFile = suggested }
-        val f = if (ch.showSaveDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile else null
-        if (f != null && f.exists() && javax.swing.JOptionPane.showConfirmDialog(null, "${f.name} is already there. Replace it?", "Export as a sound file",
-                javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION) null else f
-    },
-    onChosen = onChosen,
-)
+/** Where the exported sound file goes, opened on [suggested]; the dialog asks before a file is replaced. */
+fun chooseSaveFile(suggested: File, onChosen: (File) -> Unit) =
+    ask({ com.eumeter.desk.FilePick.save("Export as a sound file", suggested, com.eumeter.desk.FilePick.Filter("WAV sound", listOf("*.wav"))) }, onChosen)

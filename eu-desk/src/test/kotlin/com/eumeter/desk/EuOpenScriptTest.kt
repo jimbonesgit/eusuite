@@ -77,7 +77,7 @@ class EuOpenScriptTest {
         assumeTrue(python() && script.exists())
         Stage(script).use { s ->
             assertTrue(s.door.start())
-            for (a in listOf(arrayOf("--pick", "--multiple"), arrayOf("--file-manager1"), arrayOf("--place=fs:/tmp/x"), arrayOf("/tmp/x", "--tabs-wait"),
+            for (a in listOf(arrayOf("--pick", "--multiple"), arrayOf("--file-manager1"), arrayOf("--portal"), arrayOf("--place=fs:/tmp/x"), arrayOf("/tmp/x", "--tabs-wait"),
                 arrayOf("file://another-computer/share/x"), arrayOf("-h"))) {
                 s.asked.clear()
                 assertEquals(a.toList(), s.run(*a))

@@ -19,12 +19,16 @@ import com.eumeter.ui.filesmanager.Loc
 
 /**
  * ANOTHER PROGRAM ASKS FOR FILES (Jim, 2026-12-21: "the attach button still uses nautilus not eufiles"):
- * `eufiles --pick [--multiple] [--title=…] [--wants=…] [--out=<file>] [folder]` shows eufiles' own folders in a window of its own,
+ * `eufiles --pick [--multiple] [--title=…] [--wants=…] [--accept=*.ics;*.zip] [--out=<file>] [folder]` shows eufiles' own folders in a window of its own,
  * with the phone's picking (FilesHost.picking: a tap chooses, with --multiple each is ticked, then Send). The chosen
  * files' absolute paths are written to the --out file (or standard output), each followed by a NUL, and the program ends; closing the
  * window chooses nothing (exit 4, nothing written). It is its own process beside a running eufiles: no family door,
  * no tabs kept, and the linked folders are never walked or backed up from here (DesktopLibrary walks = false).
  * Only files on this computer can be chosen: a phone's folder or a list of one has no path to hand over.
+ * --accept narrows it to names of those endings (the asker's filter); another file pressed is turned down in words.
+ *
+ * Every family app on the computer asks through eu-desk FilePick (2026-12-27), which starts this when the person
+ * put eufiles in GNOME Files' place; eumail's Attach… starts it itself (its layer).
  */
 internal object PickMode {
     const val ARG = "--pick"
@@ -35,6 +39,7 @@ internal object PickMode {
         val multiple = "--multiple" in args
         val title = args.firstOrNull { it.startsWith("--title=") }?.removePrefix("--title=")?.ifBlank { null } ?: "Choose files"
         val wants = args.firstOrNull { it.startsWith("--wants=") }?.removePrefix("--wants=")?.ifBlank { null } ?: if (multiple) "files" else "a file"
+        val accept = args.firstOrNull { it.startsWith("--accept=") }?.removePrefix("--accept=")?.split(';')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
         val start = args.firstOrNull { !it.startsWith("--") }?.let { java.io.File(it) }?.takeIf { it.isDirectory }?.let { Loc("fs", it.absolutePath) }
             ?: Loc("fs", System.getProperty("user.home"))
         com.eumeter.look.EuTheme.keptIn(com.eumeter.desk.ThemePref.get("eufiles")) { }
@@ -52,7 +57,7 @@ internal object PickMode {
                 state = rememberWindowState(size = DpSize(900.dp, 680.dp))) {
                 val scope = rememberCoroutineScope()
                 val lib = remember { DesktopLibrary(scope, walks = false) }
-                val host = remember(lib) { host(lib, multiple, wants, say = { lib.problem = it }) { chosen = it; exitApplication() } }
+                val host = remember(lib) { host(lib, multiple, wants, accept, say = { lib.problem = it }) { chosen = it; exitApplication() } }
                 com.eumeter.look.EuFamily(com.eumeter.look.euDark()) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         FilesManager(host, start = start)
@@ -69,15 +74,19 @@ internal object PickMode {
         kotlin.system.exitProcess(0)
     }
 
+    /** [name] is one of the asked-for kinds: `*.ics` by its ending, any case; no pattern, or `*`, takes every name. */
+    fun accepts(patterns: List<String>, name: String): Boolean =
+        patterns.isEmpty() || patterns.any { p -> p == "*" || p == "*.*" || (p.startsWith("*") && name.endsWith(p.drop(1), ignoreCase = true)) || name.equals(p, ignoreCase = true) }
+
     /** [lib] as a chooser: only files on this computer, each chosen file's path handed to [done]. */
-    fun host(lib: FilesHost, multiple: Boolean, wants: String, say: (String) -> Unit, done: (List<String>) -> Unit): FilesHost =
+    fun host(lib: FilesHost, multiple: Boolean, wants: String, accept: List<String> = emptyList(), say: (String) -> Unit, done: (List<String>) -> Unit): FilesHost =
         object : FilesHost by lib {
             override val keepsTabs: Boolean get() = false
             override val closeWindow: (() -> Unit)? get() = null
             override val picking: Boolean get() = true
             override val pickMultiple: Boolean get() = multiple
             override val pickWants: String get() = wants
-            override fun pickAccepts(item: Item): Boolean = item.loc.root == "fs" && !item.isDir
+            override fun pickAccepts(item: Item): Boolean = item.loc.root == "fs" && !item.isDir && accepts(accept, item.name)
             override fun pick(item: Item) = pick(listOf(item))
             override fun pick(items: List<Item>) {
                 val paths = items.filter { pickAccepts(it) }.map { it.loc.path }

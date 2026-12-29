@@ -57,13 +57,8 @@ object DeskFiles {
     /** The files among [paths] that are there to be read (folders are left out: a messenger takes files). */
     fun readable(paths: List<String>): List<File> = paths.map { File(it) }.filter { it.isFile && it.canRead() }
 
-    /** The system's own file dialog (native chrome), several at once. Empty = nothing chosen. */
-    fun pick(): List<File> {
-        val d = java.awt.FileDialog(null as java.awt.Frame?, "Attach a picture or file", java.awt.FileDialog.LOAD)
-        d.isMultipleMode = true
-        d.isVisible = true
-        return d.files.orEmpty().filter { it.isFile }
-    }
+    /** The family's one chooser (eu-desk FilePick: eufiles where the person put it in GNOME Files' place, else the system's own), several at once. Empty = nothing chosen. Blocking. */
+    fun pick(): List<File> = com.eumeter.desk.FilePick.open("Attach a picture or file", several = true, wants = "files to attach").filter { it.isFile }
 
     /** Files on the clipboard as a file manager copies them (eu-desk DragOut's own form). False = the clipboard did not take them. */
     fun toClipboard(files: List<File>): Boolean = runCatching {

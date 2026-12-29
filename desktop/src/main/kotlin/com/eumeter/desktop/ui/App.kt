@@ -102,74 +102,22 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.withContext
 import java.io.File
-import javax.swing.JFileChooser
 
 /**
  * Directory picker via the DESKTOP'S OWN dialog (zenity on GNOME, kdialog on
- * KDE) — native look, native scaling. Swing's chooser is only the last-resort
- * fallback: its Metal theme ignores system font scaling and looks enormous
- * on scaled displays.
+ * KDE; Swing's chooser only as the last resort), through the family's one
+ * call (eu-desk FilePick).
  */
-fun pickFolderNative(): String? {
-    val candidates = listOf(
-        listOf("zenity", "--file-selection", "--directory", "--title=Choose your eumeter folder"),
-        listOf("kdialog", "--getexistingdirectory", System.getProperty("user.home") ?: "/"),
-    )
-    for (cmd in candidates) {
-        try {
-            val p = ProcessBuilder(cmd).start()
-            val out = p.inputStream.bufferedReader().readText().trim()
-            val code = p.waitFor()
-            if (code == 0 && out.isNotBlank()) return out
-            if (code == 1) return null // dialog shown, user cancelled — done
-        } catch (_: Exception) {
-            // binary not present — try the next candidate
-        }
-    }
-    val chooser = JFileChooser().apply {
-        dialogTitle = "Choose your eumeter folder"
-        fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
-        preferredSize = java.awt.Dimension(820, 540)
-    }
-    return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-        chooser.selectedFile.absolutePath
-    } else null
-}
+fun pickFolderNative(): String? = com.eumeter.desk.FilePick.folder("Choose your eumeter folder")?.absolutePath
 
 /**
- * Files to open, through the desktop's own picker (zenity, then kdialog,
- * then Swing) — the folder picker's twin. [patterns] like "*.zip"; empty
- * list = cancelled.
+ * Files to open, through the family's one chooser (eu-desk FilePick: eufiles
+ * where the person put it in GNOME Files' place, else the desktop's own
+ * picker). [patterns] like "*.zip"; empty list = cancelled.
  */
-fun pickFilesNative(title: String, patterns: List<String>, multiple: Boolean): List<String> {
-    val filter = patterns.joinToString(" ")
-    val candidates = listOf(
-        listOf("zenity", "--file-selection", "--title=$title", "--separator=\n") +
-            (if (multiple) listOf("--multiple") else emptyList()) +
-            (if (patterns.isNotEmpty()) listOf("--file-filter=$filter") else emptyList()),
-        listOf("kdialog", "--getopenfilename", System.getProperty("user.home") ?: "/", filter) +
-            (if (multiple) listOf("--multiple", "--separate-output") else emptyList()),
-    )
-    for (cmd in candidates) {
-        try {
-            val p = ProcessBuilder(cmd).start()
-            val out = p.inputStream.bufferedReader().readText().trim()
-            val code = p.waitFor()
-            if (code == 0 && out.isNotBlank()) return out.lines().map { it.trim() }.filter { it.isNotBlank() }
-            if (code == 1) return emptyList()
-        } catch (_: Exception) {
-            // binary not present — try the next candidate
-        }
-    }
-    val chooser = JFileChooser().apply {
-        dialogTitle = title
-        isMultiSelectionEnabled = multiple
-        preferredSize = java.awt.Dimension(820, 540)
-    }
-    return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-        (if (multiple) chooser.selectedFiles.toList() else listOf(chooser.selectedFile)).map { it.absolutePath }
-    } else emptyList()
-}
+fun pickFilesNative(title: String, patterns: List<String>, multiple: Boolean): List<String> =
+    com.eumeter.desk.FilePick.open(title, several = multiple, filter = patterns.takeIf { it.isNotEmpty() }?.let { com.eumeter.desk.FilePick.Filter(title.removePrefix("Choose ").replaceFirstChar { c -> c.uppercase() }, it) })
+        .map { it.absolutePath }
 
 // The workspace tabs' width is the family's (eu-look EuTabs.WIDTH, 120 dp: at
 // 160 three tabs already filled a phone-width window and the strip read as a
