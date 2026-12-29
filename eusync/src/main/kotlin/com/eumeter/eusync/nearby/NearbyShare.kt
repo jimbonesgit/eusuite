@@ -14,6 +14,14 @@ object NearbyShare {
         data class Text(val text: String) : Kind()
     }
 
+    /** What was handed over: a selection ("To computer" beside Copy) is text and lands on the clipboard, an address too; a share is looked at. */
+    fun handed(action: String?, shared: String?, subject: String?, selected: CharSequence?): Kind =
+        if (action != PROCESS_TEXT) classify(shared, subject)
+        else if (selected.isNullOrBlank()) Kind.Empty else Kind.Text(selected.toString())
+
+    /** android.content.Intent.ACTION_PROCESS_TEXT, spelt here so that plain code can name it. */
+    const val PROCESS_TEXT = "android.intent.action.PROCESS_TEXT"
+
     fun classify(text: String?, subject: String? = null): Kind {
         val t = text?.trim().orEmpty()
         if (t.isEmpty()) return Kind.Empty

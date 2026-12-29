@@ -192,6 +192,8 @@
   {
    "date": "2026-12-26",
    "items": [
+    "On the phone, select text in any app and press To computer in the menu beside Copy: it is on the computer's clipboard.",
+    "Nearby: Files, Clipboard and Open are on by themselves once the two devices are linked, also for devices linked before. What you switched off stays off.",
     "An invite that says it is for a room you already have joins at once only from where that room is shared. From anywhere else eusync says where the invite leads, compares what is there with your room, and asks you or joins nothing.",
     "On the computer, eusync no longer comes up in front of you when you unlock the screen. Its window opens when you ask for it, for the first pairing code of a phone, or where no tray icon can show at all.",
     "Nearby on the phone: the notice that stands while your computer is linked can be switched off. The Nearby page has a button that opens its setting in Android; the link keeps working without it.",

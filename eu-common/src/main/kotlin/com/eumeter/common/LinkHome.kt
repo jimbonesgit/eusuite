@@ -10,7 +10,7 @@ import java.security.KeyPair
  * private files on the phone, `~/.local/share/eusync/link` on the computer):
  *
  *   link.json   the link on/off, the chosen device, each channel's switch
- *               (every one OFF until the person turns it on), this end's
+ *               as the person set it (unset: LinkFrames.ON_ONCE_LINKED), this end's
  *               identity key and the pinned key of the other end
  *   out/        files waiting to go: `<id>.bin` (a copy, so what goes is what
  *               was chosen) and `<id>.json` (name, size, checksum)
@@ -68,8 +68,9 @@ class LinkHome(val dir: File) {
         get() = read().optBoolean("codeRaised", false)
         set(v) { if (v != codeRaised) edit { if (v) it.put("codeRaised", true) else it.remove("codeRaised") } }
 
-    /** A channel's switch at this end. Every channel starts off. */
-    fun channelOn(ch: String): Boolean = read().optJSONObject("chs")?.optBoolean(ch, false) == true
+    /** A channel's switch at this end: as the person set it; never touched, it is on once linked for [LinkFrames.ON_ONCE_LINKED]. */
+    fun channelOn(ch: String): Boolean = read().optJSONObject("chs")?.takeIf { it.has(ch) }?.optBoolean(ch, false)
+        ?: (ch in LinkFrames.ON_ONCE_LINKED && peerPub != null)
     fun setChannel(ch: String, on: Boolean) = edit { o ->
         val chs = o.optJSONObject("chs") ?: JSONObject()
         chs.put(ch, on)

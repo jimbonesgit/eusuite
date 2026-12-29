@@ -100,15 +100,30 @@ class LinkSessionTest {
 
     private fun on(e: End, vararg chs: String) { chs.forEach { e.home.setChannel(it, true) }; e.session.switchesChanged() }
 
-    @Test fun everyChannelStartsOff() {
+    @Test fun filesClipboardAndOpenAreOnOnceLinkedAndTheOthersWait() {
         val p = End(home(), true); val c = End(home(), false)
         assertTrue(p.home.onChannels().isEmpty()); assertFalse(p.home.on)
         pair(p, c)
-        assertTrue(p.session.state.chs.isEmpty())
-        assertFalse(p.session.send(LinkFrames.OPEN, LinkFrames.open("https://example.org")))
-        assertFalse(p.session.send(LinkFrames.CLIP, LinkFrames.clip("x")))
+        val three = setOf(LinkFrames.OPEN, LinkFrames.CLIP, LinkFrames.FILE)
+        assertEquals(three, p.session.state.chs); assertEquals(three, c.session.state.chs)
+        assertTrue(p.session.send(LinkFrames.CLIP, LinkFrames.clip("x")))
+        assertEquals("x", c.rec.got.poll(5, TimeUnit.SECONDS)!!.second.getString("text"))
+        assertNull(c.session.sendFile("abc".byteInputStream(), "a.txt", "text/plain"))
+        assertEquals("a.txt", p.rec.files.poll(10, TimeUnit.SECONDS)!!.first)
         assertFalse(p.session.sendMsgLine("{\"t\":\"hello\"}"))
-        assertEquals("Files are switched off in Nearby.", p.session.sendFile("abc".byteInputStream(), "a.txt", "text/plain"))
+        assertFalse(p.session.send(LinkFrames.CODE, LinkFrames.code("482913", "Bank", 1L)))
+        for (ch in listOf(LinkFrames.UNLOCK, LinkFrames.SYNC)) assertFalse(p.home.channelOn(ch))
+    }
+
+    /** Linked by an eusync of before: only the switches the person pressed are written there. */
+    @Test fun aDeviceLinkedBeforeGetsTheSameAndWhatWasSwitchedOffByHandStaysOff() {
+        val p = End(home(), true); val c = End(home(), false)
+        pair(p, c)
+        p.home.setChannel(LinkFrames.CLIP, false)
+        val again = LinkHome(p.home.dir)
+        assertEquals(setOf(LinkFrames.OPEN, LinkFrames.FILE), again.onChannels())
+        again.forgetPeer()
+        assertTrue(again.onChannels().isEmpty())
     }
 
     @Test fun pairingPinsBothKeysAndTheNextConnectionNeedsNoCode() {
@@ -150,11 +165,11 @@ class LinkSessionTest {
     @Test fun eachChannelCarriesOnlyWhenOnAtBothEnds() {
         val p = End(home(), true); val c = End(home(), false)
         pair(p, c)
-        on(p, LinkFrames.OPEN, LinkFrames.CLIP, LinkFrames.CODE)
-        waitFor("computer hears the phone's switches") { c.session.state.theirChs.size == 3 }
-        assertFalse("on at one end only", p.session.send(LinkFrames.OPEN, LinkFrames.open("https://example.org")))
-        on(c, LinkFrames.OPEN, LinkFrames.CLIP, LinkFrames.CODE)
-        waitFor("both") { p.session.state.chs == setOf(LinkFrames.OPEN, LinkFrames.CLIP, LinkFrames.CODE) }
+        on(p, LinkFrames.CODE)
+        waitFor("computer hears the phone's switches") { LinkFrames.CODE in c.session.state.theirChs }
+        assertFalse("on at one end only", p.session.send(LinkFrames.CODE, LinkFrames.code("1", "x", 1L)))
+        on(c, LinkFrames.CODE)
+        waitFor("both") { p.session.state.chs == setOf(LinkFrames.OPEN, LinkFrames.CLIP, LinkFrames.FILE, LinkFrames.CODE) }
 
         assertTrue(p.session.send(LinkFrames.OPEN, LinkFrames.open("https://example.org/a", "A page")))
         val open = c.rec.got.poll(5, TimeUnit.SECONDS)!!

@@ -140,6 +140,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
+            <!-- "To computer" beside Copy in every app's text selection menu (Jim, 2026-12-28): the selected text
+                 goes the same way as a shared text. Read only: nothing is ever handed back into the other app. -->
+            <intent-filter android:label="To computer">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
         <activity
             android:name=".nearby.ClipActivity"

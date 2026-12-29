@@ -179,7 +179,7 @@ fun NearbyBody() {
 
             SectionCard {
                 Text("What the link carries", style = MaterialTheme.typography.titleMedium)
-                Hint("Each starts off. It carries once it is on here and on the computer. Under each: how you use it.")
+                Hint("Open, Clipboard and Files are on once the two are linked. Under each: how you use it.")
                 for (ch in LinkFrames.CHANNELS) {
                     val chOn = remember(v) { home.channelOn(ch) }
                     val there = st?.linked == true && ch in st!!.theirChs

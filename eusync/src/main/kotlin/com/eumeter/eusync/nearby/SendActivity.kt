@@ -32,6 +32,9 @@ import java.util.concurrent.Executors
  * text → onto the computer's clipboard; files and photos → to the computer,
  * one after another, up to 50 MB each (they wait in eusync until the
  * computer is linked). Says what happened in one toast and goes.
+ * "To computer" in a text selection menu (PROCESS_TEXT) comes here too and
+ * goes onto the computer's clipboard; no result is set, so the selection is
+ * never replaced.
  */
 class SendActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,7 +43,7 @@ class SendActivity : ComponentActivity() {
         val i = intent
         val streams = streams(i)
         if (streams.isNotEmpty()) { sendFiles(streams); finish(); return }
-        val kind = NearbyShare.classify(i?.getStringExtra(Intent.EXTRA_TEXT), i?.getStringExtra(Intent.EXTRA_SUBJECT))
+        val kind = NearbyShare.handed(i?.action, i?.getStringExtra(Intent.EXTRA_TEXT), i?.getStringExtra(Intent.EXTRA_SUBJECT), i?.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT))
         val home = NearbyLink.home(this)
         if (!home.on) { say("Nearby is off. Switch it on in eusync › Settings › Nearby."); finish(); return }
         val choices = NearbyShare.choices(kind, home.channelOn(LinkFrames.OPEN), home.channelOn(LinkFrames.CLIP))

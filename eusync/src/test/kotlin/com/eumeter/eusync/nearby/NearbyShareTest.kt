@@ -7,6 +7,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NearbyShareTest {
+    @Test fun aSelectionIsTextAndGoesToTheClipboardWithNoQuestion() {
+        for (picked in listOf("picked words", "https://example.org/a")) {
+            val kind = NearbyShare.handed(NearbyShare.PROCESS_TEXT, null, null, picked)
+            assertEquals(NearbyShare.Kind.Text(picked), kind)
+            val choices = NearbyShare.choices(kind, openOn = true, clipOn = true)
+            assertEquals(listOf(LinkFrames.CLIP), choices); assertFalse(NearbyShare.asksFirst(choices))
+        }
+        assertEquals(NearbyShare.Kind.Empty, NearbyShare.handed(NearbyShare.PROCESS_TEXT, "not this", null, null))
+        assertEquals(NearbyShare.Kind.Link("https://example.org/a"), NearbyShare.handed("android.intent.action.SEND", "https://example.org/a", null, null))
+    }
+
+    @Test fun theTextMenuEntryIsInTheManifestOnTheShareActivity() {
+        val manifest = java.io.File("src/main/AndroidManifest.xml").readText()
+        val activity = manifest.substringAfter("android:name=\".nearby.SendActivity\"").substringBefore("</activity>")
+        assertTrue(activity.contains("<action android:name=\"${NearbyShare.PROCESS_TEXT}\" />"))
+        assertTrue(activity.contains("<intent-filter android:label=\"To computer\">"))
+    }
+
     @Test fun aLoneAddressIsALink() {
         assertEquals(NearbyShare.Kind.Link("https://example.org/a?b=1"), NearbyShare.classify("  https://example.org/a?b=1 \n"))
         assertEquals(NearbyShare.Kind.Link("eu://euweather/place/home"), NearbyShare.classify("eu://euweather/place/home"))

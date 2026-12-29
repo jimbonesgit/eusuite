@@ -45,6 +45,8 @@ object LinkFrames {
 
     /** The channels this build carries, in the order settings list them. */
     val CHANNELS = listOf(MSG, OPEN, CLIP, FILE, CODE)
+    /** On by themselves once two devices are linked; switched off by hand they stay off. The others wait for the person's switch. */
+    val ON_ONCE_LINKED = setOf(OPEN, CLIP, FILE)
     /** Named so the wire and the settings know them; refused until their proof exists. */
     val LATER = listOf(UNLOCK, SYNC)
 
@@ -86,12 +88,12 @@ object LinkFrames {
             else "To the phone: in eubrowser, the ≡ menu › Open on phone. A notification arrives on the phone, and a tap on it opens the page.\n" +
                 "From the phone: on a page in any browser or app, Share › Send to computer, then Open in the question the phone asks. It opens here in your browser."
         CLIP ->
-            if (phone) "To the computer: select text in any app, Share › Send to computer. Or copy it and tap the quick-settings tile " +
+            if (phone) "To the computer: select text in any app, then To computer in the menu beside Copy (behind its three dots when there is no room). Or copy it and tap the quick-settings tile " +
                 "Send clipboard to computer (add it once: pull the quick settings down, Edit, drag the tile in). Then paste on the computer.\n" +
                 "From the computer: eusync's tray icon › Send clipboard to phone. Then paste here.\n" +
                 "Only text you send. The clipboard is never read on its own."
             else "To the phone: copy text, then eusync's tray icon › Send clipboard to phone, or Send clipboard below once linked. Then paste on the phone.\n" +
-                "From the phone: select text, Share › Send to computer, or the quick-settings tile Send clipboard to computer. Then paste here.\n" +
+                "From the phone: select text, then To computer in the menu beside Copy, or the quick-settings tile Send clipboard to computer. Then paste here.\n" +
                 "Only text you send. The clipboard is never read on its own."
         FILE ->
             if (phone) "To the computer: on a photo or file in Gallery or any app, Share › Send to computer (among the apps it stands as eusync, " +

@@ -236,12 +236,22 @@ class NearbyDeskTest {
         assertEquals("Linked with Test phone.", st.getString("line"))
     }
 
+    /** "To computer" on the phone: nothing but the linking was done before, and the text is on this computer's clipboard. */
+    @Test fun justLinkedATextFromThePhoneIsOnTheClipboard() {
+        val r = rig()
+        r.desk.setOn(true); r.desk.choose("AA:BB:CC:DD:EE:FF", "Test phone")
+        pair(r)
+        assertTrue(r.phone.send(LinkFrames.CLIP, LinkFrames.clip("picked words", "Test phone")))
+        waitFor("clipboard") { r.ports.clip == "picked words" }
+        assertEquals(setOf(LinkFrames.OPEN, LinkFrames.CLIP, LinkFrames.FILE), r.desk.state.value?.chs)
+    }
+
     @Test fun aChannelOffHereIsRefusedWithItsReason() {
         val r = rig()
         r.desk.setOn(true); r.desk.choose("AA:BB:CC:DD:EE:FF", "Test phone")
         pair(r)
-        r.phoneHome.setChannel(LinkFrames.CLIP, true); r.phone.switchesChanged()
-        waitFor("phone's switches heard") { r.desk.state.value?.theirChs?.contains(LinkFrames.CLIP) == true }
+        r.desk.setChannel(LinkFrames.CLIP, false)
+        waitFor("heard on the phone") { LinkFrames.CLIP !in r.phone.state.chs }
         r.ports.clip = "x"
         val res = op(r, LinkFamily.CLIPBOARD)
         assertFalse(res.getBoolean("ok"))
@@ -425,7 +435,7 @@ print(json.dumps(out))
             for (ch in listOf(LinkFrames.OPEN, LinkFrames.CLIP, LinkFrames.FILE)) {
                 val a = LinkFrames.about(ch, phone)
                 assertTrue(a, a.contains(if (phone) "To the computer: " else "To the phone: ") && a.contains(if (phone) "From the computer: " else "From the phone: "))
-                assertTrue("where to press on the phone", a.contains("Share › Send to computer"))
+                assertTrue("where to press on the phone", a.contains(if (ch == LinkFrames.CLIP) "To computer in the menu beside Copy" else "Share › Send to computer"))
             }
             assertTrue(LinkFrames.about(LinkFrames.FILE, phone).contains("Downloads › From phone") && LinkFrames.about(LinkFrames.FILE, phone).contains("Download › From computer"))
             for (ch in LinkFrames.CHANNELS) assertFalse("no long dash in a switch's words", LinkFrames.about(ch, phone).contains('\u2014'))

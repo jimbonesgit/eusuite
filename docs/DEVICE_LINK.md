@@ -59,7 +59,8 @@ No second app asks for Bluetooth.
   `eu-common` as pure code (`LinkFrames`) and are tested both ways, as
   `CarryJournal` is.
 - **Switches.** Each channel is a switch, and it must be on at **both** ends
-  before it carries anything. Every channel starts off. The link's settings
+  before it carries anything. Open, Clipboard and Files are on once the two are
+  linked (2026-12-29); the others start off. The link's settings
   page lists them, in the same neutral tone the family's other settings use.
 - **Fairness.** One reader and one writer per link. A `file` transfer is cut
   into small frames, so a message never waits behind a large file.
@@ -416,7 +417,7 @@ way round): the newer end notices the older one and speaks messages only.
 ## 7. Tested, and what only real hardware can prove
 
 - `eu-common` `LinkSessionTest` (both ends over a real local socket pair,
-  the same byte stream RFCOMM gives): every channel starts off; pairing pins
+  the same byte stream RFCOMM gives): open, clipboard and files are on once linked, the others off; pairing pins
   both keys and the next connection needs no code; codes that don't match
   keep nothing; a stranger's key means a new code; each channel carries only
   when on at both ends; messages both ways in v1 words; a file arrives whole
@@ -481,10 +482,11 @@ Phone: `./install-phone.sh eusync eumessages eufiles euweather eumaps eumeter`
    notifications, tap your computer's name.
 4. Both screens show six digits. If they are the same, tap "Same code on the
    computer" on the phone and click "Same code" on the computer.
-5. Switch on what you want, at **both** ends (all start off): Open on the other
-   device, Clipboard, Files, Messages, One-time codes.
+5. Open on the other device, Clipboard and Files are on now. Messages and
+   One-time codes: switch them on at **both** ends if you want them.
 6. Try:
    - phone, any browser › Share › **Send to computer** › Open on <computer>;
+   - phone, select text › **To computer** in the menu beside Copy: it is on the computer's clipboard;
    - phone, copy text › quick settings (edit tiles once, add **Send clipboard to
      computer**) › tap it: "Copied from <phone>" on the computer;
    - computer, copy text › tray › **Send clipboard to phone**: "Copied from <computer>" on the phone;
