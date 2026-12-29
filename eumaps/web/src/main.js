@@ -4,7 +4,7 @@ import { Knowledge, normalize, scriptOf, isUnspaced } from './knowledge.js';
 import { OverpassClient, tilesForBounds, MAX_TILES_PER_VIEW, LiveError, liveMessage } from './overpass.js';
 import { keptAreas, keepArea, removeKept, clearUnkept } from './keep.js';
 import { placeFromOsm, placeFromTile, placeFromLabel, setGeneralKinds, KINDS, KIND_GROUPS, distanceM, fmtDistance, googleMapsUrl, streetAddress, nameLine } from './places.js';
-import { Gazetteer, matchNames, closeNames, countryEntries, worldEntries, warmEntries, samePlace } from './names.js';
+import { Gazetteer, matchNames, closeNames, countryEntries, worldEntries, warmEntries, samePlace, fold } from './names.js';
 import { parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, TIER, nameTyped, nameFit, foldedNames, openRank } from './search.js';
 import { FOOD_SHOPS } from './kinds.js';
 import { readState, writeState, forgetWritten, encodeState } from './state.js';
@@ -19,6 +19,8 @@ import { Follow, minutesWords } from './nav.js';
 import { RealtimeFeeds, feedsOf } from './transit/realtime.js';
 import { SearchSession, aroundArea, roundArea, inArea, ENOUGH, NAME_REACH } from './area.js';
 import { DOT, RING, RING_PX, FILL, OPEN_STATES, DOT_GROUND, ACTIVE_NAME, coreColor, setCategoryGroups, categoryOfKind, LABEL_TOP_N, LABEL_ALL_ZOOM, TIERS, FETCH_MIN_ZOOM, PLACES_MIN_ZOOM, CITY_LABEL_N, CLOSED_LABEL, mapPriority, pickTap, geoFromLabel, GEO_LAYERS, fadedInCity, rankOf, legendLines, legendKey, legendCategories, orderWords, CATEGORIES, CATEGORY_COLOR, categoryOf, crowding, scaledByZoom, meSize } from './markers.js';
+import { suggestPlaces, suggestBox } from './suggest.js';
+import { worthTaking, isPlace, raceFixes, FRESH_MS } from './whereami.js';
 import { Chips, renderChips, renderRow, renderPlaceCard, renderLegend, renderLayersSheet, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderCompare, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon, kindDot } from './ui.js';
 import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend, liveServer, TRANSIT_CLIENT } from './route.js';
 import { journeyFeatures, journeyCoords, stopWords, lineColor, lineLabel, lineText, hm } from './transit/view.js';
@@ -137,6 +139,7 @@ const app = {
   googleKey: '',          // which query + match mode the Google ranks belong to
   placeFeatures: [],      // the dots on the map (GeoJSON features of the shown results)
   me: null,               // { lat, lon, accuracy, at } once ◎ was tapped and answered
+  arrive: null,           // { quiet }: opening or ◎ is waiting for a position of now; the map goes to you when it comes
   watchId: null,
   blankStyle: false,
   openKey: null,
@@ -203,7 +206,18 @@ function units() {
 }
 
 // ── boot ──────────────────────────────────────────────────────────────────
+// The Android app hands over the phone's last known place at once, then each fresh answer as it comes (HereNow.kt).
+// One that comes before the map is made waits for it: the map then opens on it (boot).
+window.__eumapsFix = (f) => {
+  if (!f) return true;
+  const fix = { lat: +f.lat, lon: +f.lon, accuracy: +f.accuracy || null, at: +f.at };
+  if (app.map) takeFix(fix); else if (isPlace(fix)) app.earlyFix = fix;
+  return true;
+};
+
 async function boot() {
+  // Opened afresh with location allowed and on: the phone is asked where it is before anything else is read.
+  if (START_HERE) { try { window.EumapsAndroid?.locateNow?.(); } catch { /* an older app */ } }
   app.chips = new Chips($('#act-chips')); // the family's chip: a word after an act, Undo where it can be undone (ui.js)
   Object.assign(app.prefs, await settings.get('prefs', {}));
   app.tones = euTideFollow(document, () => app.prefs.tones !== false); // the grounds follow the day and the seasons (eu-look/web)
@@ -267,6 +281,7 @@ async function boot() {
   // A start with nothing in the URL: the map where it last was — and no search (state.js, start=cold).
   app.urlHadView = !!app.state.view;
   if (!app.state.view) app.state.view = lastView();
+  if (START_HERE && app.earlyFix) app.state.view = { lat: app.earlyFix.lat, lon: app.earlyFix.lon, zoom: Math.max(app.state.view?.zoom || 0, 15) }; // the map opens where you are
   sizeMapToMain();
   initMap();
   initControls();
@@ -275,6 +290,7 @@ async function boot() {
   drawSaved();
   // Opened afresh: where you are, when location is allowed and on (the app says so with here=1; a web
   // page opened without a view of its own asks the browser whether it was allowed already).
+  if (app.earlyFix) takeFix(app.earlyFix);
   if (START_HERE || (!IN_ANDROID_APP && !app.urlHadView)) locateQuietly();
   window.__eumapsHere = () => { locateQuietly(); return true; }; // the app, back after a while (MainActivity.onResume)
   // The Android app carries every file itself; only the web build needs a service worker.
@@ -290,7 +306,7 @@ async function boot() {
   window.addEventListener('popstate', onPopState);
   if (START_DOOR) openDoor(START_DOOR);
   // A hook for the UI smoke test (tests/app.test.html): inject an Overpass fixture and read results.
-  window.__eumaps = { app, openSettings, backOnce, openDoor, clearFilters, cityHere, absorbElements, runSearch, setStatus, searchHere, loadView, keepHere, openSpot, showRoute, showTransit, planTransit, selectJourney, closeRoutes, showStopPopup, transitFeatures, drawRoute, realTimes, setFrom, explicitSearch, goTo, searchNamesOnline, openLoose, openKinds, teachWord, onArea, moreLanguages };
+  window.__eumaps = { app, goSuggested, openSettings, backOnce, openDoor, clearFilters, cityHere, absorbElements, runSearch, setStatus, searchHere, loadView, keepHere, openSpot, showRoute, showTransit, planTransit, selectJourney, closeRoutes, showStopPopup, transitFeatures, drawRoute, realTimes, setFrom, explicitSearch, goTo, searchNamesOnline, openLoose, openKinds, teachWord, onArea, moreLanguages };
   window.addEventListener('hashchange', () => {
     // Back over an entry this page wrote for a card or a route (syncHistory): the URL already says what is shown.
     if (location.hash.replace(/^#/, '') === encodeState(app.state)) return;
@@ -349,7 +365,7 @@ function initMap() {
   app.map.on('style.load', () => { applySatellite(); applyGeography(); syncOverlays(); if (readLayers(app.prefs).globe) syncProjection(); ensureLayers(); app.routeFocus = undefined; app.dotPaint = null; syncRouteFocus(); if (!$('#layers').hidden) app.drawLayers?.(); });
   app.map.on('moveend', onMoveEnd);
   // Following a route, a hand moving the map lets it be: the map stops following until Recentre.
-  app.map.on('dragstart', () => { if (app.nav && !app.nav.free) { app.nav.free = true; drawRoutePill(); } });
+  app.map.on('dragstart', () => { if (app.arrive && app.me) endArrive(); if (app.nav && !app.nav.free) { app.nav.free = true; drawRoutePill(); } });
   // The map's own tiles hold every food place by name and type; take them as soon as they draw.
   // Only for the area being searched, and only until its own places have loaded: after that
   // nothing the map draws while it is moved around may add to (or reorder) the results.
@@ -806,10 +822,22 @@ function initControls() {
   const form = $('#search-form');
   const q = $('#q');
   // Enter is an explicit search: what the words need beyond the food already here may be asked for now (once).
-  form.addEventListener('submit', (e) => { e.preventDefault(); q.blur(); setQuery(q.value, { push: true }); explicitSearch(); });
+  form.addEventListener('submit', (e) => { e.preventDefault(); app.suggest.close(); q.blur(); setQuery(q.value, { push: true }); explicitSearch(); });
   let typing;
+  // The places this device already holds, listed while the words are typed (suggest.js; Jim, 2026-12-28): by name, kind
+  // or cuisine, at once, and nothing is asked of anyone for them. A press goes to the place; Enter is the search.
+  app.suggest = suggestBox({
+    input: q, list: $('#suggest'), units,
+    find: (text) => {
+      const c = app.map?.getCenter(), from = app.me || (c ? { lat: c.lat, lon: c.lng } : null);
+      // (What the device holds around is read for the same middle as the search's own look by name: findNamedBeyond.)
+      const b = c && searchBounds();
+      return suggestPlaces(text, { saved: app.saved, recent: app.recent, places: app.places.values(), around: (b && ensureAround({ lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2 })) || [], from, kindLabel: (k) => KINDS[k] || '' });
+    },
+    onGo: (row) => { clearTimeout(typing); goSuggested(row); },
+  });
   q.addEventListener('input', () => { $('#clear-q').hidden = !q.value; clearTimeout(typing); typing = setTimeout(() => setQuery(q.value, { push: false }), 350); });
-  $('#clear-q').addEventListener('click', () => { q.value = ''; $('#clear-q').hidden = true; setQuery('', { push: true }); q.focus(); });
+  $('#clear-q').addEventListener('click', () => { q.value = ''; $('#clear-q').hidden = true; app.suggest.close(); setQuery('', { push: true }); q.focus(); });
   $('#locate').addEventListener('click', locate);
   $('#north').addEventListener('click', () => app.map.easeTo({ bearing: 0, duration: 300 }));
   $('#search-area').addEventListener('click', () => { if (searchHere('rigid')) { $('#list-wrap').scrollTop = 0; scheduleGoogle(); } });
@@ -1276,21 +1304,21 @@ function searchHere(mode = 'around', { deviceOnly = false } = {}) {
 
 /**
  * "Search this area" is on show only while there IS a search (words typed) and the map stands away
- * from where it was made. With nothing searched the list simply follows the map (followHere).
+ * from where it was made: never when nothing was searched (Jim, 2026-12-28). With nothing searched the
+ * list simply follows the map, and the places of ground this device lacks come by themselves (followHere).
  */
 function syncOffer(self = false) {
-  const b = $('#search-area'), q = !!app.state.query.trim();
-  // Nothing searched and the list followed the map onto ground this device does not hold: the
-  // one way to bring its cuisines and hours is a tap, never the pan itself (docs/LIVE_DATA.md).
-  // ONE label for the one act (2026-11-22; it was “Load places here” without words): look for places where the map is now.
-  b.hidden = !((q ? (self ? app.session.offer : app.session.offerNow) : app.areaDeviceOnly) && app.map.getZoom() >= MIN_ZOOM_FOR_PLACES);
+  $('#search-area').hidden = !(app.state.query.trim() && (self ? app.session.offer : app.session.offerNow) && app.map.getZoom() >= MIN_ZOOM_FOR_PLACES);
 }
 
 /**
  * Nothing searched, and the map was taken somewhere else: the list follows it — what is around
- * there, from what this device holds (the cache, a baked layer, the map's own tiles). No server is
- * asked for a pan (docs/LIVE_DATA.md); cuisines and hours of ground never searched come with the
- * next search there. A live load still under way for the last area is left to finish.
+ * there, at once from what this device holds (the cache, a baked layer, the map's own tiles). Ground
+ * it does not hold is then asked for by itself, once the map has rested there (loadView, FOLLOW_REST_MS;
+ * Jim, 2026-12-28: "Why can't filters work in a new city?" — the map's own tiles carry names and kinds
+ * only, no hours and no cuisines, so Open now had nothing to go by until a search was made there).
+ * One request for the tiles missing, never again for ground once held, however old (its refresh is a
+ * person's search); a live load still under way is left to finish first.
  */
 function followHere() {
   if (!app.map || app.map.getZoom() < MIN_ZOOM_FOR_PLACES) return false;
@@ -1313,6 +1341,7 @@ function followHere() {
  * to search there (the location button, a link).
  */
 const LOAD_QUIET_MS = 150;
+const FOLLOW_REST_MS = 1500; // nothing searched: how long the map rests on ground the device has never held before its places are asked for
 const START_NOTE = 'Zoom in to a city (a tap on its name goes there), or tap the location button for where you are.';
 const EXPLORE_NOTE = 'Places show from city zoom in. Out here, tap a city or a country to go there.';
 /**
@@ -1372,8 +1401,17 @@ function bakedNote(baked) {
   return days > 60 ? `Places as of ${baked}: newer openings may be missing` : '';
 }
 
-/** Load the places of the searched area (never of wherever the map has wandered since). */
-async function loadView({ deviceOnly = false } = {}) {
+/** The map has rested on ground this device has never held, with nothing searched: its places are asked for, once. */
+function askRested() {
+  app.askPending = false;
+  if ($('#q').value.trim() || app.liveInFlight || app.map.getZoom() < MIN_ZOOM_FOR_PLACES) return; // being typed over, or zoomed out: nothing is asked
+  if (app.map.isMoving()) { app.askPending = true; app.loadTimer = setTimeout(askRested, FOLLOW_REST_MS); return; }
+  loadView({ following: true });
+}
+
+/** Load the places of the searched area (never of wherever the map has wandered since). `following`: no person asked, the map rested there. */
+async function loadView({ deviceOnly = false, following = false } = {}) {
+  clearTimeout(app.loadTimer); // (a load waiting its moment is overtaken by this one)
   app.loadCtrl?.abort();
   app.askPending = false;
   if (!app.session.area) return;
@@ -1385,11 +1423,12 @@ async function loadView({ deviceOnly = false } = {}) {
   app.loadCtrl = ctrl;
   if (!deviceOnly) setStatus(tiles.length > MAX_TILES_PER_VIEW ? `Large area: the ${MAX_TILES_PER_VIEW} nearest tiles load; zoom in for everything` : thinCount() ? 'Loading details from OpenStreetMap…' : 'Loading places from OpenStreetMap…');
   app.liveInFlight = !deviceOnly;
-  app.overpass.areaCodes(c.lat, c.lng, { deviceOnly }).then((codes) => { if (token === app.loadToken) { onArea(codes); runSearch(); } });
+  app.overpass.areaCodes(c.lat, c.lng, { deviceOnly: deviceOnly || following }).then((codes) => { if (token === app.loadToken) { onArea(codes); runSearch(); } });
   try {
     const res = await app.overpass.loadBounds(bounds, {
       signal: ctrl.signal,
       deviceOnly,
+      heldIsEnough: following || (deviceOnly && !app.state.query.trim()),
       // What this search needs beyond food — the kinds asked for, a name — rides in the same one request.
       need: generalNeed(!deviceOnly),
       onPartial: ({ elements, general, pending, oldest }) => {
@@ -1403,8 +1442,9 @@ async function loadView({ deviceOnly = false } = {}) {
     app.liveInFlight = false;
     absorbElements(res.general?.length ? [...res.elements, ...res.general] : res.elements);
     const age = res.oldest ? Math.round((Date.now() - res.oldest) / 3600000) : null;
-    // Followed with nothing searched: ground the device does not hold yet waits for a search there.
+    // From the device alone, and ground is missing: an explicit search asks for it; with nothing searched it comes by itself (below).
     app.areaDeviceOnly = deviceOnly && res.missing > 0;
+    const rest = app.askPending = app.areaDeviceOnly && !app.state.query.trim();
     if (!deviceOnly) setStatus(res.truncated ? 'Large area: the nearest part is loaded. Zoom in, or search again for more.' : bakedNote(res.baked) || (age != null && age > 24 ? `From cache (${Math.round(age / 24)} d old)` : ''));
     app.baked = res.baked || null;
     app.liveHere = !!res.live; // some of this ground came live (not from a baked layer): it can be kept
@@ -1416,6 +1456,10 @@ async function loadView({ deviceOnly = false } = {}) {
     if (!deviceOnly) app.around = null; // more of the ground around is on this device now
     reachFurther(!deviceOnly);
     bringNamed();
+    // Nothing searched (the list follows the map): what this ground lacks is asked for once the map has rested here —
+    // and a load that ended while the map had gone on is followed by a look at where it is now.
+    if (rest) { clearTimeout(app.loadTimer); app.loadTimer = setTimeout(askRested, FOLLOW_REST_MS); }
+    else if (!deviceOnly && !app.state.query.trim() && app.session.area !== bounds) loadView({ deviceOnly: true });
   } catch (e) {
     if (token === app.loadToken || e?.name === 'AbortError') app.liveInFlight = false;
     if (token !== app.loadToken || e?.name === 'AbortError') return;
@@ -1482,13 +1526,13 @@ function setQuery(text, { push }) {
   // A new search looks where the map is NOW (generously) when it has been moved since the
   // last one — or when the list only followed the map there, from what the device held —
   // otherwise it asks the same area a new question. Words taken away: the list follows the map again.
-  if (!text.trim()) { if (!(app.session.offer && followHere())) runSearch(); syncOffer(); }
-  else if ((app.session.offer || !app.session.area || app.areaDeviceOnly) && searchHere('around')) { /* looked for where the map is now */ }
-  // New words over exactly what the map showed (the list had followed it there, or "Search this area"): a new
-  // search, so the generous area again, or a place just outside the picture could never be found (Jim,
-  // 2026-12-20). From what this device holds: Enter is what asks a server.
+  if (!text.trim()) { if (!((app.session.offer || app.areaDeviceOnly) && followHere())) runSearch(); syncOffer(); }
+  // Words: always from what this device holds. Enter is what asks a server, once (explicitSearch; Jim, 2026-12-28).
+  // Over exactly what the map showed (the list had followed it there, or "Search this area") it is the generous
+  // area again, or a place just outside the picture could never be found (Jim, 2026-12-20).
   else {
-    if (!(app.session.mode === 'rigid' && searchHere('around', { deviceOnly: true }))) { app.session.narrow(); runSearch(); }
+    const here = app.session.offer || !app.session.area || app.areaDeviceOnly || app.session.mode === 'rigid';
+    if (!(here && searchHere('around', { deviceOnly: true }))) { app.session.narrow(); runSearch(); }
     quietGeneral().then(() => { if (text === app.state.query) reachFurther(false); });
   }
   $('#list-wrap').scrollTop = 0;
@@ -1861,8 +1905,22 @@ function goTo(hit) {
   if (!hit.look) openLoose(place);
   // "Go there" IS the search there (Jim, 2026-11-21 for a place nearby; 2026-11-23 for anywhere: "new cities
   // don't load" — a town gone to showed nothing until "Search this area" was found and tapped). One request, from this tap.
-  if (searchHere('around')) { scheduleGoogle(); notify(hit.look ? `Looking for “${hit.look}” in ${hit.town}.` : `${hit.name}: ${app.state.query.trim() ? 'the list is now around it' : 'the places around it are listed'}.`); return; }
+  // (A place picked from the list under the search field is on this device already: nothing is asked for it.)
+  if (searchHere('around', { deviceOnly: !!hit.held })) { scheduleGoogle(); notify(hit.look ? `Looking for “${hit.look}” in ${hit.town}.` : `${hit.name}: ${app.state.query.trim() ? 'the list is now around it' : 'the places around it are listed'}.`); return; }
   notify(`${hit.name}.`);
+}
+
+/**
+ * A place pressed in the list under the search field (suggest.js): its name is what is searched for, as if typed
+ * whole, and the map goes to it with its card up. All from what the device holds: nothing is asked.
+ */
+function goSuggested(row) {
+  const q = $('#q');
+  q.blur();
+  if (!/[,;，、]/.test(row.name)) { q.value = row.name; $('#clear-q').hidden = false; setQuery(row.name, { push: true }); }
+  const r = app.results.find((x) => x.place.key === row.key);
+  if (r) openPlace(r);
+  else goTo({ name: row.name, what: row.what, kind: row.kind === 'spot' ? null : row.kind, key: row.key, lat: row.lat, lon: row.lon, place: row.place, zoom: 16.5, held: true });
 }
 
 // ── saved places, taught words (both on this device only) ─────────────────
@@ -2093,13 +2151,16 @@ function ensureAround(c) {
     const list = [];
     for (let i = 0; i < els.length; i++) {
       const t = els[i].tags;
-      const h = Object.entries(t).filter(([k, v]) => v && (k === 'name' || k.startsWith('name:') || k === 'int_name' || k === 'alt_name' || k === 'short_name')).map(([, v]) => normalize(v));
-      list.push({ e: els[i], h });
+      const names = Object.entries(t).filter(([k, v]) => v && (k === 'name' || k.startsWith('name:') || k === 'int_name' || k === 'alt_name' || k === 'short_name')).map(([, v]) => v);
+      const e = els[i];
+      // (`words`, `place`: for the list under the search field, which also answers to a kind or a cuisine: suggest.js.)
+      list.push({ e, h: names.map(normalize), words: [...names, KINDS[KINDS[t.amenity] ? t.amenity : KINDS[t.shop] ? t.shop : app.knowledge?.kindOf(t)] || '', ...(t.cuisine || '').split(/[;,_]/)].filter(Boolean).map(fold), place() { return (this.p ??= placeFromOsm(e)); } });
       if (i % 1500 === 1499) { await new Promise((ok) => setTimeout(ok, 0)); if (app.around !== mine) return; } // a slice at a time: typing goes on
     }
     if (app.around !== mine) return;
     mine.list = list;
     if (app.state.query.trim()) { runSearch(); bringNamed(); }
+    else app.suggest?.refresh();
   })();
   return null;
 }
@@ -2268,6 +2329,7 @@ function runSearch() {
   }
   app.cardDirty = false;
   syncTravelUi();
+  app.suggest?.refresh(); // what the device brought in for the words (quietGeneral) may be suggested too
 }
 
 // ── your own categories: sets of cuisines and words, weighted (Filters › Your categories) ──
@@ -3295,7 +3357,7 @@ function renderList() {
     } else if (!app.places.size) {
       // The list only FOLLOWED the map here (nothing searched, nobody asked): say so, with the one tap that loads
       // it — it used to say "Waiting for the map and OpenStreetMap…" while nothing was on its way (2026-11-23).
-      const followed = app.areaDeviceOnly && !app.liveInFlight;
+      const followed = app.areaDeviceOnly && !app.liveInFlight && !app.askPending;
       say(el('div', { class: 'big' }, 'No places here yet'),
         el('div', { dataset: { line: 'no-places' } }, navigator.onLine === false ? 'This device is offline, and holds nothing for this part of the map.' : followed ? 'This part of the map is not on this device yet. A search here loads its places:' : 'Waiting for the map and OpenStreetMap…'),
         navigator.onLine === false || followed ? searchAgain() : null);
@@ -3967,39 +4029,98 @@ function meFeatures() {
  * shuffle rows under a finger.
  */
 const ME_RESORT_M = 100;
-function setMe(pos) {
-  app.me = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, at: Date.now() };
+const fixOf = (pos) => ({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, at: Date.now() });
+/** A fix from the precise watch (or asked for precisely): always the dot. */
+function setMe(pos) { takeFix(fixOf(pos), true); }
+/**
+ * A position. `sure` = from the precise watch: always taken. Any other (the phone's last known place, the coarse
+ * answer, one handed over by the Android app) is passed over when the dot already there is finer (whereami.js).
+ */
+function takeFix(fix, sure = false) {
+  if (!isPlace(fix) || (!sure && !worthTaking(app.me, fix))) return;
+  // (When the dot first stood, from the page being opened, and how old that position was: read by the tests and by a walk on a phone; in memory only.)
+  if (app.firstFixMs == null) { app.firstFixMs = Math.round(performance.now()); app.firstFix = { lat: fix.lat, lon: fix.lon, ageS: Math.round((Date.now() - fix.at) / 1000) }; }
+  app.me = fix;
   tellFamilyPosition(app.me, app.prefs); // arriving at / leaving saved places, for eumeter's routines (family.js)
   cityHere();
   app.map?.getSource(ME_SRC)?.setData(meFeatures());
   if (app.nav) navStep();
-  if (!app.meAtRun || distanceM(app.meAtRun.lat, app.meAtRun.lon, app.me.lat, app.me.lon) > ME_RESORT_M) scheduleSearch();
+  if (app.arrive) arrived();
+  else if (!app.meAtRun || distanceM(app.meAtRun.lat, app.meAtRun.lon, app.me.lat, app.me.lon) > ME_RESORT_M) scheduleSearch();
+}
+
+/**
+ * WHERE YOU ARE, AT ONCE (Jim, 2026-12-28: "takes forever to find me… the phone knows where it is"). From opening
+ * (quiet) or from ◎. It used to wait for ONE new answer: the WebView asks a single provider of the phone (the
+ * satellites when a precise place is wanted, the network alone otherwise), never what the phone already knows.
+ * Now the Android app hands over the phone's last known place at once (the newest of every provider: where another
+ * map app has just put it) and that is the dot; a coarse and a precise fix, and in the app every provider, are asked
+ * for at the same moment and the dot moves to them as they come (whereami.js, HereNow.kt). No new permission.
+ */
+function findMe({ quiet }) {
+  const mine = app.arrive = { quiet, went: false };
+  setTimeout(() => { if (app.arrive === mine && app.me) endArrive(); }, 12000); // no fix of now by then: the dot stands where the phone last knew
+  if (app.me) arrived(); // known already: the map goes there now
+  else if (!quiet) setStatus(FINDING);
+  try { window.EumapsAndroid?.locateNow?.(); } catch { /* an older app */ }
+  app.watching = true;
+  const id = raceFixes({
+    geo: navigator.geolocation,
+    watch: app.watchId == null && !document.hidden,
+    timeoutMs: quiet ? 10000 : 12000,
+    onFix: (pos, which) => takeFix(fixOf(pos), which === 'fine'),
+    onFail: (err) => {
+      app.arrive = null;
+      if (err?.code === 1) { // not allowed (any more): nothing follows
+        if (app.watchId != null) { try { navigator.geolocation.clearWatch(app.watchId); } catch { /* gone already */ } app.watchId = null; }
+        app.watching = false;
+      }
+      if ($('#status').textContent === FINDING) setStatus('');
+      if (app.me && err?.code !== 1) return; // the dot stands where the phone last knew: nothing to say
+      // No fix (indoors, location just switched off): on opening the map stays where it was — said quietly, with the way to try again, unless the line is busy with something else.
+      if (!quiet) locateFailed(err);
+      else if (err?.code !== 1 && !$('#status').textContent) setStatus('Could not find where you are just now. The map is where you left it.', false, [{ label: 'Try again', act: 'locate', onClick: locate }]);
+    },
+  });
+  if (id != null) app.watchId = id;
+}
+const FINDING = 'Finding you…';
+/** Nothing waits for a position any more (one of now came, the wait is over, or a hand moved the map): the map is not taken anywhere by a later one. */
+function endArrive() { app.arrive = null; if ($('#status').textContent === FINDING) setStatus(''); }
+
+/**
+ * A position came while opening or ◎ waited for one: the map goes to you and the places around are searched.
+ * One that is not of now (the phone's last known place, minutes old) is gone to all the same, and the wait goes on:
+ * the map follows once more when the position of now comes.
+ */
+function arrived() {
+  const a = app.arrive;
+  if (Date.now() - app.me.at <= FRESH_MS) {
+    endArrive();
+    if (!a.quiet) app.record?.maybeAsk(); // once ever: would they like eumaps to record where they go? (record.js)
+  }
+  if (!app.map) return;
+  // Going to where you are is a search there (around you, generously) once the map arrives.
+  // (The second time, still inside what was just searched, the map only moves: the same ground is not asked for twice.)
+  app.searchOnArrive = !(a.went && app.session.area && inArea(app.session.area, app.me.lat, app.me.lon));
+  a.went = true;
+  const to = { center: [app.me.lon, app.me.lat], zoom: Math.max(app.map.getZoom(), 15) };
+  if (a.quiet) app.map.jumpTo(to); else app.map.flyTo({ ...to, duration: 800 });
+  setTimeout(() => { if (app.searchOnArrive && !app.map.isMoving()) { app.searchOnArrive = false; searchHere('around'); } }, a.quiet ? 600 : 1500);
 }
 
 /**
  * Back to where you are, by itself — only where location was ALREADY allowed (never a prompt): on a
  * fresh start (`here=1` from the app; on the web, the browser's own "granted"), and on coming back
  * after AWAY_RECENTRE_MS. The same as ◎ afterwards: the dot follows, a search around you.
- * Nothing is said if no fix comes; the map simply stays where it was.
+ * If no fix comes the map stays where it was.
  */
 async function locateQuietly() {
   if (!navigator.geolocation || !app.map) return;
   if (!IN_ANDROID_APP) {
     try { if ((await navigator.permissions?.query({ name: 'geolocation' }))?.state !== 'granted') return; } catch { return; }
   }
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      setMe(pos);
-      app.searchOnArrive = true;
-      app.map.jumpTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: Math.max(app.map.getZoom(), 15) });
-      setTimeout(() => { if (app.searchOnArrive && !app.map.isMoving()) { app.searchOnArrive = false; searchHere('around'); } }, 600);
-      app.watching = true;
-      if (app.watchId == null && !document.hidden) app.watchId = navigator.geolocation.watchPosition(setMe, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
-    },
-    // No fix (indoors, location just switched off): the map stays where it was — said quietly, with the way to try again, unless the line is busy with something else.
-    () => { if (!$('#status').textContent) setStatus('Could not find where you are just now. The map is where you left it.', false, [{ label: 'Try again', act: 'locate', onClick: locate }]); },
-    { enableHighAccuracy: false, timeout: 10000, maximumAge: 120000 },
-  );
+  findMe({ quiet: true });
 }
 
 /** No position came: said, with what can be done about it (the app: Android's settings; a browser: its own; else try again). */
@@ -4032,23 +4153,8 @@ function whereAmI() {
 
 function locate() {
   if (!navigator.geolocation) { setStatus('Location is not available in this browser.', true); return; }
-  setStatus('Finding you…');
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      setMe(pos);
-      setStatus('');
-      // Going to where you are is a search there (around you, generously) once the map arrives.
-      app.searchOnArrive = true;
-      app.map.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: Math.max(app.map.getZoom(), 15), duration: 800 });
-      setTimeout(() => { if (app.searchOnArrive && !app.map.isMoving()) { app.searchOnArrive = false; searchHere('around'); } }, 1500);
-      // Permission was given on this tap: from here the dot follows while the app is open.
-      app.watching = true;
-      app.record?.maybeAsk(); // once ever: would they like eumaps to record where they go? (record.js)
-      if (app.watchId == null) app.watchId = navigator.geolocation.watchPosition(setMe, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
-    },
-    locateFailed,
-    { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
-  );
+  if (!app.map) return;
+  findMe({ quiet: false });
 }
 
 boot().catch((e) => { setStatus(`Failed to start: ${e.message}`, true); console.error(e); });

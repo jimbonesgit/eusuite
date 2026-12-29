@@ -4,6 +4,21 @@ Where `SPEC.md` left a choice open, or where building it changed the plan.
 Dated so later readers know what was known when. The owner can overturn any
 of these; the code is arranged so each is a small change.
 
+## 2026-12-28: what is held is shown at once, and a new city fills itself
+
+Jim: "takes forever to find me", "search this area" with nothing searched, "Why can't filters work in a new
+city?", "only ask openstreetmap once with search BUT SHOW IF THERES CACHED PLACES".
+
+- **Typing** lists the places the device already holds, by name, kind or cuisine (`suggest.js`), and asks nobody.
+  Enter is the search and asks once (and once more for the wider ring when too little was found, 2026-12-17).
+- **Your place**: the Android app hands over the phone's last known place at once (`HereNow.kt`), then every
+  provider is asked for a new one and the dot moves to it (`whereami.js`). No new permission.
+- **"Search this area"** is offered only while there are words in the search field.
+- **A new city**: hours and cuisines come only from OpenStreetMap, never from the map's own tiles, so filters had
+  nothing to go by. With nothing searched, ground the device has never held is now asked for once the map has
+  rested on it for 1.5 seconds (`askRested` in `main.js`): from zoom 12 in, one request at a time, with the same
+  set-aside for a server that refuses. Ground once held is not asked for again this way, however old.
+
 ## 2026-12-20: one colour per kind of place, and a place found by its name
 
 Jim: "eumaps should keep it's colour scheme for place types consistent with searches and filters so it's

@@ -186,13 +186,15 @@ the list says so and offers to look further out.
     tests/battery.sh 43.6532,-79.3832,14 jerk momo 'banh mi' 'butter tart'   # a list of searches in one city: answers, first rows, chips
     tests/run_offline_app_test.sh         # UI test (115 checks) driving the real app on the Leipzig fixture with NO network:
                                           #   the bundled MapLibre, every outside host unresolvable (SHOW=1 prints each check)
-    tests/run_offline_app_test.sh tests/livepath.test.html   # the LIVE path in the real app, every server answer scripted (30 checks)
+    tests/run_offline_app_test.sh tests/livepath.test.html   # the LIVE path in the real app, every server answer scripted; requests counted over a long pan
     tests/run_offline_app_test.sh tests/route.test.html      # getting there in the real app: estimates, the ask, scripted routing and
                                                              #   transit servers, and the made-up town measured on the device (69 checks)
     tests/run_offline_app_test.sh tests/general.test.html    # beyond food in the real app: kinds, things, names, the place-name
                                                              #   server (opt-in) behind its ask, teaching a word, a marked spot (48 checks)
     tests/run_offline_app_test.sh tests/languages.test.html  # across languages in the real app: an English phone in Tokyo —
                                                              #   薬局 / Apotheke / farmacia / аптека, the sign word, readings (27 checks)
+    tests/run_offline_app_test.sh tests/suggest.test.html    # the list while typing: only what is held, nothing asked; Enter asks once
+    tests/run_offline_app_test.sh tests/whereami.test.html   # where you are: the last known place at once, then the finer one
     tests/run_offline_app_test.sh tests/findname.test.html   # a place by its name in the real app: just outside, misspelt, far, nowhere,
                                                              #   the way back, the list under a finger (34 checks)
     EUMAPS_OFFLINE_FOOD=1 tests/run_offline_app_test.sh tests/generalbaked.test.html   # the same on the baked layer (needs bake/out):

@@ -214,6 +214,15 @@
  ],
  "new": [
   {
+   "date": "2026-12-29",
+   "items": [
+    "Typing lists the places already on your phone at once, by name, kind or cuisine. Only the search key asks OpenStreetMap.",
+    "Your place shows at once from what the phone already knows, then gets more exact.",
+    "In a city you never opened before, the places load by themselves, so Open now and the other filters work there.",
+    "Search this area is offered only when you have searched for something."
+   ]
+  },
+  {
    "date": "2026-12-20",
    "items": [
     "Miles or kilometres go by where you are, not by the language of your phone or computer.",

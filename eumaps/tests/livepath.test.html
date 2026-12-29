@@ -46,7 +46,7 @@
         // A dozen places inside the first rectangle the query names.
         const m = /\((-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\)/.exec(q);
         const [s, wst, n, e] = m.slice(1).map(Number);
-        return Array.from({ length: 12 }, (_, i) => ({ type: 'node', id: Math.round((s + 90) * 1e6) * 100 + i, lat: s + ((n - s) * (i + 1)) / 14, lon: wst + ((e - wst) * (i + 1)) / 14, timestamp: '2026-05-01T00:00:00Z', tags: { amenity: i % 3 ? 'restaurant' : 'cafe', name: `Sitio ${i + 1}`, cuisine: i % 2 ? 'peruvian' : 'coffee_shop' } }));
+        return Array.from({ length: 12 }, (_, i) => ({ type: 'node', id: Math.round((s + 90) * 1e6) * 100 + i, lat: s + ((n - s) * (i + 1)) / 14, lon: wst + ((e - wst) * (i + 1)) / 14, timestamp: '2026-05-01T00:00:00Z', tags: { amenity: i % 3 ? 'restaurant' : 'cafe', name: `Sitio ${i + 1}`, cuisine: i % 2 ? 'peruvian' : 'coffee_shop', ...(i % 4 ? { opening_hours: '24/7' } : {}) } }));
       };
       ov.fetch = async (url, init) => {
         url = String(url);
@@ -71,27 +71,65 @@
       eq(sent, [hosts[0]], 'arriving somewhere new is ONE request, to the first server');
       ok(mem.tiles.size >= 4 && [...mem.tiles.values()].every((t) => Array.isArray(t.elements) && t.fetchedAt), `its ${mem.tiles.size} tiles are filed on the device`);
 
-      // ── looking around never asks ─────────────────────────────────────────
-      for (const [lon, lat, z] of [[-77.03, -12.05, 15], [-77.02, -12.06, 15], [-77.02, -12.06, 16.5], [-77.05, -12.04, 14], [-76.98, -12.09, 15]]) { A.map.jumpTo({ center: [lon, lat], zoom: z }); await sleep(260); }
-      d.querySelector('#divider')?.dispatchEvent(new w.Event('click', { bubbles: true })); await sleep(260); // the map resized
-      eq(sent.length, 1, 'five pans and zooms and a resize later: still one request');
-      ok(!d.querySelector('#search-area').hidden && d.querySelector('#search-area').textContent === 'Search this area', 'nothing searched: the list followed the map from the device, and offers “Load places here” for the ground it lacks (Jim, 2026-11-18)');
-
-      // ── an explicit search of new ground asks once; of known ground, not at all ──
-      A.map.jumpTo({ center: [-76.98, -12.09, 15] }); await sleep(260);
-      d.querySelector('#search-area').click();
-      ok(await until(() => sent.length === 2 && A.areaSettled), '"Search this area" over new ground: one more request');
-      A.map.jumpTo({ center: [-76.981, -12.091], zoom: 15.9 }); await sleep(260);
-      if (!d.querySelector('#search-area').hidden) d.querySelector('#search-area').click();
-      await until(() => A.areaSettled); await sleep(300);
-      eq(sent.length, 2, 'searching again inside ground already fetched: nothing is sent');
+      // ── looking around: held ground asks nothing; new ground comes by itself once the map rests (Jim, 2026-12-28) ──
+      for (const [lon, lat, z] of [[-77.041, -12.051, 15], [-77.039, -12.049, 15.4], [-77.04, -12.05, 16.5]]) { A.map.jumpTo({ center: [lon, lat], zoom: z }); await sleep(260); }
+      d.querySelector('#divider')?.dispatchEvent(new w.Event('click', { bubbles: true })); await sleep(1300); // the map resized
+      eq(sent.length, 1, 'pans and zooms over ground already on the device, and a resize: still one request');
+      for (const [lon, lat, z] of [[-77.03, -12.05, 15], [-77.02, -12.06, 15], [-77.05, -12.04, 14], [-76.98, -12.09, 15]]) { A.map.jumpTo({ center: [lon, lat], zoom: z }); await sleep(260); }
+      eq(sent.length, 1, 'four quick pans onto new ground: nothing is asked while the map keeps moving');
+      ok(await until(() => sent.length === 2 && A.areaSettled), 'the map rests on ground the device lacks: its places are asked for by themselves, once');
+      ok(d.querySelector('#search-area').hidden, 'nothing searched: “Search this area” is never offered');
+      {
+        // Open now, in a city never searched (Jim, 2026-12-28: "Why can't filters work in a new city?").
+        const all = A.results.length;
+        d.querySelector('#open-now').click(); await sleep(100);
+        ok(A.results.length > 0 && A.results.length < all && A.results.every((r) => r.hours.state === 'open'), `Open now there, with nothing searched: ${A.results.length} of ${all} places, every one of them open`);
+        d.querySelector('#open-now').click(); await sleep(100);
+        eq(A.results.length, all, 'off again: every place');
+      }
+      await sleep(2500);
+      eq(sent.length, 2, 'left alone there, nothing more is asked');
+      A.map.jumpTo({ center: [-76.981, -12.091], zoom: 15.9 }); await sleep(2500);
+      eq(sent.length, 2, 'moving about inside ground already fetched: nothing is sent');
+      {
+        // A LONG PAN, east across ground never held: 30 moves that never rest, then six rests, then all the way back.
+        const at = (lon, zoom = 15) => A.map.jumpTo({ center: [lon, -12.2], zoom });
+        const real = ov.fetch; let open = 0, most = 0;
+        ov.fetch = async (...a) => { most = Math.max(most, ++open); await sleep(400); try { return await real(...a); } finally { open--; } };
+        for (let i = 0; i < 30; i++) { at(-76.6 + i * 0.03); await sleep(200); }
+        eq(sent.length, 2, 'a long pan of 30 moves, 90 km, never at rest: no request');
+        const spots = [0, 1, 2, 3, 4, 5].map((i) => -75.5 + i * 0.1), per = [];
+        for (const lon of spots) { const n = sent.length; at(lon); await sleep(3500); per.push(sent.length - n); }
+        eq(per, [1, 1, 1, 1, 1, 1], 'six places rested at on new ground: one request each');
+        const n0 = sent.length;
+        for (const lon of [...spots].reverse()) { at(lon); await sleep(2500); }
+        eq(sent.length - n0, 0, 'all six again on the way back: held, no request');
+        const real2 = ov.now; ov.now = () => real2() + 30 * 86400000;
+        for (const lon of spots.slice(0, 3)) { at(lon); await sleep(2500); }
+        eq(sent.length - n0, 0, 'a month later, the same ground: still no request (only a search refreshes it)');
+        ov.now = real2;
+        at(-74.5, 11.5); await sleep(3000);
+        eq(sent.length - n0, 0, 'further out than places are looked for: no request');
+        at(-74.3); await sleep(900); at(-74.3, 11); await sleep(3000);
+        eq(sent.length - n0, 0, 'zoomed out again before the map had rested: no request');
+        at(-74.1); await sleep(1900); at(-73.9); await sleep(4500);
+        ok(most === 1, `never two at once (${sent.length - n0} asked one after the other, at most ${most} open)`);
+        const n1 = sent.length; mode = 'limit';
+        at(-73.5); await sleep(3000); const first = sent.length - n1;
+        at(-73.3); await sleep(3000); at(-73.1); await sleep(3000); at(-72.9); await sleep(3000);
+        eq([first, sent.length - n1], [2, 4], 'every server says “limit”: two are asked, then the other two, and with all four set aside a further pan sends nothing');
+        mode = 'good'; ov.forgive(); ov.fetch = real;
+        A.map.jumpTo({ center: [-76.981, -12.091], zoom: 15.9 }); await sleep(2500);
+        out.push(`  requests in the whole walk: ${sent.length - 2}`);
+        sent.length = 2;
+      }
       const q = d.querySelector('#q'); q.value = 'peruvian'; q.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(600);
       ok(sent.length === 2 && d.querySelectorAll('#list .row').length > 0, 'a query over the same area asks nobody');
 
       // ── a refusal is said plainly, with what can be done ──────────────────
       mode = 'limit';
       A.map.jumpTo({ center: [-76.90, -12.20], zoom: 15 }); await sleep(260);
-      d.querySelector('#search-area').click();
+      d.querySelector('#search-area').click(); // (words are on the list: the map moved, so the search there is offered)
       ok(await until(() => /limit reached/.test(status())), `the status says what happened: ${status()}`);
       eq(sent.slice(2), hosts.slice(0, 2), `a refusal moves on to the next server, in order, and stops after ${ov.cfg.endpointsPerSearch}`);
       ok(status().includes(hosts[0]) && /wait \d+ (s|min)/.test(status()), 'it names the server and how long it is left alone');

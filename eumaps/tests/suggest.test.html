@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RUNNING eumaps places suggested while typing</title>
+  <style>body{background:#14110E;color:#E4DACD;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:16px}pre{white-space:pre-wrap}iframe{width:420px;height:860px;border:1px solid #333}</style>
+</head>
+<body>
+  <pre id="out">running…</pre>
+  <iframe id="f"></iframe>
+  <!-- Places suggested while the words are typed (Jim, 2026-12-27: "if local area cached can have suggested
+       places as search is typed if exact matching"), in the real app. The map server is this page: it keeps
+       every question the app sends and answers from a made-up town (Lima's coordinates, made-up names), so
+       it SEES whether typing asks for anything. Saved and recent places are made up too.
+       Run: tests/run_offline_app_test.sh tests/suggest.test.html -->
+  <script type="module">
+    const out = [];
+    let pass = 0, fail = 0;
+    const ok = (c, m) => { if (c) { pass++; out.push(`  ok  ${m}`); } else { fail++; out.push(`FAIL  ${m}`); } document.getElementById('out').textContent = out.join('\n') + '\n…'; document.title = `RUNNING ${pass + fail}: ${m}`; };
+    const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m} — got ${JSON.stringify(a)}`);
+    const finish = () => { out.push(`\n${pass} passed, ${fail} failed`); document.getElementById('out').textContent = out.join('\n'); document.title = `${fail ? 'FAIL' : 'PASS'} ${pass} passed, ${fail} failed${fail ? ' :: ' + out.filter((l) => /^(FAIL|CRASH)/.test(l)).join(' || ') : ''}`; };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const until = async (cond, ms = 6000) => { for (let i = 0; i < ms / 50 && !cond(); i++) await sleep(50); return cond(); };
+    const BASE = new URLSearchParams(location.search).get('base') || '/web/';
+    const LAT = -12.0464, LON = -77.0428;
+    let id = 1;
+    const at = (e, n, tags) => ({ type: 'node', id: id++, lat: LAT + n / 111320, lon: LON + e / (111320 * Math.cos(LAT * Math.PI / 180)), timestamp: '2026-05-01T00:00:00Z', tags });
+    const TOWN = [
+      ...Array.from({ length: 40 }, (_, i) => at((i % 8) * 90 - 320, Math.floor(i / 8) * 90 - 200, { amenity: i % 3 ? 'restaurant' : 'cafe', name: `${['Blue', 'Tin', 'Old', 'Copper'][i % 4]} ${['Table', 'Oven', 'Kitchen', 'Trattoria', 'Roastery'][i % 5]}` })),
+      ...Array.from({ length: 30 }, (_, i) => at(-400 + i * 25, 420, { amenity: 'pub', name: `Tavern ${['Quill', 'Marrow', 'Sedge'][i % 3]} ${i + 1}` })),
+      at(60, -40, { amenity: 'cafe', name: 'Café Zoë' }),
+      at(140, 60, { amenity: 'restaurant', name: 'Nonna Ada', cuisine: 'pizza;italian' }),
+      at(-900, 1350, { amenity: 'cafe', name: 'Blue Heron Tearoom', 'name:es': 'Salón Garza Azul' }),
+      at(10400, 2600, { amenity: 'restaurant', name: 'Saltmarsh Kitchen' }),
+    ];
+    const pt = (e, n) => ({ lat: LAT + n / 111320, lon: LON + e / (111320 * Math.cos(LAT * Math.PI / 180)) });
+
+    async function main() {
+      // ── the matching by itself: lists in, a list out, nothing else ───────
+      const S = await import(`${BASE}src/suggest.js`);
+      const P = (key, name, e, n, more = {}) => ({ key, name, kind: 'cafe', ...pt(e, n), ...more });
+      const names = (rows) => rows.map((r) => r.name);
+      const lists = { from: pt(0, 0), places: [P('a', 'Zebra Bakery', 100, 0), P('b', 'Alder Bakehouse', 900, 0), P('c', 'The Bakers Arms', 300, 0), P('d', 'Embakasi Grill', 50, 0), P('e', 'Pâtisserie Bäk', 500, 0)] };
+      eq(names(S.suggestPlaces('bak', lists)), ['Zebra Bakery', 'The Bakers Arms', 'Pâtisserie Bäk', 'Alder Bakehouse'], 'from the start of a name or of a word in it, never the middle of a word; nearest first, not by the alphabet');
+      eq([names(S.suggestPlaces('PATISS', lists)), names(S.suggestPlaces('pâtisserie b', lists)), names(S.suggestPlaces('the bakers a', lists)), names(S.suggestPlaces('bakers the', lists))], [['Pâtisserie Bäk'], ['Pâtisserie Bäk'], ['The Bakers Arms'], []], 'capitals and accents do not count; several words are matched as they stand');
+      const mine = { ...lists, saved: [{ key: 's1', name: 'Bakery on the Hill', what: 'Bakery', kind: 'bakery', ...pt(5000, 0) }, { key: 'a', name: 'Zebra Bakery', what: 'Café', kind: 'cafe', ...pt(100, 0) }], recent: [{ key: 'r1', name: 'Bakewell Corner', what: 'Café', kind: 'cafe', ...pt(200, 0) }, { key: 'c', name: 'The Bakers Arms', what: 'Pub', kind: 'pub', ...pt(300, 0) }] };
+      const got = S.suggestPlaces('bak', mine);
+      eq(got.map((r) => [r.name, r.saved, Math.round(r.m / 50) * 50]), [['Zebra Bakery', true, 100], ['Bakery on the Hill', true, 5000], ['Bakewell Corner', false, 200], ['The Bakers Arms', false, 300], ['Pâtisserie Bäk', false, 500], ['Alder Bakehouse', false, 900]], 'your own saved places first (even 5 km away), then the rest, each nearest first; a place in two lists is one row');
+      const kinds = { places: [P('p1', 'Nonna Ada', 0, 0, { kind: 'restaurant', cuisines: ['pizza', 'italian'] }), P('p2', 'Quill', 50, 0, { kind: 'pub', cuisines: [] }), P('p3', 'Sedge', 90, 0, { kind: 'cafe', cuisines: ['coffee_shop'] })], around: [{ words: ['marrow yard', 'pub'], place: () => P('p4', 'Marrow Yard', 4000, 0, { kind: 'pub' }) }], from: pt(0, 0), kindLabel: (k) => ({ restaurant: 'Restaurant', pub: 'Pub', cafe: 'Café' })[k] };
+      eq([names(S.suggestPlaces('piz', kinds)), names(S.suggestPlaces('ital', kinds)), names(S.suggestPlaces('pub', kinds)), names(S.suggestPlaces('coffee sh', kinds)), names(S.suggestPlaces('marr', kinds))], [['Nonna Ada'], ['Nonna Ada'], ['Quill', 'Marrow Yard'], ['Sedge'], ['Marrow Yard']], 'a place fits by a cuisine it serves and by its kind too; what the device holds beyond the loaded area is listed with it');
+      eq([S.suggestPlaces('b', mine), S.suggestPlaces('', mine), S.suggestPlaces('bak, late', mine), S.suggestPlaces('bak', {}), S.suggestPlaces('bak', { places: [], saved: [], recent: [], from: pt(0, 0) })], [[], [], [], [], []], 'nothing for one letter, for nothing, for several terms, or when the device holds nothing');
+      eq([names(S.suggestPlaces('駅', { places: [P('j', '東京駅', 0, 0), P('k', '駅前食堂', 10, 0)], from: pt(0, 0) })), names(S.suggestPlaces('garza', { places: [P('h', 'Blue Heron Tearoom', 0, 0, { names: { es: 'Salón Garza Azul' } })] })), S.suggestPlaces('ta', { places: Array.from({ length: 90 }, (_, i) => P(`t${i}`, `Tavern ${i}`, i, 0)), from: pt(0, 0) }).length],
+        [['駅前食堂'], ['Blue Heron Tearoom'], S.SUGGEST_MAX], 'one sign is enough in a script without spaces; a place’s name in another language counts; the list has an end');
+      ok(!/\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|import\(/.test((await (await fetch(`${BASE}src/suggest.js`)).text()).replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')), 'the file that makes the suggestions has no way to ask anyone anything');
+
+      // ── in the app ───────────────────────────────────────────────────────
+      const f = document.getElementById('f');
+      localStorage.clear();
+      f.src = `${BASE}index.html`;
+      for (let i = 0; i < 300 && !f.contentWindow?.__eumaps; i++) await sleep(100);
+      const w = f.contentWindow, d = w.document, E = w.__eumaps, A = E.app, ov = A.overpass, $ = (s) => d.querySelector(s), $$ = (s) => [...d.querySelectorAll(s)];
+      const mem = { tiles: new Map(), areas: new Map(), kv: new Map() };
+      ov.db = { get: async (s, k) => mem[s].get(k), set: async (s, k, v) => { mem[s].set(k, v); }, delete: async (s, k) => { mem[s].delete(k); }, getMany: async (s, keys) => new Map(keys.filter((k) => mem[s].has(k)).map((k) => [k, mem[s].get(k)])), setMany: async (s, entries) => { for (const [k, v] of entries) mem[s].set(k, v); }, keys: async (s) => [...mem[s].keys()] };
+      ov.cfg.minGapMs = 0; ov.online = () => true; ov.forgive();
+      // The stand-in: every question the app sends to a map server is kept; every other request the page makes is kept too.
+      const sent = [], fetched = [];
+      ov.fetch = async (url, init) => {
+        const q = decodeURIComponent(init.body.slice(5)); sent.push(q);
+        await sleep(120);
+        const got = new Map();
+        for (const m of q.matchAll(/nwr((?:\["[^\]]*\])+)\((-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\);/g)) {
+          const conds = [...m[1].matchAll(/\["([^"]+)"(?:(=|~)"([^"]*)"(,i)?)?\]/g)], [s, wst, n, e] = m.slice(2, 6).map(Number);
+          for (const x of TOWN) if (x.lat >= s && x.lat <= n && x.lon >= wst && x.lon <= e && conds.every(([, k, op, v, ci]) => x.tags[k] != null && (!op || (op === '=' ? x.tags[k] === v : new RegExp(v, ci ? 'i' : '').test(x.tags[k]))))) got.set(x.id, x);
+        }
+        const b = { elements: [...got.values()] };
+        return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(b), json: async () => b };
+      };
+      const realFetch = w.fetch.bind(w); w.fetch = (u, ...rest) => { fetched.push(String(u?.url || u)); return realFetch(u, ...rest); };
+      const XO = w.XMLHttpRequest.prototype.open; w.XMLHttpRequest.prototype.open = function (m, u, ...rest) { fetched.push(String(u)); return XO.call(this, m, u, ...rest); };
+      ov.areaCodes = async () => ({ country: 'PE', subdivision: null, countryName: 'Peru', subdivisionName: null });
+      A.map.querySourceFeatures = () => [];
+      const where = () => { const c = A.map.getCenter(); return [Math.round((c.lng - LON) * 111320 * Math.cos(LAT * Math.PI / 180)), Math.round((c.lat - LAT) * 111320)]; };
+      const q = $('#q'), list = $('#suggest');
+      const key = (t) => { q.focus(); q.value = t; q.dispatchEvent(new w.Event('input', { bubbles: true })); };
+      const press = (k) => { const e = new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }); q.dispatchEvent(e); return e.defaultPrevented; };
+      const settled = () => until(() => A.areaSettled && !A.liveInFlight && !A.askPending, 8000);
+      const shown = () => (list.hidden ? null : $$('#suggest .suggest-row').map((x) => x.querySelector('.suggest-name').textContent));
+      const whats = () => $$('#suggest .suggest-what').map((x) => x.textContent);
+      const home = async () => { if (!$('#sheet').hidden) E.backOnce(); key(''); await sleep(600); A.backs = []; $('#map-back').hidden = true; $('#act-chips').replaceChildren(); A.map.jumpTo({ center: [LON, LAT], zoom: 15.3 }); await sleep(300); E.searchHere('around'); await sleep(250); await settled(); await sleep(150); };
+      A.map.jumpTo({ center: [LON, LAT], zoom: 15.3 });
+      ok(await until(() => A.areaSettled && $$('#list .row').length > 10), 'the made-up town is loaded (one search, before anything is typed)');
+      const lagoon = pt(2100, -1500), spot = pt(-30, 20);
+      A.saved = [{ key: 'osm:n990001', name: 'Blue Lagoon Baths', what: 'Swimming pool', kind: 'swimming_pool', ...lagoon }];
+      A.recent = [{ key: 'osm:n990002', name: 'Bluebell Records', what: 'Shop', kind: 'shop', ...pt(-150, 100), at: Date.now() - 3600000 }];
+      await home(); // (an explicit search stands: from here the app's own search of typed words looks only at what the device holds)
+
+      // ── typing: at once, from the device, nothing sent ───────────────────
+      const n0 = sent.length, f0 = fetched.length;
+      eq([list.hidden, q.getAttribute('role'), q.getAttribute('aria-controls'), q.getAttribute('aria-expanded')], [true, 'combobox', 'suggest', 'false'], 'nothing typed: no list; the field says what it is to a screen reader');
+      key('b'); eq(shown(), null, 'one letter: nothing yet');
+      key('bl');
+      const first = shown();
+      ok(first && first[0] === 'Blue Lagoon Baths' && first.includes('Bluebell Records') && first.every((n) => /(^|\s)bl/i.test(n)), `two letters: the list is there in the same moment, the saved place first (${first?.slice(0, 4).join(' | ')} …)`);
+      ok(/^Saved · .* · (2\.6 km|1\.6 mi)$/.test(whats()[0]) && !/^Saved/.test(whats()[1]), `each row says what it is and how far: “${whats()[0]}”, “${whats()[1]}”`);
+      const far = (t) => { const m = t.match(/([\d.]+) (m|km|ft|mi)$/); return m ? +m[1] * ({ m: 1, km: 1000, ft: 0.3048, mi: 1609.344 })[m[2]] : NaN; };
+      const dist = whats().slice(1).map(far);
+      ok(dist.length > 5 && dist.every((x, i) => i === 0 || x >= dist[i - 1]), `after the saved ones, the nearest first (${whats().slice(1, 5).map((t) => t.split(' · ').pop()).join(', ')} …), not by the alphabet (${first.slice(1, 4).join(', ')})`);
+      key('BLUE he'); eq(shown(), ['Blue Heron Tearoom'], 'capitals do not count; the words so far, as they stand');
+      key('cafe zo'); eq(shown(), ['Café Zoë'], 'accents do not count');
+      key('ZOE'); eq(shown(), ['Café Zoë'], 'the start of a word inside the name');
+      key('garza'); eq(shown(), ['Blue Heron Tearoom'], 'its name in another language');
+      key('ven'); eq(shown(), null, 'never the middle of a word (“ven” is not “Oven”)');
+      key('ov'); ok(shown()?.length === 8 && shown().every((n) => / Oven$/.test(n)), `“ov”: the Ovens (${shown()?.length})`);
+      key('saltm'); eq(shown(), null, 'a place 10 km away that this device never loaded: no list at all');
+      key('piz'); eq(shown(), ['Nonna Ada'], 'by a cuisine: the place that serves pizza');
+      key('pub'); ok(shown()?.length === 30 && shown().every((n) => /^Tavern /.test(n)), `by a kind: “pub” lists the pubs (${shown()?.length})`);
+      key('pizza, bl'); eq(shown(), null, 'several terms are a search, not a name: no list');
+      await sleep(700); // (the app's own search of what was typed, a moment after the last key)
+      key('bl'); await sleep(700);
+      eq([sent.length - n0, fetched.slice(f0).filter((u) => new URL(u, w.location.href).origin !== w.location.origin)], [0, []], 'through all of that the stand-in saw no request, and the page asked no other host for anything');
+      out.push(`      (the page’s own files read meanwhile: ${fetched.slice(f0).map((u) => u.split('/').slice(-2).join('/')).join(', ') || 'none'})`);
+
+      // ── a phone's width; it scrolls; its words can be copied ─────────────
+      key('tav');
+      const box = list.getBoundingClientRect(), row0 = $('#suggest .suggest-row');
+      eq([shown().length, list.scrollHeight > list.clientHeight + 40, w.getComputedStyle(list).overflowY], [30, true, 'auto'], 'thirty taverns: the list is longer than its box, and scrolls');
+      ok(box.left >= 0 && box.right <= w.innerWidth && box.bottom <= w.innerHeight && row0.getBoundingClientRect().height >= 44, `at a phone’s width (${w.innerWidth} px) it stays on the screen, rows a finger can hit (${Math.round(row0.getBoundingClientRect().height)} px)`);
+      eq([w.getComputedStyle(row0).userSelect, w.getComputedStyle(row0.querySelector('.suggest-name')).userSelect], ['text', 'text'], 'its words can be selected');
+      w.getSelection().selectAllChildren(row0.querySelector('.suggest-name'));
+      row0.click();
+      eq([w.getSelection().toString(), list.hidden, $('#sheet').hidden], [shown()[0], false, true], 'a press that ends a selection copies, it does not go anywhere');
+      w.getSelection().removeAllRanges();
+
+      // ── the keyboard ─────────────────────────────────────────────────────
+      eq([press('ArrowUp'), q.getAttribute('aria-activedescendant'), $('#suggest-29').classList.contains('is-active'), list.scrollTop > 0], [true, 'suggest-29', true, true], 'Arrow up from the field: the last row, scrolled into view');
+      press('ArrowDown'); press('ArrowDown');
+      eq([q.getAttribute('aria-activedescendant'), $('#suggest-1').getAttribute('aria-selected'), list.scrollTop < 40], ['suggest-1', 'true', true], 'Arrow down goes round to the top and on');
+      eq([press('Escape'), list.hidden, q.value, $('#sheet').hidden, d.activeElement === q], [true, true, 'tav', true, true], 'Escape puts the list away and nothing else: the words stay, the field keeps the keyboard');
+      await sleep(700); eq(list.hidden, true, 'and it stays away when the app’s own search of the words has run');
+      key('tav'); press('ArrowDown'); list.scrollTop = 300; E.runSearch();
+      eq([list.scrollTop, q.getAttribute('aria-activedescendant')], [300, 'suggest-0'], 'the list is not redrawn under a finger when nothing new came: its place and the chosen row stay');
+      key('tavern s'); press('ArrowDown'); press('ArrowDown');
+      const chosen = shown()[1], n1 = sent.length;
+      eq([press('Enter'), list.hidden], [true, true], 'Enter on a chosen row is that row, not the search');
+      ok(await until(() => !$('#sheet').hidden), 'its card comes up');
+      eq([$('.card-name').textContent, q.value, sent.length - n1], [chosen, chosen, 0], 'the place chosen, its name in the field, and (it was already loaded) nothing asked');
+
+      // ── a press ──────────────────────────────────────────────────────────
+      await home();
+      key('blue her'); $('#suggest .suggest-row').click();
+      ok(await until(() => !$('#sheet').hidden), 'a press on a row: its card comes up');
+      await until(() => !A.map.isMoving()); // (it glides there in 350 ms, longer on a busy machine: judged where the glide ends)
+      eq([$('.card-name').textContent, list.hidden, where()], ['Blue Heron Tearoom', true, [-900, 1350]], 'the map is on the place');
+      await home();
+      key('blue la'); eq(shown(), ['Blue Lagoon Baths'], 'the saved place, 2.6 km away and not in the list below');
+      $('#suggest .suggest-row').click();
+      ok(await until(() => !$('#sheet').hidden), 'a press on it goes there');
+      await sleep(400);
+      const c = A.map.getCenter();
+      ok(Math.abs(c.lat - lagoon.lat) < 1e-4 && Math.abs(c.lng - lagoon.lon) < 1e-4 && $('.card-name').textContent === 'Blue Lagoon Baths', 'the map is on it, its card up');
+      await settled();
+
+      // ── ground of an earlier search, outside what is loaded now: listed, gone to, nothing asked ──
+      await home();
+      const O = await import(`${BASE}src/overpass.js`);
+      const yard = pt(6000, 3000);
+      mem.tiles.set(O.tileKey(O.lonToX(yard.lon, 14), O.latToY(yard.lat, 14)), { fetchedAt: Date.now(), elements: [{ type: 'node', id: 880001, ...yard, tags: { amenity: 'restaurant', name: 'Quince Yard', cuisine: 'peruvian', opening_hours: '24/7' } }] });
+      A.around = null;
+      const n3 = sent.length;
+      key('quin');
+      ok(await until(() => shown()?.[0] === 'Quince Yard'), 'a place 6.7 km away, in a tile an earlier search brought: listed');
+      key('peruv'); eq(shown(), ['Quince Yard'], '…and by its cuisine');
+      $('#suggest .suggest-row').click();
+      ok(await until(() => !$('#sheet').hidden && $('.card-name').textContent === 'Quince Yard'), 'a press: its card comes up');
+      await sleep(600);
+      eq([where().map((x) => Math.round(x / 10) * 10), sent.length - n3], [[6000, 3000], 0], 'the map is on it, and nothing was asked of the stand-in for any of it');
+
+      // ── typing never asks, wherever the map stands; Enter asks once ──────
+      await home();
+      const runs = [], run0 = ov.run.bind(ov); ov.run = (qq, o) => { runs.push(qq); return run0(qq, o); };
+      ov.online = () => false; // (whatever is asked fails before it leaves: only the asking is counted)
+      A.map.jumpTo({ center: [LON + 0.4, LAT], zoom: 15.3 }); // ground this device has never held
+      await sleep(1800);
+      const r0 = runs.length;
+      key('tavern'); await sleep(900); key('tavern q'); await sleep(900);
+      eq(runs.length - r0, 0, 'words typed over ground the device does not hold: nothing is asked');
+      $('#search-form').requestSubmit(); await sleep(900);
+      eq(runs.length - r0, 1, 'Enter asks, once');
+      ov.online = () => true; ov.run = run0;
+
+      // ── Enter is still the search; a press elsewhere puts the list away ───
+      await home();
+      key('Saltmarsh Kitchen'); await sleep(600);
+      eq(shown(), null, 'a name the device does not hold: nothing suggested');
+      const n2 = sent.length;
+      $('#search-form').requestSubmit();
+      ok(await until(() => /Nothing called/.test($('.none-named')?.textContent || '')), 'Enter with no row chosen is the full search, as before');
+      await settled();
+      ok(sent.length - n2 <= 2, `(it asked the stand-in ${sent.length - n2} times: once, and once more for the wider ring when too little was found)`);
+      await home();
+      key('ol'); ok(shown()?.length === 10, 'the list again');
+      $('#search-form').requestSubmit();
+      eq(list.hidden, true, 'Enter puts it away');
+      await home();
+      key('ol');
+      d.querySelector('#map').dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true }));
+      eq(list.hidden, true, 'a press on the map puts it away');
+      key('ol'); $('#clear-q').click();
+      eq([list.hidden, q.value], [true, ''], 'so does the × of the field');
+      finish();
+    }
+    main().catch((e) => { out.push(`CRASH ${e.stack || e}`); fail++; finish(); });
+  </script>
+</body>
+</html>

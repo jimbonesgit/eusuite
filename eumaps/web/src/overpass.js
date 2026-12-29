@@ -4,7 +4,8 @@
 // The searched area is cut into fixed tiles (zoom 14 ≈ 2.4 × 1.5 km at mid latitudes);
 // each tile is fetched once and kept in IndexedDB. The rules, all of them in LIVE below:
 //   · ONE request per explicit search: the missing tiles are merged into a few rectangles
-//     and asked for in a single query. Nothing is ever asked because the map moved.
+//     and asked for in a single query. With nothing searched, ground this device has never held
+//     is asked for the same way once the map has rested on it (main.js askRested); never a pan itself.
 //   · One request in flight at a time; an identical one joins it instead of being sent.
 //   · A tile is reused for a week; after that it is shown at once and refreshed behind.
 //     A tile of a KEPT area (keep.js) is never asked for again unless a person asks.
@@ -610,8 +611,10 @@ export class OverpassClient {
    * `deviceOnly` = what this device holds and nothing more (the cache, the baked layer): the map
    * moved with no search made, so no server is asked. `missing` in the answer says how many
    * tiles a live request would still have to bring.
+   *
+   * `heldIsEnough` = the list only follows the map: a tile once held is never missing, however old.
    */
-  async loadBounds(bounds, { onPartial = () => {}, force = false, signal, need = null, deviceOnly = false } = {}) {
+  async loadBounds(bounds, { onPartial = () => {}, force = false, signal, need = null, deviceOnly = false, heldIsEnough = false } = {}) {
     if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
     const all = tilesForBounds(bounds);
     const layerIdx = this.layer ? await this.layer.load() : null;
@@ -627,7 +630,7 @@ export class OverpassClient {
       const c = cached.get(t.key);
       // A tile from the layer is fresh while the bake it came from is the current one; a
       // live tile for a week; a kept tile until a person refreshes it.
-      const ok = c && !force && (inLayer(t) ? c.baked === layerIdx.baked : c.kept || now - c.fetchedAt < this.cfg.tileTtlMs);
+      const ok = c && !force && (inLayer(t) ? c.baked === layerIdx.baked : heldIsEnough || c.kept || now - c.fetchedAt < this.cfg.tileTtlMs);
       if (ok) fresh.push(t);
       else missing.push(t);
       if (c) shown.push(c);

@@ -229,6 +229,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         rememberUrl()
+        here?.cancel(); here = null // nothing is asked of the phone's location while eumaps is put away
         pausedAt = System.currentTimeMillis()
         web.onPause()
         super.onPause()
@@ -417,6 +418,22 @@ class MainActivity : Activity() {
         val granted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
         pendingGeo?.let { (origin, cb) -> cb.invoke(origin, granted, false) }
         pendingGeo = null
+        if (granted) askHere() // allowed on this tap of ◎: what the phone knows, at once (HereNow)
+    }
+
+    /** The round of location questions the page asked for (HereNow.ask); ended when the app is put away. */
+    private var here: HereNow.Asking? = null
+
+    /**
+     * Only where location is already allowed and on: the phone's last known place goes to the page at once,
+     * then one fresh answer from every provider, each as it comes.
+     */
+    private fun askHere() {
+        if (!locationReady()) return
+        val tell = { fix: String -> if (::web.isInitialized) web.evaluateJavascript("window.__eumapsFix && window.__eumapsFix($fix)", null) }
+        HereNow.lastKnown(applicationContext).takeIf { it.isNotEmpty() }?.let(tell)
+        here?.cancel()
+        here = HereNow.ask(applicationContext, tell)
     }
 
     // ── "Record where I go" (LocationRecorder): asked by the page, step by step ─────
@@ -458,6 +475,10 @@ class MainActivity : Activity() {
             val uri = Uri.parse(url)
             if (uri.scheme == "https" || uri.scheme == "http" || uri.scheme == "tel" || uri.scheme == "geo") runOnUiThread { openOutside(uri) }
         }
+
+        /** The page is finding you (opening, or ◎): what the phone last knew, then every way it has, at once. Never a prompt. */
+        @JavascriptInterface
+        fun locateNow() { runOnUiThread { askHere() } }
 
         /** Whether the card offers "Open on computer" (eusync's Nearby carries `open`). */
         @JavascriptInterface
