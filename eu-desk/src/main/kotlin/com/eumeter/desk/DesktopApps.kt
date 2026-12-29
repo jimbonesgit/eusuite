@@ -30,6 +30,8 @@ class DesktopApps(
     private val pathDirs: List<File> = emptyList(),
     /** "en_GB.UTF-8"-style locale, for `Name[en_GB]`. */
     private val locale: String? = null,
+    /** Runs the desktop's own tool for a default ([setDefault]); true when it ended well. The tests' stand-in. */
+    private val run: (List<String>) -> Boolean = ::runTool,
 ) {
     /** One application as its desktop entry describes it. */
     data class App(
@@ -147,6 +149,31 @@ class DesktopApps(
 
     private fun list(v: String) = v.split(';').map { it.trim() }.filter { it.isNotEmpty() }
 
+    // ── the person's default for a kind (Jim, 2026-12-27: "open with menu needs to have switch to make it the
+    // default or just once") ──
+
+    /** The person's own mimeapps.list, where a default is kept. */
+    val personsList: File get() = File(configHome, "mimeapps.list")
+
+    /** The app the PERSON chose for exactly [mime] (their own mimeapps.list), or null: the computer's own choice then stands. */
+    fun personsDefault(mime: String): App? {
+        val ids = readIni(personsList)["Default Applications"]?.entries?.firstOrNull { it.key.equals(mime.trim(), ignoreCase = true) }?.value?.let(::list).orEmpty()
+        if (ids.isEmpty()) return null
+        val apps = installed()
+        return ids.firstNotNullOfOrNull { apps[it] }
+    }
+
+    /**
+     * [app] opens [mime] from now on, for every program: written the way the desktop itself keeps it, by its own
+     * tool (`gio mime`, else `xdg-mime default`), into the person's mimeapps.list. Fails with words when it did not take.
+     */
+    fun setDefault(mime: String, app: App): Result<Unit> = runCatching {
+        val m = mime.lowercase().trim()
+        fun took() = personsDefault(m)?.id == app.id
+        val kept = (run(listOf("gio", "mime", m, app.id)) && took()) || (run(listOf("xdg-mime", "default", app.id, m)) && took())
+        check(kept) { "The computer didn't keep ${app.name} as the default." }
+    }
+
     // ── desktop entries ──
 
     /** One desktop file, or null when it isn't a shown application here (Hidden, not for this desktop, its TryExec missing). */
@@ -210,6 +237,12 @@ class DesktopApps(
     }
 
     companion object {
+        /** One of the desktop's own tools, run quietly (its words go nowhere); false when it is not there or says no. */
+        fun runTool(cmd: List<String>): Boolean = runCatching {
+            val p = ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+            if (!p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); false } else p.exitValue() == 0
+        }.getOrDefault(false)
+
         /** This computer's: the XDG variables, with snap's and flatpak's folders added when the session didn't list them. */
         fun system(): DesktopApps {
             fun env(n: String) = System.getenv(n)?.takeIf { it.isNotBlank() }

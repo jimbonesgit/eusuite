@@ -48,7 +48,9 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
     private val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(size.width, size.height)
 
     /** What the scene tells the window it is in: what can be read on it (a menu and a dialog have trees of their own), the pointer's shape. */
-    class Seen(private val plain: PlatformContext = PlatformContext.Empty) : PlatformContext by plain {
+    class Seen(private val plain: PlatformContext = PlatformContext.Empty, size: IntSize = IntSize.Zero) : PlatformContext by plain {
+        // (the window's size: a dialog is centred in it)
+        override val windowInfo = object : androidx.compose.ui.platform.WindowInfo { override val isWindowFocused = true; override val containerSize = size }
         val owners = LinkedHashSet<SemanticsOwner>()
         var pointer: androidx.compose.ui.input.pointer.PointerIcon? = null
         override val semanticsOwnerListener = object : PlatformContext.SemanticsOwnerListener {
@@ -134,7 +136,9 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
                  /** What the screens are given in place of the library itself (PickModeTest: the chooser's). */
                  host: (DesktopLibrary) -> com.eumeter.ui.filesmanager.FilesHost = { it },
                  /** The desktop's clipboard: one of the test's own, never the real one. None: the window keeps what is copied, as on a phone. */
-                 board: java.awt.datatransfer.Clipboard? = null, act: suspend Stage.() -> Unit) {
+                 board: java.awt.datatransfer.Clipboard? = null,
+                 /** What the window draws beside the screens (Main's "Open with…" menu: OpenWithTest). */
+                 beside: @androidx.compose.runtime.Composable (DesktopLibrary) -> Unit = {}, act: suspend Stage.() -> Unit) {
             val home = Files.createTempDirectory("eufiles-stage").toFile()
             val before = System.getProperty("user.home")
             System.setProperty("user.home", home.absolutePath)
@@ -146,12 +150,13 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
                     val job = SupervisorJob()
                     val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
                     val lib = DesktopLibrary(CoroutineScope(Dispatchers.Swing + job), cfg, opener = { f -> opened += f.name }, board = board)
-                    val seen = Seen()
+                    val seen = Seen(size = IntSize(w, h))
                     val scene = CanvasLayersComposeScene(Density(density), size = IntSize(w, h), coroutineContext = Dispatchers.Swing,
                         composeSceneContext = object : ComposeSceneContext { override val platformContext: PlatformContext get() = seen })
                     scene.setContent {
                         com.eumeter.look.EuFamily(true) { Surface(color = MaterialTheme.colorScheme.background) {
-                            FilesManager(remember { host(lib) }, start = open?.let { Loc("fs", File(home, it).absolutePath) }) } }
+                            FilesManager(remember { host(lib) }, start = open?.let { Loc("fs", File(home, it).absolutePath) }) }
+                            beside(lib) }
                     }
                     try { Stage(scene, seen, IntSize(w, h), lib, home, opened).apply {
                         settle(1_000)

@@ -1371,3 +1371,10 @@ eufiles and not Compose (`DragOutProbe`, among eu-desk's tests) drags a file twi
 alone. Never tried: Jim's own session; a tab dragged between two family windows at scale 2 (it does not go through
 the stand-in, and was not run here).
 
+
+## 11. "Open with…": just this once, or always (Jim, 2026-12-27)
+
+One menu on the computer for eufiles and euview (ui-core `OpenWithMenu`), with two chips: **Just this once** (lit to
+begin with) and **Always**. Always makes the app pressed the desktop's own default for the kind, by the desktop's own
+tool (`gio mime`, else `xdg-mime`; eu-desk `DesktopApps.setDefault`), so every program follows it. The phone has
+Android's own Always / Just once. Tests: `DesktopAppsTest`, `OpenWithTest`; its pictures were looked at, never Jim's window.

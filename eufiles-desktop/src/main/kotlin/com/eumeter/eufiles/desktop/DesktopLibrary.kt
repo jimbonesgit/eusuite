@@ -496,7 +496,8 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     /** The file being opened with…, and what this computer has for it (null while it is read). */
     class OpenWithAsk(val file: File, val choice: com.eumeter.desk.DesktopApps.Choice?)
     var openWithAsk by mutableStateOf<OpenWithAsk?>(null)
-    private val desktopApps by lazy { com.eumeter.desk.DesktopApps.system() }
+    /** This computer's programs and defaults (the tests give a made-up computer's). */
+    internal var desktopApps: com.eumeter.desk.DesktopApps = com.eumeter.desk.DesktopApps.system()
     override val canOpenWith: Boolean get() = true
     override fun openItemWith(item: Item) = askOpenWith(File(item.loc.path))
 
@@ -534,12 +535,20 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         openInTabHere?.invoke(f)
     }
 
-    /** Open the asked-about file with [app] (the chooser's tap). */
-    fun openWithApp(app: com.eumeter.desk.DesktopApps.App) {
-        val f = openWithAsk?.file ?: return
+    /**
+     * Open the asked-about file with [app] (the chooser's tap). [always]: it is also the kind's default from now
+     * on, kept where the desktop keeps it (the person's mimeapps.list, eu-desk DesktopApps.setDefault), so a
+     * double-click here and every other program follow it.
+     */
+    fun openWithApp(app: com.eumeter.desk.DesktopApps.App, always: Boolean = false) {
+        val ask = openWithAsk ?: return
+        val f = ask.file
         openWithAsk = null
         lastNote = "Opening “${f.name}” with ${app.name}…"
         scope.launch(Dispatchers.IO) {
+            if (always && ask.choice != null) desktopApps.setDefault(ask.choice.mime, app)
+                .onSuccess { lastNote = "${app.name} opens files of this kind from now on." }
+                .onFailure { problem = it.message ?: "The computer didn't keep ${app.name} as the default." }
             desktopApps.launch(app, f).onFailure { problem = "Couldn't open ${f.name} with ${app.name}" + (it.message?.let { m -> ": $m" } ?: ".") }
         }
     }

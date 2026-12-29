@@ -169,6 +169,7 @@
   {
    "date": "2026-12-26",
    "items": [
+    "On the computer, \"Open with…\" asks in the same place whether the app you press is for \"Just this once\" or \"Always\". Always makes it the computer's default for that kind of file.",
     "On the computer, euview starts a little sooner (about a tenth of a second).",
     "On the phone, sign a PDF: under Annotate, Sign lets you draw your signature, type it or pick a picture of it. Move it, size it by its corners, remove it and undo. It is saved as your other marks are: in the file when you ask, or as a copy.",
     "A signature can be kept on the phone for next time. Kept ones are removed one by one where you sign, or all at once in Settings, PDFs.",

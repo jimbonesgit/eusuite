@@ -159,4 +159,60 @@ class DesktopAppsTest {
         assertEquals("One Two", g["Desktop Entry"]?.get("Name"))
         assertEquals("Other", g["Desktop Action new"]?.get("Name"))
     }
+
+    // ── the person's default for a kind (Jim, 2026-12-27: "open with menu needs to have switch to make it the default or just once") ──
+
+    /** A made-up computer with two programs for PDF; [tool] stands in for the desktop's own tools. */
+    private fun pdfApps(tool: (List<String>) -> Boolean): DesktopApps {
+        home = File(tmp.root, "home/.local/share"); usr = File(tmp.root, "usr/share"); config = File(tmp.root, "home/.config")
+        write(File(usr, "applications/org.gnome.Papers.desktop"), entry("Papers", "papers %U", "application/pdf;"))
+        write(File(usr, "applications/euview.desktop"), entry("euview", "/opt/euview/bin/euview %f", "application/pdf;"))
+        write(File(usr, "applications/gnome-mimeapps.list"), """
+            [Default Applications]
+            application/pdf=org.gnome.Papers.desktop
+        """)
+        return DesktopApps(home, listOf(usr), config, emptyList(), listOf("GNOME"), emptyList(), null, tool)
+    }
+
+    @Test fun alwaysIsWrittenByTheDesktopsOwnToolAndSeenAsThePersonsChoice() {
+        val asked = ArrayList<List<String>>()
+        lateinit var a: DesktopApps
+        // the stand-in tool does what `gio mime` does: the line in the person's mimeapps.list
+        a = pdfApps { cmd -> asked += cmd; if (cmd[0] == "gio") { write(File(config, "mimeapps.list"), "[Default Applications]\n${cmd[2]}=${cmd[3]}"); true } else false }
+        val before = a.choiceFor("application/pdf")
+        assertEquals("org.gnome.Papers.desktop", before.default?.id)
+        assertNull("the computer's own suggestion is not the person's choice", a.personsDefault("application/pdf"))
+
+        assertTrue(a.setDefault("application/pdf", a.installed().getValue("euview.desktop")).isSuccess)
+        assertEquals(listOf(listOf("gio", "mime", "application/pdf", "euview.desktop")), asked)
+        val after = a.choiceFor("application/pdf")
+        assertEquals("euview.desktop", after.default?.id)
+        assertEquals("euview.desktop", after.forType.first().id)
+    }
+
+    @Test fun whereNoToolKeepsItItFailsWithWords() {
+        val a = pdfApps { false }
+        val r = a.setDefault("application/pdf", a.installed().getValue("euview.desktop"))
+        assertEquals("The computer didn't keep euview as the default.", r.exceptionOrNull()?.message)
+        assertNull(a.personsDefault("application/pdf"))
+    }
+
+    /**
+     * THE REAL TOOL, in the test's own throwaway home (docs/TESTS.md: XDG_CONFIG_HOME and XDG_DATA_HOME are folders
+     * made for this run; the guard below refuses anything else): `gio mime` writes the person's mimeapps.list and
+     * `gio mime <kind>` then answers with the same program, as every other program on the desktop would be told.
+     */
+    @Test fun theDesktopsOwnGioKeepsItAndAnswersWithIt() {
+        val configHome = File(System.getenv("XDG_CONFIG_HOME") ?: ""); val dataHome = File(System.getenv("XDG_DATA_HOME") ?: "")
+        org.junit.Assume.assumeTrue("no gio here", DesktopApps.runTool(listOf("gio", "version")))
+        assertTrue("not a test home: $configHome", configHome.path.contains("/build/eu-test/") && dataHome.path.contains("/build/eu-test/"))
+        write(File(dataHome, "applications/eu-test-reader.desktop"), entry("Test Reader", "true %f", "application/x-eu-test-kind;"))
+        val a = DesktopApps(dataHome, emptyList(), configHome)
+        val app = a.installed().getValue("eu-test-reader.desktop")
+        assertTrue(a.setDefault("application/x-eu-test-kind", app).isSuccess)
+        assertTrue(File(configHome, "mimeapps.list").readText().contains("application/x-eu-test-kind=eu-test-reader.desktop"))
+        val p = ProcessBuilder("gio", "mime", "application/x-eu-test-kind").redirectErrorStream(true).start()
+        val said = p.inputStream.bufferedReader().readText(); p.waitFor()
+        assertTrue(said, said.contains("eu-test-reader.desktop"))
+    }
 }

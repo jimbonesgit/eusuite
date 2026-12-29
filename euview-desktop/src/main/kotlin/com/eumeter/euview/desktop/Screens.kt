@@ -288,48 +288,19 @@ private fun WinDialogs(win: Win) {
 }
 
 /**
- * "OPEN WITH…": the apps this computer has for the file's kind, the
- * person's default first and marked, then every other app that takes files
- * behind one fold — the family's chooser shape (ui-core FoldedGroups), the
- * same dialog eufiles desktop shows. A tap opens the file with that app;
- * nothing is remembered, the system's defaults are never changed, and a
- * family app is one of the list like any other.
+ * "OPEN WITH…": the family's one menu (ui-core OpenWithMenu, the same eufiles desktop shows) over the apps this
+ * computer has for the file's kind, with "Just this once" or "Always". euview itself is left out.
  */
 @Composable
 private fun OpenWithDialog(win: Win) {
     val ask = win.openWithAsk ?: return
-    var q by remember(ask.file) { mutableStateOf("") }
-    val close = { win.openWithAsk = null }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Open “${ask.file.name}” with") },
-        text = {
-            val c = ask.choice
-            Column(Modifier.widthIn(min = 360.dp)) {
-                if (c == null) {
-                    Text("Looking for the apps on this computer…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    return@Column
-                }
-                fun hit(a: DesktopApps.App) = foldMatches(q, a.name, a.comment.orEmpty(), a.id)
-                val mine = c.forType.filter(::hit)
-                val rest = c.others.filter(::hit)
-                if (c.forType.size + c.others.size > 8) FoldSearchField(q, { q = it }, Modifier.padding(bottom = 6.dp), placeholder = "Find an app")
-                Text("For this kind (${c.mime})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
-                if (mine.isEmpty()) Text(
-                    if (q.isBlank()) "No app here says it opens this kind. Any app below may still manage it." else "Nothing matches.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp),
-                )
-                Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
-                    mine.forEach { a ->
-                        FoldRow(a.name, detail = if (a.id == c.default?.id) "Your default for this kind" else a.comment.orEmpty(), onClick = { win.openWithApp(a) })
-                    }
-                }
-                if (c.others.isNotEmpty()) FoldedGroups(
-                    listOf(FoldGroup("others", "Other apps", rest)), q, itemKey = { it.id }, maxHeight = 240.dp, noMatchText = "",
-                ) { a -> FoldRow(a.name, detail = a.comment.orEmpty(), onClick = { win.openWithApp(a) }) }
-            }
-        },
-        confirmButton = { TextButton(onClick = close) { EuLabel("Cancel") } },
+    val c = ask.choice
+    val byId = c?.let { (it.forType + it.others).associateBy { a -> a.id } }.orEmpty()
+    fun app(a: DesktopApps.App) = com.eumeter.ui.cabinet.OpenWithApp(a.id, a.name, a.comment.orEmpty())
+    com.eumeter.ui.cabinet.OpenWithMenu(
+        fileName = ask.file.name,
+        kind = c?.let { com.eumeter.ui.cabinet.OpenWithKind(it.mime, it.forType.map(::app), it.others.map(::app), it.default?.id) },
+        onOpen = { a, always -> byId[a.id]?.let { win.openWithApp(it, always) } },
+        onClose = { win.openWithAsk = null },
     )
 }

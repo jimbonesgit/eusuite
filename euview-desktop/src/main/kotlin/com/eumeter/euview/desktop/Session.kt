@@ -485,11 +485,15 @@ class Win(val id: Int) {
         }
     }
 
-    fun openWithApp(app: DesktopApps.App) {
-        val f = openWithAsk?.file ?: return
+    /** [always]: [app] is also the kind's default from now on, kept where the desktop keeps it (eu-desk DesktopApps.setDefault). */
+    fun openWithApp(app: DesktopApps.App, always: Boolean = false) {
+        val ask = openWithAsk ?: return
+        val f = ask.file
         openWithAsk = null
+        val kept = if (always && ask.choice != null) Session.apps.setDefault(ask.choice.mime, app) else null
+        kept?.onFailure { chips.say(it.message ?: "The computer didn't keep ${app.name} as the default.") }
         Session.apps.launch(app, f)
-            .onSuccess { chips.say("Handed ${f.name} to ${app.name}.") }
+            .onSuccess { chips.say(if (kept?.isSuccess == true) "Handed ${f.name} to ${app.name}, which opens files of this kind from now on." else "Handed ${f.name} to ${app.name}.") }
             .onFailure { chips.say("Couldn't open ${f.name} with ${app.name}" + (it.message?.let { m -> ": $m" } ?: ".")) }
     }
 
