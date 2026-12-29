@@ -7,10 +7,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Password
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -38,6 +44,7 @@ import com.eumeter.keys.core.EntryVersion
 import com.eumeter.keys.core.Kinds
 import com.eumeter.keys.core.Totp
 import com.eumeter.keys.ui.Hint
+import com.eumeter.keys.ui.IconAction
 import com.eumeter.keys.ui.Label
 import com.eumeter.keys.ui.LockModel
 import com.eumeter.keys.ui.Section
@@ -87,11 +94,14 @@ object QuickFinder {
 }
 
 /**
- * The small window's page: a field with the caret in it, the rows, and the keys. Copying puts the window away;
- * the copy is cleared from the clipboard as every copy of a secret is ([LockModel.copy]).
+ * The small window's page: a field with the caret in it, the rows, and the keys; on each row a button for the user
+ * name, the password and the code it has. Copying puts the window away; the copy is cleared from the clipboard as every
+ * copy of a secret is ([LockModel.copy]). The panel at the tray holds the same page ([modifier]: as high as it needs
+ * there) with [foot] under it.
  */
 @Composable
-fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Unit, openInMain: (String) -> Unit) {
+fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Unit, openInMain: (String) -> Unit,
+                  modifier: Modifier = Modifier.fillMaxSize().padding(14.dp), listHeight: androidx.compose.ui.unit.Dp? = null, foot: @Composable () -> Unit = {}) {
     var query by remember { mutableStateOf("") }
     var at by remember { mutableStateOf(0) }
     val focus = remember { FocusRequester() }
@@ -107,6 +117,8 @@ fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Un
         val s = QuickFinder.secretOf(h.current) ?: return
         model.launch { if (model.confirmSecret()) { model.used(h.uid); model.copy(s, sensitive = true, what = "Copied"); close() } }
     }
+    fun copyName(h: EntryHistory) { model.used(h.uid); model.copy(h.current.user, sensitive = false, what = "Copied"); close() }
+    fun copyCode(h: EntryHistory): Boolean = QuickFinder.codeOf(h.current, System.currentTimeMillis() / 1000)?.let { model.used(h.uid); model.copy(it, sensitive = true, what = "Copied"); close(); true } ?: false
     androidx.compose.runtime.SideEffect { keys.door = door@{ ev ->
         if (ev.type != KeyEventType.KeyDown) return@door false
         val ctrl = ev.isCtrlPressed || ev.isMetaPressed
@@ -118,25 +130,30 @@ fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Un
             // (not yet armed: the giving keys are swallowed, QuickFinder.armed)
             !armed() && (ctrl && (ev.key == Key.O || ev.key == Key.B || ev.key == Key.T) || ev.key == Key.Enter || ev.key == Key.NumPadEnter) -> true
             ctrl && ev.key == Key.O -> { openInMain(cur.uid); close(); true }
-            ctrl && ev.key == Key.B && cur.current.user.isNotBlank() -> { model.used(cur.uid); model.copy(cur.current.user, sensitive = false, what = "Copied"); close(); true }
-            ctrl && ev.key == Key.T -> QuickFinder.codeOf(cur.current, System.currentTimeMillis() / 1000)?.let { model.used(cur.uid); model.copy(it, sensitive = true, what = "Copied"); close(); true } ?: false
+            ctrl && ev.key == Key.B && cur.current.user.isNotBlank() -> { copyName(cur); true }
+            ctrl && ev.key == Key.T -> copyCode(cur)
             ev.key == Key.Enter || ev.key == Key.NumPadEnter -> { if (QuickFinder.secretOf(cur.current) != null) copySecret(cur) else { openInMain(cur.uid); close() }; true }
             else -> false
         }
     } }
-    Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         com.eumeter.look.EuSearchField(query, { query = it; at = 0 }, Modifier.fillMaxWidth().focusRequester(focus), placeholder = "Find in eusafe")
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column((if (listHeight != null) Modifier.heightIn(max = listHeight) else Modifier.weight(1f)).fillMaxWidth().verticalScroll(rememberScrollState())) {
             if (hits.isEmpty()) Hint(if (all.isEmpty()) "Nothing is kept in eusafe yet." else "Nothing kept matches that.")
             hits.forEachIndexed { i, h ->
                 val c = h.current
-                Column(Modifier.fillMaxWidth()
+                Row(Modifier.fillMaxWidth()
                     .background(if (i == at) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background, EuShapes.Small)
                     .clickable { at = i; if (armed()) { if (QuickFinder.secretOf(c) != null) copySecret(h) else { openInMain(h.uid); close() } } }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    .padding(start = 10.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                  Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                     Text(c.title.ifBlank { "(no name)" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val under = c.user.ifBlank { Kinds.of(c.kind)?.one.orEmpty() }
                     if (under.isNotBlank()) Text(under, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  }
+                  if (c.user.isNotBlank()) IconAction(Icons.Outlined.Person, "Copy the user name", onClick = { at = i; if (armed()) copyName(h) })
+                  if (QuickFinder.secretOf(c) != null) IconAction(Icons.Outlined.Password, if (c.password.isNotEmpty()) "Copy the password" else "Copy its secret", onClick = { at = i; if (armed()) copySecret(h) })
+                  if (c.totp.isNotBlank()) IconAction(Icons.Outlined.Timer, "Copy the one-time code", onClick = { at = i; if (armed()) copyCode(h) })
                 }
             }
         }
@@ -144,6 +161,7 @@ fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Un
             Text(cur?.let { QuickFinder.keysOf(it.current) + "  ·  Esc: close" } ?: "Esc: close", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
         }
+        foot()
     }
 }
 

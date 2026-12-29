@@ -1,5 +1,8 @@
 package com.eumeter.keys.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -11,6 +14,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 
 /**
@@ -67,11 +71,15 @@ fun OwnTextHere(content: @Composable () -> Unit) {
  */
 val LocalQuitHere = staticCompositionLocalOf<(() -> Unit)?> { null }
 
+/** eusafe's page draws the questions of other programs over itself; false where they stand elsewhere (the computer: the panel at the tray). */
+val LocalAsksOnPage = staticCompositionLocalOf { true }
+
 /**
  * eusafe's dialog: Material's, with everything in it under eusafe's own clipboard and selection bar. It has
  * Material's name and shape on purpose, so that a dialog written the ordinary way in this package IS this one
  * (no file here imports Material's; a test reads the sources for that).
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun AlertDialog(
     onDismissRequest: () -> Unit,
@@ -85,14 +93,18 @@ fun AlertDialog(
 ) {
     val quit = LocalQuitHere.current
     if (quit != null) {
-        // (the same dialog, with the way to end eusafe under its words)
-        CompositionLocalProvider(LocalQuitHere provides null) {
-            AlertDialog(onDismissRequest, confirmButton, modifier, dismissButton, icon, title, properties = properties, text = {
-                androidx.compose.foundation.layout.Column {
-                    text?.let { androidx.compose.foundation.layout.Box(Modifier.weight(1f, fill = false)) { it() } }
-                    androidx.compose.material3.TextButton(onClick = quit) { Label("Quit eusafe") }
-                }
-            })
+        // the panel at the tray IS the question's window: its words stand in it as they are (a dialog would float in the
+        // middle of a window that is cut to what it holds), with the way to end eusafe beside the answers
+        val type = androidx.compose.material3.MaterialTheme.typography
+        androidx.compose.foundation.layout.Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+            icon?.invoke()
+            title?.let { androidx.compose.material3.ProvideTextStyle(type.titleLarge) { OwnTextHere(it) } }
+            text?.let { androidx.compose.foundation.layout.Box(Modifier.heightIn(max = 560.dp)) { androidx.compose.material3.ProvideTextStyle(type.bodyMedium) { OwnTextHere(it) } } }
+            androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End)) {
+                androidx.compose.material3.TextButton(onClick = quit) { Label("Quit eusafe") }
+                dismissButton?.let { OwnTextHere(it) }
+                OwnTextHere(confirmButton)
+            }
         }
         return
     }

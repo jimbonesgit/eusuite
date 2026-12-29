@@ -65,7 +65,7 @@
     },
     {
      "title": "Locked or unlocked, at a glance",
-     "text": "On the computer eusafe's icon sits in the tray and shows whether it is locked. Its menu unlocks with a small box for your passphrase, or locks at once, without opening the window."
+     "text": "On the computer eusafe's icon sits in the tray and shows whether it is locked. A click on it opens a small panel to unlock, find a login and copy from it, or lock, without opening the window."
     },
     {
      "title": "A tile to lock on the phone",
@@ -305,6 +305,8 @@
   {
    "date": "2026-12-29",
    "items": [
+    "On the computer, a click on eusafe's tray icon opens a small panel there: unlock, find a login, copy its user name, password or one-time code, lock.",
+    "When eubrowser or another program asks eusafe for something, the unlock and the question come in that small panel, not in a window of their own.",
     "On the computer, choosing a file to open, bring in or attach opens eufiles' chooser where eufiles stands in GNOME Files' place. Before, it was the system's.",
     "On the phone, the box that unlocks eusafe for a fill is made before everything else, and takes your PIN while the rest is still being read.",
     "On the phone, another app can no longer get eusafe's own screen opened inside its own."

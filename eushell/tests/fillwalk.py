@@ -223,7 +223,9 @@ for name, how in (("twenty at once", lambda i: ()), ("twenty at once for a login
     ask("eusafe", op="quit"); until(lambda: not eusafes(), 25); time.sleep(1)
     ps = [start_one(*how(i)) for i in range(20)]
     until(lambda: len(eusafes()) == 1 and len(icons()) == 1, 90); time.sleep(12)
-    check(f"{name}: one eusafe stays, one icon, one window, locked", len(eusafes()) == 1 and len(icons()) == 1 and len(seen("eusafe")) == 1 and tray() == ["locked"], (eusafes(), icons(), windows(), tray()))
+    # (some of each: the window that was opened and the panel a login box asked for, one of either; docs/EUSAFE.md §14.60)
+    up = sorted(w["title"] for w in windows() if w["app"] == "eusafe" and w["seen"])
+    check(f"{name}: one eusafe stays, one icon, one window, locked", len(eusafes()) == 1 and len(icons()) == 1 and (len(up) == 1 or ("each" in name and up == ["Unlock eusafe", "eusafe"])) and tray() == ["locked"], (eusafes(), icons(), windows(), tray()))
     keys(PASS)
     check(f"{name}: and it is in front, and one passphrase unlocks it", until(lambda: tray() == ["unlocked"], 30), (tray(), front()))
 ask("eusafe", op="quit"); check("asked to quit, it ends and leaves nothing", until(lambda: not eusafes(), 25) and until(lambda: not icons(), 10), (eusafes(), icons()))

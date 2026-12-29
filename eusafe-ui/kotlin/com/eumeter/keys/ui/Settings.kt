@@ -965,7 +965,7 @@ fun EulockApp(model: LockModel) {
                 } }
             }
             }
-            Asks(model)
+            if (LocalAsksOnPage.current) Asks(model)
             // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14): bottom centre, a tap or a swipe puts it away.
             // A refusal can take a few lines; the chip wraps them rather than cut the reason off. A passing word goes
             // by itself; something that did NOT happen stays until it is put away (2026-11-22: a failed save was gone in 8 s).

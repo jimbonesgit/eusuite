@@ -185,7 +185,7 @@ class StayTrayTest {
         waitFor("the picture changed") { !icon().contentEquals(plain) && icon().contentEquals(other[0].argb) }
         assertEquals(5, menu.GetLayout(0, -1, emptyList()).b.children.size)
         assertEquals("eutest is on", menu.GetProperty(1, "label").value); assertEquals(false, menu.GetProperty(1, "enabled").value)
-        assertEquals("Turn off", menu.GetProperty(2, "label").value); assertEquals("separator", menu.GetProperty(3, "type").value)
+        assertEquals("Turn off", menu.GetProperty(2, "label").value); assertEquals("standard", menu.GetProperty(2, "type").value); assertEquals("separator", menu.GetProperty(3, "type").value)
         assertEquals("Open eutest", menu.GetProperty(4, "label").value); assertEquals("Quit eutest", menu.GetProperty(5, "label").value)
         menu.Event(2, "clicked", Variant(0), UInt32(0)); waitFor("the program's own line ran") { quits.get() == 11 }
         // switched off and on again, the state's picture is still what shows (never the plain mark by mistake)

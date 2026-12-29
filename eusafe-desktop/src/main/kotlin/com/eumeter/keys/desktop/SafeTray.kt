@@ -3,12 +3,9 @@ package com.eumeter.keys.desktop
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -92,21 +89,22 @@ internal object SafeTray {
 
     const val UNLOCK = "Unlock\u2026"
     const val LOCK = "Lock now"
+    const val FIND = "Find a login\u2026"
 
     /** The menu's lines above Open and Quit. */
-    fun lines(s: SafeState, onUnlock: () -> Unit, onLock: () -> Unit, rest: String? = null): List<FamilyTray.Item> = buildList {
+    fun lines(s: SafeState, onUnlock: () -> Unit, onLock: () -> Unit, rest: String? = null, onFind: () -> Unit = {}, onFindOutside: () -> Unit = onFind): List<FamilyTray.Item> = buildList {
         words(s)?.let { add(FamilyTray.Item.Line(it)) }
         // (questions from other programs rest: said here, where the person looks, instead of a window they did not ask for; AskRest)
         rest?.let { add(FamilyTray.Item.Line(it)) }
         if (s == SafeState.LOCKED) add(FamilyTray.Item.Action(UNLOCK, run = onUnlock))
-        if (s == SafeState.UNLOCKED) add(FamilyTray.Item.Action(LOCK, run = onLock))
+        if (s == SafeState.UNLOCKED) { add(FamilyTray.Item.Action(FIND, outside = onFindOutside, run = onFind)); add(FamilyTray.Item.Action(LOCK, run = onLock)) }
     }
 
     /** Everything the icon says, handed over as one piece and in one order. */
-    fun show(tray: StayTray, mark: BufferedImage?, s: SafeState, onUnlock: () -> Unit, onLock: () -> Unit, rest: String? = null) {
+    fun show(tray: StayTray, mark: BufferedImage?, s: SafeState, onUnlock: () -> Unit, onLock: () -> Unit, rest: String? = null, onFind: () -> Unit = {}, onFindOutside: () -> Unit = onFind) {
         mark?.let { tray.picture(pixmaps(it, s)) }
         tray.tooltip(tooltip(s))
-        tray.lines(lines(s, onUnlock, onLock, rest))
+        tray.lines(lines(s, onUnlock, onLock, rest, onFind, onFindOutside))
     }
 
     /**
@@ -114,12 +112,12 @@ internal object SafeTray {
      * together before the next state is looked at, so the icon is never left on an older state than its words, nor
      * either on an older one than the vault. The first state puts the icon in the tray. Runs until cancelled.
      */
-    suspend fun follow(model: LockModel, tray: StayTray, mark: BufferedImage?, onUnlock: () -> Unit, onLock: () -> Unit, said: (SafeState) -> Unit = {}, rest: () -> String? = { null }) {
+    suspend fun follow(model: LockModel, tray: StayTray, mark: BufferedImage?, onUnlock: () -> Unit, onLock: () -> Unit, said: (SafeState) -> Unit = {}, rest: () -> String? = { null }, onFind: () -> Unit = {}, onFindOutside: () -> Unit = onFind) {
         // (both pictures are drawn before the first state is shown, so no change of state waits for a drawing)
         mark?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { pixmaps(it, SafeState.LOCKED); pixmaps(it, SafeState.UNLOCKED) } } }
         androidx.compose.runtime.snapshotFlow { state(model.screen, model.keyHeld) to rest() }.collect { (s, resting) ->
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { show(tray, mark, s, onUnlock, onLock, resting); tray.set(true) }
+                runCatching { show(tray, mark, s, onUnlock, onLock, resting, onFind, onFindOutside); tray.set(true) }
                     .onFailure { System.err.println("eusafe tray: ${it.javaClass.simpleName}: ${it.message}") }
             }
             said(s)
@@ -257,13 +255,17 @@ internal object SafeTray {
     fun enterCounts(sinceFrontMs: Long): Boolean = sinceFrontMs >= ENTER_MS
     const val ENTER_MS = LockModel.ASK_ARM_MS
 
-    /** Where the passphrase is asked: eusafe's small box, or its window's own locked page (the words, a damaged PIN: only that page has them). */
-    fun asksInBox(s: SafeState, windowUp: Boolean, hasPassphrase: Boolean): Boolean = s == SafeState.LOCKED && !windowUp && hasPassphrase
+    /**
+     * Where the passphrase is asked for: eusafe's panel at the tray, whether or not its window is up (T33: Jim, 2026-12-28, "instead of
+     * big whole panel new window needing to be forced up could drop down from the tray icon"). Only the window's locked page has the
+     * words and a damaged PIN: with no passphrase here, it is the window.
+     */
+    fun asksInBox(s: SafeState, hasPassphrase: Boolean): Boolean = s == SafeState.LOCKED && hasPassphrase
 }
 
 /**
- * THE SMALL UNLOCK BOX: eusafe's own window, titled "Unlock eusafe", with one field and nothing else of eusafe in
- * it. What is typed goes to the model's own unlock ([LockModel.unlockTyped]): the same check, the same count of
+ * THE SMALL UNLOCK BOX: what the panel at the tray ([TrayPop], titled "Unlock eusafe" then) holds while eusafe is locked:
+ * one field and nothing else of eusafe. What is typed goes to the model's own unlock ([LockModel.unlockTyped]): the same check, the same count of
  * wrong tries and the same waits as the window's locked page, said here in the same words. The field is empty every
  * time the box comes up; nothing is ever put into it but by the keyboard.
  */
@@ -282,7 +284,7 @@ fun UnlockBox(model: LockModel, shown: Int, cancel: () -> Unit, inWindow: () -> 
         // (what keeps a stray Enter out, [SafeTray.ENTER_MS], is waited for here and not in vain)
         if (early && model.screen is LockModel.Screen.Locked) { while (!SafeTray.enterCounts((System.nanoTime() - frontAt) / 1_000_000) || !model.enterArmed()) kotlinx.coroutines.delay(20); early = false; go() }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             EusafeMark(36.dp)
             SelectionContainer { Text("eusafe is locked", style = MaterialTheme.typography.titleMedium) }

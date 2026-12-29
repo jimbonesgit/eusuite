@@ -100,7 +100,7 @@ class SafeTrayTest {
         // a record that cannot be read is not "no vault yet": a state and words of its own
         assertEquals(SafeState.DAMAGED, SafeTray.state(LockModel.Screen.Damaged, false))
         assertEquals("eusafe cannot read its record on this computer", SafeTray.words(SafeState.DAMAGED))
-        assertEquals(SafeTray.Toggle.OPEN, SafeTray.toggle(SafeState.DAMAGED)); assertFalse(SafeTray.asksInBox(SafeState.DAMAGED, windowUp = false, hasPassphrase = true))
+        assertEquals(SafeTray.Toggle.OPEN, SafeTray.toggle(SafeState.DAMAGED)); assertFalse(SafeTray.asksInBox(SafeState.DAMAGED, hasPassphrase = true))
         assertEquals(1, SafeTray.lines(SafeState.DAMAGED, {}, {}).size)
     }
 
@@ -114,8 +114,8 @@ class SafeTrayTest {
         }
         texts(SafeState.UNLOCKED).let {
             assertEquals("eusafe is unlocked", (it[0] as FamilyTray.Item.Line).text)
-            assertEquals(1, it.filterIsInstance<FamilyTray.Item.Action>().size)
-            (it[1] as FamilyTray.Item.Action).let { a -> assertEquals("Lock now", a.text); a.run() }
+            assertEquals(listOf("Find a login…", "Lock now"), it.filterIsInstance<FamilyTray.Item.Action>().map { a -> a.text })
+            (it[2] as FamilyTray.Item.Action).run()
         }
         assertEquals(1 to 1, unlocks to locks)
         // nothing to lock or unlock: said, and no act; while starting, nothing at all
@@ -130,12 +130,11 @@ class SafeTrayTest {
         assertEquals(SafeTray.Toggle.LOCK, SafeTray.toggle(SafeState.UNLOCKED))
         assertEquals(SafeTray.Toggle.ASK, SafeTray.toggle(SafeState.LOCKED))
         assertEquals(SafeTray.Toggle.OPEN, SafeTray.toggle(SafeState.NO_VAULT))
-        // the box only for a locked vault with a passphrase and no window up; else the window's own page asks
-        assertTrue(SafeTray.asksInBox(SafeState.LOCKED, windowUp = false, hasPassphrase = true))
-        assertFalse(SafeTray.asksInBox(SafeState.LOCKED, windowUp = true, hasPassphrase = true))
-        assertFalse(SafeTray.asksInBox(SafeState.LOCKED, windowUp = false, hasPassphrase = false))
-        assertFalse(SafeTray.asksInBox(SafeState.UNLOCKED, windowUp = false, hasPassphrase = true))
-        assertFalse(SafeTray.asksInBox(SafeState.NO_VAULT, windowUp = false, hasPassphrase = true))
+        // the panel for a locked vault with a passphrase, whether or not the window is up; else the window's own page asks
+        assertTrue(SafeTray.asksInBox(SafeState.LOCKED, hasPassphrase = true))
+        assertFalse(SafeTray.asksInBox(SafeState.LOCKED, hasPassphrase = false))
+        assertFalse(SafeTray.asksInBox(SafeState.UNLOCKED, hasPassphrase = true))
+        assertFalse(SafeTray.asksInBox(SafeState.NO_VAULT, hasPassphrase = true))
     }
 
     // ── the picture ──────────────────────────────────────────────────────────
@@ -298,7 +297,7 @@ class SafeTrayTest {
         fun tooltip(): String = c.getRemoteObject(watcher.got[0], FamilyTray.ITEM_PATH, Properties::class.java).GetAll(FamilyTray.SNI)["ToolTip"]!!.value.let { t ->
             if (t is Array<*>) t[3].toString() else (t as com.eumeter.desk.ToolTip).text }
         fun shows(s: SafeState, why: String) {
-            val want = when (s) { SafeState.LOCKED -> listOf("eusafe is locked", "Unlock…"); SafeState.UNLOCKED -> listOf("eusafe is unlocked", "Lock now"); else -> error("") } + listOf("-", "Open eusafe", "Quit eusafe")
+            val want = when (s) { SafeState.LOCKED -> listOf("eusafe is locked", "Unlock…"); SafeState.UNLOCKED -> listOf("eusafe is unlocked", "Find a login…", "Lock now"); else -> error("") } + listOf("-", "Open eusafe", "Quit eusafe")
             waitFor("$why: the menu says $s") { words() == want }
             assertFalse("$why: the state's line cannot be pressed", enabled(1))
             // one state, one source: the icon and the tooltip are that same state's
@@ -701,6 +700,9 @@ class SafeTrayTest {
         m.enrolQuick(ph, PLAY_PASS.toCharArray())
         waitFor("open") { m.screen == LockModel.Screen.Open }
         waitFor("saved") { runBlocking { m.saveNow(null, EntryDraft(title = "Made-up Bank", user = "made.up@example.org", password = "made-up-s3cret")) } != null }
+        // (and three more, for the panel at the tray: one with a one-time code)
+        for (d in listOf(EntryDraft(title = "Made-up Mail", user = "made.up", password = "mail-s3cret", totp = "JBSWY3DPEHPK3PXP"), EntryDraft(title = "Made-up Library", user = "reader 12", password = "library-s3cret"), EntryDraft(title = "Made-up Train", user = "made.up@example.org", password = "train-s3cret")))
+            waitFor("saved too") { runBlocking { m.saveNow(null, d) } != null }
         // The terminal command switched on, AS EUSAFE ITSELF WRITES IT, under this vault's seal (2026-12-24): the play
         // used to write the switch into bridge.json by hand, which eusafe no longer believes (Bridge.trusted). Kept
         // beside it under another name; the play puts it in place when it comes to the terminal command.

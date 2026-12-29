@@ -17,11 +17,11 @@ one = lambda app: f"{ICONS}.find(v => String(v._indicator.id).includes('{app}'))
 words = lambda app: [w for w in (shell(f"{one(app)}.menu._getMenuItems().map(i => i.label?.text ?? '')") or []) if w]
 
 
-def click(what):
+def click(what, button=1):
     x, y = shell(f"(() => {{ const a = {what}, [x, y] = a.get_transformed_position(); return [x + a.width / 2, y + a.height / 2]; }})()")
     shell("global.eutMouse ??= global.stage.context.get_backend().get_default_seat().create_virtual_device(0)"); time.sleep(0.5)
     shell(f"global.eutMouse.notify_absolute_motion(GLib.get_monotonic_time(), {x}, {y})"); time.sleep(0.4)
-    for down in (1, 0): shell(f"global.eutMouse.notify_button(GLib.get_monotonic_time(), 1, {down})"); time.sleep(0.1)
+    for down in (1, 0): shell(f"global.eutMouse.notify_button(GLib.get_monotonic_time(), {button}, {down})"); time.sleep(0.1)
     time.sleep(1.2)
 
 
@@ -30,7 +30,7 @@ def press(app, line):
     menu did not open (the shell's overview, when it is up, takes the first click to itself)."""
     for _ in range(3):
         shell("Main.overview.hide()"); time.sleep(0.8)
-        click(one(app))
+        click(one(app), 3)   # (the right button: a left click on a family icon is the program's own panel, eushell's tray.js)
         if shell(f"{one(app)}.menu.isOpen"): break
     menus[app] = words(app)   # (what the menu says, read while the click has it open)
     click(f"{one(app)}.menu._getMenuItems().find(i => i.label?.text === '{line}')")
@@ -156,7 +156,7 @@ def typed(text, enter=True, title="Unlock eusafe"):
     time.sleep(0.5)
 
 
-LOCKED, UNLOCKED = ["eusafe is locked", "Unlock…", "Open eusafe", "Quit eusafe"], ["eusafe is unlocked", "Lock now", "Open eusafe", "Quit eusafe"]
+LOCKED, UNLOCKED = ["eusafe is locked", "Unlock…", "Open eusafe", "Quit eusafe"], ["eusafe is unlocked", "Find a login…", "Lock now", "Open eusafe", "Quit eusafe"]
 said = lambda: "unlocked" if "eusafe: unlocked" in tip() else "locked" if "eusafe: locked" in tip() else tip()
 
 
@@ -165,7 +165,7 @@ def menu():
     is opened, not before; read closed it is one state behind.)"""
     for _ in range(3):
         shell("Main.overview.hide()"); time.sleep(0.6)
-        click(one("eusafe"))
+        click(one("eusafe"), 3)
         if shell(f"{one('eusafe')}.menu.isOpen"): break
     time.sleep(1); w = words("eusafe"); shell(f"{one('eusafe')}.menu.close()"); time.sleep(0.6)
     return w
@@ -238,6 +238,8 @@ check("a wrong passphrase stays locked, the box still there", said() == "locked"
 shot("7-box-wrong")
 typed(PASS)
 check("the right one unlocks: the icon says unlocked, and its picture is another", until(lambda: said() == "unlocked", 30) and picture() != lockedPicture, said())
+# (opened by the person, the panel stays and finds logins now: Escape puts it away, T33)
+time.sleep(1); shell("for (const d of [1, 0]) global.eutKeys.notify_keyval(GLib.get_monotonic_time(), 0xff1b, d)")
 check("the box goes, and no window of eusafe's is on screen", until(lambda: not seen("eusafe"), 10), windows())
 time.sleep(1); shot("7-unlocked")
 check("its menu says unlocked and offers Lock now", menu() == UNLOCKED, menu())
@@ -258,7 +260,8 @@ press("eusafe", "Open eusafe")
 check("Open eusafe brings the window (its locked page)", until(lambda: titled("eusafe"), 15), windows())
 press("eusafe", "Unlock…")
 time.sleep(2)
-check("with the window up, Unlock… is the window's own page: never two places asking", titled("eusafe") and not box(), windows())
+check("with the window up, Unlock… is the panel at the tray all the same (T33)", titled("eusafe") and box(), windows())
+shell("for (const d of [1, 0]) global.eutKeys.notify_keyval(GLib.get_monotonic_time(), 0xff1b, d)"); time.sleep(1)
 typed(PASS, title="eusafe")
 check("and the caret is still in that page's field: the passphrase typed there unlocks", until(lambda: said() == "unlocked", 30), said())
 time.sleep(2); shot("7-open-window")

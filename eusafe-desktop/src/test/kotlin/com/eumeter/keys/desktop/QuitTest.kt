@@ -2,6 +2,8 @@ package com.eumeter.keys.desktop
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.graphics.asComposeCanvas
@@ -96,6 +98,7 @@ class QuitTest {
         fun words() = nodes().joinToString("\n", transform = ::textOf)
         fun button(label: String) = nodes().lastOrNull { textOf(it) == label && it.config.getOrNull(SemanticsActions.OnClick) != null }
         suspend fun press(label: String) { val b = button(label) ?: throw AssertionError("no \"$label\" on:\n${words()}"); b.config[SemanticsActions.OnClick].action!!.invoke(); settle() }
+        suspend fun pressIcon(label: String) { nodes().first { label in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }.let { n -> generateSequence(n) { it.parent }.first { it.config.getOrNull(SemanticsActions.OnClick) != null } }.config[SemanticsActions.OnClick].action!!.invoke(); settle(60) }
         suspend fun type(nth: Int, s: String) { nodes().filter { it.config.getOrNull(SemanticsActions.SetText) != null }[nth].config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(s)); settle() }
         /** In sight without scrolling: the line stands under the page, not at the end of it. */
         fun inSight(label: String) = (button(label) ?: throw AssertionError("no \"$label\" on:\n${words()}")).boundsInRoot.let { it.height > 0 && it.bottom <= 760f }
@@ -156,8 +159,8 @@ class QuitTest {
     /** What eusafe makes at a start that begins with the box, in the order it is written: the box, and only after it what can wait. */
     @Test fun nothingThatCanWaitStandsBeforeTheBox() {
         val main = File("src/main/kotlin/com/eumeter/keys/desktop/Main.kt").readText().substringAfter("    application {")
-        val box = main.indexOf("title = \"Unlock eusafe\""); val gate = main.indexOf("if (made < 1) return@application"); assertTrue(box in 1 until gate)
-        for (later in listOf("FamilySocket(\"eusafe\"", "Bridge(model", "SshAgent(model", "SecretDoor(model", "StayTray(", "BeforeSleep(", "PassphraseWrap.wrap(", "title = \"eusafe\"", "title = \"eusafe quick find\"", "title = \"eusafe asks\""))
+        val box = main.indexOf("com.eumeter.look.desk.TrayPop(\"eusafe\""); val gate = main.indexOf("if (made < 1) return@application"); assertTrue(box in 1 until gate)
+        for (later in listOf("FamilySocket(\"eusafe\"", "Bridge(model", "SshAgent(model", "SecretDoor(model", "StayTray(", "BeforeSleep(", "PassphraseWrap.wrap(", "title = \"eusafe\"", "title = \"eusafe quick find\""))
             assertTrue(later, main.indexOf(later).let { it > gate || (later == "PassphraseWrap.wrap(" && it > box) })
     }
 
@@ -191,9 +194,26 @@ class QuitTest {
         assertTrue("let go: taken and nothing done", q(type = KeyEventType.KeyUp)); assertFalse("a q typed", q(ctrl = false)); assertFalse(q(shift = true)); assertFalse(q(key = Key.W))
         assertEquals(2, quits.get())
         val main = File("src/main/kotlin/com/eumeter/keys/desktop/Main.kt").readText()
-        assertEquals("the four windows hand it over first", 4, main.split("com.eumeter.keys.ui.quitKey(model, it)").size - 1)
+        assertEquals("the three windows hand it over first", 3, main.split("com.eumeter.keys.ui.quitKey(model, it)").size - 1)
         // the one Quit: the window's close where no tray shows, Settings, the tray, the socket
         assertTrue("platform.quit = { quitting.now() }" in main); assertEquals("nothing else ends the program", 1, Regex("exitApplication\\(\\)").findAll(main).count())
+    }
+
+    /** THE PANEL AT THE TRAY, unlocked (T33): the logins as one types, a copy of each part with the ordinary clearing, never a password in sight. */
+    @Test fun thePanelFindsAndCopiesAndShowsNoPassword() {
+        opened(); val clip = java.awt.datatransfer.Clipboard("test"); platform.clipboard = { clip }
+        fun held() = runCatching { clip.getData(java.awt.datatransfer.DataFlavor.stringFlavor) as? String }.getOrNull()
+        runBlocking { model.saveNow(null, com.eumeter.keys.core.EntryDraft(title = "Bank", user = "jim", password = "s3cret-bank", totp = "JBSWY3DPEHPK3PXP")); model.saveNow(null, com.eumeter.keys.core.EntryDraft(title = "Library", user = "reader", password = "s3cret-lib")) }
+        var closed = 0; var shown by androidx.compose.runtime.mutableStateOf(1); val open = AtomicInteger(); val locks = AtomicInteger()
+        on({ SafePanel(model, shown, QuickKeys(), close = { closed++ }, openInMain = {}, open = { open.incrementAndGet() }, lock = { locks.incrementAndGet() }) }) {
+            assertTrue(words(), "Bank" in words() && "Library" in words()); type(0, "ban"); assertFalse(words(), "Library" in words()); assertFalse("no password in sight", "s3cret" in words())
+            shown++; settle(50); type(0, "ban"); pressIcon("Copy the password"); if (closed == 0) assertNull("a press as it comes up copies nothing", held())
+            settle(LockModel.ASK_ARM_MS + 100); pressIcon("Copy the user name"); assertEquals("jim", held())
+            pressIcon("Copy the one-time code"); assertTrue(held(), held()!!.matches(Regex("\\d{6}")))
+            pressIcon("Copy the password"); assertEquals("s3cret-bank", held()); assertTrue("copying puts the panel away", closed >= 3)
+            press("Open eusafe"); press("Lock"); assertEquals(1 to 1, open.get() to locks.get())
+        }
+        model.lock(); waitFor("the lock takes the copy off the clipboard") { held().isNullOrEmpty() }
     }
 
     @Test fun theUnlockBoxAndAQuestionsOwnWindowHaveItToo() {

@@ -60,6 +60,10 @@ class StayTray(
     /** How long the first wait may be (a start at login); [goneMs] after that. */
     firstMs: Long = goneMs,
     private val lookMs: Long = 1_000,
+    /** The icon clicked, at its place on the screen ([FamilyTray]'s CLICKS); null: a click opens the menu. */
+    private val onClick: ((x: Int, y: Int) -> Unit)? = null,
+    /** The same, asked for by a program that is not the desktop's tray; null: as the person's own click. */
+    private val onClickOutside: (() -> Unit)? = null,
 ) : AutoCloseable {
     /** Where the icon is; null while it is switched off. */
     @Volatile var state: FamilyTray.State? = null; private set
@@ -97,7 +101,7 @@ class StayTray(
         if (!on) { tray?.close(); tray = null; tell(null); return }
         if (tray != null) return
         tell(FamilyTray.State.STARTING)
-        val t = FamilyTray(app, app, note = note, onState = { s -> if (tray != null) tell(s) }, address = address)
+        val t = FamilyTray(app, app, onActivate = onClick, onActivateOutside = onClickOutside, note = note, onState = { s -> if (tray != null) tell(s) }, address = address)
         tray = t
         (shown ?: runCatching { mark() }.getOrNull()?.let { TrayMark.pixmaps(it) })?.let(t::setIcon) ?: note("tray: $app's mark is missing from the program")
         t.setTooltip(tip)

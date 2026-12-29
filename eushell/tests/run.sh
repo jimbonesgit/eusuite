@@ -39,6 +39,8 @@ if [ -z "${EUT_IN:-}" ]; then
     printf '\n// TEST ONLY (eushell/tests/fillwalk.py)\ntry { ChromeUtils.importESModule("resource://eubrowser-eulock/FillWalkSays.sys.mjs").start(getenv("EUT_SAYS")); } catch (e) { Components.utils.reportError(e); }\n' >> "$E/layer/eubrowser.cfg"
   fi
   [ "${EUT_PLAY:-}" = boxprobe ] && which="eusafe:eusafe-desktop"
+  # (EUT_PLAY=safetray, safetray.py: eusafe's panel at its tray icon, and euweather's, one code)
+  [ "${EUT_PLAY:-}" = safetray ] && which="eusafe:eusafe-desktop euweather:euweather-desktop"
   [ -n "${EUT_APPS:-}" ] && which="$EUT_APPS"
   [ "${EUT_PLAY:-}" = closesall ] && which="eumeter:desktop eusync:eusync-desktop euhome:euhome-desktop euview:euview-desktop eufiles:eufiles-desktop euweather:euweather-desktop eumessages:eumessages-desktop eutime:eutime-desktop eusafe:eusafe-desktop eubooks:eubooks-desktop eustudio:eustudio-desktop euinstaller:euinstaller-desktop eureferences:eureferences-desktop eucalendar:eucalendar-desktop"
   apps=(); for a in $which; do

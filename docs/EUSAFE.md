@@ -4704,7 +4704,7 @@ three switches was on; closing quits otherwise). The rest of §14.34 stands.
   tooltip says "eusafe: locked" or "eusafe: unlocked". No vault here yet: "eusafe has no vault on this computer yet",
   Open and Quit; a record of this computer's that cannot be read: "eusafe cannot read its record on this computer",
   Open and Quit (until 2026-12-24 that said "no vault yet" too, which was not true). Nothing of what is kept is in the menu or the tooltip: no names, no counts.
-- **Unlock…** brings up a small window of eusafe's own, titled "Unlock eusafe": the passphrase field, Unlock,
+- **Unlock…** (since 2026-12-29 the panel at the icon, §14.60) brings up a small window of eusafe's own, titled "Unlock eusafe": the passphrase field, Unlock,
   Cancel, and "Open eusafe" (for the 24 words). What is typed goes to the model's own unlock
   (`LockModel.unlockTyped`): the same check, the same count of wrong tries kept in the record, the same waits, said
   in the same words. The field is empty every time the box is shown; asked for again while it is up (a second
@@ -4889,6 +4889,8 @@ bring eusafe up not just in background but bring to foreground in that case"). U
 `toFront()` on eusafe's window, which GNOME does not honour from a program that does not have the keyboard: the
 window was open behind whatever the person was in, or flashed in the dock. Every ask found, and how it comes
 forward now:
+
+(Since 2026-12-29 "small window", "small box" and "eusafe asks" below are the one panel at the tray icon, also while eusafe's window is up: §14.60.)
 
 | What waits on the person | Who asks | Where it shows |
 |---|---|---|
@@ -8204,3 +8206,29 @@ at 1.4 s before and now. How much of it a phone keeps is not known; never tried 
 
 At its start eusafe removes the unsealed copies of files a killed run left opened, and it did so before it read its record, so before the first page. The two go side by side now.
 Only a file opened in that moment waits for the cleaning, which would take it away.
+
+### 14.60 One panel at the tray icon, 2026-12-29
+
+Jim (T33): "instead of big whole panel new window needing to be forced up could drop down from the tray icon? ... Euweather tray is a nice example". A click on eusafe's icon opens a small panel
+under it, on euweather's own code (eu-look `TrayPop`, moved out of euweather, which stands on it too). It is one window with three things in it, one at a time:
+
+- **a question** another program asks (what was the window "eusafe asks"). A click elsewhere or Escape does not answer it; its close is a no, as before;
+- **locked, the unlock**: the same box, the same check, count and waits (`LockModel.unlockTyped`), with why it is asked when a program asked;
+- **unlocked, the finding**: quick find's page (`SafePanel`): a search field, the logins as one types, copy the user name, the password or the one-time code, Lock, Open eusafe. No password is shown.
+  A copy leaves the clipboard as every copy of eusafe's does.
+
+An unlock the person asked for at the icon leaves the panel up as the finding; one a program asked for closes it. A click elsewhere, a second click on the icon and Escape put it away. The icon's menu, now
+on the right button alone, has **Find a login…** too. The computer's way in is the passphrase; no finger was added.
+
+**Nothing opens more easily.** A click on the icon sent by a program that is not the desktop's tray is an ask from outside (`FamilyTray.onActivateOutside`, §14.49): an unlocked eusafe locks first, and the panel
+is the unlock box. eusafe's window still comes where there is no vault, no passphrase on this computer, or a record that cannot be read.
+
+A fault found on the way, in every app's tray menu: GNOME keeps what it is not told of a line, so where a menu grew by a line, one that took a separator's number stayed a separator and could not be
+pressed. Each line now says its kind (`FamilyTray`).
+
+**Seen (2026-12-29)** on a stand-in GNOME desktop with no network, a made-up vault and eubrowser's real engine: `EUT_PLAY=safetray`, `closes` and `fillwalk` (`eushell/tests/run.sh`). The single click is
+eushell's; on a desktop where the tray gives eusafe no click, the menu's Find a login… opens the same panel. With eusafe's own window up and locked, a program's ask still comes in the panel, so
+both can stand; one passphrase opens both. Where the desktop is empty, a click on it is told to nobody, and the panel stays until Escape, a second click or another window (as euweather's).
+
+Figures, with other work on the computer: click to drawn, locked 143 ms the first time and 23 ms after (median of seven); unlocked 54 and 21 ms; euweather's 610 and 52 ms. From eubrowser's press to the
+box drawn: 30 ms with eusafe locked in the tray, about 1 s with eusafe not running.

@@ -90,6 +90,8 @@ class FamilyTray(
     private val onActivate: ((x: Int, y: Int) -> Unit)? = null,
     /** A middle click; only with [onActivate]. */
     private val onSecondary: ((x: Int, y: Int) -> Unit)? = null,
+    /** What a click runs INSTEAD when it did not come from the desktop's tray itself ([pressedByTray]); null: the same, whoever clicked. */
+    private val onActivateOutside: (() -> Unit)? = null,
     /** What happened to the tray, one line each (the app's log). */
     private val note: (String) -> Unit = {},
     /** Told on the bus's own thread each time [state] changes. */
@@ -314,8 +316,13 @@ class FamilyTray(
     private inner class ActivatableItem : ItemCore(), SniActivatable {
         override fun ContextMenu(x: Int, y: Int) = Unit
         override fun Scroll(delta: Int, orientation: String) = Unit
-        override fun Activate(x: Int, y: Int) { later { onActivate?.invoke(x, y) } }
-        override fun SecondaryActivate(x: Int, y: Int) { later { (onSecondary ?: onActivate)?.invoke(x, y) } }
+        override fun Activate(x: Int, y: Int) = clicked { onActivate?.invoke(x, y) }
+        override fun SecondaryActivate(x: Int, y: Int) = clicked { (onSecondary ?: onActivate)?.invoke(x, y) }
+        // (who clicked, asked while the call is still this thread's: [pressedByTray])
+        private fun clicked(run: () -> Unit) {
+            val out = onActivateOutside
+            if (out != null && !pressedByTray()) { note("tray: the icon was clicked by a program that is not the desktop's tray"); later(out) } else later(run)
+        }
     }
 
     // ── the menu (com.canonical.dbusmenu) ─────────────────────────────────
@@ -370,10 +377,11 @@ class FamilyTray(
 
         private fun rootProps(): Map<String, Variant<*>> = mapOf("children-display" to Variant("submenu"))
 
+        /** All of a line, its kind too: GNOME keeps what is not sent, so a line that took a separator's number stayed one and could not be pressed (2026-12-29). */
         private fun props(it: Item): Map<String, Variant<*>> = when (it) {
-            is Item.Line -> mapOf("label" to Variant(it.text.replace("_", "__")), "enabled" to Variant(false))
-            is Item.Action -> mapOf("label" to Variant(it.text.replace("_", "__")), "enabled" to Variant(it.enabled))
-            Item.Separator -> mapOf("type" to Variant("separator"))
+            is Item.Line -> mapOf("type" to Variant("standard"), "label" to Variant(it.text.replace("_", "__")), "enabled" to Variant(false))
+            is Item.Action -> mapOf("type" to Variant("standard"), "label" to Variant(it.text.replace("_", "__")), "enabled" to Variant(it.enabled))
+            Item.Separator -> mapOf("type" to Variant("separator"), "label" to Variant(""), "enabled" to Variant(true))
         }
     }
 

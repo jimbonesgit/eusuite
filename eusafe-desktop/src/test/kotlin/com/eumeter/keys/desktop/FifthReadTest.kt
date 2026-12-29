@@ -350,7 +350,7 @@ class FifthReadTest {
         } finally { scene.close() }
         // every window of the running program stands inside it
         val main = File("src/main/kotlin/com/eumeter/keys/desktop/Main.kt").readText()
-        assertEquals("the four windows", 4, Regex("""\bownText\(model\) \{""").findAll(main).count())
+        assertEquals("the three windows", 3, Regex("""\bownText\(model\) \{""").findAll(main).count())
     }
 
     // ── finding 12, the computer's side: what a page hands over is kept clean and short ──

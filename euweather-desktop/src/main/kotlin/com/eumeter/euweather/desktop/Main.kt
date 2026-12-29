@@ -156,7 +156,7 @@ private fun run(startedHidden: Boolean) = application {
     // asked on the family socket (euinstaller, for an update that waits): what shows of it, and its own Quit (eu-desk FamilyQuit)
     remember { com.eumeter.desk.FamilyQuit.seen = { com.eumeter.desk.FamilyQuit.Seen(window = windowOpen.value || pageTabs.away, tray = TrayRun.up) }; com.eumeter.desk.FamilyQuit.way = { quit() }; 0 }
     val panel = remember {
-        TrayPanel(deskStore, trayHost, onOpen = ::showWindow, onSettings = { wantedPage.value = SETTINGS_PAGE; showWindow() }, onQuit = { quit() }, memory = PanelMemory.InPrefs(deskEnv.prefs))
+        TrayPanel(deskStore, trayHost, onOpen = ::showWindow, onSettings = { wantedPage.value = SETTINGS_PAGE; showWindow() }, onQuit = { quit() }, memory = PanelInPrefs(deskEnv.prefs))
             .also { trayPanel = it }
     }
     LaunchedEffect(TrayRun.on) {
