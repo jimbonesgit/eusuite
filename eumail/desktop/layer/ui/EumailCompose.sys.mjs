@@ -656,6 +656,19 @@ class Pane {
       noteDrag(things.length ? "dropped, " + things.length + " taken" : "dropped, nothing readable", dt);
       this.takeDrop(things).catch(e => H.report("drop", e));
     }, true);
+    // Gecko takes no paste at all while the clipboard holds only files (no "paste" event comes): the key itself is heard
+    root.addEventListener("keydown", ev => {
+      if ((ev.key || "").toLowerCase() != "v" || !ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+      if (this.pasteFiles()) { ev.preventDefault(); ev.stopPropagation(); }
+    }, true);
+  }
+
+  /** Files copied in a file manager, or with "Copy the PDF" in eureferences: attached, as when they are dropped.
+   *  @returns whether the clipboard held any. */
+  pasteFiles() {
+    const files = copiedFiles();
+    if (files.length) this.takeDrop(files.map(file => ({ file }))).catch(e => H.report("paste", e));
+    return files.length > 0;
   }
 
   /** Says which files of the mail this one started from are not here. */
@@ -1449,6 +1462,23 @@ async function pickWithEufiles() {
   finally { try { out.remove(false); } catch (e) {} }
 }
 
+/** The files on the system's clipboard (`text/uri-list`, which every file manager offers); [] when it holds none. */
+function copiedFiles() {
+  try {
+    if (!Services.clipboard.hasDataMatchingFlavors([FILE], Services.clipboard.kGlobalClipboard)) return [];
+    const t = Cc["@mozilla.org/widget/transferable;1"].createInstance(Ci.nsITransferable);
+    t.init(null);
+    t.addDataFlavor(URIS);
+    Services.clipboard.getData(t, Services.clipboard.kGlobalClipboard);
+    const got = {};
+    t.getTransferData(URIS, got);
+    // Gecko hands a kind it does not know over as text of two bytes to a letter
+    let list = "";
+    for (const c of got.value.QueryInterface(Ci.nsISupportsString).data) list += String.fromCharCode(c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8);
+    return filesOf(list.replaceAll("\0", ""));
+  } catch (e) { H.report("clipboard", e); return []; }
+}
+
 /** The files a list of addresses names (file:// only; one to a line, # lines are comments). */
 function filesOf(list) {
   const out = [];
@@ -1868,7 +1898,7 @@ function textMenu(pane, node, ev) {
   const run = c => { node.focus(); if (!doc.execCommand(c)) win.goDoCommand("cmd_" + c); };
   item("Cut", () => run("cut"), !sel);
   item("Copy", () => run("copy"), !sel);
-  item("Paste", () => { node.focus(); win.goDoCommand("cmd_paste"); });
+  item("Paste", () => { node.focus(); if (!pane.pasteFiles()) win.goDoCommand("cmd_paste"); });
   line();
   item("Select all", () => { node.focus(); if (node.localName == "input") node.select(); else win.getSelection().selectAllChildren(node); });
   if (isc && isc.canSpellCheck) {

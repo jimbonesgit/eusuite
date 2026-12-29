@@ -2515,6 +2515,9 @@ Jim's words are in docs/TESTING_2026-12-28.md. Colours (T36): §24.4.
   "load more" goes ahead of background work in the one queue. Upstream lines: `MessagingController` 3.
 - **T24, the line under the account.** Push on and battery use Unrestricted: "New mail arrives at once". Push on without
   that: "New mail at once while eumail is open · otherwise checks every 15 minutes · tap", which is what Android allows.
+- **Computer: a copied file is pasted as an attachment.** Cause: while the clipboard holds only files, Gecko offers no
+  paste at all (no event, the command off). Ctrl+V and the text menu's Paste now read `text/uri-list` themselves and
+  attach as a drop does (`EumailCompose.sys.mjs`, `copiedFiles`). Test: `DROP_PASTE=1 eumail/desktop/tests/drop_test.sh`.
 
 **Walk:** `eumail/android/tests/phone_walk.sh` (emulator, airplane mode, made-up accounts on 127.0.0.1).
 Seen in its fifth run (29 December): a mail sent from an account whose server files its own copy stood in Sent 18 seconds

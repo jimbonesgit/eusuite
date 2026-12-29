@@ -45,6 +45,14 @@ def drag(a, b, hold=0.5, pic=None):
     button(False); time.sleep(1.5)
 
 
+def key(name, *held):
+    """A real key, with Control or Shift held."""
+    seq = [("Control_L" if h == "ctrl" else "Shift_L") for h in held]
+    js = "global._euk ??= C.get_default_backend().get_default_seat().create_virtual_device(C.InputDeviceType.KEYBOARD_DEVICE); const k = global._euk; "
+    for n, s in [(x, "PRESSED") for x in seq + [name]] + [(x, "RELEASED") for x in [name] + seq[::-1]]: js += "k.notify_keyval(t, C.KEY_%s, C.KeyState.%s); " % (n, s)
+    hand(js); time.sleep(.8)
+
+
 def shot(name):
     subprocess.run(["gdbus", "call", "--session", "--dest", "org.gnome.Shell.Screenshot", "--object-path", "/org/gnome/Shell/Screenshot", "--method", "org.gnome.Shell.Screenshot.Screenshot", "true", "false", f"{OUT}/{name}.png"], capture_output=True)
 
@@ -129,6 +137,9 @@ def test():
     check("a whole mail from the list", ["With a file.eml"], lambda: drag(mid([s["row"][0], s["row"][1], 160, s["row"][3]], em()), onto()), lambda: body().startswith("From: Anna Berg") and "X-Mozilla" not in body() and "from-a-mail.csv" in body())
 
     put("eumail", 620, 40, 970, 900)
+    if os.environ.get("DROP_PASTE"):   # only the pasting
+        global PASTE_INTO
+        PASTE_INTO = "eumail"; pasting(check, onto); print(f"{len(bad)} WRONG" if bad else "all ok"); return bool(bad)
     start("nautilus", "nautilus", "--new-window", HOME + "/Files"); until(lambda: window("nautilus")); time.sleep(3)
     put("nautilus", 0, 40, 600, 700); time.sleep(1); shot("files")
     # its first item is the folder, then the file
@@ -169,8 +180,29 @@ def test():
     time.sleep(2); p = mail()["pane"]
     click(x + p[0] + p[2] - 51, y + p[1] + 20); time.sleep(2)
     check("onto the composer in its own tab", ["Report one.txt"], lambda: drag(EU2, onto()), lambda: mail()["pane"][2] > 560)
+    pasting(check, onto)
     print(f"{len(bad)} WRONG" if bad else "all ok")
     return bool(bad)
+
+
+def pasting(check, onto):
+    """A file copied elsewhere and pasted into the composer is attached, as when it is dropped (Jim, 2026-12-29)."""
+    if not window("nautilus"): start("nautilus", "nautilus", "--new-window", HOME + "/Files"); until(lambda: window("nautilus")); time.sleep(3)
+    key("Shift_L"); time.sleep(1)   # the first key of a new keyboard is lost while programs learn of it
+    def copy_in_files(): put("nautilus", 0, 40, 600, 700); time.sleep(1); click(*FILE2); time.sleep(.5); key("c", "ctrl"); time.sleep(1); print("   on the clipboard:", shell("global.display.get_selection().get_mimetypes(imports.gi.Meta.SelectionType.SELECTION_CLIPBOARD)"), flush=True); put(PASTE_INTO, 600, 40, 990, 900); time.sleep(.5)
+    def paste(part="editor"): click(*onto(part)); key("v", "ctrl")
+    check("a file copied in GNOME's Files, pasted into the text", ["Report one.txt"], lambda: (copy_in_files(), paste()))
+    shot("pasted")
+    held = HOME + "/Files/Scan of the lease.pdf", HOME + "/Files/Report one.txt"
+    h = start("holder", "python3", HERE + "/clip_holder.py", *held, GDK_BACKEND="x11"); time.sleep(4)
+    print("   clipboard holder:", open(OUT + "/holder.log").read().strip()[-200:], flush=True)
+    put(PASTE_INTO, 600, 40, 990, 900)
+    check("two PDFs copied as eureferences copies them, pasted into the text", [os.path.basename(p) for p in held], paste)
+    check("…and with the To line in hand", [os.path.basename(p) for p in held], lambda: paste("to"))
+    h.kill(); time.sleep(.5)
+
+
+PASTE_INTO = "eubrowser"
 
 
 FILE2, EU1, EU2, EU3 = (300, 160), (330, 285), (330, 341), (330, 397)
