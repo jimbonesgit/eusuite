@@ -400,7 +400,8 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
     private class Grid(override val page: Int, val html: String) : Item
 
     /** A line of a table: parted by wide gaps, and no line of a list. */
-    private fun row(l: Line) = l.gaps >= 1 && l.cells.size >= 2 && !l.hang && !BULLET.containsMatchIn(l.text.trim())
+    // (in a column of hanging indents, a list of books or an index, two parts with a gap are an entry and its page; three are a table's row there too)
+    private fun row(l: Line) = l.gaps >= 1 && l.cells.size >= 2 && (!l.hang || l.cells.size >= 3) && !BULLET.containsMatchIn(l.text.trim())
 
     /** A page's tables: the first line of each with what is made of it, and every line they take. */
     private fun tables(pi: Int, p: Page): Pair<Map<Line, Item>, Set<Line>> {
@@ -423,7 +424,8 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
                     while (a > done && own(c[a - 1]) && c[a].y - c[a - 1].y in 0.1f..c[a].size * 2.6f) a--
                     val pitch = (i + 1..j).maxOfOrNull { c[it].y - c[it - 1].y } ?: (c[i].size * 1.3f)
                     while (b + 1 < c.size && own(c[b + 1]) && c[b + 1].y - c[b].y in 0.1f..pitch * 1.15f) b++
-                    if (c.subList(a, b + 1).count { row(it) } * 2 < b + 1 - a) { a = i; b = j }
+                    // (but not a page of small type in which two lines happen to have gaps: at least a line in four is a row)
+                    if (c.subList(a, b + 1).count { row(it) } * 4 < b + 1 - a) { a = i; b = j }
                 }
                 val block = c.subList(a, b + 1)
                 val made = if (block.count { row(it) } >= 2) grid(pi, block) else null
@@ -459,8 +461,8 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
             for (s in l.spans) if (s.text == "\t") words += StringBuilder() else words.last().append(mark(s, s.text))
             val at = l.cells.map { (a, _) -> cuts.count { it < a + 1 } }
             across += l.cells.count { (a, b) -> cuts.any { it > a + 1 && it < b - 2 } }
-            // a line with nothing in the first column goes on with the row above it
-            val on = rows.isNotEmpty() && 0 !in at
+            // a line with nothing in the first column goes on with the row above it; so does one that is only the first cell going on, set in
+            val on = rows.isNotEmpty() && (0 !in at || l.cells.size == 1 && l.x > from + l.size * 0.5f)
             if (!on) rows += Array(cuts.size + 1) { StringBuilder() }
             for ((c, w) in at.zip(words)) rows.last()[c].let { if (it.isNotEmpty()) it.append(' '); it.append(w.toString().trim()) }
         }

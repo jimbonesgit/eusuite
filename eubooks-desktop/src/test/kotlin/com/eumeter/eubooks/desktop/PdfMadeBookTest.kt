@@ -82,7 +82,7 @@ class PdfMadeBookTest {
         }
     }
 
-    @Test fun `a small table whose rows cannot all be read as cells is one picture, head row and last lines with it, and its source stays words`() {
+    @Test fun `a table in small type is whole, as one picture where its cells do not keep to columns and as rows where they do`() {
         val pdf = tmp.newFile("table.pdf").also { PdfFixtures.smallTable(it) }; val out = tmp.newFile("table.epub"); BookFiles.convert(pdf, pdf.name, out, DeskPdf)
         Epub.open(out).use { b ->
             val blocks = b.chapters.flatMap { it.blocks }; val at = blocks.indexOfFirst { it is Para && it.text.startsWith("Table 1 Lamps kept") }
@@ -90,6 +90,13 @@ class PdfMadeBookTest {
             assertEquals("Source: counted for the test; no such coast exists.", (blocks[at + 2] as Para).text)
             val loose = b.paras().filter { p -> listOf("Kind of lamp", "Harbour lamps of the older kind, in oil", "pilots in winter", "Signal lamps").any { it in p.text } }
             assertEquals("none of the table's lines stands in the text", emptyList<String>(), loose.map { it.text })
+            // and a page that is all table and notes, its cells' second lines set in as a list's lines are: its rows are a table's rows there too
+            val ch = b.chapters.first { c -> c.blocks.any { it is Para && it.text.startsWith("Table 2 Lamps lit and kept") } }; val t = ch.tables.single()
+            val rows = (t.first..t.last).map { (ch.blocks[it] as Para).text }
+            assertTrue("the head, with what stands over one of its names: $rows", rows.first().endsWith("Northern harbour   Mole   Bar   Outer wall"))
+            assertEquals("each row with the lines its first cell goes on with", listOf("Oil lamps", "Lamps lit each night   14   9   3   /   None", "Lamps kept in reserve (counted in March)   1.59   1.48   1.50   /   /",
+                "Gas lamps", "Lamps lit each night   2.23   1.63   1.30   1.36   1.15"), rows.drop(1))
+            assertEquals("Notes: / = not counted.", (ch.blocks[t.last + 1] as Para).text)
         }
     }
 

@@ -226,11 +226,30 @@ object PdfFixtures {
     /**
      * Two pages of a book with a table set smaller than the text, as scholarly books set them: its head row stands apart over it,
      * one row's first cell nearly touches the second, a cell goes on over two lines, and its source is set smaller still under it.
+     * Then a page that is all table and notes, where the cells that go on are set in.
      */
     fun smallTable(f: File) = PDDocument().use { d ->
         d.documentInformation.title = "Lamps and Their Keepers"
-        for (n in 1..2) { val p = PDPage(PDRectangle(420f, 595f)); d.addPage(p); PDPageContentStream(d, p).use {
+        for (n in 1..3) { val p = PDPage(PDRectangle(420f, 595f)); d.addPage(p); PDPageContentStream(d, p).use {
             if (n == 1) { it.column(serif, 10f, 42f, 540f, 336f, 12f, 5, 38); return@use }
+            if (n == 3) {
+                // a page that is all table and its notes: first cells that go on set in, as a list's lines are
+                it.say(italic, 9.5f, 42f, 540f, "Table 2 Lamps lit and kept at five made-up harbours.")
+                val xs = floatArrayOf(134f, 187f, 240f, 290f, 330f)
+                it.say(bold, 9f, 187f, 518f, "Northern")
+                for ((k, h) in listOf("Old quay", "harbour", "Mole", "Bar", "Outer wall").withIndex()) it.say(bold, 9f, xs[k], 507f, h)
+                var y = 489f
+                fun group(name: String) { it.say(bold, 9f, 42f, y, name); y -= 11f }
+                fun row(first: String, more: List<String>, vararg cells: String) { it.say(serif, 9f, 42f, y, first); for ((k, c) in cells.withIndex()) it.say(serif, 9f, xs[k], y, c); y -= 11f
+                    for (m in more) { it.say(serif, 9f, 51f, y, m); y -= 11f } }
+                group("Oil lamps"); row("Lamps lit", listOf("each night"), "14", "9", "3", "/", "None"); row("Lamps kept", listOf("in reserve", "(counted in March)"), "1.59", "1.48", "1.50", "/", "/")
+                y -= 3f; group("Gas lamps"); row("Lamps lit", listOf("each night"), "2.23", "1.63", "1.30", "1.36", "1.15")
+                y -= 10f; it.say(serif, 8f, 42f, y, "Notes: / = not counted."); y -= 10f
+                for (note in listOf("Lamps were counted by the harbour board on the first night of each month, and the" to "figures are made up for this test.",
+                    "Reserve lamps are those in the store by the old quay, with their glasses whole, so" to "that a broken one is not counted.")) {
+                    it.say(serif, 8f, 42f, y, "\u2022 " + note.first); y -= 10f; it.say(serif, 8f, 50f, y, note.second); y -= 10f }
+                return@use
+            }
             it.say(italic, 9.5f, 42f, 540f, "Table 1 Lamps kept on the made-up coast, by who keeps them.")
             it.say(bold, 9f, 42f, 518f, "Kind of lamp"); it.say(bold, 9f, 186f, 518f, "Keepers")
             val long = "Harbour lamps of the older kind, in oil"; check(width(serif, 9f, long) in 134f..141f) { "the long cell is ${width(serif, 9f, long)} wide" }
