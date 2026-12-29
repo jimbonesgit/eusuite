@@ -56,7 +56,10 @@ where the spec left them open.
   Google); the UI depends on it.
 - Respect the public Overpass servers (`docs/LIVE_DATA.md`): ONE request per
   explicit search (and, when it found too few answers, one more for the wider
-  ring, after it: `reachFurther`), never on pan, one in flight, no parallel "hedging";
+  ring, after it: `reachFurther`); with nothing searched, ONE for ground this
+  device has never held, from zoom 12 in, once the map has rested on it 1.5 s
+  (`askRested`; Jim, 2026-12-29), never while it moves, never again for ground
+  once held however old; typing asks nothing; one in flight, no parallel "hedging";
   cache by tile (zoom 14, 7 days, ≤36 tiles per request); fail-over only on
   failure with a doubling set-aside. All of it is the `LIVE` object in
   `web/src/overpass.js`. Never run anything from the dev machine against a
