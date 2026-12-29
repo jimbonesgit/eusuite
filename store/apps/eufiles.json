@@ -198,7 +198,8 @@
     "On the computer, eufiles starts a little sooner (about a tenth of a second).",
     "On the computer, Copy and Cut put files on the system clipboard: a text editor pastes the location, a file manager the file, and Paste takes files copied in other programs. The bar shows what is really on the clipboard and stays a short while after a paste, since copied files can be pasted again.",
     "On the computer, every list that is longer than its window has a scrollbar at its edge: folders, Home, the side list, search, Manage, the choosers and the dialogs. Before, most had none.",
-    "On the computer, a folder opened in a window that fills the screen has every row under its headings. Before, the first rows kept the columns of the smaller window."
+    "On the computer, a folder opened in a window that fills the screen has every row under its headings. Before, the first rows kept the columns of the smaller window.",
+    "On the computer, the bookmarks and stars you set in GNOME's own file manager are always there. Before, now and then a start left them out until eufiles was opened again."
    ]
   },
   {

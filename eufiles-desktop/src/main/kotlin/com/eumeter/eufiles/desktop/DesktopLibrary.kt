@@ -187,6 +187,11 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     override val eusyncHere: Boolean get() = File("/opt/eusync/bin/eusync").exists()
     override val systemRole: com.eumeter.ui.filesmanager.SystemRole get() = systemFiles
 
+    // GNOME's bookmarks and stars. Before the init below, which starts their reader on another thread: declared after it,
+    // the reader could come first, find neither there yet and end, and nothing of GNOME's was shown until the next start.
+    override var systemBookmarks by mutableStateOf<List<com.eumeter.ui.filesmanager.Bookmark>>(emptyList()); private set
+    override var systemStarred by mutableStateOf<List<com.eumeter.ui.filesmanager.Bookmark>>(emptyList()); private set
+
     init {
         // THE WINDOW FIRST, THEN THE REST (Jim, 2026-11-30: "takes a really long time to open sometimes"): reading every
         // linked folder through (and backing up what changed, and writing the lists to the eumeter folder) ran at once at
@@ -206,8 +211,6 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     private fun onPath(cmd: String) = System.getenv("PATH").orEmpty().split(':').any { it.isNotBlank() && File(it, cmd).canExecute() }
 
     // ── GNOME's own bookmarks and stars (GnomePlaces), followed while eufiles runs ──
-    override var systemBookmarks by mutableStateOf<List<com.eumeter.ui.filesmanager.Bookmark>>(emptyList()); private set
-    override var systemStarred by mutableStateOf<List<com.eumeter.ui.filesmanager.Bookmark>>(emptyList()); private set
     private suspend fun followGnome() {
         val file = GnomePlaces.bookmarksFile(home)
         val stars = GnomePlaces.starsDir(home)
