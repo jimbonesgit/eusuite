@@ -476,9 +476,11 @@ left behind.
 - eubrowser, eumail, eutube and euoffice on the computer start through layers of their own, not eu-desk. Not built.
 - The computer's side reaches a computer when its helper is next updated (the package, or `install-desktop.sh`).
 
-**Not tried.** No phone and no emulator: that a stopped euinstaller is started by the call, that its job is then
-set and runs, and what a start costs on a phone are read from Android's rules and from the code, and measured only
-on the computer's Java (starting the thread). systemd's own socket was not tried either: the helper was run through
+**Seen on an emulator** (2026-12-29, Android 17, airplane mode, 35 of 35): eumusic, eucalendar and eureferences each
+start with the nudge in them; euinstaller, put on and never opened, was started by eumusic's 12 seconds after eumusic
+was asked to open, set its two jobs, and nothing came forward; after Force stop the next nudge brought it back; with
+"Update by itself" off it did nothing. A start costs no more: 48 cold starts of eumusic, median 1930 ms with it and
+2168 ms without (2026-12-27). **Not tried:** any real phone, and systemd's own socket: the helper was run through
 `systemd-socket-activate`, which hands a connection over the same way, and the two unit files pass
 `systemd-analyze verify`.
 
@@ -503,7 +505,7 @@ on the computer's Java (starting the thread). systemd's own socket was not tried
   set back, the switch off, a stranger, three later looks), `EuNudgeTest` (eu-seam: six hours, never itself, the start does
   not wait), `DeskNudgeTest` (eu-desk: one connection that says nothing, six hours between all apps, no helper, only an
   installed program), and the helper's `nudge` in `test_fetch.sh` (21 of its 50), once through `systemd-socket-activate`. Each rule was taken out and its test seen to
-  fail (22 in the Kotlin, 9 in the helper). `euinstaller/tests/nudge.sh` is the emulator's part, written and not yet run.
+  fail (22 in the Kotlin, 9 in the helper). `euinstaller/tests/nudge.sh` is the emulator's part: 35 of 35 on 2026-12-29.
 - `scripts/desktop-updates/test_fetch.sh`: the computer's fetch on a throwaway tree with a key of its own and file://
   addresses: staged when newer, not when not installed, not over a newer local build, not over the same source; a bad
   signature, a wrong file and an older list refused; off and on; get, remove, and what `do` lets through (29). `scripts/desktop-updates/test.sh` still passes (48).
