@@ -16,8 +16,11 @@ What stands:
   its widget.
 - **Waking one that is closed**: play presses that app's own play button; if
   nothing sounds after a few seconds eumusic says so and offers to open it.
-- **The widget** "Players": a line per player with its buttons, as many as
-  the height holds; on one cell, play or pause. A real app widget, so
+- **The widget** "Players": a layout for each size (`core/WidgetPlan.kt`;
+  Jim, 2026-12-27: "just stretched smaller size version"). One cell: play or
+  pause. Narrow and tall: a button per player. Then a line per player, and
+  once each has one, the first is a card with its picture, title and buttons
+  in all the height left. The buttons keep one size. A real app widget, so
   eumeter's home takes it as a tile.
 - **Access**: no permission and no internet. Notification access is asked on
   its first page, with why; every kind of notification is filtered out in

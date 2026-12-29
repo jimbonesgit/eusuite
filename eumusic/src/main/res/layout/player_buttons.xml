@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A card's three buttons, the same size as on a line. -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <ImageView android:id="@+id/previous" android:layout_width="40dp" android:layout_height="match_parent" android:paddingStart="9dp" android:paddingEnd="9dp"
+        android:contentDescription="Previous" android:scaleType="fitCenter" android:src="@drawable/ic_previous" android:visibility="invisible" />
+    <ImageView android:id="@+id/toggle" android:layout_width="48dp" android:layout_height="match_parent" android:paddingStart="10dp" android:paddingEnd="10dp"
+        android:contentDescription="Play" android:scaleType="fitCenter" android:src="@drawable/ic_play" />
+    <ImageView android:id="@+id/next" android:layout_width="40dp" android:layout_height="match_parent" android:paddingStart="9dp" android:paddingEnd="9dp"
+        android:contentDescription="Next" android:scaleType="fitCenter" android:src="@drawable/ic_next" android:visibility="invisible" />
+</merge>

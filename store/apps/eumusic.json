@@ -59,7 +59,7 @@
   },
   {
    "title": "A widget",
-   "text": "The same buttons on your home screen."
+   "text": "The same buttons on your home screen, laid out for the size you give it: one button, a line for each player, or a large picture with its title."
   },
   {
    "title": "Dark, light or as the phone",
@@ -120,6 +120,12 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-29",
+   "items": [
+    "The widget has a layout for each size and is no longer the small one stretched: a larger one shows every player, and the first with a large picture, its title and its buttons."
+   ]
+  },
   {
    "date": "2026-12-21",
    "items": [

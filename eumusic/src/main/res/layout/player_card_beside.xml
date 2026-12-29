@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The first player as a card on a wide face: its picture as high as the card, the title on a line of its own, the
+     app under it, then the buttons. It has all the height the other players' lines leave. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/row"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:orientation="horizontal">
+    <ImageView android:id="@+id/art" android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_marginEnd="12dp"
+        android:adjustViewBounds="true" android:maxWidth="150dp" android:contentDescription="@null" android:scaleType="fitCenter" android:visibility="gone" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:orientation="vertical">
+        <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:ellipsize="end" android:maxLines="1" android:textSize="15sp" />
+        <TextView android:id="@+id/under" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:ellipsize="end" android:maxLines="1" android:textSize="12sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="48dp" android:gravity="end" android:orientation="horizontal">
+            <include layout="@layout/player_buttons" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The first player as a card with height to spare: its picture as large as fits, what is on and its buttons under it. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/row"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:gravity="center"
+    android:orientation="vertical">
+    <ImageView android:id="@+id/art" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginBottom="8dp"
+        android:contentDescription="@null" android:scaleType="fitCenter" android:visibility="gone" />
+    <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:ellipsize="end" android:gravity="center" android:maxLines="2" android:textSize="15sp" />
+    <TextView android:id="@+id/under" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:ellipsize="end" android:gravity="center" android:maxLines="1" android:textSize="12sp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="48dp" android:gravity="center" android:orientation="horizontal">
+        <include layout="@layout/player_buttons" />
+    </LinearLayout>
+</LinearLayout>

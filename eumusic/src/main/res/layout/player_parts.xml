@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a player's line holds on the widget: its picture, what is on, its buttons. The buttons have one size in every
+     layout (40 and 48 dp wide, as high as the line; the sign inside 22 and 28 dp): a larger widget shows more, it does
+     not draw these larger (core WidgetPlan). -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <ImageView android:id="@+id/art" android:layout_width="36dp" android:layout_height="36dp" android:layout_marginEnd="8dp"
+        android:contentDescription="@null" android:scaleType="centerCrop" android:visibility="gone" />
+
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:ellipsize="end" android:maxLines="1" android:textSize="13sp" />
+        <TextView android:id="@+id/under" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:ellipsize="end" android:maxLines="1" android:textSize="11sp" />
+    </LinearLayout>
+
+    <ImageView android:id="@+id/previous" android:layout_width="40dp" android:layout_height="match_parent" android:paddingStart="9dp" android:paddingEnd="9dp"
+        android:contentDescription="Previous" android:scaleType="fitCenter" android:src="@drawable/ic_previous" android:visibility="gone" />
+    <ImageView android:id="@+id/toggle" android:layout_width="48dp" android:layout_height="match_parent" android:paddingStart="10dp" android:paddingEnd="10dp"
+        android:contentDescription="Play" android:scaleType="fitCenter" android:src="@drawable/ic_play" />
+    <ImageView android:id="@+id/next" android:layout_width="40dp" android:layout_height="match_parent" android:paddingStart="9dp" android:paddingEnd="9dp"
+        android:contentDescription="Next" android:scaleType="fitCenter" android:src="@drawable/ic_next" android:visibility="gone" />
+</merge>
