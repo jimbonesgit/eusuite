@@ -4,6 +4,7 @@ import com.eumeter.common.SafeFile
 import com.eumeter.desk.FamilyOpen
 import com.eumeter.desk.FamilyQuit
 import com.eumeter.desk.XdgPaths
+import com.eumeter.desk.withoutOurLauncher
 import com.eumeter.euinstaller.core.Channel
 import com.eumeter.euinstaller.core.DeskBuild
 import com.eumeter.euinstaller.core.Family
@@ -330,7 +331,7 @@ class Computer(private val at: Places = Places()) {
 
     fun open(app: String) {
         val bin = File("/usr/share/eusuite/$app/start").takeIf { it.canExecute() } ?: ui.value.item(app)?.pkg?.let(FamilyOpen::program) ?: return
-        runCatching { ProcessBuilder(bin.absolutePath).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).directory(at.home).start() }
+        runCatching { ProcessBuilder(bin.absolutePath).withoutOurLauncher().redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).directory(at.home).start() }
             .onFailure { e -> ui.update { it.copy(trouble = "$app could not be opened: ${say(e)}") } }
     }
 

@@ -49,6 +49,7 @@ import com.eumeter.desk.SelfWindow
 import com.eumeter.desk.TabDoor
 import com.eumeter.desk.TabWire
 import com.eumeter.desk.XdgPaths
+import com.eumeter.desk.withoutOurLauncher
 import com.eumeter.look.EuGearMenu
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuSelectable
@@ -284,5 +285,5 @@ private fun open(m: Member) {
         m.windows.firstOrNull()?.let { EuShell.raise(it.id); return }
     }
     val bin = FamilyOpen.program(m.app.desktopProgram ?: m.app.name) ?: return
-    runCatching { ProcessBuilder(bin.absolutePath).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start() }
+    runCatching { ProcessBuilder(bin.absolutePath).withoutOurLauncher().redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start() }
 }

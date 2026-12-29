@@ -230,7 +230,7 @@ class DesktopApps(
             check(onPath("gio")) { "${app.name} runs in a terminal, and this computer has no 'gio' to start one." }
             listOf("gio", "launch", app.file.absolutePath, file.absolutePath)
         } else commandFor(app, file)
-        val pb = ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD)
+        val pb = ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).withoutOurLauncher()
         app.workDir?.let { File(it) }?.takeIf { it.isDirectory }?.let { pb.directory(it) }
         pb.start()
         Unit

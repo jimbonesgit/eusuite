@@ -71,7 +71,7 @@ object FamilyOpen {
     private fun startAgain(args: Array<String>) {
         val me = ProcessHandle.current().info().command().orElse(null) ?: return
         runCatching {
-            ProcessBuilder(listOf(me) + args).apply { environment()[AGAIN] = "1"; environment().keys.removeAll(setOf("_JPACKAGE_LAUNCHER", "LD_LIBRARY_PATH")) }
+            ProcessBuilder(listOf(me) + args).apply { environment()[AGAIN] = "1" }.withoutOurLauncher()
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
         }
     }
@@ -105,7 +105,7 @@ object FamilyOpen {
         if (FamilySocket.ask(app, JSONObject().put("op", "open").put("link", link.format()), timeoutMs) != null) return true
         val bin = app.desktopProgram?.let(::program) ?: return false
         return runCatching {
-            ProcessBuilder(bin.absolutePath, "--link=" + link.format())
+            ProcessBuilder(bin.absolutePath, "--link=" + link.format()).withoutOurLauncher()
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
             true
         }.getOrDefault(false)
@@ -119,7 +119,7 @@ object FamilyOpen {
         if (FamilySocket.ask(app, JSONObject().put("op", "show"), timeoutMs) != null) return true
         val bin = program(app.desktopProgram ?: app.name) ?: return false
         return runCatching {
-            ProcessBuilder(bin.absolutePath)
+            ProcessBuilder(bin.absolutePath).withoutOurLauncher()
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
             true
         }.getOrDefault(false)
@@ -142,3 +142,10 @@ object FamilyOpen {
         return true
     }
 }
+
+/**
+ * One packaged family program started by another. The packager's launcher leaves two words in its program's
+ * environment, and a second packaged program that inherits them takes itself for the first and never starts
+ * (seen 2026-12-29: euview asked eufiles for a file and got the system's chooser). They are left out here.
+ */
+fun ProcessBuilder.withoutOurLauncher(): ProcessBuilder = apply { environment().keys.removeAll(setOf("_JPACKAGE_LAUNCHER", "LD_LIBRARY_PATH")) }
