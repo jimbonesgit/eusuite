@@ -46,6 +46,8 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.DashboardCustomize
@@ -372,8 +374,10 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     // BACK, by the rule (NavStack.kt): what lies over the screen, then the selection, then the search —
     // and only then (not handled here) the screen before this one.
     // (a name being edited in its line is the first thing Back puts away: the name stays as it was, as with Escape)
-    val step = backStep(overlay = acts.renaming != null || editingPath || arranging, selecting = selecting, searching = searching)
-    ScreenBack(step, active) {
+    // (whether the path is being typed is read by the bar and by these small parts, never here: read here, one click on
+    // the path drew the whole folder again before the text came up; Jim, 2026-12-29: "surprisingly slow")
+    val typingPath = parts.editingPathS
+    BrowseBack(typingPath, overlay = acts.renaming != null || arranging, selecting = selecting, searching = searching, active = active) { step ->
         when (step) {
             BackStep.CLOSE_OVERLAY -> if (acts.renaming != null) acts.renaming = null else { editingPath = false; arranging = false }
             BackStep.LEAVE_SELECTION -> leaveSelection()
@@ -696,11 +700,12 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             box.localBoundingBoxOf(c, clipBounds = true).let { r -> RubberBand.Box(r.left, r.top, r.right, r.bottom) } }
     }
 
-    LaunchedEffect(loc, asking, searching, editingPath) { if (asking == null && !searching && !editingPath) runCatching { focus.requestFocus() } }
+    LaunchedEffect(loc, asking, searching) { androidx.compose.runtime.snapshotFlow { typingPath.value }.collect { typing ->
+        if (asking == null && !searching && !typing) runCatching { focus.requestFocus() } } }
 
     // the screen and the path bar where they are drawn: a press anywhere but the bar puts a typed path away (PathBar)
     val screenAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(2) }
-    val editingNow by androidx.compose.runtime.rememberUpdatedState(editingPath)
+    val editingNow by androidx.compose.runtime.rememberUpdatedState(typingPath)
     // everything the two halves of the screen read and do, in one holder (BrowseParts)
     parts.lib = lib; parts.prefs = prefs; parts.loc = loc; parts.clip = clip; parts.onClip = onClip; parts.onOpen = onOpen;
     parts.onArchive = onArchive; parts.onNewTab = onNewTab; parts.put = put; parts.computer = computer; parts.readOnly = readOnly;
@@ -739,7 +744,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     if (!inField) { e.changes.forEach { it.consume() }; acts.renameAway?.invoke() ?: run { acts.renaming = null } }
                     continue
                 }
-                if (!editingNow) continue
+                if (!editingNow.value) continue
                 val me = screenAt[0]; val bar = screenAt[1]
                 val p = e.changes.firstOrNull()?.position ?: continue
                 val inBar = me != null && bar != null && me.isAttached && bar.isAttached && me.localBoundingBoxOf(bar).contains(p)
@@ -1894,7 +1899,7 @@ private fun BrowseList(lib: FilesHost, prefs: UiPrefs, loc: Loc, acts: RowActs, 
                        inv: com.eumeter.ui.files.core.Inventory?, entryOf: (Item) -> com.eumeter.ui.files.core.InvEntry?, selected: Set<String>, lit: Int,
                        dropOver: String?, starredKeys: Set<Loc>, where: (Item) -> String?, roles: Map<String, RecordRole>, picking: Boolean,
                        readOnly: Boolean, columns: List<ListColumns.Col>, found: Boolean, foundSort: com.eumeter.look.EuSort<SortBy>?,
-                       onSort: (ListColumns.Col) -> Unit) {
+                       onAll: (Boolean) -> Unit, onSort: (ListColumns.Col) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // THE LIST WITH COLUMNS on a wide window (GNOME's list view: Name, Size, Type, Modified, each heading
     // sorts, each edge drags); the two-line rows on a phone or a narrow window
@@ -1914,10 +1919,14 @@ private fun BrowseList(lib: FilesHost, prefs: UiPrefs, loc: Loc, acts: RowActs, 
     val whole = if (cols == null) view else maxOf(view, lead + cols.sum.dp + ROW_TRAIL)
     Column(Modifier.fillMaxSize()) {
     Column(Modifier.weight(1f).then(if (cols != null) Modifier.horizontalScroll(side).width(whole) else Modifier)) {
+    val all = shown.isNotEmpty() && shown.all { keyOf(it) in selected }
     // (an empty folder has nothing to sort: no headings, which lay over its "Nothing here" — GNOME's empty page)
     if (cols != null && shown.isNotEmpty()) ColumnHeads(if (found) foundSort ?: com.eumeter.look.EuSort(SortBy.HOME, true) else sortNow, widths, cols, room, lead,
         onSort = onSort, labelOf = { if (Gathered.isOne(loc)) Gathered.label(loc, it) else it.label },
         onLive = { dragged = it }, cursor = lib.widthCursor,
+        // ALL OF THEM, over the column of circles (Jim, 2026-12-29); ticked, a second press lets them all go
+        tickAll = { if (!lib.picking) Box(Modifier.size(28.dp).clip(EuShapes.Pill).clickable { onAll(!all) }, contentAlignment = Alignment.Center) {
+            TickCircle("all", hot = false, ticked = all, firm = picking) } },
         onWidths = { prefs.chooseColumnWidths(it) })
     BarLazyColumn(Modifier.fillMaxSize(), state = listState) {
     itemsIndexed(shown, key = { _, i -> keyOf(i) }, contentType = { _, _ -> 0 }) { idx, i ->
@@ -2270,7 +2279,7 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
         } else BrowseList(lib, prefs, loc, acts, shown, sortNow, listState, listThumb, inv, entryOf = { entryOf(it) }, selected = selected,
             lit = if (kbd) cursor else -1, dropOver = dropOver, starredKeys = starredKeys, where = where, roles = roles, picking = picking,
             readOnly = readOnly, columns = if (Gathered.isOne(loc)) Gathered.columns(loc) else if (collection || deepOn) ListColumns.FOUND else ListColumns.FOLDER,
-            found = deepOn, foundSort = foundSort, onSort = { c ->
+            found = deepOn, foundSort = foundSort, onAll = { on -> if (on) { plain = false; selected = shown.map(::keyOf).toSet() } else leaveSelection() }, onSort = { c ->
                 // what a search found is sorted on its own; a heading clicked anywhere else is the folder's order, kept
                 if (deepOn) foundSort = ListColumns.clicked(foundSort ?: com.eumeter.look.EuSort(SortBy.HOME, true), c)
                 else { FileSort.chooseFor(prefs, loc, ListColumns.clicked(sortNow, c)); arranging = false } })
@@ -2311,6 +2320,13 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
     }
 } }
 
+/** Back in a folder's screen, by the rule (NavStack.kt); its own part, so that a path being typed ([typing]) is read here and not by the whole screen. */
+@Composable
+private fun BrowseBack(typing: androidx.compose.runtime.State<Boolean>, overlay: Boolean, selecting: Boolean, searching: Boolean, active: Boolean, onStep: (BackStep?) -> Unit) {
+    val step = backStep(overlay = overlay || typing.value, selecting = selecting, searching = searching)
+    ScreenBack(step, active) { onStep(step) }
+}
+
 /** THE TOP of a folder's screen: the bar (or the selection's), where you are, the search or the sort strip, the clipboard waiting. */
 @Composable
 private fun BrowseTop(p: BrowseParts) { with(p) {
@@ -2335,43 +2351,7 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
         }
     }
 
-    // ── where you are: crumbs, or the path as text — one quiet row either way (PathBar) ──
-    val pathHere = lib.pathOf(loc)
-    Box(Modifier.onGloballyPositioned { screenAt[1] = it }) {
-        PathBar(pathHere.orEmpty(), editing = editingPath && pathHere != null, seed = pathSeed, onEditing = { editingPath = it },
-            onGo = { typedPath ->
-                val l = lib.locOfPath(typedPath)
-                if (l == null) lib.problem = "There's no folder at “$typedPath”." else { editingPath = false; if (l != loc) onOpen(l) }
-            },
-            complete = { typedPath ->
-                val cut = typedPath.lastIndexOf('/')
-                val dir = if (cut < 0) null else lib.locOfPath(typedPath.substring(0, cut + 1).ifEmpty { "/" })
-                if (dir == null) null else withContext(Dispatchers.IO) {
-                    runCatching { listAny(lib, dir, true).filter { it.isDir }.map { it.name } }.getOrNull()?.let { completedPath(typedPath, it) } }
-            },
-            onMenu = { if (pathHere != null) barMenu = loc }) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                CrumbRow<Loc>(shownCrumbs, here = loc, onTop = onHome, onMore = { wholePath = true }, onCrumb = { l -> onUp(l) },
-                    modifier = Modifier.weight(1f, fill = false),
-                    // a crumb takes what is dropped on it (DropRules), lit while a drag is over it
-                    crumbModifier = { l -> if (readOnly) Modifier else Modifier.dropInto(l, "crumb:" + keyOf(Item(l, "", true)))
-                        .then(if (dropOver == "crumb:" + keyOf(Item(l, "", true))) Modifier.background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small) else Modifier) },
-                    onCrumbMenu = { l -> if (lib.pathOf(l) != null) barMenu = l })
-                // the empty end of the path is where you click to type one (as the desktop's file managers do)
-                Spacer(Modifier.weight(1f).height(40.dp).then(if (pathHere != null) Modifier.clickable { pathSeed = null; editingPath = true } else Modifier))
-            }
-        }
-        // A RIGHT-CLICK ON THE PATH: its location copied in one click (GNOME's path bar menu), from a crumb or the bar
-        DropdownMenu(expanded = barMenu != null, onDismissRequest = { barMenu = null }) {
-            val at = barMenu
-            if (at != null) {
-                com.eumeter.look.EuMenuItem(text = { Text("Copy location") }, onClick = { barMenu = null; copyLocation(at) }, modifier = tightRow(computer))
-                if (at != loc && onNewTab != null) com.eumeter.look.EuMenuItem(text = { Text("Open in new tab") }, onClick = { barMenu = null; onNewTab(at) }, modifier = tightRow(computer))
-                if (at == loc) com.eumeter.look.EuMenuItem(text = { Text("Edit location") }, trailingIcon = { if (computer) Text("Ctrl+L", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                    onClick = { barMenu = null; pathSeed = null; editingPath = true }, modifier = tightRow(computer))
-            }
-        }
-    }
+    BrowsePath(p)
     if (readOnly && loc.root.startsWith("eumeter:")) Text("From eumeter: notes here are readable copies; “Edit in eumeter” opens the note itself.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
 
@@ -2385,6 +2365,7 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
         BoxWithConstraints {
         // (a narrow phone with large letters has no room for both words: there it is in the folder's ⋮)
         val roomy = maxWidth >= 360.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val wide = maxWidth >= 860.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
         com.eumeter.look.EuListBar(sort = sortNow,
             // "Custom" is one of the orders of a folder that can be arranged (the grid) or already is
             keys = FileSort.keysFor(loc, custom = !collection && (gridOn || arranged.isNotEmpty())),
@@ -2408,6 +2389,16 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
             // SELECT, as a word in plain sight (U64): a long press still starts it, but is no longer the only way in
             if (!arranging && shown.isNotEmpty() && !(lib.picking && !lib.pickMultiple))
                 TextButton(onClick = { selectMode = true }) { EuLabel("Select", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            // THE EVERYDAY ONES, where the row has room for their words (Jim, 2026-12-29: "quick convenience buttons near the top row
+            // in otherwise dead space, like new folder"); on a narrower one they are in the folder's ⋮, as they were
+            if (wide && !arranging && !lib.picking) {
+                @Composable fun quick(icon: androidx.compose.ui.graphics.vector.ImageVector, word: String, run: () -> Unit) = TextButton(onClick = run) {
+                    Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(6.dp))
+                    EuLabel(word, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (!fixed) quick(Icons.Outlined.CreateNewFolder, "New folder") { ask("new", emptyList()) }
+                if (!fixed && lib.canNewFile) quick(Icons.AutoMirrored.Outlined.NoteAdd, "New file") { ask("newfile", emptyList()) }
+                if (lib.pathOf(loc) != null) quick(Icons.Outlined.ContentCopy, "Copy location") { copyLocation(loc) }
+            }
             if (canArrange && arranging) {
                 if (arranged.isNotEmpty()) TextButton(onClick = {
                     val before = arranged
@@ -2421,4 +2412,48 @@ private fun BrowseTop(p: BrowseParts) { with(p) {
     // ── the clipboard, waiting to be pasted ──
     clip?.takeIf { !fixed && it !== put.barGone }?.let { c -> BrowseClipStrip(c, pasteBlock(c), pasted = c === put.pasted, onCancel = { onClip(null) }, onPaste = pasteHere) }
     HorizontalDivider()
+} }
+
+/** WHERE YOU ARE, in a folder's screen. A part of its own: a click on it draws this row again and nothing else. */
+@Composable
+private fun BrowsePath(p: BrowseParts) { with(p) {
+    val onNewTab = p.onNewTab
+    // ── where you are: crumbs, or the path as text — one quiet row either way (PathBar) ──
+    val pathHere = lib.pathOf(loc)
+    Box(Modifier.onGloballyPositioned { screenAt[1] = it }) {
+        PathBar(pathHere.orEmpty(), editing = editingPath && pathHere != null, seed = pathSeed, onEditing = { editingPath = it },
+            onGo = { typedPath ->
+                val l = lib.locOfPath(typedPath)
+                if (l == null) lib.problem = "There's no folder at “$typedPath”." else { editingPath = false; if (l != loc) onOpen(l) }
+            },
+            complete = { typedPath ->
+                val cut = typedPath.lastIndexOf('/')
+                val dir = if (cut < 0) null else lib.locOfPath(typedPath.substring(0, cut + 1).ifEmpty { "/" })
+                if (dir == null) null else withContext(Dispatchers.IO) {
+                    runCatching { listAny(lib, dir, true).filter { it.isDir }.map { it.name } }.getOrNull()?.let { completedPath(typedPath, it) } }
+            },
+            onMenu = { if (pathHere != null) barMenu = loc }) {
+            // a click anywhere on the bar but a crumb above this place gives the path as text: its empty end, all of it (half of it
+            // was dead), and the name of the place you are in
+            val quiet = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            Box(Modifier.fillMaxSize().then(if (pathHere != null) Modifier.clickable(quiet, null) { pathSeed = null; editingPath = true } else Modifier),
+                contentAlignment = Alignment.CenterStart) {
+                CrumbRow<Loc>(shownCrumbs, here = loc, onTop = onHome, onMore = { wholePath = true }, onCrumb = { l -> onUp(l) },
+                    // a crumb takes what is dropped on it (DropRules), lit while a drag is over it
+                    crumbModifier = { l -> if (readOnly) Modifier else Modifier.dropInto(l, "crumb:" + keyOf(Item(l, "", true)))
+                        .then(if (dropOver == "crumb:" + keyOf(Item(l, "", true))) Modifier.background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small) else Modifier) },
+                    onCrumbMenu = { l -> if (lib.pathOf(l) != null) barMenu = l })
+            }
+        }
+        // A RIGHT-CLICK ON THE PATH: its location copied in one click (GNOME's path bar menu), from a crumb or the bar
+        DropdownMenu(expanded = barMenu != null, onDismissRequest = { barMenu = null }) {
+            val at = barMenu
+            if (at != null) {
+                com.eumeter.look.EuMenuItem(text = { Text("Copy location") }, onClick = { barMenu = null; copyLocation(at) }, modifier = tightRow(computer))
+                if (at != loc && onNewTab != null) com.eumeter.look.EuMenuItem(text = { Text("Open in new tab") }, onClick = { barMenu = null; onNewTab(at) }, modifier = tightRow(computer))
+                if (at == loc) com.eumeter.look.EuMenuItem(text = { Text("Edit location") }, trailingIcon = { if (computer) Text("Ctrl+L", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    onClick = { barMenu = null; pathSeed = null; editingPath = true }, modifier = tightRow(computer))
+            }
+        }
+    }
 } }

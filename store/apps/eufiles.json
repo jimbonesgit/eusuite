@@ -202,7 +202,10 @@
     "On the computer, Copy and Cut put files on the system clipboard: a text editor pastes the location, a file manager the file, and Paste takes files copied in other programs. The bar shows what is really on the clipboard and stays a short while after a paste, since copied files can be pasted again.",
     "On the computer, every list that is longer than its window has a scrollbar at its edge: folders, Home, the side list, search, Manage, the choosers and the dialogs. Before, most had none.",
     "On the computer, a folder opened in a window that fills the screen has every row under its headings. Before, the first rows kept the columns of the smaller window.",
-    "On the computer, the bookmarks and stars you set in GNOME's own file manager are always there. Before, now and then a start left them out until eufiles was opened again."
+    "On the computer, the bookmarks and stars you set in GNOME's own file manager are always there. Before, now and then a start left them out until eufiles was opened again.",
+  "On the computer, New folder, New file and Copy location are buttons in the row over a folder's list, where the window is wide enough.",
+  "On the computer, a circle over the column of circles ticks everything in the folder, and lets it all go again.",
+  "A click anywhere on the row that says where you are gives the folder's path as text, picked and ready to copy. Before, half of that row did nothing."
    ]
   },
   {

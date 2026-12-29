@@ -60,12 +60,15 @@ internal fun ColumnHeads(sort: EuSort<SortBy>, widths: Map<ListColumns.Col, Int>
                          cursor: androidx.compose.ui.input.pointer.PointerIcon? = null,
                          /** What a column is called here (Gathered.label). */
                          labelOf: (ListColumns.Col) -> String = { it.label },
+                         /** What stands over the rows' circles: the one that ticks them all. */
+                         tickAll: @Composable () -> Unit = {},
                          onWidths: (Map<ListColumns.Col, Int>) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Box(Modifier.fillMaxWidth().padding(top = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // (a heading's words stand 8 dp in, as its column's do: Name's, which has no such margin, starts that much before it)
-            Spacer(Modifier.width(lead - 8.dp))
+            Box(Modifier.width(TICK_GUTTER), contentAlignment = Alignment.Center) { tickAll() }
+            Spacer(Modifier.width(lead - TICK_GUTTER - 8.dp))
             for (c in drawn.cols) {
                 val on = sort.key == c.sort
                 Row(Modifier.width(drawn.of(c).dp + if (c == ListColumns.Col.NAME) 8.dp else 0.dp).height(32.dp).clip(EuShapes.Small)
