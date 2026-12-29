@@ -289,12 +289,15 @@
 	   be read. Anything else: the text. */
 	function inFile(req) { if (/\.docx$/i.test(fileName()) && docPath() && !window.euReferencesTest.textOnly) req.path = docPath(); return req; }
 	/* The door hands on a path only of a document it knows to be open; where it does not know this one, the text alone is asked with. */
-	function askPresent(req) { return present(req).then(function (q) { return ask(q).then(function (a) { if (a.ok || !q.path || a.error !== 'not an open document') return a; delete q.path; return ask(q); }); }); }
+	function askPresent(req) { return present(req).then(function (q) { return ask(q).then(function (a) { if (a.ok || !q.path || a.error !== 'not an open document') return a; delete q.path; if (!q.md) q.blind = true; return ask(q); }); }); }
 	function present(req) {
 		return readDocument().then(function (t) {
 			if (!t.truncated && t.text) req.md = t.text;
-			return inFile(req);
-		}, function () { return inFile(req); });
+			inFile(req);
+			/* neither the text nor a file to read: the rules cannot tell whose words a citation's are, and are told so (they write nothing) */
+			if (!req.md && !req.path) req.blind = true;
+			return req;
+		}, function () { inFile(req); if (!req.path) req.blind = true; return req; });
 	}
 	function docPath() {
 		var u = map().options && map().options.doc || '';
