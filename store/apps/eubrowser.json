@@ -223,6 +223,7 @@
   {
    "date": "2026-12-29",
    "items": [
+    "On the computer, files are chosen in eufiles where its switch \"Choose files for other programs\" is on.",
     "Find an archived version is on the phone too: in the menu, under More.",
     "Cookie boxes answer themselves (computer): eubrowser refuses where the box lets it, and hides the box where it does not. It never accepts. New, and tried only on made-up pages so far; \"Leave cookie boxes to me\", under Privacy in eubrowser options, turns it off.",
     "Find an archived version, in the menu under Translate page (on the phone, under More): opens the newest copy of the page that the Internet Archive's Wayback Machine keeps, in a new tab, with older ones a step away. Nothing is asked of it until you press.",

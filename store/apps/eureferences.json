@@ -247,6 +247,7 @@
   {
    "date": "2026-12-27",
    "items": [
+    "On the computer, choosing a file to open, bring in or attach opens eufiles' chooser where eufiles stands in GNOME Files' place. Before, it was the system's.",
     "On the computer, drag a reference (or several) into a mail, a message or a folder and its PDF is attached. The right button also has “Copy the PDF”, to paste.",
     "A large library that two devices bring together ends the same when its lines arrive in parts, one file after another: works you made one stay one, a folder you deleted stays deleted. Before, half of the merges could be undone on one device.",
     "The device that joins second is told by name what went to its bin by joining: a work that was deleted on another device, or its own copy of a work that was made one with another there.",

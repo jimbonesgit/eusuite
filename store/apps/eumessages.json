@@ -276,6 +276,7 @@
   {
    "date": "2026-12-29",
    "items": [
+    "On the computer, choosing a file to open, bring in or attach opens eufiles' chooser where eufiles stands in GNOME Files' place. Before, it was the system's.",
     "A tap on a conversation always opens it in eumessages. The small arrow and its setting are gone; Open in the conversation's own app is in its menu.",
     "Text can be selected across several messages in a row and copied, on the phone and on the computer. Each message comes on its own line.",
     "With Signal linked, groups are proper: their name, picture and members, and you can write, react, answer, edit and take back in them. Not yet tried with a real account."

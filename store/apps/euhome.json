@@ -195,6 +195,7 @@
   {
    "date": "2026-12-26",
    "items": [
+    "On the computer, a family app that is closed starts when another family app opens it. Before, nothing came.",
     "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it.",
     "On the computer, Show beside a window and Bring here beside a tab stay at the end of their row however long the title is. Before, a long title took the whole row and the button was gone."
    ]

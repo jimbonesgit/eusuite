@@ -192,6 +192,7 @@
   {
    "date": "2026-12-26",
    "items": [
+    "On the computer, choosing a file to open, bring in or attach opens eufiles' chooser where eufiles stands in GNOME Files' place. Before, it was the system's.",
     "On the phone, select text in any app and press To computer in the menu beside Copy: it is on the computer's clipboard.",
     "Nearby: Files, Clipboard and Open are on by themselves once the two devices are linked, also for devices linked before. What you switched off stays off.",
     "An invite that says it is for a room you already have joins at once only from where that room is shared. From anywhere else eusync says where the invite leads, compares what is there with your room, and asks you or joins nothing.",

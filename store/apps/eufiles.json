@@ -194,6 +194,9 @@
   {
    "date": "2026-12-26",
    "items": [
+    "On the computer, a family app that is closed starts when another family app opens it. Before, nothing came.",
+    "Every family app on the computer chooses files in eufiles where eufiles stands in GNOME Files' place. Before, only eumail's Attach did.",
+    "Settings has a new switch, off: \"Choose files for other programs\". On, a program that asks the computer for a file, a page's upload in eubrowser included, gets eufiles' chooser from your next login. A folder, and where to save, are still asked by the computer's own.",
     "On the computer, \"Open with…\" asks in the same place whether the app you press is for \"Just this once\" or \"Always\". Always makes it the computer's default for that kind of file.",
     "On the computer, eufiles starts a little sooner (about a tenth of a second).",
     "On the computer, Copy and Cut put files on the system clipboard: a text editor pastes the location, a file manager the file, and Paste takes files copied in other programs. The bar shows what is really on the clipboard and stays a short while after a paste, since copied files can be pasted again.",
