@@ -120,6 +120,33 @@ class WidgetFamilyTargetTest {
         org.junit.Assert.assertTrue("the computer carries them", "resources.srcDir(\"../ui-core/src/marks\")" in java.io.File("../desktop/build.gradle.kts").readText())
     }
 
+    /**
+     * NO FAMILY APP IS EVER A DEAD TILE (Jim, 2026-12-28: "why cant eumeter know what eumusic and eutube and eukeyboard
+     * are", asked before). For EVERY app of the list, on a phone and on a computer, on it or not: its tile is that app,
+     * says its name and has its mark; and a phone app made here has a launcher entry, which is what eumeter is allowed
+     * to see of another app (its manifest's <queries>). A new app of the family fails here until it has all of them.
+     */
+    @Test fun noFamilyAppIsEverADeadTile() {
+        val marks = java.io.File("src/marks/family-marks")
+        val made = java.io.File("..").listFiles()!!.filter { java.io.File(it, "build.gradle.kts").isFile }
+            .mapNotNull { d -> Regex("applicationId = \"([^\"]+)\"").find(java.io.File(d, "build.gradle.kts").readText())?.let { it.groupValues[1] to d } }.toMap()
+        org.junit.Assert.assertTrue("found the phone apps made here: ${made.keys}", made.size > 10)
+        for (app in EuApps.ALL) {
+            val tiles = listOfNotNull(app.androidPackage?.let { phoneTile(it) }, app.desktopProgram?.let { desktopTile("/opt/$it/bin/$it") }, desktopTile(app.name))
+            for (tile in tiles) for (phone in listOf(true, false)) {
+                assertEquals("${app.name}: whose tile, phone=$phone", app, tile.familyOn(phone))
+                assertEquals("${app.name}: its name", app.name, with(PanelMetric(7, "App", PanelInputType.WIDGET, config = tile.toConfig())) { label() })
+                assertEquals("${app.name}: its name where it is not installed", app.name, unlinkedAppName("App", tile))
+                org.junit.Assert.assertTrue("${app.name}: what a press says where it is not installed", FamilyTiles.absent(app, phone).contains(app.name))
+            }
+            org.junit.Assert.assertTrue("${app.name} has no mark (scripts/family_icons.py tiles)", java.io.File(marks, "${app.name}.png").length() > 500)
+            made[app.androidPackage]?.let { dir ->
+                val manifest = java.io.File(dir, "src/main/AndroidManifest.xml").readText()
+                org.junit.Assert.assertTrue("${app.name} has no launcher entry: eumeter could not see it on a phone", "android.intent.category.LAUNCHER" in manifest)
+            }
+        }
+    }
+
     @Test fun unlinkedNameIsTheFamilyName() {
         // was "Eumeter" (the package's first word) for every family app
         assertEquals("eufiles", unlinkedAppName("App", phoneTile("com.eumeter.eufiles")))
