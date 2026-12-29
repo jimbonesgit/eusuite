@@ -11,12 +11,20 @@ import java.io.File
  */
 class Glyph(
     val text: String, val x: Float, val y: Float, val w: Float, val size: Float,
-    val bold: Boolean = false, val italic: Boolean = false, val mono: Boolean = false,
+    val bold: Boolean = false, val italic: Boolean = false, mono: Boolean = false,
     /** How wide this font's space is, in points; 0 when the font doesn't say. */
     val space: Float = 0f,
     /** Its font holds the signs of mathematics. */
     val math: Boolean = false,
-)
+    /** Its font, which knows whether it is a typewriter's once the document's letters have been seen; without one, [mono] is what was said. */
+    private val face: PdfFace? = null,
+) {
+    private val fixed = mono
+    /** Every letter of its font has one width: what is written in it stands on a grid, and its spaces count. */
+    val mono get() = face?.mono ?: fixed
+    /** What it is set in: one thing for one font. */
+    val set: Any? get() = face
+}
 
 /**
  * A PDF MAY SAY WHAT SOME OF ITS LETTERS MEAN ("ActualText"): Hindi, whose letters join and change places, a joined pair, a
@@ -48,13 +56,36 @@ class PdfFace(font: String, bold: Boolean, italic: Boolean, fixed: Boolean) {
     private val name = font.substringAfter('+').lowercase()
     val bold = bold || BOLD.containsMatchIn(name)
     val italic = italic || ITALIC.containsMatchIn(name)
-    val mono = MONO.containsMatchIn(name) || fixed && "gothic" !in name && "mincho" !in name
+    /** How wide each of its letters is, against its size. */
+    private val widths = FloatArray(128)
+    fun saw(t: String, w: Float) { val c = t.singleOrNull() ?: return; if (c in '!'..'~' && w > 0) widths[c.code] = w }
+    /**
+     * A TYPEWRITER'S LETTERS HAVE ONE WIDTH, an "i" as wide as an "m". The letters say it, whatever the font is called; its name
+     * and the file's mark are asked only where the document has too few of them to tell.
+     */
+    val mono: Boolean by lazy {
+        val thin = NARROW.map { widths[it.code] }.filter { it > 0 }; val other = widths.filterIndexed { c, w -> w > 0 && c.toChar().isLetter() && c.toChar() !in NARROW }
+        val least = other.minOrNull() ?: 0f; val most = other.maxOrNull() ?: 0f
+        // (a Japanese face gives Latin letters one width too, and is no typewriter)
+        val wide = "gothic" in name || "mincho" in name
+        when {
+            thin.isEmpty() || other.size < 3 || most > least * 1.02f && thin.min() > most * 0.75f -> MONO.containsMatchIn(name) || fixed && !wide
+            else -> most <= least * 1.02f && thin.all { it in least * 0.98f..most * 1.02f } && !wide
+        }
+    }
     val math = MATH.containsMatchIn(name)
+    /** How much lower than its place a letter stands that is asked for by its number [code]: TeX's tall brackets, sums and roots hang from the place they are given. [body]: how far its strokes reach down and up from there, against its size. */
+    fun hangs(code: Int, body: () -> Pair<Float, Float>?): Float = if (!math) 0f else drops.getOrPut(code) {
+        val (low, high) = runCatching(body).getOrNull() ?: return@getOrPut 0f; val d = AXIS - (low + high) / 2; if (high < 0.15f && d > 0.4f) d else 0f }
+    private val drops = HashMap<Int, Float>()
     private val signs = if (SY.containsMatchIn(name)) SIGNS else if (EX.containsMatchIn(name)) LARGE else null
     fun text(t: String): String = if (signs == null || t.length != 1) t else signs[t[0]] ?: t
 }
 private val BOLD = Regex("bold|black|heavy|semibold|demi|cmbx|cmb10|-bd|sfbx|ecbx|-medi(ital)?$|libertineoz?b")
 private val ITALIC = Regex("italic|oblique|slanted|cmti|cmsl|cmmi|-it$|sfti|ecti|[a-z]-?ital|libertineoz?b?i$")
+/** How high over the line the middle of its signs stands. */
+private const val AXIS = 0.25f
+private const val NARROW = "ijl.,:;'!|"
 private val MONO = Regex("courier|mono(?!type)|nimbusmon|consol|cmtt|cmsltt|cmitt|ectt|sltt|menlo|monaco|typewriter|sftt|inconsolata|sourcecode|firacode|lettergothic")
 private val MATH = Regex("^(cm|lm)(mi|sy|ex|bsy|mib)|^ms[ab]m|math|^eu(fm|rm|sm|ex)|^rsfs|^mt(mi|sy|ex)|^(tx|px)(sy|mi|ex)|^symbol|stix.*(size|symbol)|^esint|^wasy|^stmary")
 private val SY = Regex("^(cm|lm)b?sy[0-9]"); private val EX = Regex("^(cm|lm)ex[0-9]")
@@ -73,7 +104,7 @@ class PdfPage(val width: Float, val height: Float, val glyphs: List<Glyph>, val 
     /** What is drawn on it: rules, frames, the strokes of figures. */
     val ink: List<PdfStroke> = emptyList())
 
-/** One stroke or area drawn on a page, in points from its top left. [plain]: only level and upright lines (a rule, a frame); [fill]: an area. */
+/** One stroke or area drawn on a page, in points from its top left. [plain]: a rule or a frame; [fill]: an area. */
 class PdfStroke(val x: Float, val y: Float, val w: Float, val h: Float, val plain: Boolean, val fill: Boolean)
 
 class PdfMark(val title: String, val page: Int, /** From the page's top; null when the outline only names the page. */ val y: Float?, val depth: Int)

@@ -116,7 +116,7 @@ class EpubWriter(out: OutputStream) : AutoCloseable {
 
     companion object {
         /** Raised whenever a converter reads better than before: the books it made are then made again. */
-        const val MADE = 3
+        const val MADE = 4
         private const val EPOCH = 315_532_800_000L + 86_400_000L      // a zip's own first day, whatever the time zone
 
         fun write(file: File, make: (EpubWriter) -> Unit) {

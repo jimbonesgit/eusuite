@@ -56,7 +56,7 @@ class PdfPhone(ctx: Context) : PdfOpener {
     private val ctx = ctx.applicationContext
     override fun open(file: File): PdfSource { if (!PDFBoxResourceLoader.isReady()) PDFBoxResourceLoader.init(ctx); return Source(file, ctx.cacheDir) }
 
-    private class At(val dir: Int, val g: Glyph)
+    private class At(val dir: Int, val g: Glyph, /** Where it stands in the page's own space, from its corner. */ val x: Float, val y: Float)
 
     private class Source(private val file: File, cache: File) : PdfSource, PagePainter {
         // the parts of a long PDF stand in a file and not in the phone's memory
@@ -192,6 +192,15 @@ class PdfPhone(ctx: Context) : PdfOpener {
             private val directions = HashMap<PDPage, Int>()
             private val ink = PdfInk()
             private val faces = java.util.WeakHashMap<com.tom_roush.pdfbox.pdmodel.font.PDFont, PdfFace>()
+            /** A font that comes again on another page under its name is the same font. */
+            private val named = HashMap<String, PdfFace>()
+            private fun faceOf(f: com.tom_roush.pdfbox.pdmodel.font.PDFont?): PdfFace {
+                val name = f?.name.orEmpty(); named[name]?.let { return it }
+                val d = runCatching { f?.fontDescriptor }.getOrNull()
+                val face = PdfFace(name, d != null && (d.isForceBold || d.fontWeight >= 600), d != null && (d.isItalic || d.italicAngle != 0f), d?.isFixedPitch == true)
+                if (name.isNotEmpty()) named[name] = face
+                return face
+            }
             // A page is read by itself (processPage), and the library reads one only when its own count of pages stands
             // within the pages asked for, which start at 1. The count stands at 0 until the library has walked a file
             // itself; saying "from page 0" made it read, and made it warn "Parameter must be 1-based" at every PDF
@@ -219,15 +228,19 @@ class PdfPhone(ctx: Context) : PdfOpener {
                 }
                 return PdfPage(w, h, found.filter { it.dir == dir }.map { it.g }, images, turned = dir != quarter(p), ink = ink.boxes.mapNotNull { b ->
                     val (x0, y0) = held(b.x0, b.y0); val (x1, y1) = held(b.x1, b.y1); val x = min(x0, x1).coerceIn(0f, w); val y = min(y0, y1).coerceIn(0f, h)
-                    PdfStroke(x, y, max(x0, x1).coerceIn(0f, w) - x, max(y0, y1).coerceIn(0f, h) - y, b.plain, b.fill).takeIf { max(it.w, it.h) > 2f } })
+                    PdfStroke(x, y, max(x0, x1).coerceIn(0f, w) - x, max(y0, y1).coerceIn(0f, h) - y, b.plain, b.fill).takeIf { max(it.w, it.h) > 2f } } +
+                // letters that stand another way than the page's (a graph's upright name) are drawn, not written
+                found.filter { it.dir != dir && it.g.text.isNotBlank() }.take(500).map { o -> val (x, y) = held(o.x + box.lowerLeftX, o.y + box.lowerLeftY); val s = o.g.size; PdfStroke(x - s / 2, y - s / 2, s, s, false, true) })
             }
 
             override fun processTextPosition(t: TextPosition) {
                 val u = t.unicode ?: if (spoken.any { it.first != null }) "\uFFFD" else return
                 val f = t.font
-                val face = faces.getOrPut(f) { val d = runCatching { f.fontDescriptor }.getOrNull(); PdfFace(f?.name.orEmpty(), d != null && (d.isForceBold || d.fontWeight >= 600), d != null && (d.isItalic || d.italicAngle != 0f), d?.isFixedPitch == true) }
+                val face = faces.getOrPut(f) { faceOf(f) }
                 val size = abs(t.yScale).let { if (it < 0.5f) t.fontSizeInPt else it }
-                found += At(t.dir.toInt(), Glyph(face.text(u), t.xDirAdj, t.yDirAdj, t.widthDirAdj, size, face.bold, face.italic, face.mono, t.widthOfSpace, face.math))
+                face.saw(u, t.widthDirAdj / size)
+                val low = t.characterCodes?.firstOrNull()?.let { c -> face.hangs(c) { (f as? com.tom_roush.pdfbox.pdmodel.font.PDVectorFont)?.getPath(c)?.let { p -> val b = android.graphics.RectF().also { p.computeBounds(it, true) }; val s = f.fontMatrix.scaleY; (b.top * s) to (b.bottom * s) } } } ?: 0f
+                found += At(t.dir.toInt(), Glyph(face.text(u), t.xDirAdj, t.yDirAdj + low * size, t.widthDirAdj, size, face.bold, face.italic, false, t.widthOfSpace, face.math, face), t.textMatrix.translateX, t.textMatrix.translateY)
             }
 
             override fun writePage() {}
@@ -248,7 +261,7 @@ class PdfPhone(ctx: Context) : PdfOpener {
                     "BDC", "BMC" -> { val d = operands?.getOrNull(1).let { o -> o as? COSDictionary ?: (o as? COSName)?.let { n -> runCatching { resources?.getProperties(n)?.cosObject }.getOrNull() } }
                         spoken += d?.getString(COSName.getPDFName("ActualText")) to found.size }
                     "EMC" -> spoken.removeLastOrNull()?.let { (said, from) -> if (said != null && from < found.size && spoken.none { it.first != null }) { val gs = found.subList(from, found.size); val dir = gs[0].dir
-                        val now = saidText(said, gs.map { it.g }).map { At(dir, it) }; gs.clear(); found += now } }
+                        val now = saidText(said, gs.map { it.g }).map { At(dir, it, gs[0].x, gs[0].y) }; gs.clear(); found += now } }
                 }
                 if (operator.name == "Do") { ink.save(); super.processOperator(operator, operands); ink.restore(); return }
                 ink.op(operator.name, FloatArray(operands?.size ?: 0) { k -> (operands!![k] as? COSNumber)?.floatValue() ?: 0f }) { graphicsState.currentTransformationMatrix.let { floatArrayOf(it.scaleX, it.shearY, it.shearX, it.scaleY, it.translateX, it.translateY) } }

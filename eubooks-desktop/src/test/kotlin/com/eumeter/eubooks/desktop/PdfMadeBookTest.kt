@@ -82,16 +82,17 @@ class PdfMadeBookTest {
         }
     }
 
-    @Test fun `a table in small type is whole, as one picture where its cells do not keep to columns and as rows where they do`() {
+    @Test fun `a table in small type is whole, its rows with the lines their cells go on with`() {
         val pdf = tmp.newFile("table.pdf").also { PdfFixtures.smallTable(it) }; val out = tmp.newFile("table.epub"); BookFiles.convert(pdf, pdf.name, out, DeskPdf)
         Epub.open(out).use { b ->
-            val blocks = b.chapters.flatMap { it.blocks }; val at = blocks.indexOfFirst { it is Para && it.text.startsWith("Table 1 Lamps kept") }
-            assertTrue("the caption, then the table's picture: ${blocks.drop(at).take(3)}", at >= 0 && blocks[at + 1] is Picture)
-            assertEquals("Source: counted for the test; no such coast exists.", (blocks[at + 2] as Para).text)
-            val loose = b.paras().filter { p -> listOf("Kind of lamp", "Harbour lamps of the older kind, in oil", "pilots in winter", "Signal lamps").any { it in p.text } }
-            assertEquals("none of the table's lines stands in the text", emptyList<String>(), loose.map { it.text })
+            // (its long cell nearly touches the next column: until 2026-12-29 that made the whole table a picture)
+            val one = b.chapters.first { c -> c.blocks.any { it is Para && it.text.startsWith("Table 1 Lamps kept") } }; val t1 = one.tables.first()
+            assertEquals("the caption, then the table", "Table 1 Lamps kept on the made-up coast, by who keeps them.", (one.blocks[t1.first - 1] as Para).text)
+            assertEquals(listOf("Kind of lamp   Keepers", "Harbour lamps of the older kind, in oil   Fishing families, the harbour board, the pilots in winter", "Leading lights   The pilots",
+                "Buoy lamps   The harbour board", "Wall lamps   Fishing families", "Signal lamps   Nobody now"), (t1.first..t1.last).map { (one.blocks[it] as Para).text })
+            assertEquals("Source: counted for the test; no such coast exists.", (one.blocks[t1.last + 1] as Para).text)
             // and a page that is all table and notes, its cells' second lines set in as a list's lines are: its rows are a table's rows there too
-            val ch = b.chapters.first { c -> c.blocks.any { it is Para && it.text.startsWith("Table 2 Lamps lit and kept") } }; val t = ch.tables.single()
+            val ch = b.chapters.first { c -> c.blocks.any { it is Para && it.text.startsWith("Table 2 Lamps lit and kept") } }; val t = ch.tables.last(); assertEquals("each table is one", 2, b.chapters.sumOf { it.tables.size })
             val rows = (t.first..t.last).map { (ch.blocks[it] as Para).text }
             assertTrue("the head, with what stands over one of its names: $rows", rows.first().endsWith("Northern harbour   Mole   Bar   Outer wall"))
             assertEquals("each row with the lines its first cell goes on with", listOf("Oil lamps", "Lamps lit each night   14   9   3   /   None", "Lamps kept in reserve (counted in March)   1.59   1.48   1.50   /   /",

@@ -3,6 +3,7 @@ package com.eumeter.eubooks.core
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * THE PARTS OF A PAGE THAT STAND APART FROM ITS TEXT, by what is drawn round and in them ([PdfPage.ink], its pictures):
@@ -15,6 +16,8 @@ internal object PdfAreas {
     class Area(val kind: Kind, var x: Float, var y: Float, var r: Float, var b: Float) {
         /** How many strokes or pictures it was found by. */
         var drawn = 1
+        /** A table's level rules, from the top. */
+        var rules: List<Float> = emptyList()
         fun holds(g: Glyph) = g.x + g.w / 2 in x..r && g.y - g.size * 0.3f in y..b
         fun holds(u: Run) = (u.x + u.r) / 2 in x..r && u.y - u.size * 0.3f in y..b
         fun touches(o: Area, pad: Float = 0f) = x < o.r + pad && o.x < r + pad && y < o.b + pad && o.y < b + pad
@@ -22,7 +25,7 @@ internal object PdfAreas {
     }
 
     /** Letters in a row without a wide gap or an upright rule. */
-    class Run(val x: Float, var r: Float, val y: Float, val size: Float, var chars: Int, var letters: Int, var said: String) {
+    class Run(val x: Float, var r: Float, val y: Float, val size: Float, var chars: Int, var letters: Int, var said: String, /** What it is set in. */ val face: Any? = null) {
         /** Reads as a line of running text: many letters, close together. */
         val prose get() = letters >= 25 && letters > chars * 0.6f
         val caption get() = CAPTION.containsMatchIn(said)
@@ -34,8 +37,8 @@ internal object PdfAreas {
             var u: Run? = null; val at = row[0].y - row[0].size * 0.3f; val by = posts.filter { it[1] < at && it[2] > at }
             for (g in row.sortedBy { it.x }) {
                 val l = g.text.count { it.isLetter() }
-                if (u != null && g.x - u.r < g.size * 1.1f && by.none { it[0] > u!!.r - 1f && it[0] < g.x + 1f }) { u.r = max(u.r, g.x + g.w); u.chars += g.text.length; u.letters += l; if (u.said.length < 12) u.said += g.text }
-                else { u = Run(g.x, g.x + g.w, g.y, g.size, g.text.length, l, g.text); out += u }
+                if (u != null && g.x - u.r < min(g.size, max(u.size, g.size * 0.7f)) * 1.1f && by.none { it[0] > u!!.r - 1f && it[0] < g.x + 1f }) { u.r = max(u.r, g.x + g.w); u.chars += g.text.length; u.letters += l; if (u.said.length < 12) u.said += g.text }
+                else { u = Run(g.x, g.x + g.w, g.y, g.size, g.text.length, l, g.text, g.set); out += u }
             }
         }
         return out.sortedWith(compareBy({ it.y }, { it.x }))
@@ -45,13 +48,14 @@ internal object PdfAreas {
 
     fun find(p: PdfPage, gs: List<Glyph>, pics: List<PdfImage>): List<Area> {
         val ink = p.ink.filter { !(it.w > p.width * 0.9f && it.h > p.height * 0.8f) }
-        if (ink.isEmpty() && pics.isEmpty()) return emptyList()
         val upright = upright(ink); val runs = runs(gs, upright); val letters = runs.sumOf { it.letters }
         val out = ArrayList<Area>()
 
         // ── figures: drawings that hang together ──
         for (d in drawings(p, ink.filter { !(it.plain && it.fill && it.h > 14 && it.w > 60) })) {
             val a = d.a; val inside = runs.filter { a.holds(it) }
+            // lines of text that go on past its sides: it lies behind them, and parts nothing
+            if (d.odd <= 12 && runs.count { it.letters >= 5 && it.y in a.y..a.b && (it.x < a.x - 3 && it.r > a.x + 3 || it.x < a.r - 3 && it.r > a.r + 3) } >= 3) continue
             // a frame with round corners, a tint with one odd corner: text that fills it is text
             val filled = inside.sumOf { ((it.r - it.x) * it.size).toDouble() } / ((a.r - a.x) * (a.b - a.y)).coerceAtLeast(1f)
             val prose = inside.count { it.prose && it.r - it.x > (a.r - a.x) * 0.55f }
@@ -59,6 +63,12 @@ internal object PdfAreas {
             if (d.odd in 1..8 && d.inner == 0 && inside.isNotEmpty()) { if (rowsOf(inside).size >= 2 && inside.sumOf { it.letters } < letters * 0.85) out += Area(Kind.FRAME, a.x, a.y, a.r, a.b); continue }
             if (d.odd >= 1 && a.r - a.x > 40 && a.b - a.y > 24 && prose < 3 && !(prose >= 1 && filled > 0.3)) { a.drawn = d.odd; out += a }
             else if (d.odd in 1..12 && prose >= 2 && inside.sumOf { it.letters } < letters * 0.85) out += Area(Kind.FRAME, a.x, a.y, a.r, a.b)
+        }
+        // what is drawn of level and upright strokes alone (a box plot, bars, a map of small squares, points in a frame) is a figure too
+        // where there is far more drawing than writing in it; a table is the other way round
+        for (d in drawings(p, ink, 16f)) {
+            val a = d.a; val inside = runs.filter { a.holds(it) }
+            if (a.r - a.x > 40 && a.b - a.y > 24 && d.marks >= 6 && d.marks > inside.size * 2 && inside.none { it.prose } && out.none { it.kind == Kind.FRAME && it.touches(a) }) { a.drawn = d.marks; out += a }
         }
         for (im in pics) out += Area(Kind.FIGURE, im.x, im.y, im.x + im.w, im.y + im.h).also { it.drawn = 9 }
         // drawings and pictures of one figure: near each other, with no line of text between them
@@ -71,6 +81,33 @@ internal object PdfAreas {
         for (a in out) if (a.kind == Kind.FIGURE) labels(a, runs)
         // one odd stroke by itself is an ornament or a rule drawn by hand, not a figure
         out.removeAll { it.kind == Kind.FIGURE && it.drawn < 2 && runs.none { u -> it.holds(u) } }
+
+        // ── tables between level rules of one length (the edges of tinted rows are such rules too) ──
+        val lines = level(ink.flatMap { s -> if (s.plain && s.fill && s.h >= 2.5f) listOf(PdfStroke(s.x, s.y, s.w, 0f, true, false), PdfStroke(s.x, s.y + s.h, s.w, 0f, true, false)) else listOf(s) })
+        fun tables(least: Int) { for (group in lines.filter { it[2] - it[1] > 60 }.groupBy { (it[1] / 4).roundToInt() to (it[2] / 4).roundToInt() }.values) {
+            val rules = group.sortedBy { it[0] }; var from = 0
+            while (from < rules.size - 1) {
+                var to = from; val x0 = rules[from][1] - 3; val x1 = rules[from][2] + 3; val wide = (x1 - x0) * 0.6f
+                while (to + 1 < rules.size) {
+                    val rows = rowsOf(runs.filter { it.y > rules[to][0] && it.y - it.size * 0.3f < rules[to + 1][0] && it.x < x1 && it.r > x0 })
+                    // (a caption under a table's last rule ends it; one with many lines under it stands between the rules of two figures)
+                    if (rows.any { r -> r.any { it.caption } } && (to > from || rows.size > 3 && rows.count { r -> r.any { it.prose && it.r - it.x > wide } } >= 2)) break
+                    // between two rules stands a row, or some, each of them cells or what a cell goes on with; no lines of text right across, and no two columns of text
+                    if (rows.isEmpty() && rules[to + 1][0] - rules[to][0] > 6 || rows.any { r -> r.any { it.x < x0 - 3 || it.r > x1 + 3 } } || rows.count { r -> r.any { it.prose && it.r - it.x > wide && it.x < x0 + (x1 - x0) * 0.1f } } * 2 > rows.size ||
+                        rows.size > 2 && rows.none { it.size >= 2 } || rows.count { r -> r.count { it.prose } >= 2 } > 8) break
+                    to++
+                }
+                if (to - from >= least - 1) { val a = Area(Kind.TABLE, x0, rules[from][0] - 1, x1, rules[to][0] + 1)
+                    // (its head row may stand over the first rule)
+                    rowsOf(runs.filter { it.y < rules[from][0] + 1 && it.y > rules[from][0] - it.size * 1.6f }).lastOrNull()?.let { r ->
+                        if (r.size >= 2 && r.none { it.prose || it.caption || it.x < x0 || it.r > x1 }) a.y = r.minOf { it.y - it.size } }
+                    a.rules = rules.subList(from, to + 1).map { it[0] }
+                    if (rowsOf(runs.filter { a.holds(it) }).count { it.size >= 2 } >= 2 && out.none { it.touches(a, -1f) }) out += a }
+                from = to + 1
+            }
+        } }
+        // (many rules under each other are a table's, though a tinted row of it with two lines would look like a box)
+        tables(5)
 
         // ── frames and tinted boxes ──
         val level = level(ink)
@@ -100,38 +137,52 @@ internal object PdfAreas {
             out += b
         }
 
-        // ── tables between level rules of one length ──
-        for (group in level.filter { it[2] - it[1] > 60 }.groupBy { (it[1] / 4).toInt() to (it[2] / 4).toInt() }.values) {
-            val rules = group.sortedBy { it[0] }; var from = 0
-            while (from < rules.size - 1) {
-                var to = from; val x0 = rules[from][1] - 3; val x1 = rules[from][2] + 3
-                while (to + 1 < rules.size) {
-                    val rows = rowsOf(runs.filter { it.y > rules[to][0] && it.y - it.size * 0.3f < rules[to + 1][0] && it.x < x1 && it.r > x0 })
-                    val many = rows.count { r -> r.size >= 2 && r.none { it.prose && it.r - it.x > (x1 - x0) * 0.6f } }
-                    if (rows.isEmpty() && rules[to + 1][0] - rules[to][0] > 6 || rows.any { r -> r.any { it.x < x0 - 3 || it.r > x1 + 3 } } || many * 2 < rows.size) break
-                    to++
-                }
-                if (to > from) { val a = Area(Kind.TABLE, x0, rules[from][0] - 1, x1, rules[to][0] + 1)
-                    // (its head row may stand over the first rule)
-                    rowsOf(runs.filter { it.y < rules[from][0] + 1 && it.y > rules[from][0] - it.size * 1.6f }).lastOrNull()?.let { r ->
-                        if (r.size >= 2 && r.none { it.prose || it.caption || it.x < x0 || it.r > x1 }) a.y = r.minOf { it.y - it.size } }
-                    if (rowsOf(runs.filter { a.holds(it) }).count { it.size >= 2 } >= 2 && out.none { it.touches(a, -1f) }) out += a }
-                from = to + 1
-            }
-        }
+        tables(2)
+        // ── words set into the text ──
+        out += inlays(runs.filter { u -> out.none { it.holds(u) } })
         return out
+    }
+
+    /**
+     * WORDS SET INTO THE TEXT, which goes round them: a quotation pulled out of it, a box with no frame, a note in the
+     * margin. They are set in another size or face than the text, on lines of their own, and beside them the text is
+     * narrower than right above or below them. Read line by line with it, both would be spoilt.
+     */
+    private fun inlays(runs: List<Run>): List<Area> {
+        fun most(key: (Run) -> Any?) = runs.filter { it.prose }.groupBy(key).maxByOrNull { e -> e.value.sumOf { it.letters } }?.key
+        val size = most { it.size } as Float? ?: return emptyList(); val face = most { it.face }
+        fun text(u: Run) = abs(u.size - size) < size * 0.06f && u.face == face
+        class Set(val runs: ArrayList<Run>, val a: Area)
+        val sets = ArrayList<Set>()
+        for (u in runs) { if (text(u)) continue
+            val near = Area(Kind.FRAME, u.x, u.y - u.size, u.r, u.y + u.size * 0.3f)
+            val on = sets.firstOrNull { s -> u.y - s.runs.last().y < max(u.size, s.runs.last().size) * 2.4f && u.x < s.a.r && u.r > s.a.x }
+            if (on != null) { on.runs += u; on.a.take(near) } else sets += Set(arrayListOf(u), near) }
+        return sets.filter { s -> val a = s.a; val rows = rowsOf(s.runs)
+            val beside = runs.filter { text(it) && it.prose.or(it.letters >= 8) && it.y > a.y && it.y - it.size * 0.6f < a.b && (it.r < a.x - 2 || it.x > a.r + 2) }
+            if (rows.size < 2 || beside.size < 2 || s.runs.sumOf { it.letters } < 8 || runs.any { it !in s.runs && it.x < a.r && it.r > a.x && it.y > a.y && it.y - it.size * 0.6f < a.b } || rows.count { r -> beside.any { abs(it.y - r[0].y) < 0.8f } } * (if (abs(s.runs[0].size - size) > size * 0.15f) 2 else 3) > rows.size) return@filter false
+            // the lines right above and below reach over into its place from the side where the text beside it stands
+            val near = runs.filter { text(it) && (it.y in a.y - size * 4..a.y + size * 0.3f || it.y in a.b..a.b + size * 4) && min(it.r, a.r) - max(it.x, a.x) > (a.r - a.x) * 0.3f }
+            val left = beside.filter { it.r < a.x }.maxOfOrNull { it.r }; val right = beside.filter { it.x > a.r }.minOfOrNull { it.x }
+            val over = near.count { left != null && it.x < left - size * 2 || right != null && it.r > right + size * 2 }
+            over >= 1 && over * 2 >= near.size || a.r - a.x < (beside.maxOf { it.r } - beside.minOf { it.x }) * 0.6f && runs.none { text(it) && it.prose && it.x < a.r && it.r > a.x } }.map { it.a }
     }
 
     /** A figure's own words: short, and close to it or to words that are its own already. */
     private fun labels(a: Area, runs: List<Run>) {
+        // what the text is set in, and what the figure's words are set in where that is something else: those are known a little further off
+        val text = runs.filter { it.prose && !a.holds(it) }.map { it.face }.toSet()
         repeat(4) {
+            val own = runs.filter { a.holds(it) }.map { it.face }.toSet() - text
             var grew = false
             for (u in runs) {
-                if (u.prose || u.letters > 24 || u.caption || a.holds(u) && u.x >= a.x && u.r <= a.r) continue
+                // (numbers in a face the text does not have are an axis's, though no other word stands in the figure yet)
+                val its = u.face in own || own.isEmpty() && u.letters == 0 && u.face !in text
+                if (!its && (u.prose || u.letters > 24) || u.caption || a.holds(u) && u.x >= a.x && u.r <= a.r) continue
                 val near = Area(Kind.FIGURE, u.x, u.y - u.size * 0.8f, u.r, u.y + u.size * 0.25f)
-                if (!a.touches(near, u.size * 0.7f)) continue
+                if (!a.touches(near, u.size * (if (its) 2.2f else 0.7f))) continue
                 // not the end of a line of text that stands beside or over the figure
-                if (runs.any { it !== u && it.prose && !a.holds(it) && abs(it.y - u.y) < it.size * 1.6f && abs(it.size - u.size) < 0.6f }) continue
+                if (runs.any { it !== u && (it.prose || it.caption) && !a.holds(it) && abs(it.y - u.y) < it.size * 1.6f && abs(it.size - u.size) < 0.6f }) continue
                 val y0 = a.y; val x0 = a.x; val r0 = a.r; val b0 = a.b
                 a.take(near); if (a.y < y0 - 0.5f || a.x < x0 - 0.5f || a.r > r0 + 0.5f || a.b > b0 + 0.5f) grew = true
             }
@@ -139,11 +190,13 @@ internal object PdfAreas {
         }
     }
 
-    private class Drawing(val a: Area, var odd: Int) { /** Odd strokes that are not its whole edge. */ var inner = 0; val odds = ArrayList<PdfStroke>() }
+    private class Drawing(val a: Area, var odd: Int) { /** Odd strokes that are not its whole edge. */ var inner = 0; val odds = ArrayList<PdfStroke>()
+        /** How much is drawn: rules, however many pieces they come in, areas, and odd strokes. */
+        var marks = 0 }
 
-    /** The strokes that hang together, found on a coarse net laid over the page. */
-    private fun drawings(p: PdfPage, ink: List<PdfStroke>): List<Drawing> {
-        val step = 7f; val cols = (p.width / step).toInt() + 2; val rows = (p.height / step).toInt() + 2
+    /** The strokes that hang together, found on a coarse net laid over the page; on a [wide] one, with all that lies inside them. */
+    private fun drawings(p: PdfPage, ink: List<PdfStroke>, wide: Float? = null): List<Drawing> {
+        val step = wide ?: 7f; val cols = (p.width / step).toInt() + 2; val rows = (p.height / step).toInt() + 2
         val net = IntArray(cols * rows); val at = IntArray(ink.size); val lead = ArrayList<Int>().apply { add(0) }
         fun root(i: Int): Int { var k = i; while (lead[k] != k) k = lead[k]; return k }
         for ((n, s) in ink.withIndex()) {
@@ -161,9 +214,21 @@ internal object PdfAreas {
             val a = Area(Kind.FIGURE, s.x, s.y, s.x + s.w, s.y + s.h)
             val d = sets.getOrPut(root(at[n])) { Drawing(a, 0) }; if (d.a !== a) d.a.take(a); if (!s.plain) { d.odd++; if (d.odds.size < 20) d.odds += s }
         }
-        for (d in sets.values) d.inner = d.odds.count { it.w < (d.a.r - d.a.x) * 0.94f || it.h < (d.a.b - d.a.y) * 0.9f }
+        if (wide != null) {
+            val of = ink.indices.groupBy { root(at[it]) }.mapValues { (_, n) -> n.map { ink[it] }.toMutableList() }.toMutableMap(); val all = sets.entries.sortedByDescending { (it.value.a.r - it.value.a.x) * (it.value.a.b - it.value.a.y) }.map { it.key }
+            val out = ArrayList<Int>()
+            for (k in all) { val a = sets.getValue(k).a; val into = out.firstOrNull { o -> sets.getValue(o).a.let { it.x <= a.x + 1 && it.r >= a.r - 1 && it.y <= a.y + 1 && it.b >= a.b - 1 } }; if (into != null) of.getValue(into) += of.getValue(k) else out += k }
+            return out.map { k -> sets.getValue(k).also { d -> val ss = of.getValue(k); d.marks = level(ss).size + upright(ss).size + ticks(ss) + ss.count { !it.plain || it.fill && min(it.w, it.h) >= 2.5f } } }
+        }
+        // (a thick bar down one side, its ends cut aslant, is the edge too)
+        for (d in sets.values) d.inner = d.odds.count { s -> val a = d.a; val wide = s.w > (a.r - a.x) * 0.94f; val tall = s.h > (a.b - a.y) * 0.9f
+            !(wide && tall || tall && s.w < 8 && (s.x < a.x + 1 || s.x + s.w > a.r - 1) || wide && s.h < 8 && (s.y < a.y + 1 || s.y + s.h > a.b - 1)) }
         return sets.values.toList()
     }
+
+    /** The short strokes along an axis, each height and each place counted once (a dashed rule is one). */
+    private fun ticks(ink: List<PdfStroke>): Int { val s = ink.filter { it.plain && max(it.w, it.h) in 2f..5f && min(it.w, it.h) < 1.5f }
+        return s.filter { it.w > it.h }.map { it.y.roundToInt() }.distinct().size + s.filter { it.h >= it.w }.map { it.x.roundToInt() }.distinct().size }
 
     /** Level lines as (y, from, to), the pieces of one line joined. */
     fun level(ink: List<PdfStroke>): List<FloatArray> = join(ink.filter { it.plain && it.h < 2.5f && it.w > 5 }.map { floatArrayOf(it.y + it.h / 2, it.x, it.x + it.w) } +

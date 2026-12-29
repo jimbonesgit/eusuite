@@ -12,8 +12,11 @@ import kotlin.math.min
  * Both platforms' PDF libraries walk a page operator by operator and hand each one here ([op]), so it is worked out once.
  */
 class PdfInk {
-    /** One subpath's box, in the page's own space (y up). [plain]: only upright and level lines, so a rule or a frame; [fill]: an area, not a line. */
-    class Box(var x0: Float, var y0: Float, var x1: Float, var y1: Float, var plain: Boolean, var fill: Boolean)
+    /** One subpath's box, in the page's own space (y up). [plain]: a rule or a frame, level and upright and no more; [fill]: an area, not a line. */
+    class Box(var x0: Float, var y0: Float, var x1: Float, var y1: Float, var plain: Boolean, var fill: Boolean) {
+        /** Where it began, how often it has turned a corner since, which way it goes now, and whether it came back: a curve that climbs in steps is level and upright too, and no frame. */
+        internal val fx = x0; internal val fy = y0; internal var turns = 0; internal var way = 0; internal var shut = false
+    }
 
     val boxes = ArrayList<Box>()
     private class State(val white: Boolean, val clip: FloatArray?)
@@ -36,6 +39,9 @@ class PdfInk {
         fun at(i: Int, t: FloatArray): Pair<Float, Float> = (t[0] * n[i] + t[2] * n[i + 1] + t[4]) to (t[1] * n[i] + t[3] * n[i + 1] + t[5])
         fun line(x: Float, y: Float) { val s = sub ?: return
             if (abs(x - lx) > 0.6f && abs(y - ly) > 0.6f) s.plain = false
+            val way = if (abs(x - lx) > 0.6f) 1 else if (abs(y - ly) > 0.6f) 2 else s.way
+            if (way != s.way) { if (s.way != 0) s.turns++; s.way = way }
+            s.shut = abs(x - s.fx) < 0.6f && abs(y - s.fy) < 0.6f
             s.x0 = min(s.x0, x); s.x1 = max(s.x1, x); s.y0 = min(s.y0, y); s.y1 = max(s.y1, y); lx = x; ly = y }
         fun begin(x: Float, y: Float) { lx = x; ly = y; sub = Box(x, y, x, y, true, false).also { if (path.size < MOST) path += it } }
         when (name) {
@@ -46,9 +52,11 @@ class PdfInk {
             "c", "v", "y" -> if (n.size >= 4) { val t = m(); for (i in 0..n.size - 2 step 2) at(i, t).let { (x, y) -> line(x, y) }; sub?.plain = false }
             "re" -> if (n.size >= 4) { val t = m(); val (x, y) = at(0, t); begin(x, y); val x1 = n[0] + n[2]; val y1 = n[1] + n[3]
                 for ((u, v) in listOf(x1 to n[1], x1 to y1, n[0] to y1, n[0] to n[1])) line(t[0] * u + t[2] * v + t[4], t[1] * u + t[3] * v + t[5]) }
+            "h" -> sub?.let { it.shut = true; lx = it.fx; ly = it.fy }
             "W", "W*" -> clips = true
             "n" -> done(false, false)
-            "S", "s" -> done(true, false)
+            "S" -> done(true, false)
+            "s" -> { sub?.shut = true; done(true, false) }
             "f", "F", "f*" -> done(!white, true)
             "B", "B*", "b", "b*" -> done(true, !white)
             "sh" -> clip?.let { add(Box(it[0], it[1], it[2], it[3], false, true)) }
@@ -61,7 +69,8 @@ class PdfInk {
     }
 
     private fun done(shown: Boolean, fill: Boolean) {
-        if (shown) for (b in path) { b.fill = fill; add(b) }
+        // (a corner or two of a frame left open are drawn, and so is what turns more often than a frame has corners)
+        if (shown) for (b in path) { b.fill = fill; if (b.turns > 4 || b.turns > 1 && !b.shut && !fill) b.plain = false; add(b) }
         if (clips && path.isNotEmpty()) { val c = clip
             var x0 = path.minOf { it.x0 }; var y0 = path.minOf { it.y0 }; var x1 = path.maxOf { it.x1 }; var y1 = path.maxOf { it.y1 }
             if (c != null) { x0 = max(x0, c[0]); y0 = max(y0, c[1]); x1 = min(x1, c[2]); y1 = min(y1, c[3]) }
