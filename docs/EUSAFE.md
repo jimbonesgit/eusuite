@@ -8230,5 +8230,5 @@ pressed. Each line now says its kind (`FamilyTray`).
 eushell's; on a desktop where the tray gives eusafe no click, the menu's Find a login… opens the same panel. With eusafe's own window up and locked, a program's ask still comes in the panel, so
 both can stand; one passphrase opens both. Where the desktop is empty, a click on it is told to nobody, and the panel stays until Escape, a second click or another window (as euweather's).
 
-Figures, with other work on the computer: click to drawn, locked 143 ms the first time and 23 ms after (median of seven); unlocked 54 and 21 ms; euweather's 610 and 52 ms. From eubrowser's press to the
-box drawn: 30 ms with eusafe locked in the tray, about 1 s with eusafe not running.
+Figures, alone on the computer: click to drawn, locked 136 ms the first time and 39 ms after (median of seven); unlocked 35 and 58 ms; euweather's 1159 and 35 ms. With other work beside it,
+from eubrowser's press to the box drawn: 30 ms with eusafe locked in the tray, about 1 s with eusafe not running.
