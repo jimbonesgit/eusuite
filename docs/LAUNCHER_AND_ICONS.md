@@ -359,7 +359,8 @@ of the visible 72:
 
 eubrowser's and eumail's `apply.py` were each run twice against their
 upstream trees; the second run left the tree identical. Running
-`lay_mark.py E3` twice also leaves `branding/` identical.
+`lay_mark.py E3` twice also leaves `branding/` identical (and so does
+`lay_mark.py E13r`, the mark since 2026-12-27).
 
 ### 7.5 What carries it
 

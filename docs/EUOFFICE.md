@@ -34,10 +34,14 @@ decisions, the findings and the open questions. Background research:
    satisfy me — that is part of the need for euoffice."* The desktop
    euoffice is Collabora's Qt6 app from the same tree, with the same layer.
 
-5. **The mark: E3** (Jim, later the same day) — the outlined page with
-   its corner folded, holding a sheet's 3 × 3 grid of dots growing like
-   the dial (`euoffice/art/mark-candidates.png`). Laid by
-   `euoffice/art/lay_mark.py E3`.
+5. **Mark: E13r (Jim, 2026-12-27; was E3)**: a flat paperclip leaning 45
+   degrees, launched up and to the right, three equal dots trailing behind
+   it at the lower left (`docs/marks/euoffice-candidates-3.png`, drawn by
+   `docs/marks/euoffice-candidates-3.py`). Laid by
+   `euoffice/art/lay_mark.py E13r`; where it is and what waits for a build:
+   §15.2. E3 (Jim, 2026-11-20, later the same day) was the outlined page
+   with its corner folded, holding a sheet's 3 × 3 grid of dots growing
+   like the dial (`euoffice/art/mark-candidates.png`).
 6. **Local Zotero: yes** — *"local zotero would be awesome"* (§4).
 7. **"All microsoft compatibility to start"** (§5): Office save formats,
    no "keep ODF?" question, Office-compatible options on, Gelasio and
@@ -713,7 +717,7 @@ is there and our layer does not break it.
 | **Dark mode, family colours** | Follows the system (Settings › Theme: system/light/dark). The editor gets upstream's dark greys with the family's amber accent (`branding.css`, a light touch: §3); the native start screen gets the family surface, accent and ground, toolbar and buttons included (§6.10, laid). | Follows the desktop's preference (portal), or View › Dark mode (remembered). Upstream's greys, amber accent, the start screen in the family's warm ground. The page itself stays the document's colours. |
 | **Offered, never default** | Listed in "Open with" for Office/ODF/CSV/PDF; Android asks "Just once / Always" — never chosen for the person. | The menu entry lists the office types (now with macro-enabled .docm/.xlsm/.pptm and .ppsx), so it is in "Open with"; it never writes mimeapps.list (but see §13: a type with no default at all may fall to it). |
 | **Family seam and eu:// links** | `recent` (names and addresses); `eu://euoffice/doc/<uri>` opens it when euoffice still holds access, otherwise the start screen (fixed: was a silent dead tap); `eu://euoffice/home`. | Door: hello, status, show, recent, open (fixed: `open` handed the editor a `file://` URI where it takes a path). |
-| **First run, nags, branding** | "Preparing for the first start…" once (unpacking); on Android ≤ 12 the storage permission; the All-files-access offer when a file can only be saved that way; no rating prompt (not built), no welcome slideshow, no telemetry. About: euoffice, the E3 mark (fixed: had no icon), "supplied by the eu family (built on Collabora Office…)". | No welcome slideshow (release builds without a branded one). **The tour opens by itself** the first time each kind of document is edited (now titled "Welcome to euoffice"; Help › Show tour again). "Every change is saved as you work" is what the tour says — see §13. |
+| **First run, nags, branding** | "Preparing for the first start…" once (unpacking); on Android ≤ 12 the storage permission; the All-files-access offer when a file can only be saved that way; no rating prompt (not built), no welcome slideshow, no telemetry. About: euoffice, the mark (E13r; fixed: had no icon), "supplied by the eu family (built on Collabora Office…)". | No welcome slideshow (release builds without a branded one). **The tour opens by itself** the first time each kind of document is edited (now titled "Welcome to euoffice"; Help › Show tour again). "Every change is saved as you work" is what the tour says — see §13. |
 
 ## 12. First-run checklist for Jim
 
@@ -778,13 +782,13 @@ is there and our layer does not break it.
     locale is generated) — menus and dialogs in French.
 12. A second launch with a file opens it as a tab in the running window
     (session bus `com.eumeter.euoffice`), not in another Collabora install.
-13. Help › About: euoffice, the E3 mark, "supplied by the eu family (built on
+13. Help › About: euoffice, the mark (E13r, the paperclip), "supplied by the eu family (built on
     Collabora Office, LibreOffice technology)"; note any "Collabora" you see
     anywhere else.
 
 **Phone, first run (about 15 minutes):**
 
-1. Launcher icon: the E3 mark on the dark ground. First open: "Preparing for
+1. Launcher icon: the mark (E13r, the paperclip) on the dark ground. First open: "Preparing for
    the first start…" once.
 2. ＋ › text document: the name ends `.docx`; choose a folder; it opens.
    Type, Save, close; open it in another app: a .docx.
@@ -807,7 +811,7 @@ is there and our layer does not break it.
    all readable (§6.10). Light mode the same in warm lights.
 9b. Open a .csv and tap the pencil: "Use XLSX Format" makes an .xlsx copy
    (§6.6).
-10. About (start screen menu): the E3 mark shows (it had none).
+10. About (start screen menu): the mark (E13r) shows (it had none).
 11. From eumeter, if a tile links `eu://euoffice/home` or a recent document:
     it opens (or the start screen if the document is gone).
 
@@ -1095,7 +1099,26 @@ other (the lock file beside it). That is the lock working.
   next start is right.
 - **Ground:** the family's one way, settled this round: the mark on the
   rounded `#0D0A08` tile. euoffice's icons were already drawn so and are
-  unchanged. `art/lay_mark.py E3 bare` lays the other way if ever wanted.
+  unchanged. `art/lay_mark.py E13r bare` lays the other way if ever wanted.
+- **The mark is E13r since 2026-12-27** (Jim: "e13r"; before it E3). One
+  drawing, `docs/marks/euoffice-candidates-3.py`'s, taken as it is by
+  `art/lay_mark.py E13r` (the same six paths; the family standard sizes it
+  as it sizes every mark, within a thousandth of the sheet's size). Laid in
+  the repo: the phone's `branding/android/drawable/eu_mark.xml` (launcher
+  foreground, its themed one-colour form, the About picture: all three are
+  this one file), `branding/images/*.svg` (About, the start header),
+  `branding/engine/*` (the engine's logos and start picture, never shown),
+  `branding/desktop/hicolor` (16 to 512 and scalable), eumeter's tile for
+  euoffice on the phone and the computer
+  (`ui-core/src/marks/family-marks/euoffice.png`, which is also what a tile
+  shows where euoffice is not installed) and the store's icon
+  (`store/icons/euoffice.webp`). The twenty other apps' tiles were compared
+  before and after at 48 and 24 px: identical, pixel for pixel.
+  **Seen at the next euoffice build, not before:** the launcher icon and
+  the About picture in the built APK; the installed menu, dock and window
+  icon, the About dialog and the start header of the desktop package (the
+  installed euoffice keeps E3 until then); and eumeter's tile for euoffice
+  in the installed eumeter, phone and computer, at their next install.
 - `install-desktop.sh`'s euoffice part installs the package as built;
   nothing to change there.
 

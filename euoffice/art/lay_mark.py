@@ -1,6 +1,7 @@
-"""Lays one mark (E1..E8 from candidates.py) everywhere euoffice shows it.
+"""Lays one mark everywhere euoffice shows it: E1..E8 from candidates.py, or one of the later rounds
+(E13r and its neighbours, drawn by docs/marks/euoffice-candidates-3.py and never redrawn here).
 
-    python3 euoffice/art/lay_mark.py E1
+    python3 euoffice/art/lay_mark.py E13r
 
 writes (all inside euoffice/branding/, the folder Collabora's configure takes
 as --with-app-branding, so nothing of upstream's is touched by it):
@@ -11,7 +12,13 @@ as --with-app-branding, so nothing of upstream's is touched by it):
   engine/intro*.png, engine/*.svg      the engine's start picture and logos (ENGINE below)
   desktop/hicolor/<n>x<n>/apps/euoffice.png and scalable/apps/euoffice.svg
                                        the desktop menu / window icon (desktop/build.sh installs them)
-The mark is E3 (Jim, 2026-11-20): `python3 euoffice/art/lay_mark.py E3`.
+The mark is E13r (Jim, 2026-12-27; it was E3 from 2026-11-20): `python3 euoffice/art/lay_mark.py E13r`, a flat
+paperclip leaning 45 degrees, launched up and to the right, three equal dots trailing behind it. A later round's mark
+is also written as art/mark-<name>.xml and art/mark-<name>-512.png, as candidates.py writes E1..E8.
+
+What draws euoffice's mark anywhere else takes it from android/drawable/eu_mark.xml through scripts/family_icons.py:
+after laying, run `python3 scripts/family_icons.py tiles` (the tiles of eumeter's home, phone and computer) and
+`store/icons.sh` (the store's icon).
 
 The desktop icon's ground (Jim 2026-11-23: "some logos have black box behind some are
 transparent behind, should be consistent"): the family's one way, settled that day, is the mark on
@@ -26,6 +33,22 @@ sys.path.insert(0, HERE)
 import candidates as K  # noqa: E402
 
 BR = os.path.join(os.path.dirname(HERE), 'branding')
+
+CHOSEN = {'E3': '2026-11-20', 'E13r': '2026-12-27'}     # Jim's picks, and the day of each
+LATER = os.path.join(K.REPO, 'docs', 'marks', 'euoffice-candidates-3.py')
+
+
+def mark(name):
+    """(description, shapes, the script that draws it). E1..E8 are candidates.py's; a later name is drawn by its
+    own sheet's script, with that script's geometry and fit and nothing of ours."""
+    if name in K.MARKS:
+        return K.MARKS[name] + ('euoffice/art/candidates.py',)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('euoffice_3', LATER)
+    r3 = importlib.util.module_from_spec(spec); spec.loader.exec_module(r3)
+    for k, desc, shapes, _dots, _kind in r3.S.build({name: r3.DESIGNS[name]} if name in r3.DESIGNS else {}):
+        return desc, shapes, os.path.relpath(LATER, K.REPO)
+    sys.exit(f'lay_mark.py: no mark named {name} (E1..E8, {", ".join(r3.DESIGNS)})')
 
 
 def tile_svg(shapes, size=108):
@@ -107,8 +130,12 @@ ENGINE_PNGS = (('intro.png', 500, 200), ('intro-highres.png', 640, 256))
 
 
 def main(name, ground='tile'):
-    desc, shapes = K.MARKS[name]
-    xml = K.mark_xml(desc, shapes).replace('euoffice mark candidate: ', f'euoffice mark ({name}, chosen by Jim 2026-11-20): ')
+    desc, shapes, script = mark(name)
+    raw = K.mark_xml(desc, shapes).replace('euoffice/art/candidates.py', script)
+    if name not in K.MARKS:
+        open(os.path.join(HERE, f'mark-{name}.xml'), 'w').write(raw)
+        K.E.tile_png(shapes, 512, os.path.join(HERE, f'mark-{name}-512.png'))
+    xml = raw.replace('euoffice mark candidate: ', f'euoffice mark ({name}, chosen by Jim {CHOSEN.get(name, "never: a trial")}): ')
     open(os.path.join(BR, 'android', 'drawable', 'eu_mark.xml'), 'w').write(xml)
     # The family's one icon standard (scripts/family_icons.py; docs/LAUNCHER_AND_ICONS.md §7): the phone mark
     # gets its eu_standard group (its size and centre on the launcher), and every tile below is drawn from it.
@@ -137,4 +164,4 @@ def main(name, ground='tile'):
 
 if __name__ == '__main__':
     if len(sys.argv) > 3 or (len(sys.argv) == 3 and sys.argv[2] not in ('bare', 'tile')): sys.exit(__doc__)
-    main(sys.argv[1] if len(sys.argv) > 1 else 'E3', sys.argv[2] if len(sys.argv) == 3 else 'tile')
+    main(sys.argv[1] if len(sys.argv) > 1 else 'E13r', sys.argv[2] if len(sys.argv) == 3 else 'tile')
