@@ -2,7 +2,7 @@
 <!-- eukeyboard : les fautes que la personne corrige souvent (words/MistakesSection.kt). Pas de tiret cadratin. -->
 <resources>
     <string name="eu_mistakes_title">Fautes que vous corrigez souvent</string>
-    <string name="eu_mistakes_about">Quand vous corrigez vous-même une faute de frappe, en effaçant puis en retapant ou en choisissant le mot dans la barre, le clavier note ce que vous avez tapé et ce que vous vouliez dire. La prochaine fois que vous tapez la même faute, ce que vous vouliez dire est en premier dans la barre. Quand vous l\'avez corrigée assez souvent, le clavier la corrige pour vous ; un retour arrière juste après remet ce que vous aviez tapé, et compte contre la correction. Un vrai mot d\'une de vos langues n\'est jamais changé à votre place. Rien n\'est noté, proposé ni corrigé dans un champ de mot de passe ou un champ sans suggestions ; rien n\'est noté dans un champ privé ou si les suggestions personnalisées sont désactivées.</string>
+    <string name="eu_mistakes_about">Quand vous corrigez vous-même une faute de frappe, en effaçant puis en retapant ou en choisissant le mot dans la barre, le clavier note ce que vous avez tapé et ce que vous vouliez dire. La prochaine fois que vous tapez la même faute, ce que vous vouliez dire est en premier dans la barre. Quand vous l\'avez corrigée assez souvent, le clavier la corrige pour vous ; un retour arrière juste après remet ce que vous aviez tapé, et le clavier recommence à compter. Pour qu\'une faute soit corrigée à chaque fois dès maintenant, maintenez le bon mot dans la barre pendant que vous tapez la faute et appuyez sur le signe au bout du mot. Un vrai mot d\'une de vos langues n\'est jamais changé à votre place, sauf si vous l\'avez demandé ainsi. Rien n\'est noté, proposé ni corrigé dans un champ de mot de passe ou un champ sans suggestions ; rien n\'est noté dans un champ privé ou si les suggestions personnalisées sont désactivées.</string>
     <string name="eu_mistakes_none">Aucune faute notée pour l\'instant.</string>
     <string name="eu_mistakes_pair">%1$s → %2$s</string>
     <plurals name="eu_mistakes_times">
@@ -14,7 +14,8 @@
     <string name="eu_mistakes_offered">proposé dans la barre</string>
     <string name="eu_mistakes_learnt_at">proposé dans la barre, corrigé pour vous à %d</string>
     <string name="eu_mistakes_real_word">proposé dans la barre seulement : ce que vous avez tapé est aussi un mot</string>
-    <string name="eu_mistakes_stopped">proposé dans la barre seulement : vous avez annulé la correction trois fois</string>
+    <string name="eu_mistakes_always">corrigé à chaque fois, comme vous l\'avez demandé</string>
+    <string name="eu_always_note">Toujours : %1$s → %2$s</string>
     <string name="eu_mistakes_off">désactivé</string>
     <string name="eu_mistakes_use">Utiliser %1$s → %2$s</string>
     <string name="eu_mistakes_more">Afficher plus</string>

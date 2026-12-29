@@ -101,14 +101,13 @@ private const val SHOWN = 30
 @Composable
 private fun said(m: MistakeStore.Mistake, learnAfter: Int): String {
     val context = LocalContext.current
-    val need = learnAfter + MistakeStore.UNDONE_STEP * m.undone
     val state = when {
         m.off -> stringResource(R.string.eu_mistakes_off)
+        m.always -> stringResource(R.string.eu_mistakes_always)
         m.real -> stringResource(R.string.eu_mistakes_real_word)
-        m.undone >= MistakeStore.UNDONE_STOP -> stringResource(R.string.eu_mistakes_stopped)
         EuMistakes.makes(context, m) -> stringResource(R.string.eu_mistakes_learnt)
-        m.times >= need -> stringResource(R.string.eu_mistakes_offered)
-        else -> stringResource(R.string.eu_mistakes_learnt_at, need)
+        m.times >= learnAfter -> stringResource(R.string.eu_mistakes_offered)
+        else -> stringResource(R.string.eu_mistakes_learnt_at, learnAfter)
     }
     val lang = Locale.forLanguageTag(m.lang).getDisplayLanguage(Locale.getDefault()).ifEmpty { m.lang }
     return listOfNotNull(

@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
  * TAKING BACK A PRESS THAT KEEPS OR FORGETS (Jim, 2026-12-25: "the new word add to dictionary needs an undo for
  * misclicks on it"). One way for all of them: whoever keeps, forgets or brings something in at one touch says here
  * what was done and how it is taken back, and the place it was pressed in shows that one line with Undo:
- *  - on the strip above the keys ([EuStrip]), for [STRIP_MS], while typing goes on;
+ *  - on the strip above the keys ([EuStrip]), until the next key, or [STRIP_MS] at most;
  *  - on a settings page ([UndoBar], at its foot), until the next such press or until the page is left.
  * Only the newest press can be taken back, once. [Act.undo] puts back exactly what stood before the press: the words'
  * and the mistakes' files know how ([WordStore.back], [MistakeStore.back]).
@@ -37,6 +37,9 @@ object EuUndo {
 
     /** What the strip says now, or null: nothing was done there, it was taken back, or its time is up. */
     @JvmStatic fun onStrip(): Act? = strip?.takeIf { SystemClock.elapsedRealtime() - it.at < STRIP_MS }
+
+    /** A key was pressed or a swipe begun: typing goes on, and the strip's line goes (Jim, 2026-12-28). What was done stands. */
+    @JvmStatic fun typingWentOn() { if (strip != null) { strip = null; EuStrip.drop() } }
 
     /** Undo was pressed. Only the act that is still shown is taken back, and only once. */
     fun press(act: Act) {

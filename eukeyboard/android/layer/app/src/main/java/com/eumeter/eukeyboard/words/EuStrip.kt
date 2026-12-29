@@ -88,6 +88,67 @@ object EuStrip {
         }
     }
 
+    /**
+     * A press at [x] on a held [word] is on its bin ([bin] px wide) or within a finger of it. Only that forgets the
+     * word (Jim, 2026-12-28: "too easy to hit by mistake"); a press on the word's letters is the word's, as ever.
+     */
+    @JvmStatic fun onBin(word: TextView, x: Float, bin: Int): Boolean =
+        x > 0 && x <= word.paddingLeft + bin + word.compoundDrawablePadding + 12 * word.resources.displayMetrics.density
+
+    // ── "always correct this to that" (Jim, 2026-12-28): a held word that is not what was typed shows a sign at its
+    // end, beside the bin at its start. Pressed, the pair is the person's own from then on, the word goes into the
+    // text, and the strip says so with Undo. ──
+    private var alwaysOn: TextView? = null
+    private var alwaysDo: (() -> Unit)? = null
+    private var alwaysReach = 0
+    private var alwaysDown = false
+
+    /** [word] is held: it gets the sign when a word is being typed and [word] is another word. */
+    @JvmStatic fun alwaysSign(strip: SuggestionStripView, word: TextView, words: SuggestedWords, listener: SuggestionStripView.Listener?) {
+        alwaysOn = null; alwaysDo = null
+        try {
+            val i = word.tag as? Int ?: return
+            if (listener == null || i >= words.size() || words.mInputStyle != SuggestedWords.INPUT_STYLE_TYPING) return
+            if (Settings.getValues().mIncognitoModeEnabled) return
+            val typed = words.typedWordInfo?.mWord ?: return
+            val info = words.getInfo(i)
+            if (MistakeStore.taught(typed, info.mWord) == null) return
+            val density = strip.resources.displayMetrics.density
+            val side = (20 * density).toInt()
+            val icon = ContextCompat.getDrawable(strip.context, R.drawable.ic_autocorrect)?.mutate() ?: return
+            icon.setTint(Settings.getValues().mColors.get(ColorType.KEY_TEXT))
+            icon.setBounds(0, 0, side, side)
+            val old = word.compoundDrawables
+            word.setCompoundDrawables(old[0], old[1], icon, old[3])
+            alwaysReach = word.paddingRight + side + (12 * density).toInt()
+            alwaysOn = word
+            alwaysDo = {
+                EuMistakes.always(strip.context, typed, info.mWord) { strip.post { runCatching { strip.euNote() } } }
+                listener.pickSuggestionManually(info)
+            }
+        } catch (e: Throwable) {
+            helium314.keyboard.latin.utils.Log.w("EuStrip", "no always sign: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** A touch on a held word: true when it was a press on the sign at its end, which is then done. */
+    @JvmStatic fun alwaysTouch(word: TextView, e: MotionEvent): Boolean {
+        if (alwaysOn !== word) return false
+        val on = e.x >= word.width - alwaysReach
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> alwaysDown = on
+            MotionEvent.ACTION_UP -> if (alwaysDown && on) {
+                alwaysDown = false
+                word.cancelLongPress(); word.isPressed = false
+                val act = alwaysDo
+                alwaysOn = null; alwaysDo = null
+                act?.invoke()
+                return true
+            }
+        }
+        return false
+    }
+
     @JvmStatic
     fun mark(strip: SuggestionStripView, row: ViewGroup, wordViews: List<TextView>, words: SuggestedWords, listener: SuggestionStripView.Listener?) {
         try {
@@ -112,7 +173,10 @@ object EuStrip {
             icon.setTint(if (EuWords.seenBefore(info.mWord)) EuScheme.News else (text and 0x00FFFFFF) or (0x99 shl 24))
             icon.setBounds(0, 0, side, side)
             val keep: () -> Unit = {
-                EuWords.keepFromStrip(strip.context, info.mWord) { listener.pickSuggestionManually(info) }
+                // typed where a sentence begins, the capital is the sentence's: the word is kept without it
+                val ime = listener as? helium314.keyboard.latin.LatinIME
+                val word = if (runCatching { ime?.euSentenceStart() }.getOrNull() == true) WordStore.sentence(info.mWord) else info.mWord
+                EuWords.keepFromStrip(strip.context, word) { listener.pickSuggestionManually(info) }
                 // Undo also takes the caret back into the word, if nothing was typed since: a + touched by mistake in
                 // the middle of a word then costs nothing, the next letter goes on with it
                 EuUndo.onStrip()?.also { it.after = { (listener as? helium314.keyboard.latin.LatinIME)?.euBackInto(info.mWord) } }
@@ -207,6 +271,7 @@ object EuStrip {
         press.paint.isUnderlineText = true
         line.addView(text); line.addView(press)
         row.addView(line, 0)
+        shown = java.lang.ref.WeakReference(line); shownOn = java.lang.ref.WeakReference(strip)
         // beside the line there is room for one word, not three stubs ("Zo", "z…", "so": seen on the emulator): the
         // first suggestion stays, which HeliBoard puts in the middle, and takes the room. The others are back at
         // the next redraw, when HeliBoard lays the row again from nothing.
@@ -221,6 +286,18 @@ object EuStrip {
         }
         // gone by itself when its time is up, if nothing has redrawn the strip meanwhile
         line.postDelayed({ if (line.parent === row && EuUndo.onStrip() == null) { row.removeView(line); runCatching { strip.euRest() } } }, EuUndo.STRIP_MS + 200)
+    }
+
+    private var shown: java.lang.ref.WeakReference<android.view.View>? = null
+    private var shownOn: java.lang.ref.WeakReference<SuggestionStripView>? = null
+
+    /** The line is taken off the strip now ([EuUndo.typingWentOn]). */
+    internal fun drop() {
+        runCatching {
+            val line = shown?.get(); shown = null
+            (line?.parent as? ViewGroup)?.removeView(line)
+            shownOn?.get()?.euRest()
+        }
     }
 
     /** Whether a line of ours stands in the strip now (the toolbar then waits). */

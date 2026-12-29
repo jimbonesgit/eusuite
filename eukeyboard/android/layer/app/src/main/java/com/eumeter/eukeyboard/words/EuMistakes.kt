@@ -205,12 +205,17 @@ object EuMistakes {
     }
 
     /** The keyboard itself makes [typed] into [word] (an auto-correction): not a correction of the person's, so nothing is held. */
-    @JvmStatic fun corrected(typed: String, word: String) { held = null; EuHabits.corrected(typed, word) }
+    @JvmStatic fun corrected(typed: String, word: String) {
+        held = null; EuHabits.corrected(typed, word)
+        com.eumeter.eukeyboard.typing.EuTyping.back.corrected(typed, word)   // coming back to it offers what was typed
+    }
 
     /** A word on the strip was chosen while [typed] was being typed. */
     @JvmStatic fun picked(typed: String?, chosen: String?) {
         guarded("picked") {
             held = null
+            // what was really typed, chosen where the keyboard had corrected it: the correction is undone, nothing is learnt from it
+            com.eumeter.eukeyboard.typing.EuTyping.back.let { b -> if (chosen != null && b.typed(typed) == chosen) { b.settled(typed); return } }
             if (typed.isNullOrEmpty() || chosen.isNullOrEmpty() || secret() || EuWords.isKeeping()) return   // the +: a kept word is a word, no pair touches it
             // what was typed was pressed on the strip where the keyboard was about to correct it: one against that pair
             if (typed == chosen) { against(typed); return }
@@ -280,6 +285,7 @@ object EuMistakes {
     /** The keyboard made [typed] into [corrected], and the person took that back. */
     @JvmStatic fun reverted(context: Context?, typed: String?, corrected: String?) {
         held = null
+        com.eumeter.eukeyboard.typing.EuTyping.back.settled(corrected)
         guarded("reverted") {
             val c = context?.applicationContext ?: return
             if (typed.isNullOrEmpty() || corrected.isNullOrEmpty() || secret()) return
@@ -298,8 +304,28 @@ object EuMistakes {
         }
     }
 
+    /**
+     * "Always correct [typed] to [meant]", pressed on the strip, in the language being typed. The strip then says so,
+     * with Undo ([said] is told once it is written).
+     */
+    fun always(context: Context?, typed: String, meant: String, said: () -> Unit) {
+        val c = context?.applicationContext ?: return
+        if (secret()) return
+        val l = runCatching { lang(helium314.keyboard.latin.RichInputMethodManager.getInstance().currentSubtypeLocale) }.getOrNull() ?: return
+        io.execute {
+            guarded("always") {
+                val m = store(c).always(typed, meant, l) ?: return@guarded
+                look()
+                EuUndo.did(EuUndo.Place.STRIP, EuUndo.Act({ it.getString(R.string.eu_always_note, m.typed, m.meant) }) {
+                    io.execute { guarded("undo") { store(c).notAlways(m); look() } }
+                })
+                said()
+            }
+        }
+    }
+
     /** What the page says of a pair: whether the keyboard makes the correction by itself as things stand. */
-    fun makes(context: Context, m: MistakeStore.Mistake): Boolean =
+    fun makes(context: Context, m: MistakeStore.Mistake): Boolean = if (m.always) !m.off else
         store(context).learnt(m) && offers[m.lang + "|" + m.typed]?.let { it.correct && it.meant == m.meant } == true && (m.lang + "|" + m.typed) in cleared
 
     /** Every pair, for the page (off the main thread). */

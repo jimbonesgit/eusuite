@@ -42,6 +42,8 @@ object EuWords {
     /** The words the strip should not offer to keep (they are kept or learnt already). Read on the main thread. */
     @Volatile private var knownNow: Set<String> = emptySet()
     @Volatile private var forgottenNow: Set<String> = emptySet()
+    /** The words the person kept by their own press: never corrected, whatever a rule says. */
+    @Volatile private var keptNow: Set<String> = emptySet()
     /** Words seen before and not yet learnt: for these the strip's + is amber (it is news: "you typed this before"). */
     @Volatile private var seenNow: Set<String> = emptySet()
 
@@ -87,6 +89,7 @@ object EuWords {
     private fun look() {
         val all = store?.all().orEmpty()
         knownNow = all.filter { it.known }.mapTo(HashSet()) { it.word }
+        keptNow = all.filter { it.how == WordStore.How.KEPT }.mapTo(HashSet()) { it.word }
         forgottenNow = all.filter { it.how == WordStore.How.FORGOTTEN }.mapTo(HashSet()) { it.word }
         seenNow = all.filter { it.how == WordStore.How.CANDIDATE }.mapTo(HashSet()) { it.word }
     }
@@ -98,7 +101,9 @@ object EuWords {
      * Set by the typing engine (apply.py): takes a word out of its own learnt history; and its block list (a
      * dictionary's word binned from the strip): is it on it, take it off, put it back.
      */
-    class Engine(val forget: (String) -> Unit, val blocked: (String) -> Boolean, val unblock: (String) -> Unit, val block: (String) -> Unit)
+    class Engine(val forget: (String) -> Unit, val blocked: (String) -> Boolean, val unblock: (String) -> Unit, val block: (String) -> Unit,
+                 /** For a word of the typing history: how it is given back to it; null: it is not there. */
+                 val history: (String) -> (() -> Unit)?)
     /** Held weakly: a typing engine (the keyboard's, a spell checker's) that goes away is not kept alive from here. */
     private val engines = java.util.concurrent.CopyOnWriteArrayList<java.lang.ref.WeakReference<Engine>>()
     @JvmStatic fun engine(e: Engine) { engines.removeAll { it.get() == null }; engines.add(java.lang.ref.WeakReference(e)) }
@@ -106,6 +111,8 @@ object EuWords {
     private fun engineUnblock(word: String) = engines.forEach { r -> runCatching { r.get()?.unblock?.invoke(word) } }
     private fun engineBlock(word: String) = engines.forEach { r -> runCatching { r.get()?.block?.invoke(word) } }
     private fun engineBlocked(word: String) = engines.any { r -> runCatching { r.get()?.blocked?.invoke(word) }.getOrNull() == true }
+    private fun engineHistory(word: String): (() -> Unit)? = engines.mapNotNull { r -> runCatching { r.get()?.history?.invoke(word) }.getOrNull() }
+        .takeIf { it.isNotEmpty() }?.let { l -> { l.forEach { runCatching { it() } } } }
 
     private inline fun guarded(what: String, block: () -> Unit) {
         try { block() } catch (e: Throwable) { Log.e(TAG, "$what failed", e) }
@@ -118,6 +125,7 @@ object EuWords {
     }
 
     @JvmStatic fun isForgotten(word: String?): Boolean = word != null && word in forgottenNow
+    @JvmStatic fun isKept(word: String?): Boolean = word != null && word in keptNow
     @JvmStatic fun seenBefore(word: String?): Boolean = word != null && word in seenNow
 
     /**
@@ -174,14 +182,21 @@ object EuWords {
         try { press(context, word, true, EuUndo.Place.STRIP); commit() } finally { keeping = false }
     }
 
-    /** The strip's bin: forgotten. HeliBoard has already put a dictionary's word on its block list; Undo takes it off. */
-    @JvmStatic fun forgetFromStrip(context: Context?, word: String?) = press(context, word, false, EuUndo.Place.STRIP)
+    /**
+     * The strip's bin: forgotten. [heliboard] is HeliBoard's own forgetting (its history, its block list); what it
+     * does is noted around it ([ForgetBack]), so that Undo puts back exactly that.
+     */
+    @JvmStatic fun forgetFromStrip(context: Context?, word: String?, heliboard: Runnable) {
+        val back = word?.trim()?.takeIf { it.isNotEmpty() }?.let { w -> runCatching { ForgetBack(w, ::engineBlocked, ::engineUnblock, ::engineHistory) }.getOrNull() }
+        heliboard.run()
+        press(context, word, false, EuUndo.Place.STRIP, engineBack = back?.let { { it.undo() } })
+    }
 
     /**
      * One press that keeps ([keep]) or forgets a word, and how it is taken back ([EuUndo]): the files say again what
      * they said before ([WordStore.back]), and a word that was on the engine's block list is on it again.
      */
-    private fun press(context: Context?, word: String?, keep: Boolean, place: EuUndo.Place, then: (() -> Unit)? = null) {
+    private fun press(context: Context?, word: String?, keep: Boolean, place: EuUndo.Place, then: (() -> Unit)? = null, engineBack: (() -> Unit)? = null) {
         val c = context?.applicationContext ?: return
         val shown = word?.trim()?.takeIf { it.isNotEmpty() } ?: return
         val w = WordStore.clean(shown)
@@ -193,7 +208,7 @@ object EuWords {
         if (blocked) engineUnblock(shown)
         var before: WordStore.Before? = null                                      // written and read on the io thread only
         EuUndo.did(place, EuUndo.Act({ it.getString(if (keep) R.string.eu_words_kept_toast else R.string.eu_words_forgot_note, shown) }) {
-            if (blocked) engineBlock(shown) else if (!keep) engineUnblock(shown)
+            if (blocked) engineBlock(shown) else if (!keep) { if (engineBack != null) engineBack() else engineUnblock(shown) }
             if (w != null) {
                 knownNow = if (w in known) knownNow + w else knownNow - w
                 if (w in forgotten) forgottenNow = forgottenNow + w

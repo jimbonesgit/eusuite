@@ -58,44 +58,91 @@ class MistakeStoreTest {
         assertEquals("zorbleth", s.meant("zorbelth", "en"))
     }
 
-    @Test fun aCorrectionTakenBackCountsAgainst() {
+    @Test fun aCorrectionTakenBackStartsThePairAgain() {
         val s = store(dir())
         repeat(3) { s.fix("zorbelth", "zorbleth") }
-        assertTrue(s.refusedNow().isEmpty())
+        assertEquals("zorbleth", s.meant("zorbelth", "en"))
         assertTrue(s.reverted("zorbelth", "zorbleth"))
-        // and HeliBoard is not to make it on its own account either, until it is learnt again
-        assertEquals(mapOf("en|zorbelth" to setOf("zorbleth")), s.refusedNow())
-        // no longer made by the keyboard, still offered; one off the count and two more needed than before
+        // back to the start: not made, not offered, not listed, and nothing held
         assertNull(s.meant("zorbelth", "en"))
-        assertEquals(MistakeStore.Offer("zorbleth", false), s.offer("zorbelth", "en"))
-        assertEquals(2, s.all().single().times)
-        assertEquals(1, s.all().single().undone)
-        repeat(2) { assertEquals(Counted.COUNTED, s.fix("zorbelth", "zorbleth")) }      // 4 of the 5 now needed
-        assertNull(s.meant("zorbelth", "en"))
+        assertNull(s.offer("zorbelth", "en"))
+        assertTrue(s.all().isEmpty())
+        assertTrue(s.refusedNow().isEmpty())
+        // the same count as the first time makes it again
+        repeat(2) { assertEquals(Counted.COUNTED, s.fix("zorbelth", "zorbleth")) }
         assertEquals(Counted.NOW_LEARNT, s.fix("zorbelth", "zorbleth"))
         assertEquals("zorbleth", s.meant("zorbelth", "en"))
-        assertTrue(s.refusedNow().isEmpty())
         // taken back as the keyboard wrote it at the start of a sentence: the same pair
         assertTrue(s.reverted("Zorbelth", "Zorbleth", "en"))
-        assertEquals(2, s.all().single().undone)
+        assertNull(s.meant("zorbelth", "en"))
         // a pair that is not there is not made by taking something back
         assertFalse(s.reverted("quimbel", "quimble"))
-        assertEquals(1, s.all().size)
     }
 
-    @Test fun takenBackThreeTimesItIsNeverMadeAgain() {
+    @Test fun howeverOftenTakenBackTheSameCountMakesItAgain() {
         val s = store(dir())
         repeat(3) { s.fix("zorbelth", "zorbleth") }
         repeat(3) { s.reverted("zorbelth", "zorbleth") }
-        repeat(40) { s.fix("zorbelth", "zorbleth") }
-        assertNull(s.meant("zorbelth", "en"))
-        assertEquals(MistakeStore.Offer("zorbleth", false), s.offer("zorbelth", "en"))
-        // and the same when the files are read again
-        assertNull(store(File(dirOf(s))).meant("zorbelth", "en"))
-        // forgotten and corrected again: a new start
-        s.forget(s.all().single())
         repeat(3) { s.fix("zorbelth", "zorbleth") }
         assertEquals("zorbleth", s.meant("zorbelth", "en"))
+        // and the same when the files are read again
+        assertEquals("zorbleth", store(File(dirOf(s))).meant("zorbelth", "en"))
+    }
+
+    @Test fun taughtWithAlwaysItIsCorrectedAtOnceAndEveryTime() {
+        val s = store(dir())
+        val m = s.always("Teh", "the", "en")!!
+        assertEquals("teh", m.typed); assertTrue(m.always)
+        assertEquals(MistakeStore.Offer("the", true, true), s.offer("teh", "en"))
+        assertEquals("the", s.meant("teh", "en"))
+        // taking one correction back leaves it
+        assertTrue(s.reverted("teh", "the"))
+        assertEquals("the", s.meant("teh", "en"))
+        // it is listed, read again from the file, and is the person's to forget
+        val again = store(File(dirOf(s)))
+        assertTrue(again.all().single().always)
+        assertEquals("the", again.meant("teh", "en"))
+        again.forget(again.all().single())
+        assertNull(again.offer("teh", "en"))
+        assertTrue(again.all().isEmpty())
+    }
+
+    @Test fun alwaysMayBeAnyTwoWordsAndARealWordToo() {
+        val s = store(dir())
+        // not near, a word finished, a real word typed: all the person's to say
+        assertEquals("though", s.always("tho", "though", "en")!!.meant)
+        assertEquals("tomorrow", s.always("tmrw", "tomorrow", "en")!!.meant)
+        // the same word, or no word: nothing
+        assertEquals("the capital was typed too", "respect", s.always("Respec", "Respect", "en")!!.meant)
+        assertEquals("Paris", s.always("pariss", "Paris", "en")!!.meant)
+        assertNull(s.always("the", "The", "en"))
+        assertNull(s.always("teh", "t3h", "en"))
+        assertNull(s.always("", "the", "en"))
+        // a learnt pair for the same form gives way to the one taught
+        repeat(5) { s.fix("tho", "the") }
+        assertEquals("though", s.meant("tho", "en"))
+        // where what was typed is a word here, a learnt pair is not made and a taught one is
+        val taught = MistakeStore.Offer("though", true, true)
+        assertTrue(MistakeStore.placing(taught, -1, 3, false, true, true, false) { false }.correct)
+        assertFalse(MistakeStore.placing(taught, -1, 3, false, false, false, true) { true }.correct)   // not where no correction may happen
+    }
+
+    @Test fun alwaysTakenBackWithUndoIsAnOrdinaryPairAgain() {
+        val s = store(dir())
+        val m = s.always("teh", "the", "en")!!
+        s.notAlways(m)
+        assertNull(s.meant("teh", "en"))
+        assertEquals(MistakeStore.Offer("the", false), s.offer("teh", "en"))
+        assertFalse(s.all().single().always)
+    }
+
+    @Test fun aSwitchedOffPairTaughtWithAlwaysIsOnAgain() {
+        val s = store(dir())
+        s.fix("zorbelth", "zorbleth"); s.switch(s.all().single(), true)
+        assertNull(s.offer("zorbelth", "en"))
+        s.always("zorbelth", "zorbleth", "en")
+        assertEquals("zorbleth", s.meant("zorbelth", "en"))
+        assertFalse(store(File(dirOf(s))).all().single().off)
     }
 
     @Test fun takenBackToNothing() {
@@ -194,19 +241,6 @@ class MistakeStoreTest {
         assertFalse(fold("tablet.jsonl" to odd).stands.values.single().off)
     }
 
-    @Test fun aTakingBackStandsOverACountByADeviceThatHadNotReadIt() {
-        // the phone's correction was taken back at 2000; the tablet, which had not read that, counted on at 3000
-        val uid = MistakeStore.uid("en", "zorbelth", "zorbleth")
-        val phone = CarryJournal.line(uid, 2000, "phone",
-            MistakeStore.data(Mistake("zorbelth", "zorbleth", "en", How.COUNTED, 2, false, 0, "2026/12/01", "2026/12/21", 2000, "phone", undone = 1))) + "\n"
-        val tablet = line("tablet", 3000, "zorbelth", "zorbleth", "en", How.COUNTED, 4) + "\n"
-        val m = fold("phone.jsonl" to phone, "tablet.jsonl" to tablet).stands.values.single()
-        assertEquals(4, m.times)
-        assertEquals(1, m.undone)
-        // a figure past the stop is read as the stop, never more
-        val wild = CarryJournal.line(uid, 2000, "phone", MistakeStore.data(Mistake("zorbelth", "zorbleth", "en", How.COUNTED, 2, false, 0, "", "", 2000, "phone", undone = 99))) + "\n"
-        assertEquals(MistakeStore.UNDONE_STOP, fold("phone.jsonl" to wild).stands.values.single().undone)
-    }
 
     @Test fun aSwitchFromBeforeAForgetDoesNotComeBack() {
         val d = dir()
@@ -350,10 +384,7 @@ class MistakeStoreTest {
         val s = store(dir())
         repeat(3) { s.fix("zorbelth", "zorbleth") }
         repeat(2) { s.fix("zorbelth", "zorbelta") }
-        // not clearly ahead: the first is offered, and the keyboard makes neither
-        assertNull(s.meant("zorbelth", "en"))
-        assertEquals(MistakeStore.Offer("zorbleth", false), s.offer("zorbelth", "en"))
-        repeat(1) { s.fix("zorbelth", "zorbleth") }
+        // the one corrected more often is the one made
         assertEquals("zorbleth", s.meant("zorbelth", "en"))
         // the list has both, the most corrected first
         assertEquals(listOf("zorbleth", "zorbelta"), s.all().map { it.meant })
@@ -447,13 +478,13 @@ class MistakeStoreTest {
     @Test fun aForgetUndoneLeavesThePairAsItWas() {
         val d = dir(); val s = store(d); val tablet = store(d, "tablet")
         repeat(3) { s.count("zorbelth", "zorbleth", "en", typedIsWord = false, meantIsWord = true) }
-        s.reverted("zorbelth", "zorbleth"); s.switch(s.all().single(), true)
+        s.switch(s.all().single(), true)
         val was = s.all().single()
         s.forget(was)
         assertTrue(tablet.all().isEmpty())                 // carried before it was taken back
         s.back(was)
         for (r in listOf(s, store(d), tablet)) r.all().single().let {
-            assertEquals(was.times, it.times); assertEquals(1, it.undone); assertTrue(it.off)
+            assertEquals(was.times, it.times); assertTrue(it.off)
             assertEquals(was.first, it.first); assertEquals(was.last, it.last)
         }
         // only a forget is taken back: a pair counted on since is left alone

@@ -178,6 +178,13 @@
   {
    "date": "2026-12-27",
    "items": [
+    "A letter typed in place of a space is read as the space: \"seebyou\" becomes \"see you\".",
+    "Every sign corrects the word before it as a space does: a comma, a question mark, #, $, a bracket.",
+    "Each part of a word with a hyphen is corrected: \"well-konwn\" becomes \"well-known\".",
+    "Always correct this to that: while you type a slip, hold the right word above the keys and press the sign at its end. Your words lists it, and forgets it.",
+    "A word kept at the start of a sentence is kept without the sentence's capital.",
+    "Forget is only the bin itself, and its Undo brings a dictionary's word back too. The line with Undo goes as soon as you type on.",
+    "Undo and Redo leave the row of buttons open until you use something else.",
     "Coming from: choose the keyboard your hands know, on the last page of the welcome or in Appearance. Gboard, Samsung's, SwiftKey, the iPhone's, HeliBoard, or none of these, which changes nothing.",
     "What you set yourself stays as you set it, and is named there. One press lets it follow too, and Undo gives it back."
    ]

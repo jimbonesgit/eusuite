@@ -311,6 +311,13 @@ class WordStore(
             return w.takeIf { letters > 0 }
         }
 
+        /**
+         * [word] as it is saved when it was typed where a sentence begins: its one capital, the first letter's, is
+         * the sentence's and not the word's ("Respect" is "respect"). A word with a capital further in is left.
+         */
+        fun sentence(word: String): String =
+            if (word.isNotEmpty() && word[0].isUpperCase() && word.drop(1).none { it.isUpperCase() }) word.replaceFirstChar { it.lowercase() } else word
+
         /** A word the keyboard may start counting by itself: [clean], and no digit in it (a code, a part number, half a password). */
         fun countable(word: String?): String? = clean(word)?.takeIf { w -> w.none { it.isDigit() } }
 

@@ -348,7 +348,8 @@ def main(src, swipe, model_dir, mozc_out, release):
          "            val history = g.getSubDict(Dictionary.TYPE_USER_HISTORY) ?: return@let\n"
          "            val main = g.getDict(Dictionary.TYPE_MAIN)\n"
          f"            {W}.EuWords.used(history.mContext, suggestion, g.locale,\n"
-         "                main == null || main.isValidWord(suggestion) || main.isValidWord(suggestion.lowercase(g.locale)), wasAutoCapitalized)\n"
+         "                main == null || main.isValidWord(suggestion) || main.isValidWord(suggestion.lowercase(g.locale)),\n"
+         "                wasAutoCapitalized || ngramContext.isBeginningOfSentenceContext) // the sentence's capital is not the word's\n"
          "        }\n")
     edit(F, "a word taken back counts against it",
          "        // TODO: Decide whether or not to remove the word on BACKSPACE.\n",
@@ -357,8 +358,9 @@ def main(src, swipe, model_dir, mozc_out, release):
          "        // TODO: Decide whether or not to remove the word on BACKSPACE.\n")
     edit(J + "latin/LatinIME.java", "the strip's bin forgets the word in the files too",
          "    public void removeSuggestion(final String word) {\n        mDictionaryFacilitator.removeWord(word);\n",
-         "    public void removeSuggestion(final String word) {\n        mDictionaryFacilitator.removeWord(word);\n"
-         f"        {W}.EuWords.forgetFromStrip(this, word); // eukeyboard: forgotten in the files too, and the strip offers to undo it\n")
+         "    public void removeSuggestion(final String word) {\n"
+         "        // eukeyboard: forgotten in the files too; what HeliBoard's own forgetting does is noted, and Undo puts it back\n"
+         f"        {W}.EuWords.forgetFromStrip(this, word, () -> mDictionaryFacilitator.removeWord(word));\n")
     # Undo of the strip's + (EuStrip, EuUndo): the caret goes back into the word, as it was before a finger met the +
     # in the middle of it. Only while that word still stands right before the caret; else the text is left alone.
     edit(J + "latin/inputlogic/InputLogic.java", "Undo of the strip's + goes back into the word",
@@ -371,9 +373,16 @@ def main(src, swipe, model_dir, mozc_out, release):
          "        mSpaceState = SpaceState.NONE;\n"
          "        restartSuggestionsOnWordTouchedByCursor(settingsValues, currentKeyboardScript);\n"
          "    }\n\n"
+         "    /** eukeyboard: the word being typed stands where a sentence begins: the keyboard put its capital there, or the text says so. */\n"
+         "    public boolean euSentenceStart(final SettingsValues settingsValues) {\n"
+         "        return mWordComposer.wasAutoCapitalized() || getNgramContextFromNthPreviousWordForSuggestion(\n"
+         "                settingsValues.mSpacingAndPunctuations, mWordComposer.isComposingWord() ? 2 : 1).isBeginningOfSentenceContext();\n"
+         "    }\n\n"
          "    private void restartSuggestions(final TextRange range) {\n")
     edit(J + "latin/LatinIME.java", "and the strip can ask for it",
          "    @Override\n    public void removeSuggestion(final String word) {\n",
+         "    /** eukeyboard: the word being typed stands where a sentence begins (its capital is the sentence's). */\n"
+         "    public boolean euSentenceStart() { return mInputLogic.euSentenceStart(mSettings.getCurrent()); }\n\n"
          "    /** eukeyboard: see InputLogic.euBackInto. */\n"
          "    public void euBackInto(final String word) {\n"
          "        mInputLogic.euBackInto(mSettings.getCurrent(), mKeyboardSwitcher.getCurrentKeyboardScript(), word);\n"
@@ -418,7 +427,11 @@ def main(src, swipe, model_dir, mozc_out, release):
          "        forget = { w -> dictionaryGroups.forEach { it.getSubDict(Dictionary.TYPE_USER_HISTORY)?.removeUnigramEntryDynamically(w) } },\n"
          "        blocked = { w -> dictionaryGroups.any { it.isBlacklisted(w) } },\n"
          "        unblock = { w -> dictionaryGroups.forEach { it.removeFromBlacklist(w) } },\n"
-         "        block = { w -> dictionaryGroups.forEach { if (it.getDict(Dictionary.TYPE_MAIN)?.isValidWord(w) == true) it.addToBlacklist(w) } }\n"
+         "        block = { w -> dictionaryGroups.forEach { if (it.getDict(Dictionary.TYPE_MAIN)?.isValidWord(w) == true) it.addToBlacklist(w) } },\n"
+         "        history = { w -> dictionaryGroups.mapNotNull { it.getSubDict(Dictionary.TYPE_USER_HISTORY) }.filter { it.isInDictionary(w) }.takeIf { it.isNotEmpty() }?.let { had -> {\n"
+         "            // given back as a word typed three times: offered again, as it was\n"
+         "            had.forEach { h -> repeat(3) { UserHistoryDictionary.addToDictionary(h, NgramContext.EMPTY_PREV_WORDS_INFO, w, true, (System.currentTimeMillis() / 1000).toInt()) } }\n"
+         "        } } }\n"
          f"    ).also {{ {W}.EuWords.engine(it) }}\n")
     # HeliBoard's own "Restore" empties the files folder first: the words are part of what it saves and puts back
     edit(J + "settings/preferences/BackupRestorePreference.kt", "HeliBoard's backup holds the words, so its restore does not lose them",
@@ -952,9 +965,14 @@ def main(src, swipe, model_dir, mozc_out, release):
          "    override fun onTouchEvent(motionEvent: MotionEvent): Boolean {\n"
          f"        if ({W}.EuStrip.drag(motionEvent, this, false, {{ removeSuggestion(it) }}, {{ dismissMoreSuggestionsPanel() }})) return true // eukeyboard\n"
          "        moreSuggestionsView.touchEvent(motionEvent)\n")
-    edit(S, "the held word is the bin: a press anywhere on it forgets it",
+    edit(S, "the bin of a held word is a finger wide and as high as the strip",
          "                    if (0 < x && x < w && 0 < y && y < h) {\n", 
-         "                    if (0 < x && x < wordView.width && 0 < y && y < wordView.height) { // eukeyboard (was the bin's own w and h)\n", count=2)
+         "                    if (com.eumeter.eukeyboard.words.EuStrip.onBin(wordView, x, w) && 0 < y && y < wordView.height) { // eukeyboard (was the bin's own w and h)\n", count=2)
+
+    # the middle word is forgotten like the side ones (Jim, 2026-12-28): HeliBoard gave no bin to what is being typed
+    edit(S, "a hold on the word being typed offers the bin too",
+         "            if (type == Dictionary.DICTIONARY_USER_TYPED || type == Dictionary.DICTIONARY_HARDCODED)\n",
+         "            if (type == Dictionary.DICTIONARY_HARDCODED) // eukeyboard\n")
 
     # ── what the keyboard says, it says in the strip, never over the text (layer/.../words/EuStrip.kt) ──
     edit(S, "a line of ours in the strip is seen at once, and the toolbar comes back after it",
@@ -994,6 +1012,16 @@ def main(src, swipe, model_dir, mozc_out, release):
     spec = importlib.util.spec_from_file_location("edits_mistakes", os.path.join(here, "edits_mistakes.py"))
     mistakes = importlib.util.module_from_spec(spec); spec.loader.exec_module(mistakes)
     mistakes.edits(edit, must, read, J, R)
+
+    # ── four plain rules of correcting (edits_typing.py; §27) ──
+    spec = importlib.util.spec_from_file_location("edits_typing", os.path.join(here, "edits_typing.py"))
+    typing = importlib.util.module_from_spec(spec); spec.loader.exec_module(typing)
+    typing.edits(edit, must, J)
+
+    # ── Undo and Redo keep the strip as it is until something else is used (edits_strip.py; §27) ──
+    spec = importlib.util.spec_from_file_location("edits_strip", os.path.join(here, "edits_strip.py"))
+    strip = importlib.util.module_from_spec(spec); spec.loader.exec_module(strip)
+    strip.edits(edit, must, J)
 
     # ── the layer's own files, at the path they take in HeliBoard's tree; {{Tone}} is filled in .xml and .kt ──
     laid = 0

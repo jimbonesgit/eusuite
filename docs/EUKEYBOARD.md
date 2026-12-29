@@ -2778,3 +2778,13 @@ all the others. A number row switched on and off by hand is then the person's ow
 words on the screen; a hand that comes from Samsung's, SwiftKey or an iPhone. Lying down, Samsung's five rows left
 only the upper edge of the text field to be seen on that screen; whether Samsung's does the same is not known. A number row
 is one switch in Preferences.
+
+## 27. Correcting, plainly (Jim's list of 2026-12-28)
+
+`typing/EuCorrect.kt` holds the rules, `typing/EuTyping.kt` and `edits_typing.py` ask them. A letter beside the space bar
+typed for the space is read as the space; every sign that is no letter corrects the word before it; each part of a word
+with hyphens is looked at by itself. "Always correct this to that" is a sign at the end of a held suggestion
+(`MistakeStore.always`). The rule for mistakes a person often corrects is now plain: corrected by hand often enough, the
+keyboard corrects it; taken back, it is counted from nothing. A word kept where a sentence begins is kept in small letters.
+Only the bin forgets a held word, and Undo puts back what HeliBoard's own forgetting did as well (`ForgetBack`). The
+strip's line goes with the next key. Undo and Redo hold the strip as it is (`strip/EuToolbarHold.kt`, `edits_strip.py`).

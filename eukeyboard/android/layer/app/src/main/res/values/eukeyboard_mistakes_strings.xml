@@ -2,7 +2,7 @@
 <!-- eukeyboard: the mistakes a person often corrects (words/MistakesSection.kt). No em dashes; app names lowercase. -->
 <resources>
     <string name="eu_mistakes_title">Mistakes you often correct</string>
-    <string name="eu_mistakes_about">When you put a slip right yourself, by deleting and typing again or by choosing the word on the strip, the keyboard notes what you typed and what you meant. The next time you type the same slip, what you meant is first on the strip. Once you have corrected it often enough, the keyboard corrects it for you; backspace straight after puts back what you typed, and counts against the correction. A real word in any of your languages is never changed for you. Nothing is noted, offered or corrected in a password field or a field without suggestions; nothing is noted in a private field or with personalised suggestions off.</string>
+    <string name="eu_mistakes_about">When you put a slip right yourself, by deleting and typing again or by choosing the word on the strip, the keyboard notes what you typed and what you meant. The next time you type the same slip, what you meant is first on the strip. Once you have corrected it often enough, the keyboard corrects it for you; backspace straight after puts back what you typed, and the keyboard starts counting again. To have a slip corrected every time from now on, hold the right word on the strip while you type the slip and press the sign at the word\'s end. A real word in any of your languages is never changed for you unless you asked for it that way. Nothing is noted, offered or corrected in a password field or a field without suggestions; nothing is noted in a private field or with personalised suggestions off.</string>
     <string name="eu_mistakes_none">No mistake noted yet.</string>
     <string name="eu_mistakes_pair">%1$s → %2$s</string>
     <plurals name="eu_mistakes_times">
@@ -13,7 +13,8 @@
     <string name="eu_mistakes_offered">offered on the strip</string>
     <string name="eu_mistakes_learnt_at">offered on the strip, corrected for you at %d</string>
     <string name="eu_mistakes_real_word">offered on the strip only: what you typed is a word itself</string>
-    <string name="eu_mistakes_stopped">offered on the strip only: you took the correction back three times</string>
+    <string name="eu_mistakes_always">corrected every time, as you asked</string>
+    <string name="eu_always_note">Always: %1$s → %2$s</string>
     <string name="eu_mistakes_off">switched off</string>
     <string name="eu_mistakes_use">Use %1$s → %2$s</string>
     <string name="eu_mistakes_more">Show more</string>

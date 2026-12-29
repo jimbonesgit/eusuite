@@ -33,17 +33,16 @@ import java.util.Locale
  * WHAT THE KEYBOARD DOES WITH A PAIR ([offer]):
  *  - OFFERED on the strip from the first time it was corrected: the next time the same form is typed, what was
  *    meant is there to press. Of two words one form was corrected to, the one corrected more often.
- *  - CORRECTED by the keyboard itself ([learnt]) only when it was corrected [learnAfter] times (1..10, 3 to begin
- *    with), and never when what was typed is itself a real word ("form" → "from" is offered, never made), nor
- *    when one form was corrected to two words and the first is not at least twice as often the one meant.
- *  - A correction of the keyboard's that the person takes back ([reverted]) counts against the pair: one off its
- *    count, and [UNDONE_STEP] more corrections by hand needed for each time it was taken back. Taken back
- *    [UNDONE_STOP] times, the keyboard never makes it again (it stays offered) until the pair is forgotten.
+ *  - CORRECTED by the keyboard itself ([learnt]) once it was corrected by hand [learnAfter] times (1..10, 3 to begin
+ *    with), unless what was typed is itself a real word ("form" → "from" is offered, never made).
+ *  - ALWAYS ([always]): a pair the person taught from the strip is corrected every time, from that press on, whatever
+ *    was typed and however often.
+ *  - A correction of the keyboard's that the person takes back ([reverted]) puts a learnt pair back to the start: it
+ *    is counted from nothing again. A pair taught with "always" stays.
  *  - SWITCHED OFF by the person ([switch]): it stays in the list and is counted, and is neither offered nor made.
  *    The newest switch any device wrote is the one that stands, whatever was counted since.
- *  - HELD ([refusedNow]): while a listed pair is switched off, or was taken back and is not learnt again, the
- *    keyboard does not make that correction on HeliBoard's account either (HeliBoard would, once the word meant
- *    is in its dictionary or the person's history): to the person it is the same correction coming back.
+ *  - HELD ([refusedNow]): while a listed pair is switched off, the keyboard does not make that correction on
+ *    HeliBoard's account either: to the person it is the same correction.
  *
  * WHAT STANDS when several devices' files are read together ([fold]): for one pair, the newest line. Forget is the
  * person's word and wins over every count made by a device that had not read it: each counted line says which
@@ -73,8 +72,8 @@ class MistakeStore(
         val after: Long, val first: String, val last: String, val at: Long, val by: String,
         /** Switched off by the person, and when that switch was last moved (0: never). */
         val off: Boolean = false, val sw: Long = 0L,
-        /** How often a correction of the keyboard's to this was taken back. */
-        val undone: Int = 0,
+        /** Taught by the person with "always": the keyboard makes this correction every time. */
+        val always: Boolean = false,
     ) {
         val uid get() = uid(lang, typed, meant)
     }
@@ -116,15 +115,13 @@ class MistakeStore(
         return true
     }
 
-    /** How often [m] must have been corrected by hand before the keyboard makes the correction itself. */
-    fun need(m: Mistake): Int = learnAfter + UNDONE_STEP * m.undone
     /** The keyboard may make this correction itself (see the class comment). */
-    fun learnt(m: Mistake): Boolean = m.how == How.COUNTED && !m.off && !m.real && m.undone < UNDONE_STOP && m.times >= need(m)
+    fun learnt(m: Mistake): Boolean = m.how == How.COUNTED && !m.off && (m.always || (!m.real && m.times >= learnAfter))
     /** What was meant is put on the strip when what was typed is typed again. */
     fun offered(m: Mistake): Boolean = m.how == How.COUNTED && !m.off && m.times > 0
 
     /** What the strip is given for one typed form: the word, and whether the keyboard may put it in by itself. */
-    data class Offer(val meant: String, val correct: Boolean)
+    data class Offer(val meant: String, val correct: Boolean, val always: Boolean = false)
     /** Where what was meant goes among the suggestions ([at]; -1: it stays where it is) and whether the keyboard corrects ([correct]). */
     data class Placing(val at: Int, val correct: Boolean)
 
@@ -168,8 +165,9 @@ class MistakeStore(
     }
 
     /**
-     * The keyboard made [typed] into [meant] and the person took that back: one against the pair, in [lang] or, when
-     * [lang] is null, in every language that has it. True if there was such a pair.
+     * The keyboard made [typed] into [meant] and the person took that back: the pair is counted from nothing again, in
+     * [lang] or, when [lang] is null, in every language that has it. A pair taught with "always" stays as it is. True
+     * if there was such a pair.
      */
     @Synchronized fun reverted(typed: String?, meant: String?, lang: String? = null): Boolean {
         val t = WordStore.countable(typed)?.lowercase(Locale.ROOT) ?: return false
@@ -177,10 +175,42 @@ class MistakeStore(
         refresh()
         var any = false
         for (was in standing.values.filter { it.how == How.COUNTED && it.times > 0 && it.typed == t && it.meant.lowercase(Locale.ROOT) == m && (lang == null || it.lang == lang) }) {
-            put(was.copy(times = was.times - 1, undone = minOf(was.undone + 1, UNDONE_STOP), at = maxOf(now(), was.at + 1), by = device))
+            if (!was.always) put(was.copy(times = 0, at = maxOf(now(), was.at + 1), by = device))
             any = true
         }
         return any
+    }
+
+    /**
+     * "Always correct [typed] to [meant]", said by the person from the strip, in [lang]: from now on the keyboard makes
+     * this correction every time. The pair is listed with the others and is forgotten there. Null when the two are
+     * not two different words, or there is no room.
+     */
+    @Synchronized fun always(typed: String?, meant: String?, lang: String): Mistake? {
+        if (!LANG.matches(lang)) return null
+        val (t, m) = taught(typed, meant) ?: return null
+        refresh()
+        val uid = uid(lang, t, m)
+        val was = standing[uid]
+        val t0 = now()
+        val day = WordStore.day(t0)
+        val next = if (was == null || was.how == How.FORGOTTEN) {
+            if (was == null && standing.size >= MAX_PAIRS && !makeRoom()) return null
+            val after = was?.at ?: horizon[uid] ?: 0L
+            Mistake(t, m, lang, How.COUNTED, 1, false, after, day, day, maxOf(t0, after + 1), device, always = true)
+        } else {
+            val t1 = maxOf(t0, was.at + 1, was.sw + 1)
+            was.copy(always = true, times = maxOf(was.times, 1), off = false, sw = if (was.sw > 0L) t1 else 0L, last = day, at = t1, by = device)
+        }
+        put(next)
+        return next
+    }
+
+    /** Undo of [always]: the pair is an ordinary one again. */
+    @Synchronized fun notAlways(m: Mistake) {
+        refresh()
+        val was = standing[m.uid]?.takeIf { it.how == How.COUNTED && it.always } ?: return
+        put(was.copy(always = false, at = maxOf(now(), was.at + 1), by = device))
     }
 
     /** Switched off ([off]) or on again by the person, from the page. False if there is no such pair. */
@@ -238,17 +268,16 @@ class MistakeStore(
 
     /**
      * What the keyboard must not make of a typed form by itself, "lang|typed" → the words (in small letters): a
-     * listed pair the person switched off, or whose correction they took back and have not since made by hand
-     * often enough. HeliBoard would make some of these corrections on its own account (the word meant is in its
-     * dictionary or the person's history); to the person that is the same correction coming back, so it is held
-     * too. Only pairs the page lists hold anything, so each can be seen there and forgotten.
+     * listed pair the person switched off. HeliBoard would make some of these corrections on its own account (the
+     * word meant is in its dictionary or the person's history); to the person that is the same correction, so it is
+     * held too.
      */
     @Synchronized fun refusedNow(): Map<String, Set<String>> {
         refresh()
         val out = HashMap<String, HashSet<String>>()
         for (m in standing.values) {
             if (m.how != How.COUNTED || m.times <= 0) continue
-            if (m.off || (m.undone > 0 && !learnt(m))) out.getOrPut(m.lang + "|" + m.typed) { HashSet() }.add(m.meant.lowercase(Locale.ROOT))
+            if (m.off) out.getOrPut(m.lang + "|" + m.typed) { HashSet() }.add(m.meant.lowercase(Locale.ROOT))
         }
         return out
     }
@@ -256,16 +285,11 @@ class MistakeStore(
     /** The pairs the keyboard would correct by itself, "lang|typed" → meant. */
     fun learntNow(): Map<String, String> = offersNow().filterValues { it.correct }.mapValues { it.value.meant }
 
-    /**
-     * Of the pairs for one typed form in one language, the one offered: the most corrected. It is made by the
-     * keyboard itself only when it is learnt and clearly ahead of the next (a switched-off one counts as a next:
-     * the person has said the form can mean something else).
-     */
+    /** Of the pairs for one typed form in one language, the one offered: one taught with "always", or else the most corrected. */
     private fun best(same: List<Mistake>): Offer? {
-        val l = same.filter { it.how == How.COUNTED && it.times > 0 }.sortedWith(compareByDescending<Mistake> { it.times }.thenBy { it.uid })
-        val top = l.firstOrNull(::offered) ?: return null
-        val rival = l.firstOrNull { it !== top }
-        return Offer(top.meant, learnt(top) && (rival == null || top.times >= 2 * rival.times))
+        val top = same.filter(::offered).sortedWith(compareByDescending<Mistake> { it.always }.thenByDescending { it.times }.thenBy { it.uid })
+            .firstOrNull() ?: return null
+        return Offer(top.meant, learnt(top), top.always)
     }
 
     /** At the cap: the oldest pair corrected only once (or taken back to nothing) gives its place. False if there is none. */
@@ -295,10 +319,6 @@ class MistakeStore(
     companion object {
         const val KIND = "mistakes"
         const val LEARN_AFTER = 3
-        /** Each time the keyboard's correction was taken back, this many more corrections by hand are needed. */
-        const val UNDONE_STEP = 2
-        /** Taken back this often, the keyboard never makes the correction again. */
-        const val UNDONE_STOP = 3
         const val MIN_LENGTH = 2
         const val MAX_LENGTH = 32
         const val MAX_TIMES = 1_000_000
@@ -345,16 +365,32 @@ class MistakeStore(
         }
 
         /**
+         * [typed] and [meant] as a pair the person may teach with "always": two words ([WordStore.countable]) of
+         * [MIN_LENGTH] to [MAX_LENGTH] letters that are not the same word but for capitals. Typed in small letters,
+         * meant as it is, but for a capital that was typed too.
+         */
+        fun taught(typed: String?, meant: String?): Pair<String, String>? {
+            val t = WordStore.countable(typed) ?: return null
+            val m = WordStore.countable(meant) ?: return null
+            if (letters(t) !in MIN_LENGTH..MAX_LENGTH || letters(m) !in MIN_LENGTH..MAX_LENGTH) return null
+            val tk = t.lowercase(Locale.ROOT)
+            val mk = m.lowercase(Locale.ROOT)
+            if (tk == mk) return null
+            // the capital of what was typed is on both: it says nothing about the word ("Respec": respect)
+            return tk to (if ((firstOnly(m) && firstUpper(t)) || (allCaps(m) && allCaps(t))) mk else m)
+        }
+
+        /**
          * What the strip does with [offer]. [already]: where the word already is among the [size] suggestions (the
          * typed word not among them), -1 if nowhere. [ownAuto]: HeliBoard is about to correct to the first of them.
-         * The keyboard corrects to OUR word only when the pair is learnt and each of these holds: [mayCorrect]
-         * (HeliBoard would let a correction happen here), not [typedKnown] (what was typed is a word here),
-         * [cleared] (it was looked up and is a word of no language switched on), and [meantKnown] (what is meant is
-         * a word here; asked last, and only then). Otherwise the word is put first to be pressed, or second when
+         * The keyboard corrects to OUR word only when [mayCorrect] (HeliBoard would let a correction happen here) and
+         * the pair was taught with "always", or is learnt and each of these holds: not [typedKnown] (what was typed
+         * is a word here), [cleared] (it was looked up and is a word of no language switched on), and [meantKnown]
+         * (what is meant is a word here; asked last, and only then). Otherwise the word is put first to be pressed, or second when
          * HeliBoard is about to correct to another word, whose correction stands.
          */
         fun placing(offer: Offer, already: Int, size: Int, ownAuto: Boolean, mayCorrect: Boolean, typedKnown: Boolean, cleared: Boolean, meantKnown: () -> Boolean): Placing {
-            val correct = offer.correct && mayCorrect && !typedKnown && cleared && meantKnown()
+            val correct = offer.correct && mayCorrect && (offer.always || (!typedKnown && cleared && meantKnown()))
             if (!correct && ownAuto && already == 0) return Placing(-1, true)
             val left = if (already >= 0) size - 1 else size
             return Placing(if (correct || !ownAuto) 0 else minOf(1, left), correct || ownAuto)
@@ -403,7 +439,7 @@ class MistakeStore(
         fun data(m: Mistake): JSONObject = JSONObject().put("typed", m.typed).put("meant", m.meant).put("lang", m.lang).put("how", m.how.text)
             .put("times", m.times).put("real", m.real).put("after", m.after).put("first", m.first).put("last", m.last)
             .also { if (m.sw > 0L) it.put("off", m.off).put("sw", m.sw) }
-            .also { if (m.undone > 0) it.put("undone", m.undone) }
+            .also { if (m.always) it.put("always", true) }
 
         /** The pair a line states, or null when it states none these rules would have written. */
         private fun mistake(l: CarryJournal.Line): Mistake? {
@@ -412,13 +448,15 @@ class MistakeStore(
             val lang = d.optString("lang")
             val typed = d.optString("typed"); val meant = d.optString("meant")
             if (!LANG.matches(lang) || uid(lang, typed, meant) != l.uid) return null   // a line speaks only for the pair its uid names
-            if (pair(typed, meant) != (typed to meant)) return null                    // and only for a pair the keyboard could have counted
+            val always = d.optBoolean("always", false)
+            // and only for a pair the keyboard could have counted, or the person could have taught
+            if ((if (always) taught(typed, meant) else pair(typed, meant)) != (typed to meant)) return null
             fun day(s: String) = s.takeIf { DATE.matches(it) }.orEmpty()
             return Mistake(typed, meant, lang, how, d.optInt("times", 0).coerceIn(0, MAX_TIMES), d.optBoolean("real", false),
                 d.optLong("after", 0L).coerceIn(0L, l.at), day(d.optString("first")), day(d.optString("last")), l.at, l.by,
                 // a switch is believed only with its time, and no later than the line that states it
                 d.optLong("sw", 0L).coerceIn(0L, l.at).let { it > 0L && d.optBoolean("off", false) }, d.optLong("sw", 0L).coerceIn(0L, l.at),
-                d.optInt("undone", 0).coerceIn(0, UNDONE_STOP))
+                always)
         }
 
         private fun newer(a: CarryJournal.Line, b: CarryJournal.Line) = if (a.at != b.at) a.at > b.at else a.by >= b.by
@@ -468,10 +506,7 @@ class MistakeStore(
                 val line = maxOf(forgot?.at ?: 0L, s.known)
                 // a count stands only if its writer had read that forget; a "gone" line only says its writer holds no line
                 val since = s.last.values.filter { (l, m) -> if (m == null) l.at > line else m.after >= line && m.at > line }
-                // taken back on any device since the forget: the most any of them says, whoever counted last
-                val undone = since.maxOfOrNull { it.second?.undone ?: 0 } ?: 0
                 val newest = since.maxWithOrNull { a, b -> if (newer(a.first, b.first)) 1 else -1 }?.second
-                    ?.let { if (undone > it.undone) it.copy(undone = undone) else it }
                     // the person's switch, if it was moved since the forget, whoever counted after it without having read it
                     ?.let { if (s.sw > line) it.copy(off = s.off, sw = s.sw) else it.copy(off = false, sw = 0L) }
                 when {
@@ -483,7 +518,7 @@ class MistakeStore(
             }
             // past the cap, what the person decided stays, then the most corrected, then the newest
             if (stands.size > MAX_PAIRS) {
-                val keep = stands.values.sortedWith(compareByDescending<Mistake> { it.how == How.FORGOTTEN }.thenByDescending { it.times }.thenByDescending { it.at }.thenBy { it.uid })
+                val keep = stands.values.sortedWith(compareByDescending<Mistake> { it.how == How.FORGOTTEN || it.always }.thenByDescending { it.times }.thenByDescending { it.at }.thenBy { it.uid })
                     .take(MAX_PAIRS).mapTo(HashSet()) { it.uid }
                 stands.keys.retainAll(keep)
             }
@@ -493,12 +528,13 @@ class MistakeStore(
         /**
          * [text] (one device's own file) written down: its last line per pair; without lines that only say "gone",
          * or pairs corrected once or less, older than [STALE_DAYS]; and, if that is still over [KEEP_BYTES], without
-         * the "gone" lines and then the least corrected pairs, oldest first, until it fits. A forget is never dropped.
+         * the "gone" lines and then the least corrected pairs, oldest first, until it fits. A forget and a pair taught
+         * with "always" are never dropped.
          */
         fun tidy(text: String, now: Long): String {
             val before = now - STALE_DAYS * 24 * 3600_000L
             fun times(l: CarryJournal.Line) = l.data?.optInt("times", 0) ?: 0
-            fun forgotten(l: CarryJournal.Line) = l.data?.optString("how") == How.FORGOTTEN.text
+            fun forgotten(l: CarryJournal.Line) = l.data?.optString("how") == How.FORGOTTEN.text || l.data?.optBoolean("always", false) == true
             var lines = CarryJournal.parse(CarryJournal.compact(text)).filter { l -> forgotten(l) || !(l.at < before && (l.gone || times(l) <= 1)) }
             fun bytes(l: CarryJournal.Line) = l.text().toByteArray().size + 1
             fun size(ls: List<CarryJournal.Line>) = ls.sumOf(::bytes)
