@@ -202,7 +202,7 @@ fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onN
         LaunchedEffect(file) { handed = host.openFile(file) }
         Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("This PDF cannot be set as a book: its pages are pictures, or its words are printed sideways." + when (handed) { true -> " It was handed to your PDF reader."; false -> " No program on this device opened it."; null -> "" },
+                Text("This PDF cannot be set as a book: its pages are pictures, or its words are printed sideways or cannot be read." + when (handed) { true -> " It was handed to your PDF reader."; false -> " No program on this device opened it."; null -> "" },
                     color = MaterialTheme.colorScheme.onBackground, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
                 if (handed == true) { FilledTonalButton(onClick = { host.openFile(file) }) { Text("Open it again") }; Spacer(Modifier.height(8.dp)) }
@@ -216,7 +216,15 @@ fun ReaderScreen(shelved: Shelved, store: Store, at: Pair<Int, Int>? = null, onN
         failed != null -> Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 SelectionContainer { Text(failed!!, color = MaterialTheme.colorScheme.onBackground) }
-                Spacer(Modifier.height(12.dp)); FilledTonalButton(onClick = onClose) { Text("Back to your books") }
+                Spacer(Modifier.height(12.dp))
+                // a PDF that is locked or damaged may still open in the person's PDF reader, which can ask for the password
+                if (shelved.kind == com.eumeter.eubooks.core.BookKind.PDF) {
+                    var refused by remember { mutableStateOf(false) }
+                    FilledTonalButton(onClick = { refused = !host.openFile(shelved.pdf ?: shelved.file) }) { Text("The original pages") }
+                    if (refused) Text("No program on this device opened it.", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                }
+                FilledTonalButton(onClick = onClose) { Text("Back to your books") }
             }
         }
         ob == null -> Box(Modifier.fillMaxSize(), Alignment.Center) {

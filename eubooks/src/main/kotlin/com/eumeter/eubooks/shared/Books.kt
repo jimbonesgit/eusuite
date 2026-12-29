@@ -484,7 +484,7 @@ fun LibraryScreen(
                             lastPick = b.id
                         }, onCollect = { collecting = setOf(b.id) },
                         onRead = { mark(listOf(b.id), it) },
-                        onOpen = { if (b.trouble != null) tell("${b.title}: ${b.trouble}") else onOpen(b) }, onNotes = { onNotes(b) }, onStart = { onOpenAt(b, 0, 0) }, onRemove = { removing = b }, onAbout = { onAbout(b) })
+                        onOpen = { if (b.trouble != null && b.kind != com.eumeter.eubooks.core.BookKind.PDF) tell("${b.title}: ${b.trouble}") else onOpen(b) }, onNotes = { onNotes(b) }, onStart = { onOpenAt(b, 0, 0) }, onRemove = { removing = b }, onAbout = { onAbout(b) })
                 }
                 if (words.isNotEmpty()) {
                     if (marksNow.isNotEmpty()) item(key = "marks", span = { GridItemSpan(maxLineSpan) }) {
