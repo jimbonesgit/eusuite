@@ -97,6 +97,7 @@ import com.eumeter.look.EuSettingsGroup
 import com.eumeter.look.EuSettingsPages
 import com.eumeter.look.rememberEuSettingsState
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Translate
 import com.eumeter.look.EuViewPick
 import com.eumeter.look.EuViewRow
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -1453,6 +1454,10 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
     // a message from here would go through WhatsApp's page: it starts opening now, so Send does not wait for it
     val byPage = remember(version, conv.key) { WaWeb.canSend(conv.pkg) && !InboxService.canAnswer(conv.pkg, conv.key) }
     LaunchedEffect(byPage, inFront) { if (byPage && inFront) WaWeb.wake(context) }
+    val translating = remember(id) {
+        val app = context.applicationContext
+        Translating({ t, s, a -> Eumail.translate(app, t, s, a) }, { Eumail.neverTranslate(app, it) }, store::setTrans, store::forgetTrans, Dispatchers.IO)
+    }
     val toWaPage = com.eumeter.eumessages.web.LocalWaPage.current
     val unreadThere = remember(version, conv.key) { InboxService.canMarkReadThere(conv.pkg, conv.key) }
     val suggestions = remember(version, conv.key) { InboxService.suggestions(conv.pkg, conv.key) }
@@ -1670,6 +1675,10 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
             if (unreadThere) TextButton(onClick = { if (!InboxService.markReadThere(context, conv.pkg, conv.key)) chips.say("$app's own “mark as read” has gone with its notification."); store.bump() }) { EuLabel("Mark read there") }
         }
         HorizontalDivider()
+        // what came in another language, read in the person's own (Translating): the newest shown here are looked at
+        val foreign = remember(lines) { lines.filterIsInstance<Line.Bubble>().map { it.m }.filter { !it.out && !it.gone && it.call == null && it.react == null && it.ref == null }
+            .sortedBy { it.time }.map { Translating.Item(it.id, it.sender, it.text, it.trans) } }
+        LaunchedEffect(foreign, inFront) { if (inFront) translating.consider(foreign) }
         // the whole conversation is one selection: it runs on from message to message (WordsEnd)
         com.eumeter.look.EuSelectable(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, reverseLayout = true, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
@@ -1697,6 +1706,7 @@ private fun ThreadBody(store: Store, conv: Conv, found: String, at: Long, openin
                         },
                         remove = { scope.launch(Dispatchers.IO) { store.deleteMsg(l.m.id) } },
                         showThere = { shownThere = it },
+                        translating = translating, translate = { scope.launch { translating.press(l.m.id, foreign) } },
                     ) { shown = it }
                 }
             }
@@ -1863,15 +1873,17 @@ private fun BubbleRow(
     retry: () -> Unit = {}, putBack: () -> Unit = {}, remove: () -> Unit = {},
     /** A backup's picture opened full size from WhatsApp's folder. */
     showThere: (android.net.Uri) -> Unit = {},
+    /** The conversation's translations, and what a press on this message's line does. */
+    translating: Translating, translate: () -> Unit,
     show: (File) -> Unit,
 ) {
     // IN A GROUP, WHO IS SPEAKING, BY FACE (GroupFaces): beside the first bubble of each run from one sender, as their
     // app showed them; their initial where no picture came. The rest of the run keeps the same gutter.
-    if (l.faceOf < 0) { BubbleBody(store, l, picked, pick, doors, find, found, retry, putBack, remove, showThere, show); return }
+    if (l.faceOf < 0) { BubbleBody(store, l, picked, pick, doors, find, found, retry, putBack, remove, showThere, translating, translate, show); return }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = if (l.showSender) 20.dp else 0.dp).width(30.dp)) { if (l.showSender) DisableSelection { SenderFace(store, l.faceOf, l.m.sender, 28) } }
         Spacer(Modifier.width(4.dp))
-        Box(Modifier.weight(1f)) { BubbleBody(store, l, picked, pick, doors, find, found, retry, putBack, remove, showThere, show) }
+        Box(Modifier.weight(1f)) { BubbleBody(store, l, picked, pick, doors, find, found, retry, putBack, remove, showThere, translating, translate, show) }
     }
 }
 
@@ -1893,7 +1905,7 @@ private fun SenderFace(store: Store, conv: Long, sender: String, sizeDp: Int) {
 private fun BubbleBody(
     store: Store, l: Line.Bubble, picked: Boolean, pick: () -> Unit, doors: ReactDoors,
     find: String, found: Boolean, retry: () -> Unit, putBack: () -> Unit, remove: () -> Unit,
-    showThere: (android.net.Uri) -> Unit, show: (File) -> Unit,
+    showThere: (android.net.Uri) -> Unit, translating: Translating, translate: () -> Unit, show: (File) -> Unit,
 ) {
     val m = l.m
     val c = MaterialTheme.colorScheme
@@ -1936,7 +1948,7 @@ private fun BubbleBody(
                 val chips = LocalChips.current
                 com.eumeter.eumessages.wabackup.WaInlineMedia(m.ref!!, there, showThere) { chips.say(it) }
             }
-            val words = if (there != null) com.eumeter.eumessages.wabackup.WaMedia.withoutFileLine(m.text) else m.text
+            val words = if (there != null) com.eumeter.eumessages.wabackup.WaMedia.withoutFileLine(m.text) else translating.shown(m.id, m.text, m.trans)
             // all shown text is selectable; web addresses in it open. A message its sender deleted keeps its words, greyed.
             if ((file == null || m.text != "[picture]") && words.isNotBlank()) {
                 Text(linked(words, c.primary, find, c.primary.copy(alpha = 0.28f)), style = MaterialTheme.typography.bodyLarge, color = if (m.gone) c.onSurfaceVariant else c.onSurface)
@@ -1961,6 +1973,7 @@ private fun BubbleBody(
             }
         }
         DisableSelection {
+        if (!m.gone) translating.line(m.id, m.text, m.trans)?.let { TranslatedLine(it, translate) }
         if (l.reactions.isNotEmpty() || !m.wreact.isNullOrBlank()) ReactionChips(l.reactions, m.out, m.wreact)
         // NOT SENT: Retry in sight under the bubble, without a tap to find it. HANDED: eumessages can't see the
         // other app send it, so the line says only what it knows, and the words can be put back.
@@ -1987,10 +2000,14 @@ private fun BubbleBody(
                 pick(); scope.launch(Dispatchers.IO) { store.setStar(m.id, !m.star) }
             }
             val chips = LocalChips.current
+            val foreign = translating.language(m.id, m.text, m.trans)
+            if (foreign.isNotEmpty()) BubbleAct(Icons.Outlined.Translate, "Never translate $foreign", tint) {
+                pick(); scope.launch { if (!translating.never(m.id, m.text, m.trans)) chips.say("eumail didn't take that: it keeps the list of languages.") else store.bump() }
+            }
             BubbleAct(Icons.Outlined.ContentCopy, "Copy", tint) {
                 pick()
                 val clip = context.getSystemService(android.content.ClipboardManager::class.java)
-                if (clip == null || runCatching { clip.setPrimaryClip(android.content.ClipData.newPlainText("message", m.text)) }.isFailure) chips.say("The phone didn't take the copy.")
+                if (clip == null || runCatching { clip.setPrimaryClip(android.content.ClipData.newPlainText("message", translating.shown(m.id, m.text, m.trans))) }.isFailure) chips.say("The phone didn't take the copy.")
             }
             BubbleAct(Icons.Outlined.Share, "Share", tint) {
                 pick()

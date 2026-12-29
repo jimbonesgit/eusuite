@@ -541,7 +541,7 @@ fun App(
                             is Pane.Thread -> androidx.compose.runtime.key(p.id, p.at) {
                                 ThreadPane(store, bus, link, p.id, p.at, p.find, { f -> (pane as? Pane.Thread)?.takeIf { it.id == p.id }?.let { pane = it.copy(find = f) } },
                                     findFocus, told, send, delete, gone = { pane = Pane.None }, canSend = canSend, openOther = { pane = Pane.Thread(it) }, sharedIn = sharedIn,
-                                    holdProgram = { pane = Pane.Program(it, back = p.id) }, eushell = eushell)
+                                    holdProgram = { pane = Pane.Program(it, back = p.id) }, eushell = eushell, mail = mail)
                             }
                         } }
                         // PANES SLIDE AND FADE INTO EACH OTHER, as the phone's screens do; "Classic motion" (Settings ›
@@ -1351,6 +1351,8 @@ private fun ThreadPane(
     sharedIn: DeskFiles.SharedIn? = null,
     /** Shows the conversation's program held here (AppFrame ProgramHold), and whether eushell is there to hold it. */
     holdProgram: (String) -> Unit = {}, eushell: () -> Boolean = { false },
+    /** eumail, asked to translate what came in another language (Translating); null = nobody to ask. */
+    mail: DeskEumail? = null,
 ) {
     val got = loaded<Any?>(store, id, initial = NOT_YET) { store.conv(id) }
     if (got === NOT_YET) return
@@ -1367,6 +1369,10 @@ private fun ThreadPane(
         val page = loaded(store, id, wanted, everything, initial = EMPTY_PAGE) { store.page(id, if (everything) Int.MAX_VALUE else wanted) }
         val msgs = page.msgs
         val rows = remember(msgs, conv.group) { lines(msgs, conv.group) }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val translating = remember(id) {
+            com.eumeter.eumessages.Translating({ t, s, a -> mail?.translate(t, s, a) }, { mail?.neverTranslate(it) == true }, store::setTrans, store::forgetTrans, kotlinx.coroutines.Dispatchers.IO)
+        }
         val list = rememberLazyListState()
         var menu by remember { mutableStateOf(false) }
         var sendMenu by remember { mutableStateOf(false) }
@@ -1519,6 +1525,10 @@ private fun ThreadPane(
                 for (o in elsewhere) Chip(Sources.label(o.pkg), false, small = true, icon = o.pkg) { openOther(o.id) }
             }
             androidx.compose.runtime.CompositionLocalProvider(LocalShowPicture provides { shown = it }) {
+            // what came in another language, read in the person's own (Translating): the newest shown here are looked at
+            val foreign = remember(rows) { rows.filterIsInstance<Line.Bubble>().map { it.m }.filter { !it.out && it.call == null && it.react == null }
+                .map { com.eumeter.eumessages.Translating.Item(it.id, it.sender, it.text, it.trans) } }
+            LaunchedEffect(foreign) { translating.consider(foreign) }
             // the whole conversation is one selection: it runs on from message to message (WordsEnd)
             com.eumeter.look.EuSelectable(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = list) {
@@ -1534,6 +1544,7 @@ private fun ThreadPane(
                         else BubbleRow(
                             store, l, Sources.label(conv.pkg), picked == l.m.id, current = current == l.m.id || marked == l.m.id, find = find,
                             pick = { picked = if (picked == l.m.id) -1 else l.m.id },
+                            translating = translating, translate = { scope.launch { translating.press(l.m.id, foreign) } },
                             // RETRY: the same words by whatever route there is now; the bubble that did not go gives way to the new try
                             retry = { store.deleteMsg(l.m.id); go(l.m.text, fromBox = false) },
                             // the words return to the box (joined to what is there) and the line goes: nothing is lost
@@ -1627,9 +1638,12 @@ private fun BubbleRow(
     /** The find bar stands on this message; [find] = the words looked for (marked wherever they are). */
     current: Boolean, find: String?,
     pick: () -> Unit, retry: () -> Unit, delete: () -> Unit,
+    /** The conversation's translations, and what a press on this message's line does. */
+    translating: com.eumeter.eumessages.Translating, translate: () -> Unit,
     /** Its words back into the box, and the line gone (a message that did not go, or was only handed over). */
     putBack: () -> Unit = {},
 ) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val m = l.m
     val c = MaterialTheme.colorScheme
     val look = LocalLook.current
@@ -1643,7 +1657,8 @@ private fun BubbleRow(
     val sending = m.out && m.state == SendState.SENDING
     val failed = m.out && m.state == SendState.FAILED
     val handed = m.out && m.state == SendState.HANDED
-    val marks = remember(m.text, find) { if (find.isNullOrBlank()) emptyList() else Finding.ranges(m.text, find) }
+    val words = translating.shown(m.id, m.text, m.trans)
+    val marks = remember(words, find) { if (find.isNullOrBlank()) emptyList() else Finding.ranges(words, find) }
     val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     Column(Modifier.fillMaxWidth().hoverable(hover).padding(top = if (l.first) (if (look.compact) 4.dp else 6.dp) else 2.dp), horizontalAlignment = if (m.out) Alignment.End else Alignment.Start) {
@@ -1668,7 +1683,7 @@ private fun BubbleRow(
                 if (m.media != null) Picture(store, m.media, app)
                 // all shown text is selectable; web addresses in it open
                 if (m.text.isNotEmpty() || m.media == null) {
-                    Text(linked(m.text, c.primary, marks, c.tertiary.copy(alpha = 0.40f)), style = MaterialTheme.typography.bodyLarge, color = if (plain && m.out) c.primary else c.onSurface)
+                    Text(linked(words, c.primary, marks, c.tertiary.copy(alpha = 0.40f)), style = MaterialTheme.typography.bodyLarge, color = if (plain && m.out) c.primary else c.onSurface)
                     com.eumeter.eumessages.WordsEnd()
                 }
                 if (l.last || m.star) DisableSelection { Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
@@ -1680,6 +1695,7 @@ private fun BubbleRow(
             if (!m.out) BubbleMore(hovered || picked, pick)
         }
         DisableSelection {
+        translating.line(m.id, m.text, m.trans)?.let { com.eumeter.eumessages.TranslatedLine(it, translate) }
         if (l.reactions.isNotEmpty() || !m.wreact.isNullOrBlank()) ReactionChips(l.reactions, m.out, m.wreact)
         // what is KNOWN of it there (WhatsApp's page's ticks, which carry no clock); unknown says nothing
         val reached = if (!m.out || sending || failed) null else if (m.seen > 0) "Read" else if (m.got > 0) "Arrived" else null
@@ -1703,7 +1719,9 @@ private fun BubbleRow(
         }
         if (picked) Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             TextButton(onClick = { pick(); store.setStar(m.id, !m.star) }) { EuLabel(if (m.star) "Unkeep" else "Keep") }
-            TextButton(onClick = { pick(); if (!Hand.copy(m.text)) chips.say("The clipboard did not take it. Select the words and copy them instead.") }) { EuLabel("Copy") }
+            TextButton(onClick = { pick(); if (!Hand.copy(words)) chips.say("The clipboard did not take it. Select the words and copy them instead.") }) { EuLabel("Copy") }
+            val foreign = translating.language(m.id, m.text, m.trans)
+            if (foreign.isNotEmpty()) TextButton(onClick = { pick(); scope.launch { if (!translating.never(m.id, m.text, m.trans)) chips.say("eumail didn't take that: it keeps the list of languages, and has to be running.") else store.bump() } }) { EuLabel("Never translate $foreign") }
             // handed over: eumessages can't see the other program send it, so the words can be put back
             if (handed) TextButton(onClick = putBack) { EuLabel("Put back in the box") }
             if (!failed) TextButton(onClick = delete) { EuLabel(if (handed) "Remove this line" else "Delete", color = c.error) }

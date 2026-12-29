@@ -166,6 +166,17 @@ object Eumail {
     fun markRead(context: Context, threads: List<String>): Boolean =
         threads.isEmpty() || (EuSeam.call(context, EuApps.EUMAIL, "read", null, Bundle().apply { putStringArrayList("ids", ArrayList(threads)) }) != null).also { changed() }
 
+    /** eumail says "busy" after 4.5 s of its own; it may have to start first. */
+    private const val TRANSLATE_MS = 10_000L
+
+    /** A message in another language, by eumail's own translator and rules (Translating); null = no eumail, or one that can't yet. Blocking. */
+    fun translate(context: Context, text: String, sample: String, asked: Boolean): Translating.Said? = if (!installed(context)) null else
+        EuSeam.call(context, EuApps.EUMAIL, "translate", null, Bundle().apply { putString("text", text); putString("sample", sample); putBoolean("asked", asked) }, TRANSLATE_MS)?.let { b ->
+            fun s(k: String) = b.getString(k).orEmpty()
+            Translating.Said(s("state").ifEmpty { return null }, s("from"), s("to"), s("fromName"), s("toName"), s("text"), b.getLong("toFetch"), s("why"))
+        }
+    fun neverTranslate(context: Context, language: String): Boolean = EuSeam.call(context, EuApps.EUMAIL, "never", language)?.getBoolean("ok") == true
+
     // ── into eumail: links, started from the screen the person is on ────────
     fun open(context: Context, t: MailView.Thread) = EuSeam.open(context, MailView.openLink(t))
     fun reply(context: Context, t: MailView.Thread) = EuSeam.open(context, MailView.replyLink(t))

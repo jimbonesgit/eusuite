@@ -54,4 +54,29 @@ class SelectAcrossTest {
             assertEquals("The ladder is in the shed\nTake the long one\nI will fetch it tonight\nMind the step", copied?.text?.trimEnd())
         } finally { scene.close() }
     }
+
+    /** A kept translation stands in place of the message with its line under it, and the menu has the app's own way in. */
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun translatedAndTheMenu() {
+        val out = System.getenv("EUMESSAGES_SHOT")?.takeIf { it.isNotBlank() } ?: return
+        val s = Store(tmp.newFolder()); val now = System.currentTimeMillis()
+        var id = 0L
+        for ((i, w) in listOf("Kommst du morgen?", "Ich bringe den Kuchen mit").withIndex()) id = s.ingest(Sources.WHATSAPP, Parsed("t:Anna", "Anna", false, true, listOf(Incoming("Anna", w, now - (9 - i) * 60_000, false)))).conv
+        val said = mapOf("Kommst du morgen?" to "Are you coming tomorrow?", "Ich bringe den Kuchen mit" to "I am bringing the cake")
+        for (m in s.page(id, 10).msgs) s.setTrans(m.id, com.eumeter.eumessages.Translating.write(m.text, com.eumeter.eumessages.Translating.Said("done", "de", "en", "German", "English", said.getValue(m.text))))
+        Look.set(s) { it.copy(home = HomeView.LIST, inbox = true) }; s.place = Places.INBOX
+        val scene = ImageComposeScene(1100, 760) { App(s, null, startOpen = id) }
+        try {
+            var t = 0L
+            fun settle(n: Int = 6) = repeat(n) { scene.render(t); t += 120_000_000L; Thread.sleep(30) }
+            fun shot(name: String) = File(out, "$name.png").writeBytes(scene.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            fun click(at: Offset) {
+                scene.sendPointerEvent(PointerEventType.Move, at)
+                scene.sendPointerEvent(PointerEventType.Press, at, buttons = PointerButtons(isPrimaryPressed = true), button = PointerButton.Primary); settle(1)
+                scene.sendPointerEvent(PointerEventType.Release, at, button = PointerButton.Primary); settle()
+            }
+            settle(14); shot("translated")
+            click(Offset(1074f, 30f)); shot("menu")
+        } finally { scene.close() }
+    }
 }

@@ -62,6 +62,8 @@ data class Msg(
     val wid: String? = null, val wreact: String? = null,
     /** One of the person's own: known to have arrived ([got]) / been read ([seen]) there; 0 = not known. WaPage.NO_CLOCK = known, no clock. */
     val got: Long = 0, val seen: Long = 0,
+    /** Its translation as Translating wrote it; null = none. */
+    val trans: String? = null,
 )
 
 /**
@@ -159,6 +161,8 @@ class Store(val home: File) {
             x("ALTER TABLE msg ADD COLUMN wid TEXT"); x("ALTER TABLE msg ADD COLUMN wreact TEXT")
             x("ALTER TABLE msg ADD COLUMN got INTEGER NOT NULL DEFAULT 0"); x("ALTER TABLE msg ADD COLUMN seen INTEGER NOT NULL DEFAULT 0")
         }
+        // a message's translation, with it (Translating; the phone's v17)
+        if ("trans" !in cols) x("ALTER TABLE msg ADD COLUMN trans TEXT")
         // 11 (the phone's v9, v10 and v16): a tile has its cell and page on the grid; a group is filed under its community
         // by eumessages (space_auto 1) or by the person (2, never refiled); what was done with a conversation on a day
         val grid = q("PRAGMA table_info(grid)") { buildSet { while (it.next()) add(it.getString("name")) } }
@@ -593,6 +597,10 @@ class Store(val home: File) {
     fun notSent(): Map<Long, String> = q("SELECT conv, text FROM msg WHERE send_state=${SendState.FAILED} AND conv>0 ORDER BY time, id") {
         buildMap { while (it.next()) put(it.getLong(1), it.getString(2)) }
     }
+
+    fun setTrans(msg: Long, kept: String) { x("UPDATE msg SET trans=? WHERE id=?", kept, msg) }
+    /** Every kept translation from [language] ("de") gone: "Never translate German". */
+    fun forgetTrans(language: String) { x("UPDATE msg SET trans=NULL WHERE trans LIKE ? OR trans LIKE ?", "%\"from\":\"$language\"%", "%\"from\":\"$language-%") }
 
     /** One message, taken out (Delete on its bubble; Retry of one that did not go). What comes back puts it back: [restoreMsg]. */
     fun deleteMsg(id: Long): GoneMsg? {
@@ -1083,11 +1091,11 @@ class Store(val home: File) {
 
     /** Oldest first. */
     fun messages(conv: Long): List<Msg> = q("SELECT $msgCols FROM msg WHERE conv=? ORDER BY time, id", conv) { buildList { while (it.next()) add(msg(it)) } }
-    private val msgCols = "id, sender, text, time, out, media, star, react, react_to, send_state, send_note, call, wid, wreact, got, seen"
+    private val msgCols = "id, sender, text, time, out, media, star, react, react_to, send_state, send_note, call, wid, wreact, got, seen, trans"
     private fun msg(it: ResultSet) = Msg(
         it.getLong(1), it.getString(2), it.getString(3), it.getLong(4), it.getInt(5) != 0, it.getString(6), it.getInt(7) != 0,
         it.getString(8), it.getLong(9).takeIf { _ -> !it.wasNull() }, it.getInt(10), it.getString(11), com.eumeter.eumessages.Calls.decode(it.getString(12)),
-        it.getString(13), it.getString(14), it.getLong(15), it.getLong(16),
+        it.getString(13), it.getString(14), it.getLong(15), it.getLong(16), it.getString(17),
     )
 
     /**

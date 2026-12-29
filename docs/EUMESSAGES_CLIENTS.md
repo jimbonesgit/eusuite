@@ -798,6 +798,27 @@ each within that minute and a half would count as one; and a computer that was a
 wakes, long after the phone did, and that one is still counted twice. Never tried between a real phone and a
 real computer.
 
+## Text across messages, and other languages (T28, 2026-12-29)
+
+- **Selecting.** A conversation's list of messages is one selection
+  (`EuSelectable` around the list, `shared/Words.kt`): it runs on from message
+  to message, each copied on a line of its own; days, times, names, reactions
+  and buttons are not part of it.
+- **Translating** (`shared/Translated.kt`, both apps). eumessages has no
+  translator, no language files and no new permission: it asks eumail, through
+  the family's door (`translate`, `never`: docs/EUMAIL.md §3), so the engine
+  and the 20 to 60 MB a language are there once. eumail's choice (translate,
+  offer, leave), its languages and its "never" list are the rule here too.
+  It works where an eumail with that door is installed, on the computer while
+  eumail runs; otherwise nothing is shown.
+  - The newest 40 messages that came in are looked at when a conversation is
+    open and in front. A message with few words is told by its sender's others.
+  - Under it: "Translated from German · Show original". Where eumail offers:
+    one "Translate to English" under the newest, which goes for the
+    conversation. "Never translate German" is among a tapped message's acts.
+  - Kept with the message (column `trans`), so it is there at once the next
+    time and goes with it; not shown once the sender changes the words.
+
 ## Notifications from eumessages itself
 
 Unchanged switch ("eumessages delivers the notifications"). For texts while

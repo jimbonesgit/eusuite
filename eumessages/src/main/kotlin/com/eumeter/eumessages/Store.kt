@@ -68,6 +68,8 @@ data class Msg(
     val wid: String? = null,
     /** The reactions WhatsApp's page draws under it, as "👍 2 ❤️ 1" (WaPage.chips); null = the page hasn't shown it. */
     val wreact: String? = null,
+    /** Its translation as Translating wrote it; null = none. */
+    val trans: String? = null,
 ) {
     /** The time this message is named by when something is said about it (a reaction, an edit). */
     val stamp: Long get() = revs.lastOrNull() ?: time
@@ -107,7 +109,7 @@ data class Landed(val conv: Long, val fresh: Int)
  * text agree: apps re-post a conversation's whole unread run with every new
  * message, so the same rows arrive again and again and must land once.
  */
-class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 16) {
+class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 17) {
 
     private val app = context.applicationContext
 
@@ -324,6 +326,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         v13(db)
         v14(db)
         v15(db)
+        v17(db)
         db.execSQL("CREATE TABLE source(pkg TEXT PRIMARY KEY, included INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0, reply INTEGER NOT NULL DEFAULT 0)")
         db.execSQL(ByApp.TABLE)
     }
@@ -361,6 +364,9 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         db.execSQL("ALTER TABLE msg ADD COLUMN wid TEXT")
         db.execSQL("ALTER TABLE msg ADD COLUMN wreact TEXT")
     }
+
+    /** v17: a message's translation, with it (Translating), so it goes when the message goes. */
+    private fun v17(db: SQLiteDatabase) { db.execSQL("ALTER TABLE msg ADD COLUMN trans TEXT") }
 
     /** v14: what became of a message that went through a linked Signal (arrived, read), and the sent times of its edits. */
     private fun v14(db: SQLiteDatabase) {
@@ -453,6 +459,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         if (oldVersion < 14) v14(db)
         if (oldVersion < 15) v15(db)
         if (oldVersion < 16) v16(db)
+        if (oldVersion < 17) v17(db)
     }
 
     /** Every conversation's reaction lines, read and placed (the v8 upgrade). */
@@ -993,6 +1000,9 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     }
 
     /** The time row [msg] carries; null = no such row. */
+    fun setTrans(msg: Long, kept: String) { writableDatabase.execSQL("UPDATE msg SET trans=? WHERE id=?", arrayOf(kept, msg)) }
+    /** Every kept translation from [language] ("de") gone: "Never translate German". */
+    fun forgetTrans(language: String) { writableDatabase.execSQL("UPDATE msg SET trans=NULL WHERE trans LIKE ? OR trans LIKE ?", arrayOf("%\"from\":\"$language\"%", "%\"from\":\"$language-%")) }
     fun timeOf(msg: Long): Long? = readableDatabase.rawQuery("SELECT time FROM msg WHERE id=?", arrayOf(msg.toString())).use { if (it.moveToFirst()) it.getLong(0) else null }
 
     /** A message still on its way out, by its row: where it goes and its words. Null = it is no longer waiting to go. */
@@ -1596,11 +1606,11 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         readableDatabase.rawQuery("SELECT $msgCols FROM msg WHERE conv=? ORDER BY time, id", arrayOf(conv.toString())).use { c ->
             buildList { while (c.moveToNext()) add(msg(c)) }
         }
-    private val msgCols = "id, sender, text, time, out, media, star, gone, was, react, react_to, state, ref, call, got, seen, revs, wid, wreact"
+    private val msgCols = "id, sender, text, time, out, media, star, gone, was, react, react_to, state, ref, call, got, seen, revs, wid, wreact, trans"
     private fun msg(c: Cursor) = Msg(
         c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4) != 0, c.getString(5), c.getInt(6) != 0, c.getInt(7) != 0, c.getString(8),
         c.getString(9), if (c.isNull(10)) null else c.getLong(10), c.getInt(11), c.getString(12), Calls.decode(c.getString(13)),
-        c.getLong(14), c.getLong(15), c.getString(16)?.split(',')?.mapNotNull { it.toLongOrNull() }.orEmpty(), c.getString(17), c.getString(18),
+        c.getLong(14), c.getLong(15), c.getString(16)?.split(',')?.mapNotNull { it.toLongOrNull() }.orEmpty(), c.getString(17), c.getString(18), c.getString(19),
     )
 
     /**

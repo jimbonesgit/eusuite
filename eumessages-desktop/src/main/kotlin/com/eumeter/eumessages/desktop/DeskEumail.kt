@@ -5,6 +5,7 @@ import com.eumeter.common.EuLink
 import com.eumeter.desk.FamilySocket
 import com.eumeter.desk.XdgPaths
 import com.eumeter.eumessages.MailView
+import com.eumeter.eumessages.Translating
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -89,6 +90,13 @@ class DeskEumail(
     }
 
     // ── the door: blocking, call off the window's thread ────────────────────
+    /** A message in another language, by eumail's own translator and rules (Translating); null = eumail closed, or one that can't yet. */
+    fun translate(text: String, sample: String, asked: Boolean): Translating.Said? =
+        FamilySocket.ask(door, JSONObject().put("op", "translate").put("text", text).put("sample", sample).put("asked", asked), 10_000)?.takeIf { it.optBoolean("ok") && it.optString("state").isNotEmpty() }?.let {
+            Translating.Said(it.getString("state"), it.optString("from"), it.optString("to"), it.optString("fromName"), it.optString("toName"), it.optString("text"), it.optLong("toFetch"), it.optString("why"))
+        }
+    fun neverTranslate(language: String): Boolean = ask(JSONObject().put("op", "never").put("language", language)) != null
+
     private fun ask(req: JSONObject): JSONObject? =
         FamilySocket.ask(door, req, timeoutMs)?.takeIf { it.optBoolean("ok", false) }
 
