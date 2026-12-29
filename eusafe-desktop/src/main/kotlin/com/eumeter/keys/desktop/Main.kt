@@ -645,6 +645,7 @@ fun main(args: Array<String>) {
     com.eumeter.look.EuTheme.keptIn(com.eumeter.desk.ThemePref.get("eusafe")) { com.eumeter.desk.ThemePref.set("eusafe", it) }
     // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
     if (!boxFirst) com.eumeter.desk.DeskClock.follow()
+    Early.scaled()
     Steps.at("before the window system")
     application {
         Steps.once("composing")

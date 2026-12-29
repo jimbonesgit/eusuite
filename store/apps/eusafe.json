@@ -315,7 +315,8 @@
     "On the phone, a second one-time-code link cannot take the place of the one you are looking at, one that came more than a minute before you unlocked is let go, and the page says when a link came.",
     "On the phone, when the screen went off while eusafe was open, eusafe asks for your fingerprint by itself as you come back. Before, it waited for a press on the button.",
     "If two eusafes ever run on one device at once, nothing either of them saves is lost.",
-    "On the phone, a login that an older eusafe remembered for an app now says why it asks at every fill, and how to end it."
+    "On the phone, a login that an older eusafe remembered for an app now says why it asks at every fill, and how to end it.",
+    "On the computer, eusafe is as large as your other apps on a high-resolution screen; its words and buttons were half their size. If its window opens too small once, make it larger and it stays so."
    ]
   },
   {
