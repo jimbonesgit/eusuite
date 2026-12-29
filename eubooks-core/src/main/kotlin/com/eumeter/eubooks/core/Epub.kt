@@ -540,7 +540,7 @@ internal object XhtmlReader {
                         }
                     }
                     val isBlock = n in BLOCKS
-                    val inner = ctx.child(n, node, dir, css)
+                    val inner = ctx.child(n, node, dir, css, href)
                     if (isBlock) {
                         flush()
                         if (n == "ol" || n == "ul") inner.counter = node.attr("start").toIntOrNull()?.minus(1) ?: 0
@@ -632,7 +632,7 @@ internal object XhtmlReader {
         fun styled() = bold || italic || mono || sup || sub || underline || strike || href != null
         fun style(a: Int, b: Int) = Style(a, b, bold, italic, mono, sup, sub, underline, strike, href)
 
-        fun child(n: String, e: Element, dir: String, css: Css): Ctx {
+        fun child(n: String, e: Element, dir: String, css: Css, /** The chapter's own file: a link that is only "#place" leads into it. */ self: String): Ctx {
             val c = Ctx()
             c.kind = kind; c.depth = depth; c.center = center; c.pre = pre
             c.bold = bold; c.italic = italic; c.mono = mono; c.sup = sup; c.sub = sub
@@ -659,7 +659,9 @@ internal object XhtmlReader {
                 "sub" -> c.sub = true
                 "u", "ins" -> c.underline = true
                 "s", "strike", "del" -> c.strike = true
-                "a" -> e.attr("href").takeIf { it.isNotEmpty() }?.let { c.href = Epub.resolve(dir, it) }
+                // (a bare "#n3" is a place in this very file, a note at the chapter's foot and its way back: without the file's
+                // name no chapter was found for it and a tap on the note's number did nothing)
+                "a" -> e.attr("href").takeIf { it.isNotEmpty() }?.let { c.href = if (it.startsWith("#")) self + it else Epub.resolve(dir, it) }
             }
             css.of(n, e.classNames())?.put(c)
             if (style.isNotEmpty()) Css.Look.read(style).put(c)

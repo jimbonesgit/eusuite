@@ -275,10 +275,11 @@ class WalkOneFixesTest {
         assertEquals(1, a.anchor!!.chapter); assertTrue(a.anchor!!.exact.startsWith("Paragraph 7 of chapter 2"))
     }
 
-    @Test fun aFootnoteIsShownWhereOneReads() = Stage(w = 900, h = 800) {
-        Made.epub(File(it, "sample.epub"), text = { c, p -> when (c) {
-            1 -> (1..14).joinToString(" ") { "harbour<a href=\"ch4.xhtml#n3\"><sup>3</sup></a> winter" }
-            4 -> "<span id=\"n$p\">$p. The note itself, number $p: nobody who had seen the harbour in winter believed the stories told of it in summer.</span>"
+    /** A note in another file of the book ([sameFile] false) or at the foot of the chapter's own file, linked as a bare "#n3". */
+    private fun aFootnote(sameFile: Boolean, picture: String) = Stage(w = 900, h = 800) {
+        Made.epub(File(it, "sample.epub"), text = { c, p -> when {
+            c == 1 && p <= 14 -> (1..14).joinToString(" ") { "harbour<a id=\"r3\" href=\"${if (sameFile) "" else "ch4.xhtml"}#n3\"><sup>3</sup></a> winter" }
+            c == (if (sameFile) 1 else 4) && p >= 28 -> "<span id=\"n${p - 27}\">${p - 27}. The note itself, number ${p - 27}: nobody who had seen the harbour in winter believed the stories told of it in summer.</span> <a href=\"${if (sameFile) "" else "ch1.xhtml"}#r3\">back</a>"
             else -> "Plain paragraph $p of chapter $c." } })
     }.use {
         open()
@@ -292,9 +293,18 @@ class WalkOneFixesTest {
         assertTrue("a click on a note's figure shows the note: ${words().map { it.first }.takeLast(12)}", shown)
         assertTrue("its words, right here: ${words().map { it.first }.takeLast(6)}", hasPart("3. The note itself, number 3") && has("Note 3"))
         assertEquals("and the page has not moved", start, place())
-        shot("walk-13-footnote")
+        shot(picture)
         key(Key.Escape); pump(20); assertFalse("Escape closes it", has("Go to the note")); assertFalse(onShelf()); assertEquals(start, place())
+        // and the book itself knows both ways: to the note, and from the note back to its number
+        com.eumeter.eubooks.core.Epub.open(store.shelf().single().read!!).use { b ->
+            val to = b.locate(if (sameFile) "ch1.xhtml#n3" else "ch4.xhtml#n3"); val back = b.locate("ch1.xhtml#r3")
+            assertEquals(if (sameFile) 0 else 3, to!!.first); assertTrue("the note is not the chapter's start: $to", to.second > 0); assertEquals(0, back!!.first)
+            val links = b.chapters.flatMap { it.blocks }.filterIsInstance<com.eumeter.eubooks.core.Para>().flatMap { it.styles }.mapNotNull { it.href }.toSet()
+            assertTrue("every link names its file and is found: $links", links.isNotEmpty() && links.all { b.locate(it) != null && !it.startsWith("#") })
+        }
     }
+    @Test fun aFootnoteIsShownWhereOneReads() = aFootnote(sameFile = false, "walk-13-footnote")
+    @Test fun aFootnoteAtTheFootOfItsOwnFileIsShownToo() = aFootnote(sameFile = true, "walk-13b-footnote-same-file")
 
     @Test fun theMarkdownOfHighlights() {
         val b = com.eumeter.eubooks.Shelved(File("a.epub"), "id1", "A Sample", listOf("Nobody"), null)
