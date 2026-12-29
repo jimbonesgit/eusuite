@@ -57,7 +57,8 @@ class TabSpeedHarnessTest {
         val f = java.io.File(folder, "data.json")
         flushSnapshot()
         val root = JSONObject(f.readText())
-        val entries = root.optJSONArray("entries") ?: JSONArray()
+        // (the record's own name for them: under "entries" they were never read, and every figure here was an empty record's)
+        val entries = root.optJSONArray(com.eumeter.desktop.model.T.ENTRIES) ?: JSONArray()
         repeat(12_000) { i ->
             val m = metrics[i % metrics.size]
             val e = JSONObject().put("uid", "e$i").put("writerId", "phone-1").put("updatedAt", now - i * 600_000L).put("id", 100_000L + i)
@@ -70,9 +71,10 @@ class TabSpeedHarnessTest {
             }
             entries.put(e)
         }
-        root.put("entries", entries)
+        root.put(com.eumeter.desktop.model.T.ENTRIES, entries)
         f.writeText(root.toString())
         load()
+        check(rows(com.eumeter.desktop.model.T.ENTRIES).size >= 12_000) { "the made-up entries are not in the record" }
     }
     /** Where the event thread is while a move runs: our own functions, by how often they were seen (EU_TAB_PROFILE=1). */
     private class Sampler {
@@ -107,6 +109,18 @@ class TabSpeedHarnessTest {
     private val profile = System.getenv("EU_TAB_PROFILE") == "1"
 
     private fun ctrl(k: Key) { ui { Hotkeys.handler?.invoke(KeyEvent(k, KeyEventType.KeyDown, isCtrlPressed = true)) } }
+
+    /**
+     * The made-up record as a folder, for the measure of a real start on an invisible desktop
+     * (scripts/desktop-runtime/start-time.sh, EU_RECORD): build/eu-play/record. Only when asked for (EU_PLAY_BIG=1).
+     */
+    @Test fun aMadeUpRecordForThePlay() {
+        org.junit.Assume.assumeTrue(System.getenv("EU_PLAY_BIG") == "1")
+        val s = seeded(); s.flushSnapshot()
+        val out = java.io.File("build/eu-play/record").apply { deleteRecursively(); mkdirs() }
+        s.folder.copyRecursively(out, overwrite = true)
+        assertTrue(java.io.File(out, "data.json").length() > 1_000_000)
+    }
 
     @Test fun `every way of moving between tabs`() {
         val s = seeded()

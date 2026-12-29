@@ -726,6 +726,25 @@ class SafeTrayTest {
     }
 
     /**
+     * A made-up vault of 300 logins, for the measure of a real start on an invisible desktop
+     * (scripts/desktop-runtime/start-time.sh, EU_VAULT): build/eu-play/big-home, [PLAY_PASS]. Only when asked for (EU_PLAY_BIG=1).
+     */
+    @Test fun aMadeUpVaultOfThreeHundred() {
+        org.junit.Assume.assumeTrue(System.getenv("EU_PLAY_BIG") == "1")
+        val home = File("build/eu-play/big-home").apply { deleteRecursively(); mkdirs() }
+        val m = LockModel(DesktopPlatform(File(home, ".config/eusafe").apply { mkdirs() }, File(home, ".local/share/eusafe").apply { mkdirs() }), scope()).also { it.start() }
+        waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+        m.begin(null); val ph = (m.screen as LockModel.Screen.Start).phrase
+        m.establish(ph, "", ""); waitFor("quick") { m.screen is LockModel.Screen.Quick }
+        m.enrolQuick(ph, PLAY_PASS.toCharArray()); waitFor("open") { m.screen == LockModel.Screen.Open }
+        repeat(300) { i ->
+            waitFor("saved $i") { runBlocking { m.saveNow(null, EntryDraft(title = "Made-up place %03d".format(i), user = "made.up$i@example.org", password = "made-up-s3cret-$i", urls = listOf("https://place$i.example.org"))) } != null }
+        }
+        locked(m); m.closeNow(); File(home, ".local/share/eusafe/opened").deleteRecursively()
+        assertTrue(File(home, ".config/eusafe/device.json").isFile)
+    }
+
+    /**
      * The made-up home for the walk with the real browser (eushell/tests/fillwalk.py): one login for a page on this
      * computer, the filling on and eubrowser allowed, sealed by eusafe itself. build/eu-play/fill-home, [PLAY_PASS].
      */
