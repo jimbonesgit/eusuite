@@ -137,6 +137,8 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
                  host: (DesktopLibrary) -> com.eumeter.ui.filesmanager.FilesHost = { it },
                  /** The desktop's clipboard: one of the test's own, never the real one. None: the window keeps what is copied, as on a phone. */
                  board: java.awt.datatransfer.Clipboard? = null,
+                 /** The size the window has at first, and after how many pictures it takes its own. */
+                 grows: Pair<IntSize, Int>? = null,
                  /** What the window draws beside the screens (Main's "Open with…" menu: OpenWithTest). */
                  beside: @androidx.compose.runtime.Composable (DesktopLibrary) -> Unit = {}, act: suspend Stage.() -> Unit) {
             val home = Files.createTempDirectory("eufiles-stage").toFile()
@@ -151,7 +153,7 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
                     val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
                     val lib = DesktopLibrary(CoroutineScope(Dispatchers.Swing + job), cfg, opener = { f -> opened += f.name }, board = board)
                     val seen = Seen(size = IntSize(w, h))
-                    val scene = CanvasLayersComposeScene(Density(density), size = IntSize(w, h), coroutineContext = Dispatchers.Swing,
+                    val scene = CanvasLayersComposeScene(Density(density), size = grows?.first ?: IntSize(w, h), coroutineContext = Dispatchers.Swing,
                         composeSceneContext = object : ComposeSceneContext { override val platformContext: PlatformContext get() = seen })
                     scene.setContent {
                         com.eumeter.look.EuFamily(true) { Surface(color = MaterialTheme.colorScheme.background) {
@@ -159,6 +161,7 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
                             beside(lib) }
                     }
                     try { Stage(scene, seen, IntSize(w, h), lib, home, opened).apply {
+                        grows?.let { (_, after) -> repeat(after) { draw(); delay(2) }; scene.size = IntSize(w, h) }
                         settle(1_000)
                         // the folder is read on a thread of its own: the play starts once what it holds is there
                         // (any one of them: a folder longer than the window shows only its first rows)

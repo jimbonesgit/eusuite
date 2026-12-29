@@ -1905,6 +1905,8 @@ private fun BrowseList(lib: FilesHost, prefs: UiPrefs, loc: Loc, acts: RowActs, 
     val widths = dragged ?: prefs.columnWidths
     val room = maxWidth.value.toInt() - lead.value.toInt() - ROW_TRAIL.value.toInt()
     val cols = if (wide) ColumnsDrawn(widths, room, columns) else null
+    // (a row asks for them itself: opened maximised, the rows first drawn kept the narrow window's widths, 2026-12-29)
+    val rowCols by androidx.compose.runtime.rememberUpdatedState(cols)
     // WIDER THAN THE WINDOW, once a column was dragged so (Jim, 2026-12-17: "cant resize column more than a limited amount"):
     // headings and rows go sideways together, with a bar under them (and Shift and the wheel)
     val side = rememberScrollState()
@@ -1920,7 +1922,7 @@ private fun BrowseList(lib: FilesHost, prefs: UiPrefs, loc: Loc, acts: RowActs, 
     BarLazyColumn(Modifier.fillMaxSize(), state = listState) {
     itemsIndexed(shown, key = { _, i -> keyOf(i) }, contentType = { _, _ -> 0 }) { idx, i ->
         val k = keyOf(i)
-        BrowseRow(lib, acts, i, inv, entryOf(i), sel = k in selected, lit = idx == lit, dropLit = dropOver == k, cols = cols,
+        BrowseRow(lib, acts, i, inv, entryOf(i), sel = k in selected, lit = idx == lit, dropLit = dropOver == k, cols = rowCols,
             thumb = listThumb, starred = i.loc in starredKeys, where = where(i), note = roles[k]?.note?.takeIf { lib.canOpenInEumeter },
             picking = picking, readOnly = readOnly)
     }

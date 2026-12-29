@@ -197,7 +197,8 @@
     "On the computer, \"Open with…\" asks in the same place whether the app you press is for \"Just this once\" or \"Always\". Always makes it the computer's default for that kind of file.",
     "On the computer, eufiles starts a little sooner (about a tenth of a second).",
     "On the computer, Copy and Cut put files on the system clipboard: a text editor pastes the location, a file manager the file, and Paste takes files copied in other programs. The bar shows what is really on the clipboard and stays a short while after a paste, since copied files can be pasted again.",
-    "On the computer, every list that is longer than its window has a scrollbar at its edge: folders, Home, the side list, search, Manage, the choosers and the dialogs. Before, most had none."
+    "On the computer, every list that is longer than its window has a scrollbar at its edge: folders, Home, the side list, search, Manage, the choosers and the dialogs. Before, most had none.",
+    "On the computer, a folder opened in a window that fills the screen has every row under its headings. Before, the first rows kept the columns of the smaller window."
    ]
   },
   {

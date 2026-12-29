@@ -34,6 +34,14 @@ class ColumnsTest {
         assertEquals("the rows went with it", place("Type").left - 16, place("1 B").right, 2f)
     }
 
+    /** Opened maximised, the window is made large while its folder is first drawn: the rows' columns stayed as narrow as the window had been. */
+    @Test fun `the rows keep to their headings when the window grows, whenever it does`() {
+        for (at in 0..40 step 2) Stage.play("Docs", w = 1600, h = 968, grows = androidx.compose.ui.unit.IntSize(1100, 820) to at,
+            set = { home -> repeat(60) { File(home, "Docs/file %02d.txt".format(it)).apply { parentFile.mkdirs(); writeText("x") } } }) {
+            assertEquals("grown after $at pictures", place("Type").left - 16, place("1 B").right, 2f)
+        }
+    }
+
     @Test fun `a double click on an edge gives the usual widths back`() = stage {
         val from = edge(); drag(from, from + Offset(120f, 0f)); assertEquals(216, width("SIZE"))
         val e = edge(); click(e); click(e, soon = true); assertEquals(null, lib.pref("list.columns"))
