@@ -125,7 +125,8 @@ class PdfMadeBookTest {
         assertEquals(2, all.count { it is Picture && it.src != b.cover })
         for ((i, x) in all.withIndex()) if (x is Picture && x.src != b.cover) assertEquals(ParaKind.CAPTION, (all[i + 1] as Para).kind)
         val ps = b.paras()
-        assertEquals(listOf("1.", "2.", "3.", "4."), ps.filter { it.kind == ParaKind.ITEM && it.marker.endsWith(".") }.map { it.marker })
+        // the text's numbered list, and the notes at the back
+        assertEquals(listOf("1.", "2.", "3.", "4.") + listOf("1.", "2.", "3.", "4.", "5."), ps.filter { it.kind == ParaKind.ITEM && it.marker.endsWith(".") }.map { it.marker })
         assertEquals(9, ps.count { it.kind == ParaKind.ITEM && it.marker == "\u2022" })
         assertEquals(1, ps.count { it.kind == ParaKind.QUOTE && it.text.startsWith("He who plants in wet ground plants twice") })
     }

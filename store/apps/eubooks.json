@@ -249,6 +249,7 @@
    "date": "2026-12-26",
    "items": [
     "A PDF now opens as a proper book made from it: contents from its chapters and sections, whole paragraphs, footnotes as notes, tables, pictures and captions in place, the printed page numbers kept. Every PDF is made again once, by itself.",
+    "More of a PDF comes out right: talk, verse, notes at the back, boxes beside the text, formulas (as pictures), programs. No page is left out: one that cannot be read is there as its picture. A locked PDF offers its original pages.",
     "The separate view of a PDF's pages is gone, and with it its own menu and settings. The original pages, in the menu at the top, opens the PDF in your PDF reader. Places and highlights kept by the page are found in the book by their words; one that is not found stays in the list.",
     "A tap on a note's number shows the note also when the notes stand at the foot of the same chapter, as they do in every book made from a PDF.",
     "Bookmarks and the place you were at in a PDF, kept by an earlier eubooks, are found again in the book made from it.",

@@ -200,7 +200,7 @@ reader that showed a PDF's printed pages was built in two days, with a View menu
 "the whole point was being able to process a pdf to be usable as an epub, the navigation the text editing all of that.
 finding chapters, subsections, reformatting and making into a proper, readable ebook." So:
 
-- **The conversion is mended** (`PdfBook.kt`, `EpubWriter.MADE` 2, so every made book is made again once). Contents from
+- **The conversion is mended** (`PdfBook.kt`, `EpubWriter.MADE` 3 since 2026-12-29, so every made book is made again once). Contents from
   the file's outline, else from its headings, with numbered sections under their chapters; a printed contents page as
   linked lines; paragraphs whole across lines, pages, figures and tables; a large first letter joined to its paragraph;
   capitals set apart read as words; footnotes and endnotes as notes; lists, quotations, captions; tables as tables, and
@@ -211,8 +211,18 @@ finding chapters, subsections, reformatting and making into a proper, readable e
 - **"The original pages"** (⋮ in the bar) hands the PDF itself to the person's PDF reader: on the computer eubrowser's
   where eubrowser is installed (its door's `pdf`, as euview does), else whatever the desktop opens a PDF with; on the
   phone whichever app the person has for PDFs (`BooksHost.openFile`).
-- **A scan** (no words), or a PDF whose words all stand sideways, cannot be set as a book: it is handed to that PDF
-  reader at once and the page says so.
+- **Parts of a page before its lines** (2026-12-29, `PdfAreas`): what is drawn on a page (its strokes, frames, rules)
+  says what stands apart from the text: a figure is one picture, a sidebar is read by itself, a table is what lies
+  between its rules. Only the rest decides columns and paragraphs, and the document's own columns help a page that is
+  not clear by itself. A formula whose parts stand over one another is the picture of its place; a program keeps its lines.
+- **No word is lost in silence**: every letter of a page is in the book's text, in a picture there, or in a head or foot
+  known for one; a page where that does not come out right, or whose letters come out as nonsense (a font that names
+  them wrongly), goes in as its picture. `PdfEveryWordTest` holds this for every test document.
+- **A tagged PDF's structure is not used** (measured 2026-12-29): ten of the 41 PDFs at hand have one, all from
+  LibreOffice, and nine already come out right from where their letters stand (the tenth names its letters wrongly in
+  the tags too); none of the typeset ones has one.
+- **A scan** (no words), or a PDF whose words all stand sideways or cannot be read, cannot be set as a book: it is handed
+  to that PDF reader at once and the page says so. One that is locked or damaged says so and offers "The original pages".
 - **What was kept by the page** while the page reader stood: a place lands as far through the made book; a highlight is
   looked for by its words (`Refind`), and one that is not found stays in the list as unplaced. No row is dropped.
 - **The page reader is archived, not deleted**: `archive/eubooks-pdf-page-reader/` (its README says what it was, what
@@ -224,9 +234,11 @@ finding chapters, subsections, reformatting and making into a proper, readable e
   `PdfOpensAsABookTest`. Looked at page by page (`MadeBookLookTest`) beside one long real scholarly book of Jim's
   choosing, which is in no test and no file here.
 - **Known to read badly still**: a line holding a note's number stands a little apart from its neighbours (the reader's
-  raised figures, in any book); the centred lines of a copyright page are each a paragraph; a table shown
+  raised figures, in any book); the centred lines of a copyright page are each a paragraph; where a book parts its
+  paragraphs by room and a page ends on a full line with a full stop, two paragraphs may be read as one; a table shown
   as a picture cannot be searched or highlighted; a table set in the text's own size keeps to the old reach (a head
-  row whose names nearly touch may stand as a line over it); formulas are read as letters.
+  row whose names nearly touch may stand as a line over it); a formula that keeps to one line is read as letters, its
+  small fractions as p/q; a page that is one large table of odd letters comes out muddled.
   **Never tried**: the phone (the conversion's core is shared, the phone's letters come through another library and
   were not run), "The original pages" on a phone, and eubrowser's door on a running desktop.
 

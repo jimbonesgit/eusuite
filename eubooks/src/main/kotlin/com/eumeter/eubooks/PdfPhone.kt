@@ -10,16 +10,22 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.eumeter.eubooks.core.BookException
 import com.eumeter.eubooks.core.Glyph
+import com.eumeter.eubooks.core.PdfFace
 import com.eumeter.eubooks.core.PdfImage
+import com.eumeter.eubooks.core.PdfInk
 import com.eumeter.eubooks.core.PdfLink
 import com.eumeter.eubooks.core.PdfMark
 import com.eumeter.eubooks.core.PdfOpener
 import com.eumeter.eubooks.core.PdfPage
 import com.eumeter.eubooks.core.PdfSource
+import com.eumeter.eubooks.core.PdfStroke
+import com.eumeter.eubooks.core.saidText
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.contentstream.operator.Operator
 import com.tom_roush.pdfbox.cos.COSBase
+import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.cos.COSNumber
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -180,8 +186,12 @@ class PdfPhone(ctx: Context) : PdfOpener {
 
         private inner class Reader : PDFTextStripper() {
             private val found = ArrayList<At>()
+            /** The open parts of the page that say what their letters mean (null: one that says nothing), and the first letter of each. */
+            private val spoken = ArrayList<Pair<String?, Int>>()
             private val shown = ArrayList<Pair<FloatArray, PDImageXObject>>()
             private val directions = HashMap<PDPage, Int>()
+            private val ink = PdfInk()
+            private val faces = java.util.WeakHashMap<com.tom_roush.pdfbox.pdmodel.font.PDFont, PdfFace>()
             // A page is read by itself (processPage), and the library reads one only when its own count of pages stands
             // within the pages asked for, which start at 1. The count stands at 0 until the library has walked a file
             // itself; saying "from page 0" made it read, and made it warn "Parameter must be 1-based" at every PDF
@@ -191,33 +201,33 @@ class PdfPhone(ctx: Context) : PdfOpener {
             fun turned(p: PDPage) = (directions[p] ?: p.rotation) != p.rotation
 
             fun read(p: PDPage): PdfPage {
-                found.clear(); shown.clear()
+                found.clear(); spoken.clear(); shown.clear(); ink.clear()
                 if (p.hasContents()) processPage(p)
                 val dir = found.groupingBy { it.dir }.eachCount().maxByOrNull { it.value }?.key ?: ((p.rotation % 360 + 360) % 360)
                 directions[p] = dir
                 val box = p.cropBox
                 val flat = dir % 180 == 0
                 val w = if (flat) box.width else box.height; val h = if (flat) box.height else box.width
+                /** A point of the page's own space, as the page is held. */
+                fun held(px: Float, py: Float): Pair<Float, Float> { val x = px - box.lowerLeftX; val y = py - box.lowerLeftY; return when (dir) { 90 -> y to x; 180 -> box.width - x to y; 270 -> box.height - y to box.width - x; else -> x to box.height - y } }
                 val images = shown.mapNotNull { (m, im) ->
                     val xs = listOf(0f to 0f, 1f to 0f, 0f to 1f, 1f to 1f).map { (u, v) ->
-                        val x = m[0] * u + m[2] * v + m[4] - box.lowerLeftX; val y = m[1] * u + m[3] * v + m[5] - box.lowerLeftY
-                        when (dir) { 90 -> y to x; 180 -> box.width - x to y; 270 -> box.height - y to box.width - x; else -> x to box.height - y }
+                        held(m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5])
                     }
                     val x0 = max(0f, xs.minOf { it.first }); val x1 = min(w, xs.maxOf { it.first }); val y0 = max(0f, xs.minOf { it.second }); val y1 = min(h, xs.maxOf { it.second })
                     if (x1 - x0 < 3 || y1 - y0 < 3) null else PdfImage(x0, y0, x1 - x0, y1 - y0, System.identityHashCode(im.cosObject).toString()) { bytesOf(im) }
                 }
-                return PdfPage(w, h, found.filter { it.dir == dir }.map { it.g }, images, turned = dir != quarter(p))
+                return PdfPage(w, h, found.filter { it.dir == dir }.map { it.g }, images, turned = dir != quarter(p), ink = ink.boxes.mapNotNull { b ->
+                    val (x0, y0) = held(b.x0, b.y0); val (x1, y1) = held(b.x1, b.y1); val x = min(x0, x1).coerceIn(0f, w); val y = min(y0, y1).coerceIn(0f, h)
+                    PdfStroke(x, y, max(x0, x1).coerceIn(0f, w) - x, max(y0, y1).coerceIn(0f, h) - y, b.plain, b.fill).takeIf { max(it.w, it.h) > 2f } })
             }
 
             override fun processTextPosition(t: TextPosition) {
-                val u = t.unicode ?: return
-                val f = t.font; val d = runCatching { f.fontDescriptor }.getOrNull()
-                val name = f?.name.orEmpty().substringAfter('+').lowercase()
+                val u = t.unicode ?: if (spoken.any { it.first != null }) "\uFFFD" else return
+                val f = t.font
+                val face = faces.getOrPut(f) { val d = runCatching { f.fontDescriptor }.getOrNull(); PdfFace(f?.name.orEmpty(), d != null && (d.isForceBold || d.fontWeight >= 600), d != null && (d.isItalic || d.italicAngle != 0f), d?.isFixedPitch == true) }
                 val size = abs(t.yScale).let { if (it < 0.5f) t.fontSizeInPt else it }
-                found += At(t.dir.toInt(), Glyph(u, t.xDirAdj, t.yDirAdj, t.widthDirAdj, size,
-                    bold = BOLD.containsMatchIn(name) || d != null && (d.isForceBold || d.fontWeight >= 600),
-                    italic = ITALIC.containsMatchIn(name) || d != null && (d.isItalic || d.italicAngle != 0f),
-                    mono = MONO.containsMatchIn(name) || d != null && d.isFixedPitch && "gothic" !in name && "mincho" !in name, space = t.widthOfSpace))
+                found += At(t.dir.toInt(), Glyph(face.text(u), t.xDirAdj, t.yDirAdj, t.widthDirAdj, size, face.bold, face.italic, face.mono, t.widthOfSpace, face.math))
             }
 
             override fun writePage() {}
@@ -234,6 +244,14 @@ class PdfPhone(ctx: Context) : PdfOpener {
                         return
                     }
                 }
+                when (operator.name) {
+                    "BDC", "BMC" -> { val d = operands?.getOrNull(1).let { o -> o as? COSDictionary ?: (o as? COSName)?.let { n -> runCatching { resources?.getProperties(n)?.cosObject }.getOrNull() } }
+                        spoken += d?.getString(COSName.getPDFName("ActualText")) to found.size }
+                    "EMC" -> spoken.removeLastOrNull()?.let { (said, from) -> if (said != null && from < found.size && spoken.none { it.first != null }) { val gs = found.subList(from, found.size); val dir = gs[0].dir
+                        val now = saidText(said, gs.map { it.g }).map { At(dir, it) }; gs.clear(); found += now } }
+                }
+                if (operator.name == "Do") { ink.save(); super.processOperator(operator, operands); ink.restore(); return }
+                ink.op(operator.name, FloatArray(operands?.size ?: 0) { k -> (operands!![k] as? COSNumber)?.floatValue() ?: 0f }) { graphicsState.currentTransformationMatrix.let { floatArrayOf(it.scaleX, it.shearY, it.shearX, it.scaleY, it.translateX, it.translateY) } }
                 super.processOperator(operator, operands)
             }
         }
@@ -257,8 +275,5 @@ class PdfPhone(ctx: Context) : PdfOpener {
 
     private companion object {
         const val LOCKED = "This PDF is locked with a password. eubooks opens it once it is saved without one."
-        val BOLD = Regex("bold|black|heavy|semibold|demi|cmbx|cmb10|-bd|sfbx")
-        val ITALIC = Regex("italic|oblique|slanted|cmti|cmsl|cmmi|-it$|sfti|[a-z]-?ital")
-        val MONO = Regex("courier|mono|consol|cmtt|menlo|typewriter|sftt")
     }
 }
