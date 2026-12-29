@@ -263,6 +263,18 @@ object PdfFixtures {
         d.save(f)
     }
 
+    /** Three pages of prose, the second written the other way a PDF may begin a new line (the operator '). */
+    fun quoteLines(f: File) = PDDocument().use { d ->
+        for (k in 0 until 3) {
+            val p = PDPage(PDRectangle(400f, 600f)); d.addPage(p)
+            p.resources = org.apache.pdfbox.pdmodel.PDResources().apply { put(org.apache.pdfbox.cos.COSName.getPDFName("F1"), serif) }
+            val said = lines(serif, 11f, 300f, k * 90, 24).map { it.first }
+            val text = if (k == 1) said.joinToString("\n") { "($it) '" } else said.joinToString("\n") { "($it) Tj T*" }
+            p.setContents(org.apache.pdfbox.pdmodel.common.PDStream(d, "BT /F1 11 Tf 14 TL 50 540 Td\n$text\nET".byteInputStream(Charsets.ISO_8859_1)))
+        }
+        d.save(f)
+    }
+
     @JvmStatic fun main(args: Array<String>) {
         val dir = File(args.firstOrNull() ?: "pdf-fixtures").apply { mkdirs() }
         typeset(File(dir, "On the Keeping of Lights.pdf")); scan(File(dir, "An old scan.pdf")); book(File(dir, "a_small_novel_final2.pdf")); slides(File(dir, "Slides.pdf"))

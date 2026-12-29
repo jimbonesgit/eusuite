@@ -222,8 +222,9 @@ class PdfPhone(ctx: Context) : PdfOpener {
 
             override fun writePage() {}
 
-            override fun processOperator(operator: Operator, operands: MutableList<COSBase>) {
-                if (operator.name == "Do" && operands.isNotEmpty()) {
+            // (the library itself passes no operands at all when one operator stands for another: the ' that begins a new line)
+            override fun processOperator(operator: Operator, operands: MutableList<COSBase>?) {
+                if (operator.name == "Do" && !operands.isNullOrEmpty()) {
                     val name = operands[0] as? COSName
                     if (name != null && resources?.isImageXObject(name) == true) {
                         (runCatching { resources.getXObject(name) }.getOrNull() as? PDImageXObject)?.let { im ->

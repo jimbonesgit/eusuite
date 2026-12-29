@@ -167,4 +167,20 @@ class PdfMadeBookTest {
         assertFalse(text.any { it in '\uFB00'..'\uFB06' })
         for (w in listOf("difficile \u00E0 souffrir", "l\u2019office", "s\u0153ur", "des \u0153ufs \u00E0 la coque", "fr\u00E8re a\u00EEn\u00E9", "stup\u00E9fait")) assertTrue(w, text.contains(w))
     }
+
+    @Test fun `no page goes missing, whichever way its lines are written`() {
+        val pdf = tmp.newFile("quote.pdf").also { PdfFixtures.quoteLines(it) }; val out = tmp.newFile("quote.epub"); BookFiles.convert(pdf, pdf.name, out, DeskPdf)
+        val words = { f: java.io.File, n: Int -> DeskPdf.open(f).use { p -> p.page(n).glyphs.count { it.text.isNotBlank() } } }
+        assertTrue("the second page has its letters", words(pdf, 1) > 500)
+        Epub.open(out).use { b -> val made = b.chapters.sumOf { c -> c.text.count { !it.isWhitespace() } }; val all = (0..2).sumOf { words(pdf, it) }
+            assertTrue("$made of $all", made > all * 0.97) }
+    }
+
+    @Test fun `a page that cannot be read stands in the book as its picture`() {
+        val pdf = tmp.newFile("hard.pdf").also { PdfFixtures.quoteLines(it) }; val out = tmp.newFile("hard.epub")
+        BookFiles.convert(pdf, pdf.name, out, { f -> val s = DeskPdf.open(f); object : com.eumeter.eubooks.core.PdfSource by s { override fun page(i: Int) = if (i == 1) error("a page of some unknown kind") else s.page(i) } })
+        Epub.open(out).use { b -> val blocks = b.chapters.flatMap { it.blocks }; val at = blocks.indexOfFirst { it is Picture && it.src != b.cover }
+            assertTrue("a picture between the words of page 1 and page 3", at > 0 && blocks.take(at).any { it is Para } && blocks.drop(at).any { it is Para })
+            assertEquals(listOf("1", "2", "3"), b.pages.map { it.label }) }
+    }
 }

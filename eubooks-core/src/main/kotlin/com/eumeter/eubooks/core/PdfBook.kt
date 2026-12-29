@@ -283,7 +283,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
 
     // ── the whole book, page after page ─────────────────────────────────────
 
-    private class Pic(val page: Int, val x: Float, val y: Float, val w: Float, val h: Float, val bytes: () -> ByteArray?)
+    private class Pic(val page: Int, val x: Float, val y: Float, val w: Float, val h: Float, /** A page that could not be read: no paragraph goes on past it, for its middle is not known. */ val wall: Boolean = false, val bytes: () -> ByteArray?)
     /** A column that may be a list set with hanging indents: its lines, where the ones that go on begin, and whether it is one for sure. */
     private class Column(val lines: List<Line>, val deep: Float, val sure: Boolean)
     private class Page(val w: Float, val h: Float, var lines: List<Line>, var pics: List<Pic>) { val lists = ArrayList<Column>() }
@@ -521,7 +521,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
             val inNotes = HashSet<Int>()
             val (tables, inTable) = tables(pi, p)
             for (t in todo) {
-                if (t is Pic) { out += Image(pi, t); prev = null; continue }
+                if (t is Pic) { out += Image(pi, t); prev = null; if (t.wall) { cur = null; through = null }; continue }
                 val l = t as Line
                 tables[l]?.let { out += it; prev = null }
                 if (l in inTable) continue
@@ -597,7 +597,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
     }
 
     /** What stands at a page's head without being its text: pictures, tables, captions, and small print on this page (a source under a figure). */
-    private fun floats(it: Item, page: Int) = it is Image || it is Grid || it is Text && (it.kind == Kind.NOTE || it.kind == Kind.CAPTION || it.page == page && it.lines.first().size < body * 0.93f)
+    private fun floats(it: Item, page: Int) = it is Image && !it.pic.wall || it is Grid || it is Text && (it.kind == Kind.NOTE || it.kind == Kind.CAPTION || it.page == page && it.lines.first().size < body * 0.93f)
 
     /** Set in on both sides: a quotation. */
     private fun quoted(l: Line, p: Page): Boolean {
@@ -668,7 +668,9 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         var letters = 0; var scans = 0
         val sizes = HashMap<Int, Int>(); val drawn = HashMap<String, Int>()
         val raws = ArrayList<List<PdfImage>>()
-        val read = (0 until n).map { i -> runCatching { pdf.page(i) }.getOrElse { PdfPage(612f, 792f, emptyList()) } }
+        // a page that cannot be read is shown as it looks: never an empty one, never left out in silence
+        val unread = HashSet<Int>()
+        val read = (0 until n).map { i -> runCatching { pdf.page(i) }.getOrElse { unread += i; val (w, h) = runCatching { pdf.size(i) }.getOrDefault(612f to 792f); PdfPage(w, h, emptyList(), turned = true) } }
         // letters that stand another way than the page is shown (a table printed sideways) are not set anew: the page's picture stands in the text
         val capsOf = ArrayList<List<FloatArray>>()
         val rowsOf = read.map { p -> (if (p.turned) emptyList() else pieces(p)).also { capsOf += if (p.turned) emptyList() else caps.toList() } }
@@ -684,7 +686,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
             for (l in lines) { letters += l.chars; sizes.merge((l.size * 2).roundToInt(), l.chars, Int::plus) }
             if (p.images.any { it.w * it.h > p.width * p.height * 0.75f }) scans++
             for (k in p.images.map { it.key }.distinct()) drawn.merge(k, 1, Int::plus)
-            raws += if (p.turned && p.glyphs.count { it.text.isNotBlank() } > 20) listOf(PdfImage(0f, 0f, p.width, p.height, "page $i") { pdf.picture(i, 1400) }) else together(i, p.images)
+            raws += if (i in unread || p.turned && p.glyphs.count { it.text.isNotBlank() } > 20) listOf(PdfImage(0f, 0f, p.width, p.height, "page $i") { pdf.picture(i, 1400) }) else together(i, p.images)
             pages += Page(p.width, p.height, lines, emptyList())
         }
         about()
@@ -695,9 +697,10 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         val whole = scans > n / 2
         for ((i, p) in pages.withIndex()) p.pics = raws[i].filter { im -> im.key == "page $i" || !(whole && im.w * im.h > p.w * p.h * 0.6f) && (drawn[im.key] ?: 0) <= max(3, n / 8) }
             .map { im ->
+                if (i in unread) return@map Pic(i, im.x, im.y, im.w, im.h, true, im.bytes)
                 // words set over a picture belong to it: the two are taken from the page as it looks
                 val on = if (im.w * im.h > p.w * p.h * 0.6f) emptyList() else p.lines.filter { l -> l.y > im.y + 2 && l.y - l.size * 0.3f < im.y + im.h - 2 && (l.x + l.right) / 2 in im.x..im.x + im.w && l.x > im.x - 6 && l.right < im.x + im.w + 6 }
-                if (on.isEmpty()) Pic(i, im.x, im.y, im.w, im.h, im.bytes)
+                if (on.isEmpty()) Pic(i, im.x, im.y, im.w, im.h, false, im.bytes)
                 else { p.lines = p.lines - on.toSet(); Pic(i, im.x, im.y, im.w, im.h) { pdf.part(i, im.x, im.y, im.w, im.h, 1400) ?: im.bytes() } }
             }
         undress()
