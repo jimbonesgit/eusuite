@@ -51,8 +51,8 @@ import org.koin.core.context.GlobalContext
 
 /**
  * eumail (layer file, laid by eumail/android/apply.py; docs/EUMAIL.md §10.12): one plain line under the account
- * at the top of the folder drawer saying how this account's new mail arrives ("New mail arrives at once · also
- * checks every 15 minutes"), and on a tap the two choices behind it: push on or off, and how often it checks.
+ * at the top of the folder drawer saying how this account's new mail arrives ("New mail arrives at once";
+ * since 2026-12-28 with nothing after it: with push on, "also checks every 15 minutes" read as if mail came only then), and on a tap the two choices behind it: push on or off, and how often it checks.
  * Reads only what Thunderbird already keeps (the account's check interval, its folders' push switches); push
  * on = the Inbox's own push switch (Settings › folder › Push), push off = every folder's off.
  *
@@ -113,7 +113,6 @@ internal fun EumailCheckLine(accountId: String, modifier: Modifier = Modifier) {
     val push = shown.canPush && pushOn
     val every = everyText(context, shown.minutes)
     val text = when {
-        push && android.background && every != null -> stringResource(R.string.navigation_drawer_dropdown_eumail_line_push, every)
         push && android.background -> stringResource(R.string.navigation_drawer_dropdown_eumail_line_push_only)
         push && every != null -> stringResource(R.string.navigation_drawer_dropdown_eumail_line_push_waiting, every)
         push -> stringResource(R.string.navigation_drawer_dropdown_eumail_line_push_waiting_only)

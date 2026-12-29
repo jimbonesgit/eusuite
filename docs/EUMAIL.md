@@ -2476,14 +2476,10 @@ module they stand on): it builds.
 
 ### 25.5 Not tried
 
-- **The built app, on any phone, emulated or real.** The whole APK was not assembled and the emulator walk was not
-  run: both stood in the heavy queue for the night behind a dozen others and did not come round. What holds is the
-  test of 25.4 and Thunderbird's own compile of the three modules. Not seen, then: the row in the drawer and how it
-  folds, the six lists and their titles, the figures on a screen, the fetch on opening, a reply from every account's
-  Sent leaving by its own account, a draft from every account's Drafts saved back to its own account, and whether
-  the drawer's two new parts are handed what they ask for when the app starts. The walk is written and waits:
-  `eumail/android/tests/unified_walk.sh` (two made-up accounts on stand-in servers of this machine, airplane mode
-  proved first); it has never run, so its first run may stop on a step of its own.
+- Seen since (29 December, an emulator in airplane mode, two made-up accounts, `eumail/android/tests/unified_walk.sh`):
+  the row, how it folds, the six lists and their titles, the figures, the fetch on opening, a reply from every account's
+  Sent leaving by its own account with its copy in that account's own Sent, nothing added with one account. Not seen:
+  a changed draft saved back into its own account (the walk stopped at the question Thunderbird asks first).
 - A real phone, and real providers. Gmail in particular: a starred mail that Gmail keeps in two of its folders shows
   twice in Starred if the phone has fetched both.
 - One account on a device (the rule "one account: nothing added" is held by the test, and is one line).
@@ -2503,3 +2499,24 @@ module they stand on): it builds.
 5. Sixteen lines of Thunderbird's own code in six files (§25.3) against "a few lines": recommended to accept, the
    2026-12-08 round was of the same size.
 6. Starred holds what the phone has fetched, never a search on the servers. Recommended: leave it so.
+
+## 26. Round 2026-12-28/29 (phone): a mail is its conversation, Sent is there, the line says what is true (T21, T22, T24)
+
+Jim's words are in docs/TESTING_2026-12-28.md. Colours (T36): §24.4.
+
+- **T21, one column.** Cause: Thunderbird for Android threads mails inside one folder only (`ThreadMessageOperations`
+  asks by folder), so a reply in Sent was never in an Inbox conversation, and a conversation's row opened a second list,
+  a page per mail. Now the row opens the newest mail, and the conversation's other mails, from every folder of the
+  account but Trash, Spam and Drafts, are lines in its column: a press opens one in place, another closes it
+  (`EumailConversation.kt`; upstream lines: `MessageViewFragment` 1, the two list screens 1 each). Only what the phone
+  holds is read.
+- **T22, Sent.** Cause: Thunderbird checks only folders whose sync switch is on, and turns it on for the Inbox alone.
+  Sent gets the switch once (`EumailSent.kt`); it is read right after a send that the server files itself (Gmail);
+  "load more" goes ahead of background work in the one queue. Upstream lines: `MessagingController` 3.
+- **T24, the line under the account.** Push on and battery use Unrestricted: "New mail arrives at once". Push on without
+  that: "New mail at once while eumail is open · otherwise checks every 15 minutes · tap", which is what Android allows.
+
+**Walk:** `eumail/android/tests/phone_walk.sh` (emulator, airplane mode, made-up accounts on 127.0.0.1).
+Seen in its fifth run (29 December): a mail sent from an account whose server files its own copy stood in Sent 18 seconds
+after the server had it, without a pull, and search found it; the person's reply opened in the mail's own column and
+closed again; both texts of the line. Its T23 part needs a build of its own and says so when there is none.

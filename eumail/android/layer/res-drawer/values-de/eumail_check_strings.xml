@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- eumail: how new mail arrives (de). Laid by eumail/android/apply.py. -->
 <resources>
-    <string name="navigation_drawer_dropdown_eumail_line_push">Neue Mails kommen sofort · außerdem Abruf %1$s</string>
     <string name="navigation_drawer_dropdown_eumail_line_push_only">Neue Mails kommen sofort</string>
-    <string name="navigation_drawer_dropdown_eumail_line_push_waiting">Abruf %1$s · für sofortige Mails tippen</string>
-    <string name="navigation_drawer_dropdown_eumail_line_push_waiting_only">Für sofortige Mails tippen</string>
+    <string name="navigation_drawer_dropdown_eumail_line_push_waiting">Neue Mails sofort, solange eumail offen ist · sonst Abruf %1$s · tippen</string>
+    <string name="navigation_drawer_dropdown_eumail_line_push_waiting_only">Neue Mails sofort, solange eumail offen ist · tippen</string>
     <string name="navigation_drawer_dropdown_eumail_line_timer">Abruf %1$s</string>
     <string name="navigation_drawer_dropdown_eumail_line_timer_push_off">Abruf %1$s · Push aus</string>
     <string name="navigation_drawer_dropdown_eumail_line_manual">Abruf nur beim Herunterziehen</string>

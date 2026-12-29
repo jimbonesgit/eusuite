@@ -237,7 +237,7 @@
   "Scanning the computer's code does not bring a Gmail sign-in with it: the phone asks for an app password.",
   "Snooze, tiles, labels and the writing corner are on the computer only.",
   "Every account's starred mail together is on the phone only; on the computer, every account's drafts, sent, spam and bin together are in the folder list's menu.",
-  "Every account's folders together on the phone are new: checked by tests on a computer, not yet seen on a phone."
+  "Every account's folders together on the phone are new: seen on an emulator, not yet on a real phone."
  ],
  "source": "eumail",
  "builton": "Thunderbird for Android (Apache 2.0) on the phone and Thunderbird (MPL 2.0) on the computer. eumail is not Thunderbird's and carries none of its marks.",
@@ -277,7 +277,10 @@
   {
    "date": "2026-12-29",
    "items": [
-    "Each account's colour comes from its address, the same on the phone and the computer. Once, every account is brought to it; a colour you choose after that stays."
+    "Each account's colour comes from its address, the same on the phone and the computer. Once, every account is brought to it; a colour you choose after that stays.",
+    "On the phone, a mail opens as its conversation in one column: the newest open, the others above it, your own replies among them. Press one to open it in place.",
+    "On the phone, Sent is kept up to date like the inbox, so what you have just sent is there, and search finds it.",
+    "On the phone, the line under an account says when new mail arrives at once, and what Android still holds back."
    ]
   },
   {

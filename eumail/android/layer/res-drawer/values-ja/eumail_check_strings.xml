@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- eumail: how new mail arrives (ja). Laid by eumail/android/apply.py. -->
 <resources>
-    <string name="navigation_drawer_dropdown_eumail_line_push">新着メールはすぐ届きます · %1$sにも確認</string>
     <string name="navigation_drawer_dropdown_eumail_line_push_only">新着メールはすぐ届きます</string>
-    <string name="navigation_drawer_dropdown_eumail_line_push_waiting">%1$sに確認 · すぐ受け取るにはタップ</string>
-    <string name="navigation_drawer_dropdown_eumail_line_push_waiting_only">すぐ受け取るにはタップ</string>
+    <string name="navigation_drawer_dropdown_eumail_line_push_waiting">eumail を開いている間はすぐ届きます · それ以外は%1$sに確認 · タップ</string>
+    <string name="navigation_drawer_dropdown_eumail_line_push_waiting_only">eumail を開いている間はすぐ届きます · タップ</string>
     <string name="navigation_drawer_dropdown_eumail_line_timer">%1$sに確認</string>
     <string name="navigation_drawer_dropdown_eumail_line_timer_push_off">%1$sに確認 · プッシュはオフ</string>
     <string name="navigation_drawer_dropdown_eumail_line_manual">下に引いたときだけ確認</string>

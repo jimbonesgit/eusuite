@@ -116,11 +116,11 @@ def drawer_open(): return any(n["text"] in ("Sync all accounts", "Manage folders
 def open_drawer():
     if drawer_open(): return
     if not front(): stop("eumail is not in front to open the drawer")
-    adb("shell", "input", "swipe", "3", "1300", "750", "1300", "250"); time.sleep(2)
-    if not drawer_open():
-        h = [n for n in dump() if n["desc"] in ("Open navigation drawer", "Navigate up", "Open drawer")]
-        if h: tap(h[0]); time.sleep(1.5)
-    if not drawer_open(): stop("the drawer did not open")
+    for _ in range(3):                                   # by its button; a swipe from the edge is Android's Back
+        h = [n for n in dump() if n["desc"] in ("Open navigation drawer", "Navigate up", "Open drawer") and n["y"] < 320]
+        if h: tap(h[0]); time.sleep(2)
+        if drawer_open(): return
+    stop("the drawer did not open")
 
 
 def bring_in(name, tag):
@@ -155,9 +155,8 @@ def bring_in(name, tag):
                 if h: tap(h[0], pk); break
             continue
         pressed = False
-        for label in ("Import K-9 settings", "Import settings", "Select file", "Import", "OK", "Skip", "Later", "Continue", "Next", "Done"):
+        for label in ("Import K-9 settings", "Select file", "Import", "OK", "Skip", "Later", "Continue", "Next", "Done"):
             h = [n for n in find(nodes, label) if n["enabled"]]
-            if label == "Import settings" and "Select file" in t: continue       # that is the screen's title here
             if h:
                 if label == "Import": imported = True
                 tap(h[-1]); pressed = True; break
@@ -184,6 +183,33 @@ say("== 1. two made-up accounts, brought in from a settings file")
 bring_in("eumail-walk.k9s", "two")
 ok("both accounts are in and the mail list is shown")
 shot("first-list")
+
+
+def fetched(who, word): return any(l[1] == word for l in state().get(who, {}).get("log", []))
+
+
+def first_fetch():
+    # in airplane mode Android offers no network, so eumail starts no check by itself; the ways a person asks for one
+    # do not look at that: "Try again" on the line about folders, "Sync all accounts" in the drawer
+    for i in range(4):
+        n = dump()
+        h = find(n, "Try again")
+        if not h: break
+        tap(h[0]); time.sleep(6)
+    shot("after-try-again")
+    open_drawer(); n = dump()
+    h = find(n, "Sync all accounts")
+    if h: tap(h[0])
+    else: bad("no Sync all accounts in the drawer", texts(n)[:30])
+    end = time.time() + 90
+    while time.time() < end and not (fetched("harbour", "SELECT") and fetched("quay", "SELECT")): time.sleep(3)
+    time.sleep(10)
+    check("asked by hand, both accounts reach their stand-in servers and read their folders", fetched("harbour", "SELECT") and fetched("quay", "SELECT"),
+          {k: sorted({l[1] for l in v.get("log", [])}) for k, v in state().items() if isinstance(v, dict)})
+    shot("after-sync")
+
+
+first_fetch()
 
 # ── 2 · the drawer: the Unified Account's folders ───────────────────────────────────────────────────────────────
 say("== 2. the drawer under the Unified Account")
@@ -247,8 +273,10 @@ def open_kind(kind):
 
 def show(kind, seconds=60):
     if not open_kind(kind): return
-    end = time.time() + seconds; got = []; t = []
+    end = time.time() + seconds; got = []; t = []; pulled = False
     while time.time() < end:
+        if not pulled and time.time() > end - seconds + 12 and front():   # airplane mode: Android offers no network, so only a pull fetches
+            adb("shell", "input", "swipe", "540", "700", "540", "1700", "400"); pulled = True; say(f"   {kind}: pulled down")
         got, t = subjects()
         if set(got) == set(WANT[kind]) and not drawer_open(): break
         time.sleep(2)
@@ -332,6 +360,7 @@ if open_kind("Drafts") and sees("Quay draft", 40, part=True):
         for _ in range(3):
             if not find(dump(), "Send"): break
             if front(): adb("shell", "input", "keyevent", "4"); time.sleep(2)
+            press("Save as draft", wait=2)              # Thunderbird asks before it saves
         end = time.time() + 60
         while time.time() < end and len(state().get("quay", {}).get("appended", [])) <= n_q: time.sleep(2)
         st = state(); qa = st["quay"]["appended"][n_q:]; ha = st["harbour"]["appended"][n_h:]

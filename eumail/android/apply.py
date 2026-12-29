@@ -934,6 +934,50 @@ def main(src):
         if text not in open(os.path.join(src, rel), encoding="utf-8").read():
             sys.exit(f"edit 'every account's folders together': '{text}' is gone from {rel}. Upstream moved it; mend EumailUnified*.kt.")
 
+    # 3l · a mail opens as its conversation, in one column, the person's own replies among the others (Jim,
+    #      2026-12-28: "thread view doesn't include my own f***ing sent message"; docs/EUMAIL.md §26). LAYER-ONLY:
+    #      EumailConversation beside the mail view. Upstream lines: MessageViewFragment +1 (the hook), the two list
+    #      screens 1 changed each (a conversation's row opens its newest mail, not a second list).
+    overlay(CONVERSATION, source=os.path.join(layer, "kotlin", "EumailConversation.kt"))
+    edit(f"{mv}/MessageViewFragment.kt", "a mail opens as its conversation",
+         "        setFragmentResultListener(MessageDetailsFragment.FRAGMENT_RESULT_KEY, ::onMessageDetailsResult)\n",
+         "        setFragmentResultListener(MessageDetailsFragment.FRAGMENT_RESULT_KEY, ::onMessageDetailsResult)\n"
+         "        EumailConversation.attach(this) // eumail: the conversation's other mails in the same column (layer file)\n")
+    for screen in ("MessageListFragment.kt", "LegacyMessageListFragment.kt"):
+        edit(f"{ml}/{screen}", "a conversation's row opens its newest mail",
+             "                fragmentListener.showThread(messageListItem.account, messageListItem.threadRoot)\n",
+             "                openMessage(messageListItem.messageReference) // eumail: the conversation is in the mail's own column\n")
+    for rel, text in ((f"{mv}/MessageViewFragment.kt", "lateinit var messageReference: MessageReference"),
+                      ("legacy/ui/legacy/src/main/res/layout/message.xml", 'android:id="@+id/message_scrollview"'),
+                      ("legacy/storage/src/main/java/com/fsck/k9/storage/StoreSchemaDefinition.java", "UPDATE threads SET root=id WHERE root IS NULL AND ROWID = NEW.ROWID; "),
+                      ("legacy/storage/src/main/java/com/fsck/k9/storage/messages/ThreadMessageOperations.kt", "getThreadInfo(database, folderId, reference, onlyEmpty = false)")):
+        if text not in open(os.path.join(src, rel), encoding="utf-8").read():
+            sys.exit(f"edit 'a mail opens as its conversation': '{text}' is gone from {rel}. Upstream moved it; mend EumailConversation.kt.")
+
+    # 3m · Sent is kept like the Inbox (Jim, 2026-12-28: "no f***ing sent message loaded"; docs/EUMAIL.md §26).
+    #      LAYER-ONLY: EumailSent (the account's Sent folder is checked with the Inbox from now on). Upstream lines
+    #      in MessagingController: +1 (the hook), +1 (Sent is read right after a send the server files itself),
+    #      1 changed ("load more", asked by the person, goes ahead of background work in the one queue).
+    overlay(SENT, source=os.path.join(layer, "kotlin", "EumailSent.kt"))
+    mc = "legacy/core/src/main/java/com/fsck/k9/controller/MessagingController.java"
+    edit(mc, "Sent is checked with the Inbox",
+         "        try {\n"
+         "            LocalStore localStore = localStoreProvider.getInstance(account);\n"
+         "            for (final LocalFolder folder : localStore.getPersonalNamespaces(false)) {\n",
+         "        try {\n"
+         "            EumailSent.kept(context, account, messageStoreManager); // eumail: Sent too (layer file)\n"
+         "            LocalStore localStore = localStoreProvider.getInstance(account);\n"
+         "            for (final LocalFolder folder : localStore.getPersonalNamespaces(false)) {\n")
+    edit(mc, "what was just sent is read from the server's Sent",
+         "            Log.i(\"Not uploading sent message; deleting local message\");\n"
+         "            message.destroy();\n",
+         "            Log.i(\"Not uploading sent message; deleting local message\");\n"
+         "            message.destroy();\n"
+         "            if (account.hasSentFolder()) synchronizeMailbox(account, account.getSentFolderId(), false, null); // eumail: the server's copy, now\n")
+    edit(mc, "load more goes ahead of background work",
+         "        putBackground(\"loadMoreMessages\", null, () -> loadMoreMessagesSynchronous(account, folderId));\n",
+         "        put(\"loadMoreMessages\", null, () -> loadMoreMessagesSynchronous(account, folderId)); // eumail: the person asked\n")
+
 
     # 4 · the family's colours: XML screens (overlay) and Compose screens (patch)
     overlay(f"{APP}/src/main/res/values/eu_colors.xml", colours_xml())
@@ -978,6 +1022,8 @@ QUOTES_CORE = "legacy/core/src/main/java/com/fsck/k9/message/html/EumailQuoteFol
 # Every account's Starred, Drafts, Sent… together (3k): the rules beside Thunderbird's own search, the mail screen's side.
 UNIFIED_RULES = "feature/search/impl-legacy/src/commonMain/kotlin/net/thunderbird/feature/search/legacy/EumailUnified.kt"
 UNIFIED_LIST = "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/EumailUnifiedList.kt"
+CONVERSATION = "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messageview/EumailConversation.kt"
+SENT = "legacy/core/src/main/java/com/fsck/k9/controller/EumailSent.kt"
 
 # Layer files laid outside the app module (their modules' own code calls them); removed before each lay.
 # Files an older layer laid and this one no longer has (the colour system, cut 2026-12-28): cleared from a tree
@@ -1028,7 +1074,7 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     "mail/common/src/main/java/com/fsck/k9/mail/EumailAsideCore.kt",
     "mail/common/src/main/java/com/fsck/k9/mail/EumailAccountColours.kt",
     "legacy/core/src/main/java/com/fsck/k9/controller/EumailAsideCounts.kt",
-    UNIFIED_RULES, UNIFIED_LIST,
+    UNIFIED_RULES, UNIFIED_LIST, CONVERSATION, SENT,
     "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/folder/EumailUnifiedFolders.kt",
     # the tide (tide())
     "components/ui/bolt/src/commonMain/kotlin/net/thunderbird/components/ui/bolt/theme/EumailTide.kt",
