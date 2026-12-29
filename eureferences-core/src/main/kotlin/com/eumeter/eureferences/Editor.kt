@@ -39,11 +39,25 @@ class EditorDesk(private val dir: File, private val zotero: ZoteroFetch = Zotero
             else rules.answer(req - "path" - "md" + ("text" to WordFile.read(f.readBytes()).text))
         } else if (Json.text(req["op"]) in setOf("restyle", "publish") && path != null) {
             // WHAT ITS CITATIONS READ AS IS IN ITS FILE AS LAST SAVED, each field's own text: the exact answer to whose words they are
-            // (docs/EUREFERENCES.md "Whose words a citation's are"). A citation that is not in the file was written by a program since.
-            // One code standing twice (a citation copied) is taken in its order. A file that cannot be read answers nothing: the text does.
-            val f = File(path); val shown = if (f.isFile && f.name.lowercase().endsWith(".docx")) runCatching { WordFile.read(f.readBytes()).citations.groupBy({ squeezed(it.field.code.toString()) }, { it.shown }) }.getOrNull() else null
-            if (shown == null) rules.answer(req - "path") else { val met = HashMap<String, Int>()
-                rules.answer(req - "path" - "md" - "text" + ("now" to Json.list(req["codes"]).map { c -> val k = squeezed(Json.text(c)); val l = shown[k].orEmpty(); val n = met.merge(k, 1, Int::plus)!! - 1; l.getOrNull(n) ?: l.lastOrNull().orEmpty() })) }
+            // (docs/EUREFERENCES.md "Whose words a citation's are"), WHERE THE FILE CAN BE HELD TO SPEAK OF THE CITATIONS NOW OPEN:
+            // - a citation is known by what its code says (its works, what was last written), not by how the code is spelt: blanks
+            //   and "\/" differ between the file and the open document (the ninth walk, 2a);
+            // - one that stands as often in the file as in the open document is taken in its order. Standing more or less often
+            //   (a copy deleted or made since the save), the file says which words stand only where all its copies read alike;
+            // - one that is not in the file was put in since, or the file is another document's: the text is asked about it;
+            // - a file that cannot be read, that holds none of the open citations, or that cannot say which copy is which,
+            //   answers nothing, and the text answers for all of them.
+            fun key(code: String): String = (LiveField.citation(code) ?: LiveField.citation("ADDIN " + code.trim()))?.let { Json.line(it.json) } ?: squeezed(code)
+            val f = File(path); val read = if (f.isFile && f.name.lowercase().endsWith(".docx")) runCatching { WordFile.read(f.readBytes()) }.getOrNull() else null
+            val shown = runCatching { read?.citations?.groupBy({ key(it.field.code.toString()) }, { it.shown }) }.getOrNull()
+            val keys = Json.list(req["codes"]).map { key(Json.text(it)) }; val often = keys.groupingBy { it }.eachCount()
+            val unsure = shown == null || keys.none { it in shown } || often.any { (k, n) -> shown[k].let { l -> l != null && l.size != n && l.map(HandWords::squash).distinct().size > 1 } }
+            // (and where there is no text either, nothing can be known: said, and nothing written)
+            val text = Json.text(req["md"]).isNotBlank() || Json.text(req["text"]).isNotBlank()
+            if (unsure) rules.answer(req - "path" + ("blind" to !text)) else { val met = HashMap<String, Int>()
+                val now = keys.map { k -> val l = shown!![k].orEmpty(); val n = met.merge(k, 1, Int::plus)!! - 1; if (l.size == often[k]) l[n] else l.firstOrNull().orEmpty() }
+                // (one that is not in the file, and no text to ask about it: it cannot be known whose its words are)
+                rules.answer(req - "path" + ("now" to now) + ("blind" to (!text && now.any { it.isBlank() }))) }
         } else rules.answer(req)
     } catch (e: Exception) {
         mapOf("ok" to false, "error" to "Something went wrong in eureferences itself (${e.javaClass.simpleName}${e.message?.let { ": $it" }.orEmpty()}).")

@@ -142,11 +142,17 @@ object RefList {
      * them end no title, and the brackets are nobody's publisher.
      */
     private class Aside(val rest: String, val edition: String = "", val volume: String = "", val thesis: String? = null)
-    private val bookAside = Regex("""\s*[(\[（［]\s*(?:(?:$EDITION|第?(\d+)版)\s*[,;，、]?\s*)?(?:(?:[Vv]ol(?:ume)?\.?|Bd\.|[Tt]\.|[Tt]ome)\s*(\d+[A-Za-z]?)|第?(\d+)巻)?\s*[)\]）］]""")
-    private val thesisAside = Regex("""\s*[\[［]\s*((?:Thèse|Mémoire|Dissertation|Doctoral dissertation|Doctoral thesis|PhD thesis|Ph\.D\. thesis|Master's thesis|Master’s thesis|Masterarbeit|Habilitationsschrift|Diplomarbeit|Tesis|博士論文|修士論文)[^\]］]{0,160})[\]］]""")
+    /** What an edition's statement goes on to say of it: "3e édition revue et augmentée", "2nd ed., revised and enlarged". Never the volume that may follow. */
+    private const val EDITION_MORE = """(?:[ ,]+(?!(?:[Vv]ol(?:ume)?|[Tt]ome|Bd|[Tt])\b)\p{Ll}[\p{L}\-]*\.?){0,6}"""
+    /** An edition that has no number: "Rev. ed.", "Nouvelle édition", "Neue Aufl.", "改訂版", "増補新版". */
+    private const val EDITION_NAMED = """(?:\p{Lu}[\p{L}\-]*\.?[ ,]+){1,3}(?:ed|edn|edition|Aufl|Auflage|éd|édition)\b\.?""" + EDITION_MORE + """|[\p{Script=Han}]{1,6}版"""
+    private val bookAside = Regex("""\s*[(\[（［]\s*(?:(?:$EDITION$EDITION_MORE|第?(\d+)版|($EDITION_NAMED))\s*[,;，、]?\s*)?(?:(?:[Vv]ol(?:ume)?\.?|Bd\.|[Tt]\.|[Tt]ome)\s*(\d+[A-Za-z]?)|第?(\d+)巻)?\s*[)\]）］]""")
+    private val thesisAside = Regex("""\s*[\[［]\s*((?:Unpublished |Unveröffentlichte )?(?:Thèse|[Dd]octoral dissertation|[Dd]octoral thesis|[Mm]aster's thesis|[Mm]aster’s thesis|Mémoire|Dissertation|Doctoral dissertation|Doctoral thesis|PhD thesis|Ph\.D\. thesis|Master's thesis|Master’s thesis|Masterarbeit|Habilitationsschrift|Diplomarbeit|Tesis|博士論文|修士論文)[^\]］]{0,160})[\]］]""")
     private fun asides(from: String): Aside {
         var rest = from; var ed = ""; var vol = ""; var thesis: String? = null
-        bookAside.findAll(rest).firstOrNull { m -> (1..4).any { m.groupValues[it].isNotEmpty() } }?.let { m -> ed = m.groupValues[1].ifEmpty { m.groupValues[2] }; vol = m.groupValues[3].ifEmpty { m.groupValues[4] }; rest = rest.removeRange(m.range) }
+        // (THE WHOLE BRACKET IS THE EDITION'S, whatever more it says of it, and also where it has no number: "(3e édition revue et augmentée)"
+        // left "revue et augmentée)" in the title, and "（改訂版）" went to the publisher: the ninth walk, 6)
+        bookAside.findAll(rest).firstOrNull { m -> (1..5).any { m.groupValues[it].isNotEmpty() } }?.let { m -> ed = m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3].trim() }; vol = m.groupValues[4].ifEmpty { m.groupValues[5] }; rest = rest.removeRange(m.range) }
         thesisAside.find(rest)?.let { m -> thesis = m.groupValues[1].trim(); rest = rest.removeRange(m.range) }
         return Aside(rest, ed, vol, thesis)
     }

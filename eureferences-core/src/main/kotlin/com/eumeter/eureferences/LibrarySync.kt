@@ -188,10 +188,24 @@ class LibrarySync(
         // folder in the list before the line that names it. Made of that, it was a folder with no name, and this device then said
         // "its name is nothing" as news of its own, which stood over the name its maker had given it.
         if (row.startsWith("d/") && "name" !in r && SyncFold.GONE !in r) return null
+        // (and a work of which no field has come: a tag another device put on it, read before the lines of the device that holds it)
+        if (row.startsWith("w/") && SyncFold.GONE !in r && r.keys.none { it.startsWith("c/") }) return null
         if (!row.startsWith("d/") || SyncFold.GONE !in r) return r
         val g = fold.goneBy(row) ?: return r; val key = "f/" + row.substring(2)
         val filed = fold.rows().any { w -> (w.startsWith("w/") || w.startsWith("l/")) && fold.top(w, key).let { it != null && it.value == true && it.at > g.at } && !fold.gone(w) }
         return if (filed) r - SyncFold.GONE - SyncFold.GONE_AT else r
+    }
+    /**
+     * WHAT A ROW IS CAN DEPEND ON ANOTHER ROW, AND THE LINES OF THE TWO CAN COME IN ANY ORDER AND IN PARTS (the ninth walk, 1: a large
+     * library's first lines fill several files, brought one by one). A work is gone while the line that made it one with another
+     * stands ([SyncFold.gone]): when that line comes after the work's own, the work is judged again, and so is the work it went
+     * into. So whatever is read, the rows that hang on it are read again with it, and the end is the same as if all had come at once.
+     */
+    private fun kin(rows: Set<String>): Set<String> {
+        if (rows.none { it.startsWith("s/") || it.startsWith("w/") }) return rows
+        val out = HashSet(rows)
+        for (r in rows) if (r.startsWith("s/")) { out += "w/" + r.substring(2); (fold.top(r, "into")?.value as? String)?.let { out += "w/$it" } } else if (r.startsWith("w/") && fold.has("s/" + r.substring(2))) out += "s/" + r.substring(2)
+        return out.filterTo(HashSet()) { it in rows || fold.has(it) }
     }
     private fun refresh(touched: Set<String>) {
         val rows = if (touched.any { it.startsWith("w/") || it.startsWith("l/") }) touched + fold.rows().filter { it.startsWith("d/") && fold.top(it, SyncFold.GONE)?.value == true } else touched
@@ -462,6 +476,10 @@ class LibrarySync(
                 val (x, others) = fold.conflict(row, k) ?: continue
                 val set = LinkedHashMap<String, Any?>(); set[k] = x.value
                 for (y in others) {
+                    // (A NOTE IS ITS WORDS: two devices that say the same words of it, with another date or another source's name beside them,
+                    // changed nothing between them. A device of the released version and one of this each read one file, and every note
+                    // of it was kept twice and said as "changed on two devices at once": the ninth walk, 4)
+                    if (words(x.value) != null && words(x.value) == words(y.value)) continue
                     val tail = "~" + y.hash.take(6)
                     if (y.value != null && row.startsWith("w/") && fold.top(row, k + tail) == null) Json.obj(y.value)?.let { m -> set[k + tail] = SyncJson.norm(m.filterKeys { it != "from" }); n++ }
                     if (y.value is String && row.startsWith("l/") && !fold.has(row + tail)) { out += SyncLine(row + tail, next(), me, base[row].orEmpty().filterKeys { it != "from" && it != "html" && it != SyncFold.GONE && it != SyncFold.GONE_AT } + ("text" to y.value)); n++ }
@@ -471,6 +489,9 @@ class LibrarySync(
         }
         write(out); return n
     }
+
+    /** The words of a note as a line holds it (a work's note with its words inside, a note of no work as its words), as they are compared. */
+    private fun words(v: Any?): String? = ((v as? String) ?: Json.obj(v)?.get("text") as? String)?.let { shelf.wordsOf(it) }
 
     /**
      * Works two devices each brought in for themselves become one, the same one everywhere, where they are certainly one
@@ -521,8 +542,9 @@ class LibrarySync(
         val (fresh, upTo) = read()
         // nothing new, but a forgetting read before a stop was never answered: it is answered now
         if (fresh.isEmpty()) return forgottenBy()?.let { said(Seen(), 0, 0, returned(it)) }
-        val before = local(); val touched = fresh.map { it.row }.toSet()
+        val before = local()
         for (l in fresh) { fold.add(l); heard(l) }
+        val touched = kin(fresh.mapTo(HashSet()) { it.row })
         val off = forgottenBy()
         refresh(touched)
         val rows = touched + base.keys.filter { it.startsWith("d/") }
@@ -557,8 +579,8 @@ class LibrarySync(
         }
         if (kept > 0) lines += if (kept == 1) "A note was changed on two devices at once: both are kept." else "$kept notes were changed on two devices at once: both are kept."
         if (one > 0) lines += if (one == 1) "A work that two devices each had is one now." else "$one works that two devices each had are one now."
-        if (folders > 0) lines += if (folders == 1) "A folder of Zotero's that two devices each had is one now." else "$folders folders of Zotero's that two devices each had are one each now."
-        if (notes > 0) lines += if (notes == 1) "A note of Zotero's that was here twice is here once now." else "$notes notes of Zotero's that were here twice are here once now."
+        if (folders > 0) lines += if (folders == 1) "A folder that two devices each had is one now." else "$folders folders that two devices each had are one each now."
+        if (notes > 0) lines += if (notes == 1) "A note that was here twice is here once now." else "$notes notes that were here twice are here once now."
         if (both.isNotEmpty()) lines += n(both.size, "field was changed on two devices at once: the later is kept, the other is shown", "fields were changed on two devices at once: the later is kept, the others are shown") + "."
         val out = if (lines.isEmpty()) null else News(stamp(), lines)
         if (out != null) news = out
@@ -676,6 +698,15 @@ class LibrarySync(
         if (one > 0) lines += if (one == 1) "A work that two devices each had is one now." else "$one works that two devices each had are one now."
         if (went > 0) lines += if (went == 1) "1 work you had deleted on this device is deleted on your other devices too now. It is in the bin on each of them." else "$went works you had deleted on this device are deleted on your other devices too now. They are in the bin on each of them."
         if (stayed > 0) lines += if (stayed == 1) "1 work you had deleted on this device was changed on another device since: it is here again." else "$stayed works you had deleted on this device were changed on another device since: they are here again."
+        // WHAT WENT TO THIS DEVICE'S BIN BY JOINING IS SAID, BY NAME (the ninth walk, 5: a work deleted on another device, or made one
+        // with another there with a title and a note typed here in it, went under "This device now holds the library" without a word)
+        val lost = mine.keys.filter { it.startsWith("w/") && SyncFold.GONE !in mine.getValue(it) && base[it]?.containsKey(SyncFold.GONE) == true && shelf.item(it.substring(2)) == null }
+        fun title(r: Map<String, Any?>?) = "“" + Json.text(r?.get("c/title")).ifEmpty { "a work with no title" } + "”"
+        fun named(l: List<String>) = l.take(3).joinToString(", ") { title(mine[it]) } + if (l.size > 3) " and ${l.size - 3} more" else ""
+        val (made, deleted) = lost.partition { fold.top("s/" + it.substring(2), "into")?.value is String }
+        for ((dev, l) in deleted.groupBy { fold.goneBy(it)?.by.orEmpty() }) lines += (if (l.size == 1) "1 work you had here was deleted on ${name(dev)}: it is in the bin here now: " else "${l.size} works you had here were deleted on ${name(dev)}: they are in the bin here now: ") + named(l) + "."
+        for (row in made.take(3)) { val s = fold.top("s/" + row.substring(2), "into")!!; lines += "${title(mine[row])} was made one with ${title(base["w/" + s.value])} on ${name(s.by)}. Your copy of it, with what you had changed in it, is in the bin here." }
+        if (made.size > 3) lines += "${made.size - 3} more works were made one with others on your other devices: your copies are in the bin here."
         if (had.isNotEmpty()) lines += (if (had.size == 1) "1 field was different here: the carried one is kept, and yours is shown." else "${had.size} fields were different here: the carried ones are kept, and yours are shown.")
         news = News(stamp(), lines); persist(); return news
     }
@@ -688,10 +719,14 @@ class LibrarySync(
      * from the version of 2026-12-25), a work the person changed is theirs field by field, and one they did not is held.
      */
     private fun acts(id: String, m: Map<String, Any?>, tags: TagNames, live: Set<String>, merged: Set<String>): Map<String, Any?> {
-        val out = LinkedHashMap<String, Any?>(); val t = shelf.toldOf(id); val edited = (shelf.item(id) ?: shelf.syncView().bin[id]?.item)?.edited == true
+        val out = LinkedHashMap<String, Any?>(); val t = shelf.toldOf(id); val edited = (shelf.item(id) ?: shelf.syncView().bin[id]?.item)?.edited == true || id in merged
         // (a work others were made one with, or an entry was put right into, is as the person made it)
-        if (t == null || id in merged) { if (edited || id in merged) for ((k, v) in m) if (k.startsWith("c/")) out[k] = v; if (t == null) return out }
-        val said = t!!.fields.map { f -> f.mapValues { SyncJson.norm(it.value) } }
+        // WHERE NOTHING IS REMEMBERED of a source, a work the person changed, or made others one with, is theirs field by field. Where
+        // it is remembered, what the source said of the work is held also after others were made one with it: only what the making
+        // one changed in it is the person's. (Said as theirs, the file's own title stood over the title another device's person had
+        // typed, or not, by the chance of the two devices' names: the ninth walk, 3.)
+        if (t == null) { if (edited || id in merged) for ((k, v) in m) if (k.startsWith("c/")) out[k] = v; return out }
+        val said = t.fields.map { f -> f.mapValues { SyncJson.norm(it.value) } }
         for ((k, v) in m) {
             val held = when {
                 k == "c/custom" -> !edited

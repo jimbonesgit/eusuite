@@ -228,7 +228,7 @@ class WalkEightCoreTest {
         }
         fields("md" to "Mud (Berg, 2019)\\. Maps (Lee, 2019)\\. Mud again (Berg, 2019, my own words)\\.").let { f -> assertEquals(true, f[2]["left"]); assertEquals(false, f[2]["known"]); assertTrue(f.take(2).none { it["left"] == true }) }
         // one put in since the file was saved is not in it: a program wrote it, and it is written again with the rest
-        again(listOf(x, y, x, new), "path" to doc.path, "md" to text).let { (left, shown) -> assertEquals(left.toString(), 1, left.size); assertNotEquals("(Okoro, 2020)", shown[3]) }
+        again(listOf(x, y, x, new), "path" to doc.path, "md" to text + "\nAnd (Okoro, 2020)\\.\n").let { (left, shown) -> assertEquals(left.toString(), 1, left.size); assertNotEquals("(Okoro, 2020)", shown[3]) }
         // a file that is not there, one that is no document, one the door would not name: the text answers
         val hand = "Mud stays (Berg, 2019, my own words)\\. Maps lie (Lee, 2019)\\."; val plain = "Mud stays (Berg, 2019)\\. Maps lie (Lee, 2019)\\."
         val broken = File(dir, "broken.docx").also { it.writeText("no document at all") }

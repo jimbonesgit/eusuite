@@ -133,6 +133,7 @@ object Names {
     private fun eastern(s: String) = s.any { it.code > 0x2E7F } && s.none { it.isLetter() && it.code < 0x2E80 }
     private val initialTok = Regex("(?:\\p{Lu}\\.-?)+\\p{Lu}?|\\p{Lu}")           // J.  J.A.  J.-P.  J
     private val capsTok = Regex("\\p{Lu}{1,3}")                                   // JA as Vancouver writes initials
+    private val capsName = Regex("\\p{Lu}[\\p{Lu}'’\\-]{3,}")
     private val suffixTok = Regex("jr\\.?|sr\\.?|ii|iii|iv", RegexOption.IGNORE_CASE)
 
     private val lineage = Regex("(?:jr|sr|[2-9](?:nd|rd|th)|ii|iii|iv)\\.?", RegexOption.IGNORE_CASE)
@@ -155,6 +156,11 @@ object Names {
     fun natural(piece: String): Person {
         val toks = piece.split(' ').filter { it.isNotEmpty() }
         if (toks.size <= 1) return Person(piece.trim())
+        // A FAMILY NAME WRITTEN IN CAPITALS IS THE FAMILY NAME, WHEREVER IT STANDS: "MOREAU Inès", as French lists write a name, was Inès's
+        // family "MOREAU" turned round (the ninth walk, 6). Four letters at least: "JA" and "LEE" in capitals may be initials.
+        val caps = toks.takeWhile { capsName.matches(it) }
+        if (caps.isNotEmpty() && caps.size < toks.size && toks.drop(caps.size).all { (it[0].isUpperCase() && it.any(Char::isLowerCase)) || initialTok.matches(it) })
+            return Person(caps.joinToString(" ") { w -> buildString { for ((i, c) in w.withIndex()) append(if (i == 0 || w[i - 1] in "-'’") c else c.lowercaseChar()) } }, toks.drop(caps.size).joinToString(" "))
         var cut = toks.size - 1
         // the family name takes its particles with it, but always leaves one word for the given name
         while (cut > 1 && toks[cut - 1].lowercase() in PARTICLES) cut--

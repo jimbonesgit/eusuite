@@ -24,8 +24,10 @@ object LiveField {
         OTHER,
     }
 
+    private val BLANKS = Regex("\\s+")
     fun kind(code: String): Kind? {
-        val c = code.trim()
+        // (by what it says, not by how it is spelt: an editor hands a code on with two blanks where the file has one; the ninth walk, 2a)
+        val c = code.trimStart().let { if ("  " in it.take(40) || '\t' in it.take(40)) it.take(40).replace(BLANKS, " ") + it.drop(40) else it }
         return when {
             // "CITATION" is what old versions wrote for "ITEM"
             c.startsWith("ADDIN ZOTERO_ITEM") || c.startsWith("ADDIN ZOTERO_CITATION") -> Kind.ZOTERO

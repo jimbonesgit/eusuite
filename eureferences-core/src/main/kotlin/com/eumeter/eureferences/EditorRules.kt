@@ -262,16 +262,23 @@ class EditorRules(
      */
     private fun changedByHand(req: Map<String, Any?>, all: List<Pair<String, LiveCitation?>>): Map<Int, String> {
         val out = LinkedHashMap<Int, String>(); val now = Json.list(req["now"]).map { Json.text(it) }
-        if (now.size == all.size) { for ((k, a) in all.withIndex()) { val was = a.second?.plain.orEmpty(); if (was.isNotBlank() && now[k].isNotBlank() && HandWords.squash(now[k]) != HandWords.squash(was)) out[k] = now[k] }; return out }
+        val told = now.size == all.size
+        if (told) for ((k, a) in all.withIndex()) { val was = a.second?.plain.orEmpty(); if (was.isNotBlank() && now[k].isNotBlank() && HandWords.squash(now[k]) != HandWords.squash(was)) out[k] = now[k] }
+        // (told of every one of them: exact. Of some not, a citation put in since the file was saved: the text is asked about those, with the others looked for as they read now)
+        if (told && now.none { it.isBlank() }) return out
         val whole = req["md"]?.let { Markdown.plain(Json.text(it)).text } ?: Json.text(req["text"]); if (whole.isBlank() || req["cut"] == true) return out
         val titles = all.flatMap { it.second?.items.orEmpty() }.mapNotNull { it.work?.title }
         val prose = HandWords.withoutList(whole, titles)
-        for (k in HandWords.changed(prose, all.map { (_, c) -> c?.takeIf { it.plain.isNotBlank() && it.note == 0 }?.plain })) out[k] = all[k].second!!.plain
+        for (k in HandWords.changed(prose, all.mapIndexed { k, (_, c) -> if (told && now[k].isNotBlank()) now[k].takeIf { c?.note == 0 } else c?.takeIf { it.plain.isNotBlank() && it.note == 0 }?.plain })) if (!told || now[k].isBlank()) out[k] = all[k].second!!.plain
         return out
     }
 
     private fun restyle(req: Map<String, Any?>): Map<String, Any?> {
         val style = styleOf(req) ?: return mapOf("ok" to false, "error" to "Choose a style.")
+        // WHERE NOTHING CAN BE KNOWN, NOTHING IS WRITTEN, AND THAT IS SAID (the ninth walk, 2c): an editor that could hand over neither
+        // what each citation reads as, nor the document's text, nor its file ("blind": a long document that is not a Word file) cannot
+        // be told whose words any citation's are. Every one of them was written again, and none named.
+        if (req["blind"] == true) return mapOf("ok" to false, "error" to "Nothing was written: what some citations read as now cannot be told here, so words you typed into one could be written over. The document is too long to be handed over at once and is no saved Word document, or it has citations that are not in its saved file yet. Save it as a Word document (.docx), then write them again.")
         val form = Json.text(req["form"])
         val all = codes(req)
         val readable = all.withIndex().filter { it.value.second != null }
@@ -460,11 +467,8 @@ internal object HandWords {
         for ((w, f) in forms.withIndex()) { var at = text.indexOf(f); while (at >= 0) { occ += Occ(at, at + f.length, w); at = text.indexOf(f, at + f.length) } }
         occ.sortWith(compareBy({ it.start }, { it.end }))
         val n = fields.size; val m = occ.size
-        if (n.toLong() * m > 6_000_000L || n > 500_000) {
-            // too long to be laid in order: by counting alone, as before 2026-12-27
-            for ((w, _) in forms.withIndex()) { val l = fields.indices.filter { form[it] == w }; if (occ.count { it.w == w } < l.size) for (x in l) out += fields[x] }
-            return out
-        }
+        // (too long to be laid in order: see below, after what a bracket speaks of)
+        val long = n.toLong() * m > 6_000_000L || n > 500_000
         // the occurrence after [j] that does not stand inside it
         val next = IntArray(m) { j -> var lo = j + 1; var hi = m; while (lo < hi) { val mid = (lo + hi) / 2; if (occ[mid].start >= occ[j].end) hi = mid else lo = mid + 1 }; lo }
         // best[i][j]: how many of the citations from the i-th on can be found in order among the occurrences from the j-th on (each counts
@@ -472,14 +476,15 @@ internal object HandWords {
         // "[2] for the coast" standing is the second found and the first not, never "[2]" found inside the second's words and written over
         val inner = BooleanArray(m); run { var far = -1; for (j in (0 until m).sortedWith(compareBy({ occ[it].start }, { -occ[it].end }))) { if (far >= occ[j].end) inner[j] = true else far = occ[j].end } }
         val one = IntArray(m) { j -> if (n < 2000 && !inner[j]) ONE + 1 else ONE }
-        val best = Array(n + 1) { IntArray(m + 1) }
-        for (i in n - 1 downTo 0) for (j in m - 1 downTo 0) { var b = maxOf(best[i + 1][j], best[i][j + 1]); if (occ[j].w == form[i]) b = maxOf(b, one[j] + best[i + 1][next[j]]); best[i][j] = b }
+        val best = if (long) emptyArray() else Array(n + 1) { IntArray(m + 1) }
+        if (!long) for (i in n - 1 downTo 0) for (j in m - 1 downTo 0) { var b = maxOf(best[i + 1][j], best[i][j + 1]); if (occ[j].w == form[i]) b = maxOf(b, one[j] + best[i + 1][next[j]]); best[i][j] = b }
         // WHAT A BRACKET SPEAKS OF
         fun speaksOf(b: MatchResult, was: String): Boolean {
             val open = was.firstOrNull(); if (open != null && "([（［".contains(open) && b.value[0] != open) return false
             val mine = years(was).toSet(); val names = WORD.findAll(was).map { it.value }.filter { it !in PLAIN }.toSet(); val words = WORD.findAll(b.value).map { it.value }.filter { it !in PLAIN }.toList()
             // by its year: with one of its names, with no name at all, or whatever it says where the citation itself names nobody ("(2021)")
-            if (mine.isNotEmpty()) return years(b.value).any { it in mine } && (names.isEmpty() || words.isEmpty() || words.any { it in names })
+            // (or by its names and nothing else: the year put right by hand, "(Berg, in press)", "(Berg)", "(see Berg)": the ninth walk, 2b)
+            if (mine.isNotEmpty()) return years(b.value).any { it in mine } && (names.isEmpty() || words.isEmpty() || words.any { it in names }) || words.isNotEmpty() && words.all { it in names }
             // with no year in it: by one of its numbers (unless that counts a figure or a table there), or one of its names
             val numbers = NUMBER.findAll(was).map { it.value.trimStart('0') }.toSet()
             return NUMBER.findAll(b.value).any { it.value.trimStart('0') in numbers && !COUNTED.containsMatchIn(b.value.substring(0, it.range.first)) } || words.any { it in names }
@@ -489,6 +494,16 @@ internal object HandWords {
         // (brackets that stand in no place where a citation's words stand at all: a person's, for certain)
         val covered = BooleanArray(p0.length + 1); for (o in occ) for (c in from[o.start] until from[o.end]) covered[c] = true
         val typed = brackets.filter { !covered[it.range.first] }
+        if (long) {
+            // TOO LONG TO BE LAID IN ORDER: by counting, each form as often in the text as there are citations of it; and, since counting
+            // cannot see a citation typed into while its old words stand typed elsewhere, every citation of a form that a bracket of the
+            // person's speaks of is left too (the ninth walk, 2c: above some 2,400 citations all were written again, and none named).
+            // Where even that is too much to look through, none can be told, and all are left.
+            if (typed.size.toLong() * forms.size > 20_000_000L) { out += fields; return out }
+            val soft = forms.indices.map { w -> wasOf[form.indexOf(w)] }
+            for (w in forms.indices) if (occ.count { it.w == w } < form.count { it == w } || typed.any { speaksOf(it, soft[w]) }) for (x in fields.indices) if (form[x] == w) out += fields[x]
+            return out
+        }
         // (and brackets that read as some citation was written, where that form stands more often than there are citations of it: one of
         // them is not a citation's, "(2021)" in "Durand (2021)" beside a live "(2021)")
         val often = forms.indices.filter { w -> occ.count { it.w == w } > form.count { it == w } }.mapTo(HashSet()) { forms[it] }

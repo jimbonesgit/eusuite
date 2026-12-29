@@ -1168,7 +1168,8 @@ their files arrive, also when two begin at the same moment:
 | A tag, a folder, a note or a file taken off on one | Off on both. (Before, the other device's copy put it back.) |
 | A note's words changed on one | That note, once, with the new words. |
 | A work deleted on one | In the bin of both, and the device that had deleted it says so when it joins ("1 work you had deleted on this device is deleted on your other devices too now. It is in the bin on each of them."). Deleted for good on one: gone on the other too, into its bin. |
-| Two works made one on one device | One on both; what the other device held of the second, and what it had typed on it, is in its bin. |
+| Two works made one on one device | One on both; what the other device held of the second, and what it had typed on it, is in its bin. The device that joins second is told so by name: "“A title typed on the laptop” was made one with “…” on Desk. Your copy of it, with what you had changed in it, is in the bin here." A work it held that was deleted elsewhere is named in the same way. (Both went under "This device now holds the library…" without a word: the ninth walk, 5.) |
+| Two works made one on one device, while another typed a title into the one that stays | The typed title, on both, with nothing to ask. What the source said of the work that stays is held also after another was made one with it: only what the making one changed in it is the person's (`LibrarySync.acts`). (All its fields were said as the person's, and the file's title stood over the typed one or not by the chance of the two devices' names: the ninth walk, 3.) |
 | Two works made one on one device (or an entry put right into another) while another device, not knowing, changed the second | One on both. The second stays gone until somebody puts it back: a change made without knowing of the merge does not make it stand again beside the first (it did, twice the same work). That change is in the bin of the device that made it, with the second. |
 | A work changed and then deleted on one device, and put back after the meeting | It comes back as that device had it, with what was typed, not as the other device held it. |
 | A folder deleted on one device, and put back later | Its works are out of it everywhere because the folder is gone, not because each device took them out: put back, it has them again. A device never says a filing in a folder it does not have. |
@@ -1189,6 +1190,22 @@ two readings stood over what the other device's person had typed in between. Wha
 said as taken off also where nothing of it is held any more (a tag taken off a work that another was then made one
 with: all of that work is what the person made it, and the tag stood on it again from the other devices' reading).
 
+**Lines arrive in parts, and the end is the same** (the ninth walk, 1). A large library's first lines fill several
+files, and a carrier brings files one by one, the later before the earlier, and half written. The lines decide key
+by key in any order; what a device makes of them did not yet:
+
+- *What a row is can hang on another row* (`LibrarySync.kin`). A work is gone while the line that made it one
+  with another stands, and that line can come after the work's own. So whatever is read, the rows that hang on it
+  are judged again with it: the work that was made one, and the work it went into. (Of forty merges in a library
+  of 2,400 works twenty were undone on one device, without a word, and came back on the other as "20 works you
+  deleted are back".)
+- *A thing of which only a part has come is not there yet* (`rowOf`): a folder without its name, a work without
+  any field of its own (a tag another device put on it, read before the lines of the device that holds it). It is
+  made when the rest comes; made of the part, this device then said the rest "is nothing" as news of its own.
+- *A folder's place in the list brings no deleted folder back* (`SyncFold.gone`). A device gives a folder another
+  place when two stand at one, which nobody did by hand; said by a device that had read only a part of another's
+  lines, not yet the deletion, it was "a change made after the deletion" and the folder stood again everywhere.
+
 **What cannot be known is held, not said.** A library from the version of 2026-12-25 remembers nothing of what its
 files said (it remembers the tags, folders and notes they gave, not the fields). A work the person changed there says
 so (its mark), and all its fields count as done; one they did not change is what the file said. Each is named by what
@@ -1196,6 +1213,10 @@ it says now, which is the entry itself wherever its words were not changed (that
 others were made one with, whose words are the entry's still). A work changed there in a way that makes it another entry (its
 title) has no name in common with the other device's copy: the two are found by likeness as before, and where they are
 only likely the same they stay two under Duplicates.
+A title typed wholly anew is like nothing: the two stand side by side and are not asked about.
+And a note is its words: where two devices say the same words of a note, with another date or another source's name
+beside them, nobody changed anything and nothing is said (`LibrarySync.copies`: every note of the file was kept twice for a moment and told as "3 notes were changed
+on two devices at once").
 
 A value that a source said on this device, where the carried library says another, is no difference to show: nobody
 typed it. Only where nothing is remembered of a source is such a field listed in Settings, since it may have been typed.
@@ -1227,7 +1248,10 @@ device, and done again is what it was (but where the library says that something
 them again, as it tells the person: then every device shows the same, without that one; a folder the act had made
 and that was changed since counts as such a thing now, it was passed over without a word). 300 seeds in the suite,
 and eleven that runs of 3000 found beside them (2026-12-27), kept; `-Deurefs.seeds=N` runs more, and a failure
-names its seed, what was done, and the lines of what came back.
+names its seed, what was done, and the lines of what came back. The same cases are run again with every device's
+files arriving in parts (200 seeds): each file a piece further at each round, cut at any line, each by itself, the
+devices reading in any order or not at all. Taking it all back is not held there: in 2 of 200 a deleted folder that Undo
+put back stood otherwise than at first (known, not mended).
 
 A device of the released version is in it too, as its own compiled classes driven beside this version's
 (`eureferences-core/older-version.sh` lays them out; `-Deurefs.old=<folder>`; without them that test is passed over
@@ -1255,14 +1279,27 @@ place in the numbering, its entries in the list) goes on as before. A citation m
 | each citation's own text now (`now`) | the rule is exact | Word's add-on; a saved Word file in the desktop window; a .docx in euoffice (below) |
 | only the whole document's text (`md`, `text`) | the citations are looked for, as below | euoffice on an .odt, and on a .docx that has no file yet: its page gets each citation's code and the document's text, in which the fields' limits are gone (read in the engine's source, 2026-12-27) |
 | a part of the text (`cut`), or a citation in a footnote | not finding it says nothing: nothing is called changed | long documents in euoffice |
+| nothing: no citation's own text, no text of the document, no file (`blind`) | nothing is written, and that is said | euoffice on a document too long to hand over that is no saved .docx |
 
 **A .docx in euoffice: the file answers.** Nobody can type inside a live citation of a .docx in euoffice: its engine
 refuses it on purpose (found by the other helper, 2026-12-27, in `pam.cxx`). So words typed into one were typed in
 Word, and are in the file when it is opened, however old the last save is. The panel names the file with every
 "write the citations again" and "put in the list" (`path`, the text beside it), and each field's own text in the file
-is what the citation reads as now (`EditorDesk.answer`): exact. A citation that is not in the file was put in by a
-program since. One code standing twice (a citation copied) is taken in its order. A file that cannot be read (not
-saved yet, moved, no document) answers nothing, and the text does, as below. In an .odt a citation is a reference
+is what the citation reads as now (`EditorDesk.answer`): exact, as far as the file can be held to speak of the
+citations now open (the ninth walk, 2a, 2026-12-27: it was trusted further than that):
+
+- *A citation is known by what its code says* (its works, and what was last written in it), not by how the code is
+  spelt: the open document hands a code over with other blanks than the file has, and with `\/` for `/`. Compared
+  letter by letter, a citation with words typed into it was "not in the file", and written over.
+- *A code that stands as often in the file as in the open document is taken in its order.* Where it stands more or
+  less often (a copy deleted or made since the save), the file says what stands only if all its copies read alike.
+  Where they do not, it cannot say which copy is which, and the text answers for all of them.
+- *A citation that is not in the file* was put in since, or the path names another document: the text is asked
+  about that one, with the others looked for as they read now.
+- *A file that cannot be read* (not saved yet, moved, no document), or that holds none of the open citations,
+  answers nothing, and the text does, as below.
+
+In an .odt a citation is a reference
 mark whose text can be typed in, so there the text is all there is. "Check the document" does not ask this question
 and still reads what was just typed: it is not given the file unless the document is too long to hand over.
 
@@ -1278,7 +1315,9 @@ and still reads what was just typed: it is not given the file unless the documen
    alike and stand next to each other, with one too few in the text, nobody can say which was changed: all of
    them are left.
 3. *A bracket that no program wrote*, between a citation's neighbours, that speaks of the same thing (one of its
-   numbers, unless it counts a figure or a table there; its year with one of its names, or with no name) may be
+   numbers, unless it counts a figure or a table there; its year with one of its names, or with no name; or its
+   names and nothing else, which is a year put right by hand, "(Berg, in press)", "(Berg)", "(see Berg)": the ninth
+   walk, 2b) may be
    that citation with words typed into it, while what was found is the same words typed elsewhere: "[1, 45–47]"
    where a typed "[1]" stands in another sentence. The text cannot say which is which. Writing over typed words
    is a loss, leaving a citation is not: it is left and named. Where as many citations are found one way as
@@ -1288,6 +1327,16 @@ and still reads what was just typed: it is not given the file unless the documen
    written is such a bracket too when that form stands in the text more often than there are citations of it:
    "(see Okoro 2020)" made "see Okoro (2020)" where "(2020)" is another citation. A citation by its number is one
    with no name and no year in it, whatever "p." or "ch." it carries.
+4. *A document too long to be laid in order* (above some 2,400 citations) is judged by counting: each form as often
+   in the text as there are citations of it. Counting cannot see a citation typed into while its old words stand
+   typed elsewhere, so every citation of a form that a bracket of the person's speaks of is left as well. (There,
+   all were written again and none named: the ninth walk, 2c.)
+
+**Where nothing can be known, nothing is written** (`blind`). An editor that has neither each citation's text, nor
+the document's text, nor a file to read cannot be told whose words any citation's are: euoffice on a document too
+long to hand over that is no saved Word file, or on one with citations that are not in its saved file and no text
+to ask about them. Every one of them was written again, and none named. Now the rules write nothing, and the
+panel says why and what to do: save it as a Word document (.docx), then write them again.
 
 **What this cannot see, said plainly.** From the whole text alone: a citation that is a raised number and nothing
 else (every digit of the text reads like it); one typed over with words that share nothing with it while its
@@ -1351,7 +1400,10 @@ cannot see are passed over there and said above. 150 documents in the suite and 
 found beside them (2026-12-27), `-Deurefs.seeds=N` for more. The eighth
 walk's own examples are kept as a test, and the saved file's answer in euoffice is held in
 `WalkEightCoreTest.theSavedFileSaysWhoseWordsACitationsAreAndTheTextWhereItCannot` (one code standing twice, a
-citation put in since the save, a file that is not there or is no document).
+citation put in since the save, a file that is not there or is no document). The ninth walk's are in
+`WalkNineCoreTest`: the code spelt otherwise or in two runs, a copy deleted since the save (read alike, and not),
+another document's file, no text beside it; a bracket that names the citation's authors and no year, with the old
+words typed before, after and at the end; 2,100 and 2,600 citations.
 
 ### The sixth look: what a fifth reader found (2026-12-25)
 
@@ -2256,6 +2308,24 @@ italics of its new text (`Edit.italics`, `Edit.styled()`), so euoffice or an
 add-on can set real italics and a plain-text host can ignore them. Citations
 in the text carry none (an MLA short title of a book would want them: not
 done).
+
+### An entry of a pasted list: what stands beside the title (2026-12-27)
+
+What an entry says beside its title is read as what it is, whatever more it says of it (`RefList`; the eighth walk,
+7, and the ninth, 6).
+
+- *A bracket after a title that names an edition is the edition's, all of it*: "(3e édition revue et augmentée)",
+  "(2nd ed., revised and enlarged)", "(2., überarb. Aufl.)", with the volume that may follow ("(2e éd., t. 3)"), and
+  also where the edition has no number: "(Rev. ed.)", "（改訂版）". The number is the edition where there is one, else
+  the words. Brackets that name no edition are the title's. ("revue et augmentée)" was left in the title, and
+  （改訂版） went to the publisher.)
+- *A family name written in capitals is the family name, wherever it stands* (`Names.natural`): "MOREAU Inès",
+  as French lists write a name, also where the title stands in « ». Four letters at least: two or three capitals
+  may be initials.
+- *A thesis says so in square brackets*, also with "Unpublished" before it.
+
+Not read yet, said plainly: a Japanese article written 「title」『journal』 is taken for a book, and "(dir.)",
+"(Hrsg.)", （訳） after one name are taken off the name without making its bearer an editor or a translator.
 
 ### What is only read with the list to go by
 

@@ -104,7 +104,10 @@ class SyncFold {
         // that device's bin with it, and does not make it stand again beside the one it was made one with)
         if (row.startsWith("w/") && rows["s/" + row.substring(2)]?.get("into")?.let(::top)?.value != null) return true
         // (a link to it from another work, rewritten when that work was made one with a third, is no change of it: nobody typed anything in it)
-        return r.none { (k, l) -> !k.startsWith("~") && !k.startsWith("r/") && top(l).let { it.at > g.at && it.value != null } }
+        // (nor is its place in a list, "ord": a device gives a folder another place when two stand at one, which nobody did by hand. Said
+        // by a device that had read only a part of another's lines, not yet the deletion, it made the deleted folder stand again on
+        // every device: the ninth walk, 1, files arriving in parts)
+        return r.none { (k, l) -> !k.startsWith("~") && !k.startsWith("r/") && k != "ord" && top(l).let { it.at > g.at && it.value != null } }
     }
     /** When it was deleted, by whom; null when it stands. */
     fun goneBy(row: String): Reg? = if (gone(row)) rows[row]?.get(GONE)?.let(::top) else null
