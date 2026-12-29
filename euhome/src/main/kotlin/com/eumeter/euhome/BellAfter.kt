@@ -15,8 +15,8 @@ package com.eumeter.euhome
  * Plain Kotlin, no Android: BellAfterTest.
  */
 object BellAfter {
-    /** At most this many come back one by one; the rest are counted in the summary and wait in the bell. */
-    const val EACH = 6
+    /** Android shows at most 50 notifications of one app and drops the rest unsaid; two are left for the summary and euhome's own. */
+    const val ANDROID_MOST = 48
 
     /** [items] held since then, [seenUpTo] = when eumeter's bell was last looked over, [resumed] = pkg → when it came to the front. Oldest first. */
     fun unseen(items: List<Bell.Item>, seenUpTo: Long, resumed: Map<String, List<Long>>): List<Bell.Item> =
@@ -27,8 +27,8 @@ object BellAfter {
         (if (unseen == 1) "1 notification you haven't seen" else "$unseen notifications you haven't seen") +
             (if (where.isNotBlank()) " from while you were in $where" else " from while they were held")
 
-    /** The summary's line: what else is in the bell ([seen] already seen, [more] past the ones shown one by one). */
-    fun line(seen: Int, more: Int): String = listOfNotNull(
+    /** The summary's line: what else is in the bell ([seen] already seen, [more] past what Android shows). */
+    fun line(seen: Int, more: Int = 0): String = listOfNotNull(
         if (more > 0) "$more more in the bell" else null,
         if (seen > 0) (if (seen == 1) "1 you already saw is in the bell" else "$seen you already saw are in the bell") else null,
     ).joinToString(" · ").ifEmpty { "Each one opens where it came from" }

@@ -406,8 +406,8 @@ object Bell {
      * WHAT WENT BY (Jim, 2026-11-18; one by one and only what is new since 2026-12-21, [BellAfter]): when "only in
      * the bell" ends, what came meanwhile and was NOT seen since (its app opened, eumeter's bell looked over) comes
      * back ONE BY ONE, each its own notification that opens where it came from and leaves the bell, under one short
-     * summary that opens eumeter's bell. At most [BellAfter.EACH] one by one; the rest, and what was already seen,
-     * are counted in the summary and stay in the bell. Nothing if nothing is new.
+     * summary that opens eumeter's bell. Every one of them comes back, as far as Android shows them
+     * ([BellAfter.ANDROID_MOST]); what was already seen is counted in the summary and stays in the bell. Nothing if nothing is new.
      */
     fun afterward(ctx: Context, from: Long, where: String) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
@@ -420,7 +420,7 @@ object Bell {
         runCatching { nm.activeNotifications.filter { it.tag?.startsWith(TAG_ONE) == true || it.id == AFTER_ID }.forEach { nm.cancel(it.tag, it.id) } }
         val fresh = BellAfter.unseen(came, prefs(ctx).getLong(K_SEEN_UP_TO, 0L), resumedSince(ctx, from))
         if (fresh.isEmpty()) return
-        val each = fresh.takeLast(BellAfter.EACH)
+        val each = fresh.takeLast(BellAfter.ANDROID_MOST)
         val title = BellAfter.title(fresh.size, where)
         val line = BellAfter.line(came.size - fresh.size, fresh.size - each.size)
         val style = Notification.InboxStyle().setBigContentTitle(title)

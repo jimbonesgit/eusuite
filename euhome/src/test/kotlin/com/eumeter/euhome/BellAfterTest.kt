@@ -21,7 +21,9 @@ class BellAfterTest {
     @Test fun words() {
         assertEquals("1 notification you haven't seen from while you were in Work", BellAfter.title(1, "Work"))
         assertEquals("3 notifications you haven't seen from while they were held", BellAfter.title(3, ""))
+        assertEquals("1 you already saw is in the bell", BellAfter.line(1))
+        assertEquals("3 you already saw are in the bell", BellAfter.line(3))
         assertEquals("2 more in the bell · 1 you already saw is in the bell", BellAfter.line(1, 2))
-        assertEquals("Each one opens where it came from", BellAfter.line(0, 0))
+        assertEquals("Each one opens where it came from", BellAfter.line(0))
     }
 }
