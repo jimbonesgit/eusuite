@@ -167,7 +167,7 @@
   }
  ],
  "needs": {
-  "internet": "Yes, it is a browser. It talks to the sites you open and, as Firefox does, to Mozilla for updates, extensions and lists of harmful sites. Usage reports are off. Nothing goes to us.",
+  "internet": "Yes, it is a browser. It talks to the sites you open and, as Firefox does, to Mozilla for updates, extensions and lists of harmful sites. Find an archived version asks the Internet Archive, only when you press it. Usage reports are off. Nothing goes to us.",
   "permissions": [
    {
     "name": "Camera, microphone, location",
@@ -223,6 +223,7 @@
   {
    "date": "2026-12-29",
    "items": [
+    "Find an archived version, in the menu under Translate page (computer): opens the newest copy of the page that the Internet Archive's Wayback Machine keeps, in a new tab, with older ones a step away. Nothing is asked of it until you press.",
     "On the phone, a new tab you left in front is still in front when you come back to eubrowser. Before, after a while away, one of the older pages stood there."
    ]
   },

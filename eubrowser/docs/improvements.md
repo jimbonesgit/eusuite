@@ -720,6 +720,14 @@ PDF tick was on), `.told` (the first-time sentence was shown). No Firefox settin
 from Firefox's screenshot while the key switch is as it comes (a capturing key listener in the window; the
 screenshot stays in the page's menu): Jim chose the key from the design, which did not say it was taken.
 
+## Find an archived version (Jim, 2026-12-27)
+
+"Find an archived version" stands under Firefox's "Translate page…" in the app menu, and in Tools
+(`desktop/layer/menu/EubrowserArchive.sys.mjs`). A press opens `https://web.archive.org/web/2/<the page's address>` in a
+new tab: the Wayback Machine's newest copy, whose own bar goes further back. **Nothing is asked of that service before
+the press.** Only http and https pages; a name and password in an address are not sent along. Tested by
+`desktop/tests/archive_test.py`, headless, with a stand-in on 127.0.0.1; no test contacts web.archive.org.
+
 ## Waiting on Jim — small but noticeable
 
 | Change | Setting | Note |

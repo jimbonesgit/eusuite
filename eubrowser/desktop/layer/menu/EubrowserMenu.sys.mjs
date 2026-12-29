@@ -9,6 +9,8 @@
  *                               eubrowser again.
  *   Add an ad blocker…          the add-on's page, in a new tab
  *   TV remote…                  the TV's remote (layer/tabs/EubrowserTv.sys.mjs)
+ *   Find an archived version    the Wayback Machine's newest copy of the page (EubrowserArchive.sys.mjs, under
+ *                               "Translate page…")
  *
  * Where: the app menu (≡), right under Settings; and the menu bar's Tools menu (Alt), at its end.
  * Laid like the eusafe module: loaded by eubrowser.cfg from beside the engine; Firefox's own
@@ -52,6 +54,8 @@ export function init() {
   try { ChromeUtils.importESModule("resource://eubrowser-menu/EubrowserTranslate.sys.mjs").init(); } catch (e) { console.error("eubrowser translate: not started", e); }
   // a site translated once stays translated, in every tab (its own file beside this one)
   try { ChromeUtils.importESModule("resource://eubrowser-menu/EubrowserTranslateSites.sys.mjs").init(); } catch (e) { console.error("eubrowser translate: whole sites not started", e); }
+  // "Find an archived version", under "Translate page…" (its own file beside this one)
+  try { ChromeUtils.importESModule("resource://eubrowser-menu/EubrowserArchive.sys.mjs").init(); } catch (e) { console.error("eubrowser archive: not started", e); }
   Services.obs.addObserver(win => {
     try { onWindow(win); } catch (e) { console.error("eubrowser menu: window setup failed", e); }
   }, "browser-delayed-startup-finished");
