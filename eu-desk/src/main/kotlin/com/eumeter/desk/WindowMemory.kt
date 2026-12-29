@@ -313,6 +313,10 @@ object WindowMemory {
     /** The longest a new window stays see-through waiting for its first frame (see Follower.firstShow). */
     private const val FIRST_SHOW_MOST = 3000
 
+    /** A window of this program has been uncovered (see [Follower.veilFirst]): work that would hold its first picture back may begin. */
+    @Volatile var shown = false
+        private set
+
     /**
      * Puts [frame] back as [app]'s window was left and keeps what the person
      * does to it from then on, until closed. [sizeOnly]: a further window of
@@ -351,7 +355,7 @@ object WindowMemory {
         private val unveil = Timer(2000) { lift() }.apply { isRepeats = false }
         private fun lift() {
             unveil.stop()
-            if (veiled) { veiled = false; xid?.let { id -> runCatching { X11.veil(id, false) } } }
+            if (veiled) { veiled = false; xid?.let { id -> runCatching { X11.veil(id, false) } }; shown = true }
         }
 
         /**

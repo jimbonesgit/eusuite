@@ -228,7 +228,17 @@ private fun RootContent() {
         }
         var loaded by remember(store) { mutableStateOf(false) }
         LaunchedEffect(store) {
+            // THE WINDOW IS SEEN BEFORE THE WHOLE APP IS LAID OUT (Jim, 2026-12-28: "load what's visible and light
+            // quick"; docs/DESKTOP_START.md). eu-desk uncovers a new window a moment after its first picture. A record
+            // read sooner than that had the whole of eumeter laid out first, on the window's own thread, and the window
+            // stayed unseen for all of it (measured: seen at 1.5 s, with Home; now at 0.75 s, Home at the same moment
+            // as before). At most 400 ms after the first picture, where no window is uncovered at all.
+            val seen = launch {
+                androidx.compose.runtime.withFrameNanos { }
+                kotlinx.coroutines.withTimeoutOrNull(400) { while (!com.eumeter.desk.WindowMemory.shown) kotlinx.coroutines.delay(20) }
+            }
             withContext(Dispatchers.IO) { store.load() }
+            seen.join()
             // eubrowser's rows (only if the person opted in, in Settings): bring
             // its outbox up to date and seal the finished days into the record.
             // Its own coroutine — a slow export must not hold the first paint.
