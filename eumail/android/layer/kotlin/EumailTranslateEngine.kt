@@ -181,8 +181,9 @@ internal object EumailTranslateEngine {
         v.addJavascriptInterface(Host, "eumailHost")
         ready = false
         view = v
-        val page = context.assets.open(ASSETS + "engine.html").use { it.readBytes().toString(Charsets.UTF_8) }
-        v.loadDataWithBaseURL(ORIGIN + "engine.html", page, "text/html", "utf-8", null)
+        // by its address, which Client answers like every other request. Handed over as text (loadDataWithBaseURL) its
+        // own "data:" request came to Client too, was refused as not ours, and the page never ran (2026-12-29).
+        v.loadUrl(ORIGIN + "engine.html")
     }
 
     private class Client(private val context: Context) : WebViewClient() {
