@@ -186,6 +186,8 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     /** eusync installed (its .deb): only then is "Back up with eusync" offered. */
     override val eusyncHere: Boolean get() = File("/opt/eusync/bin/eusync").exists()
     override val systemRole: com.eumeter.ui.filesmanager.SystemRole get() = systemFiles
+    /** eufiles as the desktop's file chooser for programs that are not the family's (PortalChooser): off until turned on. */
+    override val chooserRole: com.eumeter.ui.filesmanager.SystemRole = ChooserRole()
 
     // GNOME's bookmarks and stars. Before the init below, which starts their reader on another thread: declared after it,
     // the reader could come first, find neither there yet and end, and nothing of GNOME's was shown until the next start.
@@ -1359,23 +1361,8 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     }
 }
 
-/** The system's own folder dialog (zenity / kdialog) — native chrome stays native; Swing only as a last resort. */
-fun pickDir(title: String): String? {
-    for (cmd in listOf(
-        listOf("zenity", "--file-selection", "--directory", "--title=$title"),
-        listOf("kdialog", "--getexistingdirectory", System.getProperty("user.home") ?: "/", "--title", title),
-    )) {
-        try {
-            val p = ProcessBuilder(cmd).start()
-            val out = p.inputStream.bufferedReader().readText().trim()
-            val code = p.waitFor()
-            if (code == 0 && out.isNotBlank()) return out
-            if (code == 1) return null
-        } catch (_: Exception) {}
-    }
-    val ch = javax.swing.JFileChooser().apply { fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY; dialogTitle = title }
-    return if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile.absolutePath else null
-}
+/** The system's own folder dialog, through the family's one call (eu-desk FilePick). */
+fun pickDir(title: String): String? = com.eumeter.desk.FilePick.folder(title)?.absolutePath
 
 private fun attrsOf(f: File, follow: Boolean = false): java.nio.file.attribute.BasicFileAttributes? = runCatching {
     if (follow) Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)

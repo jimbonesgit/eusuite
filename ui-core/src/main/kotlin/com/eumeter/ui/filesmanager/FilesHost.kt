@@ -68,6 +68,8 @@ interface FilesHost {
     val eusyncHere: Boolean get() = false
     /** Being the computer's file manager in GNOME's place (desktop only; null where there is no such thing to be). */
     val systemRole: SystemRole? get() = null
+    /** eufiles as the file chooser of programs that are not the family's (the computer's; off until turned on). */
+    val chooserRole: SystemRole? get() = null
     /** Connect the eumeter folder the shortest way this device has. */
     fun connectRecordEasily() { if (eumeterHere) connectEumeter() else connectRecord() }
     fun unlink(uid: String)

@@ -1549,6 +1549,18 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
                         enabled = !busy,
                         about = "Folders other programs open, and their “Show in folder”, come to eufiles instead of GNOME's Files. Off puts GNOME's Files back")
                     if (said.isNotEmpty()) SelectionContainer { Text(said, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp)) }
+                    // THE FILE CHOOSER OF OTHER PROGRAMS (Jim, 2026-12-27: "attach window opened by some apps still
+                    // brings up nautilus"): a switch of its own, needing nothing of the one above
+                    lib.chooserRole?.let { chooser ->
+                        var chooserOn by remember { mutableStateOf(chooser.on) }
+                        var chooserSaid by remember { mutableStateOf("") }
+                        var chooserBusy by remember { mutableStateOf(false) }
+                        com.eumeter.look.EuSwitchRow("Choose files for other programs", chooserOn, { want -> chooserBusy = true; chooserOn = want
+                            roleScope.launch { val w = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { chooser.turn(want) }; chooserSaid = w; chooserOn = chooser.on; chooserBusy = false } },
+                            enabled = !chooserBusy,
+                            about = "A browser's upload or another program's attach, when it asks the desktop for a file, opens eufiles' chooser instead of GNOME's. From the next login. Off puts GNOME's back")
+                        if (chooserSaid.isNotEmpty()) SelectionContainer { Text(chooserSaid, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp)) }
+                    }
                 }
                 gap()
             }

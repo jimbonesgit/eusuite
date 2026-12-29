@@ -104,6 +104,9 @@ fun main(args: Array<String>) {
     // ANOTHER PROGRAM'S "CHOOSE A FILE" (eumail's Attach…): a window of its own, no door, no tabs; the chosen paths
     // go back on standard output (PickMode)
     if (PickMode.ARG in args) { PickMode.run(args); return }
+    // THE DESKTOP'S FILE CHOOSER FOR OTHER PROGRAMS (PortalChooser): started by the session bus for a call, no
+    // window, no door; it ends by itself when nothing has been asked for a while
+    if (PortalChooser.ARG in args) { PortalChooser().serveUntilIdle(); kotlin.system.exitProcess(0) }
     // started to be timed (docs/FILES_ROADMAP.md, "How fast it opens"): each moment of the start, one line in the file named
     System.getenv("EUFILES_MARKS")?.takeIf { it.isNotEmpty() }?.let { f ->
         val file = java.io.File(f)
