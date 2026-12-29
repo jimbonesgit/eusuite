@@ -124,8 +124,11 @@ setsid bash -c '
   while kill -0 "$1" 2>/dev/null && { [ "${2:-0}" -le 1 ] || kill -0 "$2" 2>/dev/null; }; do sleep 5; done
   systemctl --user stop "$3.scope"' eu-run-watch "$$" "${SESSION:-0}" "$UNIT" 9>&- </dev/null >/dev/null 2>&1 &
 
+# Jim's own programs come first (2026-12-29: a Rename in eufiles took up to 1.8 s beside our builds, 0.1 s without): a job
+# has the processor only when nothing of his wants it. Not a job run --alone, which is there to be timed.
+WEIGHT=(-p CPUWeight=idle); [ "${ALONE:-0}" = 1 ] && WEIGHT=()
 EU_JOB="$UNIT" systemd-run --user --scope -q --unit="$UNIT" -p MemoryMax="$MEM" -p MemorySwapMax=0 -p RuntimeMaxSec="${HOURS}h" \
-  -p TimeoutStopSec=10 "$@" 9>&- 8>&- 7>&- 6>&- &
+  "${WEIGHT[@]}" -p TimeoutStopSec=10 "$@" 9>&- 8>&- 7>&- 6>&- &
 JOB=$!
 if [ "$LIGHT" = 1 ] && [ "$HEAVY" = 0 ]; then   # it gives way when memory runs short
   ( while kill -0 "$JOB" 2>/dev/null; do
