@@ -56,6 +56,8 @@ export function init() {
   try { ChromeUtils.importESModule("resource://eubrowser-menu/EubrowserTranslateSites.sys.mjs").init(); } catch (e) { console.error("eubrowser translate: whole sites not started", e); }
   // "Find an archived version", under "Translate page…" (its own file beside this one)
   try { ChromeUtils.importESModule("resource://eubrowser-menu/EubrowserArchive.sys.mjs").init(); } catch (e) { console.error("eubrowser archive: not started", e); }
+  // cookie boxes refused (its own files beside this one; on unless "Leave cookie boxes to me")
+  try { ChromeUtils.importESModule("resource://eubrowser-menu/EubrowserCookies.sys.mjs").init(); } catch (e) { console.error("eubrowser cookies: not started", e); }
   Services.obs.addObserver(win => {
     try { onWindow(win); } catch (e) { console.error("eubrowser menu: window setup failed", e); }
   }, "browser-delayed-startup-finished");

@@ -728,6 +728,24 @@ new tab: the Wayback Machine's newest copy, whose own bar goes further back. **N
 the press.** Only http and https pages; a name and password in an address are not sent along. Tested by
 `desktop/tests/archive_test.py`, headless, with a stand-in on 127.0.0.1; no test contacts web.archive.org.
 
+## Cookie boxes refused (Jim, 2026-12-27; computer only)
+
+Jim: "eubrowser should ideally turn down all the cookies it realistically can for you automatically", then of the
+boxes that offer no refusal: he would rather not see them. Firefox took its own cookie-banner handling out of the
+engine (bug 2058143), so this is the layer's: `desktop/layer/menu/EubrowserCookies*.sys.mjs`, a page actor.
+
+- **It refuses where a box has a refusal, and hides the box where it has none.** It never accepts: the "accept" part
+  of every rule is cut out when the rules are packed. A box it does not know, and one where refusing costs money, is
+  left alone.
+- **The rules are DuckDuckGo's autoconsent** (MPL-2.0), a pinned copy in the repo: `EubrowserCookiesRules.sys.mjs`,
+  2103 rules (308 of them only hide), its head holding the licence and the commit. The large platforms are written after
+  the same source in `EubrowserCookiesPlatforms.sys.mjs`. Nothing is fetched while running: at a release somebody
+  clones autoconsent and runs `desktop/cookies_rules.py <the clone>`.
+- A press has the page's own rights and is not a trusted one.
+- One switch, "Leave cookie boxes to me" (Privacy; `eubrowser.cookies.refuse`). The site panel, left of the address, says "Cookie box
+  refused" or that it was hidden.
+- **Tested** on stand-in pages only (`desktop/tests/cookies_test.py`, headless, 127.0.0.1); never seen on a real site.
+
 ## Waiting on Jim — small but noticeable
 
 | Change | Setting | Note |

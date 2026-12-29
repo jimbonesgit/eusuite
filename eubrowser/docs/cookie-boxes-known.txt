@@ -1,0 +1,2106 @@
+The consent boxes eubrowser knows how to refuse (or, where a box has no refusal, to hide), by the name of their rule (eubrowser/desktop/cookies_rules.py).
+Beside these, written for eubrowser after the same source: see EubrowserCookiesPlatforms.sys.mjs.
+
+123inkt
+123landbruk.no
+1fichier (hidden)
+1pmobile.com
+2gis
+7plus
+aa-cookie-banner
+aa-data-privacy (hidden)
+abacus.ai
+abbassalebollette
+abcacupuncture1
+abconcerts.be
+abebooks
+abetterrouteplanner
+abicart
+abt.com
+accept-cookie-box (hidden)
+acceptrics
+acconsento
+accurx
+acos-cms-notice
+acos-cms
+acris
+ad-tyres
+adaptivemedia
+adblockplus
+add-cookiewet
+adeac-jp (hidden)
+adguard
+adjarabet
+admetricspro
+adnuntius
+adopt
+Adroll
+adstate
+adultfriendfinder
+adv-gr-jp (hidden)
+aemet (hidden)
+aeolservice
+agentii.getsbet.ro
+agenziaentrate-geoportale (hidden)
+aiper
+airasia
+airbnb
+airchina (hidden)
+airtrfx (hidden)
+albelli-photobox
+alertamodal-cookies
+alertnotification-alert-bar (hidden)
+aliasdmc
+aliexpress
+alkacon-mercury
+allabout-japan (hidden)
+allwyn.cz
+ally
+alps.museum
+altamar-cookieconsent
+altin.in (hidden)
+amasty-gdpr-hyva
+amasty-gdpr-sidebar
+amasty-gdpr
+amazon-hiring
+amazon-music
+amazon-pay
+amazon.com
+amazonforum
+ambition
+amex
+amgueddfa-cms
+ancestry
+angular-docs
+aniastarmach.pl
+animatetimes
+annunci69.it
+anowave-gtm
+anthropic
+anwalt-suchservice
+aoc.com
+aomei (hidden)
+aomori-tourism (hidden)
+AppConsent legacy
+AppConsent
+apteka911-ua (hidden)
+aquaphor
+aquasana.com
+arbeiderpartiet
+arbeidsplassen-nav-no
+archipelago-webhost
+archwwa.pl
+arena.ai
+arena.pl
+arenagruppen
+arenanet
+argosatlas
+argus-consent
+armatec
+artfund.org
+artglassvista
+arto
+artsobservasjoner (hidden)
+as-adventure
+asahi-interactive
+askas
+aslroma1-it
+asm-cookie-consent
+asp-cookie-banner (hidden)
+aspnet-cookieinfo
+aspnetcore-cookie-consent (hidden)
+asrock
+astro-cookie-banner
+asus
+atcom-cookiemon
+atis.co.jp
+atomstore
+atruvia-consent-layer
+auctionet
+ausbildung-weiterbildung-ch (hidden)
+autodoc
+autohero
+autokostencheck.de
+automattic-cmp-optout
+autoscout24
+autotrader-za
+avacy
+avada-cookie-consent
+avada-privacy-bar-cosmetic (hidden)
+avada-privacy-bar
+avg-cookiebanner
+avia.ch (hidden)
+aviasales-cosmetic (hidden)
+aviasales
+avis-cookies-2020
+avtalat
+avvio
+awf-edu-pl (hidden)
+aws.amazon.com
+awz-cookies-sett
+axeptio-tcf
+axeptio
+axesor
+aylo-cookie-banner
+azurpromilia.jp
+b-cookie (hidden)
+babylist
+babylonbee
+baden-wuerttemberg.de
+bakeca
+banalytics-cookie-banner
+banamex
+bancaditalia
+bandcamp.com
+banknorwegian
+bannercookie-dashboard
+barraaceptacion (hidden)
+barstoolsports-vppa
+bathnes-cookie-banner
+batteriexperten.com
+bayern-matomo
+bayern-stmas
+bb.com.br
+bbb.org
+bbc.com-orb-cosmetic (hidden)
+bbc.com
+bbva
+bca.co.id
+bcferries.com
+bdirect-booking-engine
+beautyamora-com-au (hidden)
+beetle-tracking
+belarus-cookie-info
+berelax.com
+berwaldhallen.se
+bestsecret
+bet365
+betheme
+betlive
+betsson-fr
+betterhelp
+betterstudio-gdpr-law-cosmetic (hidden)
+betway-africa
+bgk.pl
+biblia-online.pl (hidden)
+bibliotheek-nl
+bigcommerce-consent-manager
+bigcrunch
+bigid
+bildirt
+bing.com-notice-cosmetic (hidden)
+bing.com-notice
+bing.com
+binogi
+bip-cookies-info (hidden)
+bitauto
+black-solution
+bladehq
+blastingnews
+bleau-cookiecontrol
+blitzrechner
+blocksy
+blogger-cookie-notice
+bluepark
+bmedonline.es
+bn-org-pl
+bnes-cc
+bo3.gg
+bobswatches
+bokadirekt.se
+bokhandlerforeningen.no
+bokio
+bold-cookie-consent
+boldr-cookies-notice
+bom-gov-au
+booknet (hidden)
+bootstrap-italia-cookiebar (hidden)
+borlabs
+bosch-dock-privacy-settings
+botble-cookie-consent
+bouvet-cookiepanel
+box-coo
+boxprivacy
+boxtal
+bpm-shop
+brainshare
+brainsum-cookieconsent
+brandsforstudents.ch
+bravissimo
+breuninger
+bringatrailer
+bristan-group
+brother-support (hidden)
+bsblookup.au
+bsgdprcookies
+bstage
+bswhealth
+bt-com-au
+budzet-obywatelski
+bulldogjob
+bullionbypost
+bullionvault
+bundesarchiv-cookiebanner
+bundesregierung.de
+buonmedico
+burpee.com
+busradar
+buyee-connect
+bwr-cookie
+bynder
+bzga-matomo
+c-banner-allow-cookies
+c-cookie-message (hidden)
+c-cookies-submit (hidden)
+c15t
+calclife.net
+calcolo.tools
+cancercentrum.se
+canmake (hidden)
+canyon.com
+capitalone-ca
+captain-compliance
+cardiff-university (hidden)
+carlsberg-group
+carpetaciudadana
+carre.nl
+casier-judiciaire-justice-gouv-fr
+casino-guru (hidden)
+cassie
+cb-cookie-banner (hidden)
+cc-banner-springer
+cc_banner (hidden)
+ccconsent-holder
+ccm-dialog
+ccm-net (hidden)
+ccm19
+ccoo
+cdu-edu-au (hidden)
+ceneo
+cerezgo
+cezanne-jp (hidden)
+cf-gdpr-cookie-consent
+cg-barra-cookies
+cgov-cookiebanner
+chairish
+chalmersstudentbostader (hidden)
+chamilo (hidden)
+championat
+channel4.com
+charliehebdo
+chatalya
+check24-partnerprogramm-de
+check24
+checkmybus
+chedraui (hidden)
+chefcookie
+chemicalbook (hidden)
+chesskid
+chimnie-co-uk
+china-airlines
+chomikuj
+christianiateaterscene
+chrono24
+ciaopeople.it
+cifas.org.uk
+cinecms
+cinemafrontier-net (hidden)
+cinemaplus
+citizensadvice
+civic-cookie-control
+civic-govuk-cookiecontrol
+civilservicejobs-service-gov-uk
+ckies
+cksmodal
+clarip
+clasohlson.com
+classbento
+classification.gov.au
+click.io
+clicks.co.za
+clideo
+clinch
+clio-online-matomo
+close-cookie-directive
+close-cookie-notice-snippet (hidden)
+cloudcms-cookie-alert-notice (hidden)
+cloudcms-cookie-alert
+cloudflare-zaraz
+clustercms
+clym-tcf-frame
+clym
+cm-cookie-manager
+cms-law
+cmsbox
+cna-com-tw (hidden)
+cnmc.gob.es
+cnnbrasil
+cochrane
+codalt-cookie-consent
+codashop
+code3-cookies-consent
+codeur
+coki61
+collaw
+collectingcars
+columbia-privacy-notice (hidden)
+com-consent-layer
+common-gdpr-box
+commonlit
+community.screwfix.com
+como-se-escribe
+comparandonos
+compass-matematyka
+Complianz banner
+Complianz categories
+Complianz notice (hidden)
+Complianz opt-out
+Complianz optin
+compricer
+comundus-cookie-banner
+concept3d
+concrete-gdpr-cookie-notice (hidden)
+conextra
+conjointly
+connectholland-cookie-consent
+connectsites
+conocevalencia.es
+conscious-solutions
+conseils-thermiques (hidden)
+consent-backdrop
+consent-banner-cmp
+consent-card-bar
+consent-flo
+consent-studio
+consentaur
+consenti
+consentiam
+consentik-notice (hidden)
+consentik
+consentmagic
+consentmanager-ncmp
+consentmo
+consilium-europa-eu
+contao-cookiebar
+contao-eclipse-cookiebar (hidden)
+contao-eclipse-privacy-popup
+controlgame
+convenioslaborales
+cookemessage
+cookie-accordion-settings
+cookie-agree-banner (hidden)
+cookie-banner-element
+cookie-banner-required-only
+cookie-bar-eu-v1 (hidden)
+cookie-bar-eu
+cookie-bar-frame
+cookie-bar-preference
+cookie-box-notice-accept (hidden)
+cookie-box-notice
+cookie-box-pp-accepted (hidden)
+cookie-button-basic
+cookie-consent-choice
+cookie-consent-dialogue
+cookie-consent-li-jp
+cookie-consent-necessary
+cookie-consent-root
+cookie-consent-save-settings
+cookie-consent-spice
+cookie-disclaimer-close-btn (hidden)
+cookie-disclaimer-close
+cookie-disclaimer-ok
+cookie-ify (hidden)
+cookie-info-banner
+cookie-law-info-legacy (hidden)
+cookie-law-info
+cookie-note-cosmetic (hidden)
+cookie-notice-checkboxes
+cookie-notice-container (hidden)
+cookie-policy-js
+cookie-popup-close-cookies
+cookie-popup-cookieno
+cookie-popup-cookieok (hidden)
+cookie-pref-form
+cookie-privacy-level
+cookie-script
+cookie-tech-consent
+cookie-use-notice
+cookieacceptbar (hidden)
+cookieadmin
+cookieagree-jp (hidden)
+cookiebanner-closecookie
+cookiebanner-schliessen
+cookiebar-occ
+cookieblock
+cookiebot.be
+cookiecode
+cookieconfirm
+cookieconsent-io
+cookieconsent2-legacy
+cookieconsent2
+cookieconsent3
+cookiecuttr
+cookiefirst.com
+cookiefooter-tocookiesave
+cookieform-iframe
+cookiehub
+cookieinfo-zamknij
+Cookie Information Banner
+cookiejs-banner
+cookiejs-modal
+cookieknap-notice (hidden)
+cookielegit
+cookieman
+cookiemanager-dk
+cookienotice-agree-close-jp (hidden)
+cookieofficer
+cookiepermission-cp-overlay
+cookiepolicy-agreebtn-jp (hidden)
+cookieprompter
+cookiereports
+cookies-agreement-panel
+cookies-and-content-security-policy
+cookies-eu-banner (hidden)
+cookies-form-notice
+cookies-info-block
+cookies-info
+cookies-modal
+cookies-msg-close
+cookies-notification-progress
+cookies-popup-x-icon
+cookies-tabs-modal
+cookies-tip-v1
+cookies-wrapper-closecookie (hidden)
+cookiesafe-ace
+cookiesbanner-preference
+cookiesck
+cookiesconsentjs
+cookiesettings-modal
+cookiesinfo-closecookies
+cookiesjsr
+cookiesmodal-pl
+cookiesplus
+cookietool
+cookietractor
+cookieval
+cookiewosa
+cookieyes-legacy
+cookieyes
+cookiez
+coolblue
+coolstuff
+copaair
+copaamerica (hidden)
+core-consentbasis
+cornerstone-brands
+correosaduanas.es
+costco-travel
+costco (hidden)
+cph-classic
+cpso
+craft-complete-cookie-consent
+craft-cookie-consent
+craft-cookiemng
+creare-eu-cookie-law-banner
+creative.com
+creativesuspects-cookieconsent
+creaweb
+creditunionsa (hidden)
+crocobet (hidden)
+crosswater.co.uk
+crtm
+cs-cookie-banner
+cs.money
+cs2gdpr
+cskejsaren.se
+cstudios (hidden)
+csu-landtag-de
+ct-ultimate-gdpr
+cuboss
+culturealberta
+curseforge (hidden)
+cuvva.com
+cwarn (hidden)
+cwcis-panel
+cz-eshop-cookies-consent
+dack365
+daikin
+dailymotion-us (hidden)
+dalecarnegie
+dandomain
+danskebank
+databay-cookieselect
+datagrail
+datareporter-webcare
+datasheet4u (hidden)
+datasign
+datezone
+dating-whitelabel-nextjs
+de-volksbank
+deliveroo
+depop (hidden)
+depositphotos.com
+derby-council
+detector-aero
+deventerschouwburg
+dfactory-cookie-notice
+dgm-cookie-popup
+dhbbank
+dhgate
+diag.pl
+dicklovett
+dictaly.com
+didomi
+diffuse-cookie-notice
+digitalrepublic-ch
+digst
+dijklander
+dinelpris
+dintel
+diskrimineringsnemnda.no
+disturbia
+divascookies (hidden)
+dive-hiroshima (hidden)
+django-gdpr-cookie-consent
+dji
+dlibra
+dlrn-cookie-manager
+dmgmedia-us
+dmgmedia
+dmstr-cookie-consent
+dnb
+dnbportal-se (hidden)
+dns.pl
+dobarkod-cookiebanner
+doc-du-juriste
+doc24-ch
+doctoralia
+doktorabc
+dola
+dolphinfitness
+doz-pl
+dpgmedia-nl
+drawnames
+dreamlab-cmp
+dropbox
+drouot-rgpd
+Drupal
+dsfr-consent-banner
+dsgvo-box
+WP DSGVO Tools
+dtm-ui-cookies-popup
+dtu-findit
+duda-cookie-notification
+duunitori.fi
+dwaalzin.nu
+dynamicweb
+e-file
+e-grip
+e-kul-pl
+eagerly-tools-cookie
+eastlink
+easy-cookie-info (hidden)
+ebarafoods
+ebaugesuche-zh
+ebillet-cookie-notice
+ecbeing (hidden)
+eccmm
+ecn-cookie-notice
+econda-pp2
+ecoprivacy
+ecosia
+edebe
+edito-cookieinfo
+edo-tokyo-museum (hidden)
+edpb-edps
+eduardolosilla.es
+educamadrid
+educastur-alojaweb (hidden)
+edumoov
+ee-consent-notice
+effenaar
+efilli
+egotec-cookie-bar (hidden)
+elcritic (hidden)
+elleair-jp
+elsevier-pure
+elsevier
+eltax-lta-go-jp
+emr-ch
+endeavorhealth
+endocrine.org
+endource
+eneba
+energydashboard.co.uk
+engelbert-strauss
+england.nhs.uk
+enklerevalg
+ensembleartsphilly
+Ensighten
+enzuzo
+eon-nl-cookiewall
+eon.pl
+epaas
+epidemicsound.com
+eplaque
+erdee-media
+erlenbach-ch
+erli-pl
+ernesto
+eroticiracconti-it (hidden)
+ersatzteil-service.de
+ersatzteile-24
+escaparium.ca
+escorteintime
+eset
+espace-personnel.agirc-arrco.fr
+esteri-it
+ethiopianairlines.com
+etracker
+etsy
+eu-cookie-compliance-legacy (hidden)
+eu-cookie-compliance-banner
+eu-cookie-law-popup
+EU Cookie Law (hidden)
+europa-eu
+eventbrite (hidden)
+eventfrog
+evium.de
+evozen.fr
+exceed-lms
+expressdigibooks
+extra-com
+eyec-framework
+ezoic-ccpa
+EZoic
+fabrique-cookie-message
+facebook-mobile
+facebook
+fallco-cookie-policy
+fanatics
+fanfiction (hidden)
+fantask-dk (hidden)
+faphouse
+fascicolosanitario-lombardia
+fastcmp
+fastweb-cookie-center
+favi
+fawesome.tv
+fc2 (hidden)
+fca-cookielaw
+fdcp-co-jp (hidden)
+fellow.pl
+fepblue.org
+fera-cookies
+fetisheros
+fever-cookie-advice
+fever
+fictionexpress
+fides
+fideuram
+figma
+finna
+finsweet
+firmy.net
+first-visit-notice (hidden)
+fis-data-exchange
+fixpart
+flash-agt.com
+flatsome-cookies (hidden)
+flinders-edu-au
+florisvanbommel
+fn-cookie-consent
+fn-se
+fnsp-cookieconsent
+focal-cookie-bar
+fod-fujitv
+fondationbeyeler
+fondoest.it
+fonts.google.com
+food-standards-agency
+fora.se
+ford-dse
+foreversongs
+forsakringskassan.se
+fortyseven-ch
+foster-cookie-notice
+foto-erhardt
+fotomuseum.ch
+foundry-modal-strip
+foxiz-privacy-bar-cosmetic (hidden)
+fpl-com
+fr3ex-cookies
+fr9
+freak.no
+frigg-cookiewarning
+ftmo
+fuegodevida (hidden)
+fullertonhotels.com
+fulmo
+fundednext
+funding-choices-amp
+funding-choices-us
+funding-choices
+funpay
+fuqer
+furniture.com
+fusedeck
+futoncompany
+futurabolzano.it (hidden)
+ga-consent-banner
+gallup
+gameforge
+gamefound-com (hidden)
+gamepoint
+gastro-digital
+gavle-konserthus (hidden)
+gayfute
+gays-cruising
+gdpr-area-cookie-notice (hidden)
+gdpr-cookie-notice
+gdpr-jp-notice (hidden)
+gdpr-tools (hidden)
+gdpsystem
+gear4music
+gemini.google.com
+gen-cookie-notice
+genebase
+generalitat-catalunya
+geni.com (hidden)
+geoportal-krajowy
+getproven (hidden)
+ggzstandaarden.nl
+giapcms
+giustizia-it
+giusto.it
+givedirectly
+gjerrigknark
+gl-cookiebanner
+gla.ac.uk
+glastonburyfestivals
+glavcom.ua
+gleam
+gleeden
+globes.co.il
+globo-lgpd
+gm-consent
+gmx-permission
+gnahs
+gnoccaforum
+gobasic
+gobiernodecanarias
+godaddy-privacy-widget
+godaddy-website-builder-cosmetic (hidden)
+godaddy-website-builder
+godtlevert
+gonet
+goodtape
+google-consent-standalone
+google-cookiebar
+google-cookiechoices (hidden)
+google.com
+gorki.de
+gotchagotcha-cookie-pop (hidden)
+gotrust
+gov-pl-cookies-info (hidden)
+gov.uk
+granollers-cat (hidden)
+gravito
+greatschools
+greengo
+grocefully
+groupama.fr
+grrr-cookie-consent
+grundheim.ch
+grupa-pracuj
+grupa-rmf
+gsb-cookie-banner
+gsb-cookiebanner-close
+gsb-cookiebanner-selection
+gsmpunt.nl
+gtmotive-estimate (hidden)
+guesty
+guidaloe
+guidaservizi-fascicolo-sanitario (hidden)
+gujaratsamachar
+gundam-base-entry
+gwo
+hacon-next-gen
+hak.hr
+hakopro-jp (hidden)
+halfprice-eu
+hallmark
+hamradio.com (hidden)
+handelsbanken
+handyman.nl
+hdk-cookiebar
+hds-cookie-consent
+head-fi
+headfirstbristol
+healthysupplies
+hearst-us (hidden)
+heerlijkehuisjes
+hellopro
+help-ch
+helvy.co.uk
+hemsol.se
+hetgoed
+heuristic-cms-pl
+heyzine
+hg-privacy
+hicbc (hidden)
+hikvision.com (hidden)
+himmera
+hipresta-cookie-banner
+hipsy
+his-mobile.com (hidden)
+historiskatlas.dk (hidden)
+hkdir
+hmgroup-turbocookie
+hmi-basen.dk
+hmrc-tracking-consent
+holidaymedia
+holidu
+holland-watch-group
+home-appliances.philips
+homehardware
+hometogo
+hoyer.no
+hry-cookie-set
+hsbc-au
+hu-manity
+huawei-cookie-notice
+hubspot-cosmetic (hidden)
+hubspot-gpc
+hubspot
+hudoc
+human-ua
+hurra-consent
+hutshopping
+hyperoptic
+hypovereinsbank
+hyrabostad.se
+hyva-cookie-consent-modal
+i-web-optin-stats
+i3w-cookie-notice (hidden)
+iadvice.net.au
+ibase-cookie-settings
+ibkr
+icab.es
+icegram
+icn-cookie-notice
+icom-co-jp (hidden)
+identity-noticebar
+idoctors.it
+idxrcookies
+ign.es (hidden)
+ihavecookies
+ihk-muenchen.de
+iisvaldagno (hidden)
+ilovepdf
+imarina (hidden)
+imdb
+imgw.pl (hidden)
+imobie
+imp-gdpr
+impress-co-jp
+imuraya-cookiebox (hidden)
+imyfone-cmp
+imyfone (hidden)
+in2cookiemodal
+incogni
+incomit
+indy-systems (hidden)
+infomaniak-rgpd
+ing-de
+ing-nl
+inmobi
+innogames-cookie-notice
+innogames
+insert-privacy-policy
+insided
+instagram-help-center
+instagram
+instytutkryptografii.pl
+interface-medien-gebaeck
+interia
+intermedia-cms-fsi
+internetvergelijk
+interrail-se
+intesasanpaolo
+invision-cookie-consent
+invision-guest-terms (hidden)
+io.no
+ionos.de
+ipkobiznes.pl
+ipsj.or.jp
+isidewith.com
+islambook
+islamqa.org
+islington-council
+isn-cookie-consent
+isybank
+italia-web-toolkit-cookiebar (hidden)
+italiarail.com
+italy-cookie-choices (hidden)
+itau.com.br
+itemsatis.com
+itopvpn.com (hidden)
+iubenda-rti
+iubenda-ui-v2
+iubenda
+ivideon
+iworks-footer-notice
+ixo-cookie-prompt
+jafmate-jp
+jamendo
+janto
+japan47go-travel (hidden)
+japanpost.jp
+jaxa.jp
+jbcookies-legacy (hidden)
+jbcookies
+jbi-framework (hidden)
+jcookie (hidden)
+jetpack-eu-cookie-law (hidden)
+jetpens
+jne-co-id (hidden)
+jobbland
+jobindex
+jobmount (hidden)
+jobtoday
+johnlewis.com
+jokul-cookie-consent
+jollyroom
+joom
+joomla-cookiesnotification
+joomla-eprivacy (hidden)
+jpmorgan-chase
+jquery-cookie-law-script (hidden)
+jquery.cookieBar (hidden)
+jquery-cookiepolicy
+jquery-gdpr-cookie
+js-cookie-policy (hidden)
+jtl-consent-manager
+julesjordan
+jurabibliotek-dk
+just-good-cookies
+justgiving.com
+justica-eleitoral
+justwatch.com
+juzaphoto
+kadokawa-ascii (hidden)
+kaggle
+kajodata
+kakevarsel-vmn
+kalkylverket-se
+kalles-theme
+kaluga-poisk-ru (hidden)
+kamsoft-cookiesmanager
+kanga
+kangur-mat.pl
+kanopy
+kape-usercentrics
+kartotekaonline.pl
+kartverket
+kaspersky-cookies-notification (hidden)
+kathmandu-nl
+kela.fi
+kenstechtips
+ketch
+keurig.com
+kglakademi.dk
+kickstarter.com
+kimpex
+kingrecords-co-jp
+kiwi.com
+kiwico
+kixell
+klaxit-cookie-consent
+klicket-se
+klimatabelle.com
+klp-cookie-banner
+knowunity
+knuz.nl
+kobo.com
+kodix-cookie-consent
+kolada.se (hidden)
+kolibri-cookie-widget
+koodomobile
+koreanair
+kosazukari
+kraemer-pferdesport
+kranken-kassen.ch
+kredittbanken
+krieger-consent-form
+krillion.to
+kristinehamn.se
+krogguiden.se
+krown-cookie-banner
+kuendigung.org (hidden)
+kuhteilen
+kulturit-ccm
+kunstmaan-cookie-bar
+kupujemprodajem
+kurspisania.pl
+kwik-fit
+kytary
+la-becanerie
+la7-cmp
+lab-network-consent
+lab5-cookiecommander
+labelvier-cookie-engine
+lacoccinelle
+lacostedbe.fr (hidden)
+landgate
+lantmateriet
+lapalabra.es
+laposte
+laravel-cc-banner
+laravel-cookie-consent
+laravel-eu-cookie-consent
+lastdodo
+latecadidattica-it (hidden)
+latinka
+latrobe.edu.au (hidden)
+lawhive
+lawwwing
+laxd (hidden)
+le-livre.fr (hidden)
+leadplus-dpr
+leafly
+learnworlds
+leetchi
+legalblink
+legallais
+legally-ok
+legislation-gov-uk
+lego
+lendable
+lenecrologie-it (hidden)
+lepointdevente
+leprogramme.ch
+lepsze-it
+lesanimals-tracking-consent
+lessonup
+lethpolytech
+leukhuis-nl (hidden)
+lexbase.se (hidden)
+lezenvoordelijst.nl
+lfb-cookies
+lg-cookiecontrol
+lia
+libcat-libking (hidden)
+librettidopera.it
+libris.nl
+librus
+lidt-lakrids-cookie-and-scripts
+lieder.net
+lifemark-privacy-banner
+liferay-cookies-banner
+lightspeed-cookielaw-notice
+lightspeed-cookielaw
+ligonier
+lineagrafica-reject
+lineagrafica (hidden)
+linkedin.com
+listarobinson.es
+livejasmin
+livelo
+livsmedelsverket
+llbean.com
+lobbes
+localbiz-cookie-notice (hidden)
+localguidegrancanaria
+loescher
+lol24
+lomography (hidden)
+loteriesdecatalunya
+loungelovers.com.au
+lovense
+lta
+lucua.jp
+ludzie.nauka.gov.pl
+luv-escorts
+luxmed
+maariv.co.il
+macaron
+mackeeper
+madeiramadeira (hidden)
+madguru.dk
+magefan
+mainichi
+mainlinemenswear
+makemytrip
+makitatools
+malaysiaairlines.com
+manage-cookie-modal
+mango
+mann-ivanov-ferber.ru
+maree-info
+marriott-notice
+mars-cookies-prompt
+marunouchi-com (hidden)
+massaggiamilano
+massgeneralbrigham
+matemaks (hidden)
+maticrobots-com
+matspar-se
+mbclub-co-uk
+mblock (hidden)
+mccoysguide
+mco-consent
+mediamarkt.de
+mediawiki-cookieconsent
+meduza
+mensaje-cookies
+menti.com
+menunu.nl
+meowdb.com
+mepal.com
+meplayable
+mercadolibre-subdomain
+mercadolibre
+mercedes-benz-cmm
+mercusys
+meridiancu
+merito.pl
+meta-cookie-dialog-v2
+meta-cookie-dialog
+metaquotes
+meteocat
+meteored
+metodolog.pl
+mett
+microbit-shared-assets
+microsoft.com
+midasbuy
+midni-gob-es (hidden)
+midway-usa (hidden)
+mijnhva
+milanocomune.it
+miles-and-more
+milestone-internet (hidden)
+miljonlotteriet.se
+mindshape-cookie-consent
+miniguide.se
+minitool (hidden)
+mipro.com.tw
+mirasvit-gdpr
+misli
+miteco
+mitelcel (hidden)
+mites.gob.es
+mitrejsevejr.dk
+mittanbud
+mizuno.com
+mkdocs-material
+mobile.de
+mobirise-cookies-alert-cosmetic (hidden)
+mobirise-cookies-alert
+modeal.se
+modelsociety
+moebel-de-group
+molio-cmp
+monex-co-jp
+money.co.uk
+moneybird
+moneyfarm
+moneysavingexpert.com
+moneywise
+Moove
+morgonbladet-se (hidden)
+mos-cudzoziemcy-gov-pl (hidden)
+mpc-cookie-info
+mq.edu.au
+mrchadd
+msg-cookie (hidden)
+msn
+multicalcolo
+multy-policy
+musik-akademie-basel
+musti
+muw-pl
+muziker
+myemr.ch
+myfooddiary
+myheritage
+myhora.com
+myjobquote
+mypharmacy.co.uk
+mystore
+mystudies
+nabory-kprm-gov-pl
+national-literacy-trust (hidden)
+nationwidevehiclecontracts
+natural-intelligence
+naturalcycles
+naturalnews
+nazwa.pl
+nba.com (hidden)
+ncsoft-cookie-toast
+ndl-go-jp
+nelf-gov-ng
+neoda-cookieconsentpro
+nestpensions
+netl-gdpr
+netwerknotarissen
+newsbreak
+nexta
+nextpark
+nfgab (hidden)
+nfl
+nhk.or.jp
+nhm.ac.uk (hidden)
+nhs-jobs
+nhs.uk
+nhsapp
+niceshops
+niedziela-pl (hidden)
+nikkatsu
+nikkeibp
+ninja-gdpr-compliance
+nio
+nito-ntec (hidden)
+niveax
+nk-cookie-banner (hidden)
+nnk-theme-cookie-bar
+no-dial.com
+no-transit-consent
+noba-bank
+nocturnhq
+nojazz
+nokportalen.se (hidden)
+noon
+nord-security
+nordea
+nordicbasketball
+nordicosupply
+nordnet
+northwell.edu (hidden)
+nortic
+noticiasdatv (hidden)
+novatest-es (hidden)
+nowaera
+noweopony-pl
+nperf
+npo-ccm
+nrcookie
+nst-gdpr-consent (hidden)
+nts-org-uk
+nttpc-cookie-agree
+ntv.com.tr
+ntvspor.net
+nur-cookiewall
+nutaku
+nutri.se
+nuxt-cookie-control
+nuxt-cookie-manager
+nv.ua
+nvdb.se
+nyatider.nu
+nyu-langone
+nzxt.com
+oawa-cookie-consent
+obt.ch
+occ-gdpr
+ocean-cookie-notice
+ocnk
+octoparse
+octopusenergy-it
+odia.ig.com.br
+odoo
+oechsle
+oem-cookie-modal
+ofertypracy.edu.pl
+ofsted-reports-cosmetic (hidden)
+ohmsha-co-jp (hidden)
+ok
+okayama-kanko-jp
+okayama-u-ac-jp (hidden)
+okno-cookie-consent
+oko-press
+olfastory
+olvg
+olx-cookie-notice
+om
+ometv.pl
+omolink
+omroepflevoland
+omsystembolaget
+onecall-no
+onecom-cookie-banner (hidden)
+onlineradiobox (hidden)
+onlyFans.com
+onsk
+op-consent-manager
+opalcollection-com (hidden)
+openai
+opencart-google-consent-v2
+opencmp
+opendatasoft
+opera.com
+optum-legal-banner
+optum
+optyczne-pl (hidden)
+orbys (hidden)
+orejime
+oresundstag
+orion-consent
+orion.ch
+orthinform.de
+orw-cookie-banner (hidden)
+osano
+osf.io (hidden)
+oslosportslager.no
+osthammar.se
+ourworldindata
+outdooractive
+oventrop
+overdrive
+overgear
+overleaf
+oyo-co-jp
+pabcogypsum
+paciolan
+paf
+pakamera.pl
+palace-company (hidden)
+pandectes
+pantip (hidden)
+paperlesspost
+parcaia.ch
+parchment-digitary
+parkroyal-ca
+passenger-cookie-opt-in
+passle
+payfip (hidden)
+paypal-us
+paypal.com
+paytronix
+pcbway
+pck-cookies
+pcloud
+pcspecialist
+pd-cookie-consent
+pdf24
+pe-cookies
+peakdesign.com
+peda.net
+pekao24
+pensionsmyndigheten
+peppes.no
+perplex-cookie-consent
+personalization-request
+peterchristian
+pfron-gov-pl
+pharmasave
+phenom-people
+pieeye
+pigu
+pikpak
+pileouface-cosmetic (hidden)
+pitt-edu (hidden)
+piwik-pro
+pixocial
+pizzapilgrims.co.uk
+pjaccept-cookie-notice (hidden)
+pjaccept-cookie
+pl-bip-cookies (hidden)
+planet4-greenpeace
+planium
+planned-parenthood
+planteportalen.no
+playdoit.mx
+plazavea
+plentyshop
+plex.tv
+plos
+plumrocket-cookie-consent
+pmc (hidden)
+pmc-privacy-banner
+pnb-bank (hidden)
+podimo
+podiumcadeaukaart
+poki
+police-uk
+polisen-se
+politie.nl
+polskitorrent.pl
+polynorm
+popupsmart-cookie-notice (hidden)
+pornhat (hidden)
+pornhub-compact-cookie-banner
+pornhub.com
+pornpics.de
+porsche-usercentrics
+portaleimmigrazione-it
+portalento
+posthog
+postnl
+povr
+ppk.pzu.pl
+praca-pl
+praktikertjanst
+prawmi
+preferred-networks
+presseportal.ch
+prestashop-advanced-cookie-banner
+prestashop-gdpr-pro
+prestigeflowers
+pride.com (hidden)
+PrimeBox CookieBar
+primeconsent
+privacy-advisor (hidden)
+privacy-area
+privacy-policy-pop (hidden)
+privacylab-elmo
+private-disclaimer
+privateproperty
+pro-euclp-cookies-box (hidden)
+proconsi
+professoren-tum-de
+profootballmania.com
+progorod (hidden)
+promokodi.net
+properstar
+proteinatlas
+pseudolab-fr
+pt-cookie-notification (hidden)
+pubfactory
+publicmobile
+publidok
+pubtech
+puesc-gov-pl
+purecookie-cosmetic (hidden)
+pvh-tealium
+pvh
+qtip-jgrowl-cookies
+quantcast
+qudosbank-com-au
+quick-cookie-consent
+quickpartitions
+quixa.it
+qumran2
+quorn
+qwencloud
+r42-consent-iframe
+r42-cookiebar
+r42-st-popup
+rabobank
+racv (hidden)
+radboud-cookie-overlay
+radio-canada (hidden)
+radiologyassistant.nl
+radish-cookie-consent
+rakshaos
+rambler
+randewoo.ru
+random-org
+raptorsupplies
+raspberrypi.com
+rbcs-cookie-consent
+rcs-cpmt
+rct-cookies-modal
+rdc-concents
+react-cookie-consent-cosmetic (hidden)
+react-cookie-consent
+readawrite
+readly
+real-cookie-banner
+realfoods.co.uk
+realme
+reddit.com
+refurbed
+region-kalmar-cookieconsent
+region-norrbotten
+regionkronoberg-se
+regionvastmanland.se
+regnskapsbasen.no
+rejestr.io
+reliving
+remarkable.com (hidden)
+remove-cookie-notice
+renaud-bray
+rentersrente.no (hidden)
+restaurants.nl
+reuma.nl
+reverb-gdpr-nag
+reverb
+reviewsolicitors.co.uk
+reviq
+ria-com
+ridestore
+rijksoverheid-notification-bar
+riksgalden
+ring
+rinkabyror-se (hidden)
+rittal
+rk-cc
+roblox-creator-hub
+roblox
+rocket-cookie-consent-dialog (hidden)
+rode
+rodo-popup (hidden)
+rog-forum.asus.com
+roguefitness
+rohm.co.jp
+roll20
+romeo
+rosbalt.ru (hidden)
+rotterdamsphilharmonisch.nl
+roundshot
+route-inn
+royalenfield.com
+rskdatabasen-se (hidden)
+rspb.org.uk
+rt-cookie-privacy (hidden)
+rt (hidden)
+rug-nl
+rule34-xxx
+rws-app
+rwth-moodle
+ryanair
+ryukakusan.co.jp
+sa-consent
+saaq.gouv.qc.ca
+sachsen-cookiebar
+samsung-account
+samsung.com
+san-tatsu.jp
+sanasearch.ch
+sandstudio-cookie-tip
+sankei-digital
+sanook
+santpau.cat
+saos-org-pl (hidden)
+sap-spartacus
+sap-successfactors-careers
+sarmady
+sas
+savills
+saxo
+saycookie
+sc-cookie-banner
+scb.se
+schadefonds
+schededidattiche-it (hidden)
+schibsted-gdpr-banner
+schnuller.de
+schullv.de
+schumacher.com
+schuurman-schoenen
+scmp
+scommerce-gdpr
+scotland-police-uk (hidden)
+scotlandcounted.org.uk
+scottish-government-design-system
+scriptex
+securiti-gpc-flyout
+securiti-hybrid
+sedlak-gdpr-cookie
+seers-cmp
+seg-social
+seiko-clock (hidden)
+sejm-gov-pl
+selection-cookie-banner
+selecttech-cmp
+seniorweb
+september-cookie-consent
+seria-group (hidden)
+serpstat-com (hidden)
+service2school
+servisa.ch
+set-group-pdpa (hidden)
+setupad
+sex.com
+sexlog (hidden)
+sfanytime
+sg-cookie-optin
+sg-cookies
+shangri-la
+sheer-com
+shein.com
+shimano-bike (hidden)
+shinden.pl
+shoezone (hidden)
+shopblocks
+shoper
+shopgold
+shopify-dux
+shopify-warehouse-cookie-bar (hidden)
+shopify
+shopquarters (hidden)
+shopware
+shopware5-spx
+shopware5
+shouldianswer (hidden)
+showroomprive
+shueisha-gigaviewer
+shueisha-hpplus
+shuriken
+siamsport-co-th (hidden)
+sian-it (hidden)
+sicredi-frame
+sicredi
+silktide-cookieconsent-v1
+silktide
+silver.nu
+silverstripe-cookie-note-notice (hidden)
+silverstripe-cookie-note
+silverstripe-gdpr-cookies
+similarsites
+simplehuman-com
+simplepractice.com
+simpleview-cookie-banner (hidden)
+sinemalar
+sio-gov-pl
+Sirdata
+sis.gov.uk
+site-cookies-notice
+site-notifications-cookie-usage (hidden)
+sitecore-privacy-warning
+sitepark-sitekit
+sitevision-iw-cookie
+sitevision
+siwa-cookiebar
+skanfil
+skatteverket-se
+skcc
+skiresort
+skisport
+skogforsk
+skokka
+skoletip (hidden)
+skovborghogh-cookies
+skroutz
+skyscanner
+sl-se
+smallpdf
+smartfren
+smartstore
+smartweb
+smcworld
+smile-insurances
+snb.ch
+snigel
+socialfunders
+sogei-cookiebar
+soleil-sitevision-cookie-message
+solomasajistas.com
+solvhealth.com
+somerset-council
+sonarhome
+sormlandstrafiken.se
+soteshop
+sourcepoint-top
+southamptonfc.com
+sowa (hidden)
+soyvisual
+spaggiari-pvw
+spankbang
+sparebank1-optin
+spares2repair
+speciesplus.net
+speedtest-consent
+speedtest-orange-pl
+spermidinelife-us (hidden)
+sport7-popup-cookie
+sportmedizin-rheuma (hidden)
+sportpesa (hidden)
+sportsmans.com
+sportstiming
+sprawdziany.pl
+spreekwoorden (hidden)
+sps.nhs.uk
+spusu
+sputnik-gdpr (hidden)
+squarespace-cookie-banner
+squarespace-cookie-notice (hidden)
+squiz
+ss.com
+sstore
+start.ru
+stata
+statamic-peak
+steampowered.com
+stellantis-psa
+stellica
+stepstone-ccm
+stheadline (hidden)
+stockholm-stad
+stoffe-hemmers
+stoneacre.co.uk
+strato.de
+stright
+strikingly
+strip2-usersporn (hidden)
+stripchat.com
+stripinfo.be
+studentapan
+studiekompasset-dk
+studioibizz-cookieconsent
+stumpel.nl
+stuvia (hidden)
+subaru-ca
+substack
+sujetdebac.fr
+summitracing (hidden)
+sumoshop
+super-pharm (hidden)
+supercontable
+surfshark
+svemo
+svenskamorgonbladet (hidden)
+svr.nl
+swedbank-ui-cookie-consent
+swis-avg
+swiss-federal-notification-banner
+swisscom-ecare
+swissgrid.ch
+sykescottages.co.uk
+synergy-net-au
+synology
+szczecin-ciasteczka
+t-cookie-bar
+t2c
+tabii.com
+tablesgenerator.com
+tabletki.ua
+tag-analytics-cnil
+tagconcierge
+takeshobo-co-jp
+tallink
+tamiyausa.com
+tapeso
+tarteaucitron.js
+taschen
+tatitotu.ch
+taunton
+tccCmpAlert
+tcl.com
+teacherspensions.co.uk
+Tealium
+teapuesto
+tecnoempleo
+tecnomedia
+teeshoppen
+teknikhajen.se
+telcel (hidden)
+telegram-im
+tello
+tempest-cookie-notice (hidden)
+teoritjek.dk
+Termly
+termsfeed
+termsfeed3
+tesco
+tesla
+Test page cosmetic CMP (hidden)
+Test page CMP
+texas.gov
+texas-instruments
+tfl.gov.uk
+thecode
+thecrag (hidden)
+thedailypack
+thegrandyork
+theinfatuation
+thenounproject
+thenude
+therealest
+thisiseindhoven
+thomsonlocal.com
+tigerairtw (hidden)
+tiktok-embed
+tilda
+tinder
+tineye (hidden)
+tinycookie
+tirabol
+tiresize.com
+tirto-id (hidden)
+tlc-direct
+tna-cookie-banner
+toben-or-jp (hidden)
+todostuslibros
+toho-one.com
+tohotheater-jp
+tokaikisen.co.jp
+tolhuistuin.nl
+tomplay (hidden)
+tomtom-help
+tonerweb.no
+topcv
+toyota
+tplink
+tracsis-delay-repay
+tradecalculator.co.uk
+trader-joes-com (hidden)
+trafiko
+transcend-studentaid (hidden)
+transcend (hidden)
+travix
+trewknowledge-gdpr
+tri-table
+trillian
+tripla (hidden)
+truecaller
+truecar (hidden)
+truendo
+truevault-polaris
+trust360
+TrustArc-newcm
+trustcommander
+truyo
+trybe
+tti-cookie-popup
+tu-darmstadt
+tuki-cookieterms
+tullys-jp (hidden)
+tumblr-custom-domain-gdpr-banner (hidden)
+turkishairlines.com
+tusclasesparticulares.com
+tutlo
+tutosurexcel
+tutu-ru (hidden)
+tv2reg-cookie-notice
+twcc
+twitch.tv
+txxx-network
+typo3-cookieconsent
+tyreseeker
+u-cookie-consent
+ubisoft.com
+ubuntu.com
+ubuy
+uchi.ru
+ucookie
+udg.edu
+uft-cookie-notice
+uhcprovider
+UK Cookie Consent (hidden)
+uk-parliament
+ukplanettools
+ukrinform (hidden)
+uned-barbastro
+unian
+unicity
+unicourt (hidden)
+unimicro-web
+united-online
+unitedutilities
+unive-nl
+unive.it
+university-of-cambridge
+up-cookie-consent
+upr-fr
+uregina (hidden)
+urvaerket
+usercentrics-api
+usherbrooke
+uswitch.com
+uttings.co.uk
+uw-cookies-overlay (hidden)
+uw-madison-cookieconsent (hidden)
+uwzorgonline.nl
+ux-cookie-layer
+van-der-valk
+vandkunsten.com
+vantilburgonline
+vardgivarguiden.se
+vd-ch
+vdg-cookies
+veha-cookie-notice
+vendic-cookiebar
+venngage.com
+vergelijkgroep
+vevor (hidden)
+vgn.de
+viabcp
+viagogo
+viajesparati
+viamichelin
+vidal.ru
+vienormali (hidden)
+viivilla.se
+vinnies-org-au (hidden)
+vinnova-se
+vintagery
+virginwines.co.uk
+visit-x.net
+visma-gat
+visualreality
+visualsoft
+vivenu
+vivo-vcm
+vl.se
+vm-gdpr
+vmock
+vogue.nl
+volvocars-com
+vontobel-markets
+vortex-consent
+vortex-privacy-notification
+vosan
+vrg-bottom-cookies
+vsco
+vszutphen.nl
+vue-cookie-accept-decline
+vue-cookie-law
+vystarcu.org
+walla.co.il
+walmart-ca
+waplog
+warning-cookie-notice (hidden)
+warszawa19115.pl
+watchfinder
+wattoo
+wb24-gdpr
+wbd-consent-modal
+wbd-legal-terms (hidden)
+wbgroup-pl (hidden)
+we-love-cookies
+web-labs-cookie-consent
+web-rewind.com
+web.de
+web357-cpnb-legacy (hidden)
+webedia-cookie-notice
+webflow
+weblegal
+weblication
+webnetism
+websale
+webstollen-eu-cookie
+websudoku-onetrust-frame
+webtoffee-cookie-consent
+webven
+welcia-group
+welcome-city-yokohama (hidden)
+westminster.ac.uk
+wf-cookie-consent
+what3words
+whatnot
+whcookies
+whitecube-cookie-consent
+whitepages-gpc-banner
+whiterisk.ch
+wiberger
+widiba
+wielink-cookiebar
+wiki.gg (hidden)
+wildling-com (hidden)
+willer
+wimc-gtm-consent
+winterwelvaart
+wirtualna-polska
+wix
+wkda
+wochenmarktfinder.de
+wojsko-polskie-pl (hidden)
+wolfram (hidden)
+woo-commerce-com
+wordpress-wordads
+workday
+worldbank
+wow-forever.gg
+wow-guides.com
+WP Cookie Notice for GDPR
+wp-gdpr-compliance
+wpcc (hidden)
+WPConsent
+wpj-cookiebar
+wso2-identity-server
+wuerth
+wwdjapan.com
+x13eucookies
+x28-privacy-settings
+xanweb-active-cookie-consent
+xat
+xe.com
+xenforo-cookie-consent
+xenforo-cookie-notice (hidden)
+xgroovy (hidden)
+xhamster-eu
+xhamster-us (hidden)
+xlbygg.se
+xnxx-com (hidden)
+xtb
+xvideos
+y8
+yandex
+yle-consent-sdk
+ynjn
+yootheme-notification
+yootheme
+yourparkingspace
+yourspares
+youtube-desktop
+youtube-mobile
+yumbles
+yunders
+yuntrack
+zapisanisobie-pl (hidden)
+zentralruf-de
+zetland
+ziptozipmoving
+zleca.pl
+znakowo
+zoho
+zoomalia
+zorgenzekerheid.nl
+zorginstituut-cookiewarning
+zr.ru
+zurich-cookies-notification-banner
+auto_AU_acetool.com_n0w
+auto_AU_cam.start.canon_3x5
+auto_AU_capitoltrades.com_ak9
+auto_AU_conference-board.org_dce
+auto_AU_deezer.com_tmf
+auto_AU_flysaa.com_qsm
+auto_AU_lush.com_bdf
+auto_AU_newyork.doverstreetmarket.com_j5q
+auto_AU_pichunter.com_zhf
+auto_AU_publicdomainreview.org_7fg
+auto_AU_telekom.hu_4lu
+auto_CA_407etr.com_wrd
+auto_CA_arte.tv_7nv
+auto_CA_epihunter.eu_hd4
+auto_CA_intact.ca_gax
+auto_CA_nationalarchives.gov.uk_vgx
+auto_CH_arttv.ch_2lm
+auto_CH_ascona.il-centro.ch_59k
+auto_CH_bitbox.swiss_w0n
+auto_CH_blutspendezurich.ch_s0f
+auto_CH_europarl.europa.eu_y2d
+auto_CH_galaxus.de_sqv
+auto_CH_pmphotomedia.ch_ume
+auto_DE_bmz.de_nss
+auto_DE_byte.fm_83l
+auto_DE_gasometer.de_0xw
+auto_DE_immobilien.sparkasse.de_zj7
+auto_DE_sellercentral.amazon.de_xi0
+auto_DE_wolt.com_jyq
+auto_FR_asp.gouv.fr_ytt
+auto_FR_bobvoyeur.com_qm5
+auto_FR_bpi.fr_l52
+auto_FR_chamrousse.com_i7u
+auto_FR_glamuse.com_n32
+auto_FR_nouslib.com_1tl
+auto_FR_proantic.com_oyg
+auto_GB_cpfc.co.uk_0
+auto_GB_f6s.com_221
+auto_GB_fca.org.uk_9p9
+auto_GB_golfbidder.co.uk_xs6
+auto_GB_outfox.energy_6ux
+auto_GB_virgin.com_0
+auto_NL_discountoffice.nl_2fb
+auto_NL_ditjesendatjes.nl_0sa
+auto_NL_duitslandinstituut.nl_d4q
+auto_NL_flitsmeister.nl_ws8
+auto_NL_kaartje2go.nl_ecw
+auto_NL_lakenhal.nl_3go
+auto_NL_slachtofferhulp.nl_4m4
+auto_NL_zuidas.nl_abm
+auto_NO_swedbank.se_63w
+auto_NO_tingstad.com_z23

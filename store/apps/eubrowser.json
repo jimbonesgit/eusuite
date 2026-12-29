@@ -3,7 +3,7 @@
  "line": "Firefox, quieter: no paid content, your own sites on the new tab, and many switches.",
  "about": [
   "eubrowser is Firefox with a thin layer of ours. The engine that shows pages is Mozilla's and untouched, so sites work as they do there, and on the computer Mozilla's own updates arrive as usual.",
-  "What we change: no paid stories or shortcuts, no reports about you, no prompts to try other services. The new tab shows the sites you use. And 43 plain switches for the things people most often wish were different."
+  "What we change: no paid stories or shortcuts, no reports about you, no prompts to try other services. The new tab shows the sites you use. And 44 plain switches for the things people most often wish were different."
  ],
  "platforms": [
   "phone",
@@ -201,7 +201,7 @@
   "Saving a reference is new and has only been tried on made-up pages, not yet on real journals' sites. It asks Crossref and PubMed, and Open Library for a book by its ISBN, so a work none of them knows is saved as its page gives it, and it takes one work at a time."
  ],
  "source": "eubrowser",
- "builton": "Firefox (MPL 2.0). eubrowser is not Mozilla's and carries none of its trademarks.",
+ "builton": "Firefox (MPL 2.0). eubrowser is not Mozilla's and carries none of its trademarks. The rules for cookie boxes are DuckDuckGo's autoconsent (MPL 2.0).",
  "shots": [
   {
    "file": "eubrowser-newtab.webp",
@@ -223,6 +223,7 @@
   {
    "date": "2026-12-29",
    "items": [
+    "Cookie boxes answer themselves (computer): eubrowser refuses where the box lets it, and hides the box where it does not. It never accepts. New, and tried only on made-up pages so far; \"Leave cookie boxes to me\", under Privacy in eubrowser options, turns it off.",
     "Find an archived version, in the menu under Translate page (computer): opens the newest copy of the page that the Internet Archive's Wayback Machine keeps, in a new tab, with older ones a step away. Nothing is asked of it until you press.",
     "On the phone, a new tab you left in front is still in front when you come back to eubrowser. Before, after a while away, one of the older pages stood there."
    ]

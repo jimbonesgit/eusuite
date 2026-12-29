@@ -203,6 +203,15 @@
       }
     },
     {
+      "key": "cookie-boxes",
+      "area": "Privacy",
+      "title": "Leave cookie boxes to me",
+      "says": "eubrowser refuses the cookie boxes it knows for you: it presses the box's own Reject all, or switches everything off in its settings and saves, and never presses an accept. A box that offers no refusal is hidden. A box it does not know stays for you to answer, and so does one where refusing costs money. The panel left of the address says when a box was refused or hidden. With this on, eubrowser touches no cookie box, in normal and private windows alike.",
+      "prefs": {
+        "eubrowser.cookies.refuse": false
+      }
+    },
+    {
       "key": "https-only",
       "area": "Privacy",
       "title": "Secure connections only",
