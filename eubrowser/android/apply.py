@@ -215,6 +215,18 @@ def main(src):
          'defaultValue = { homescreenSections[HomeScreenSection.POCKET_SPONSORED_STORIES] == true },',
          'defaultValue = { false },')
 
+    # A NEW TAB IS A REAL TAB (Jim, 2026-12-28): the new tab page left in front is what comes back, also after
+    # Android ended the app in the background. Firefox opened on the last page read then. The rule and its test:
+    # layer/home/EubrowserNewTabRule.kt, tests/new_tab_test.sh. Firefox's own setting is asked as before.
+    rule = os.path.join(here, "layer", "home", "EubrowserNewTabRule.kt")
+    into = os.path.join(app, "src/main/java/org/mozilla/fenix/home/eubrowser"); os.makedirs(into, exist_ok=True)
+    shutil.copyfile(rule, os.path.join(into, "EubrowserNewTabRule.kt"))
+    edit(settings, "a new tab left in front comes back",
+         "    fun shouldStartOnHome(): Boolean {\n        return when {",
+         "    fun shouldStartOnHome(): Boolean =\n"
+         "        org.mozilla.fenix.home.eubrowser.EubrowserNewTabRule.onNewTabPage(lastHomeActivity, lastBrowseActivity, firefoxStartsOnHome())\n\n"
+         "    private fun firefoxStartsOnHome(): Boolean {\n        return when {")
+
     # A QUIET FIRST RUN (2026-11-16, first run on a real phone showed "Welcome
     # to Firefox", Firefox's terms card and an unasked "Set as default
     # browser?"). The person just starts using eubrowser, as on desktop.

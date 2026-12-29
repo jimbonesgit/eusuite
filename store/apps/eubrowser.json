@@ -221,6 +221,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-29",
+   "items": [
+    "On the phone, a new tab you left in front is still in front when you come back to eubrowser. Before, after a while away, one of the older pages stood there."
+   ]
+  },
+  {
    "date": "2026-12-23",
    "items": [
     "The opening screen, with the mark, is dark whatever the phone's mode. It used to be pale on a phone in light mode.",

@@ -906,6 +906,15 @@ bars; nothing of Firefox's own theme is touched. Seen on the emulator in both ph
 the emulator runs the arm64 engine by translation); the build of before was not run beside it. Not tried on a real
 phone.
 
+APPLIED 2026-12-29 (Jim, 2026-12-28: "new tab page should be treated like a real tab"; with a few pages open, a new
+tab left in front and the browser opened again later, an older page stood there). Firefox's new tab page is its home
+screen and no tab; on a fresh start it goes to the last page read unless four hours have passed. Firefox already
+writes down when the home screen and when a page was last in front, so the layer asks that first: whichever was in
+front last is what comes back (`android/layer/home/EubrowserNewTabRule.kt`, one named edit on
+`Settings.shouldStartOnHome`, `tests/new_tab_test.sh`). Seen on the emulator, pages from 127.0.0.1: the build of
+before came back to the older page after the app was ended whole, this one to the new tab page (twice), and a page
+left in front still comes back as that page. Not tried on a real phone.
+
 APPLIED 2026-12-23 (Jim, from his phone: "eubrowser lsited as an option for autofill on android - why? thats a eusafe
 job, eubrowser shouldnt get that permission?", and a password "not in eusafe" filled in by itself with "the eubrowser or
 firefox auto password fill suggestions forced in my way ... which i explicitly asked to be not on when eusafe for
