@@ -151,14 +151,14 @@ class PhoneSettingsTest {
 
     @Test fun `the small window is on and background sound is off until the person says otherwise`() {
         val settings = PhoneSettings(store)
-        assertTrue(settings.pictureInPicture); assertFalse(settings.backgroundSound); assertFalse(settings.nextInBackground)
+        assertTrue(settings.pictureInPicture); assertFalse(settings.backgroundSound)
         assertTrue(store.held.isEmpty())           // reading writes nothing
     }
 
     @Test fun `what is chosen is kept`() {
-        PhoneSettings(store).apply { pictureInPicture = false; backgroundSound = true; nextInBackground = true }
+        PhoneSettings(store).apply { pictureInPicture = false; backgroundSound = true }
         val again = PhoneSettings(store)
-        assertFalse(again.pictureInPicture); assertTrue(again.backgroundSound); assertTrue(again.nextInBackground)
+        assertFalse(again.pictureInPicture); assertTrue(again.backgroundSound)
         again.backgroundSound = false
         assertFalse(PhoneSettings(store).backgroundSound)
     }
@@ -184,11 +184,10 @@ class AwayTest {
         assertFalse(Away.keepsSound(playing = true, setting = true, windowClosed = true))
     }
 
-    @Test fun `the end is followed on screen, and behind it only when the person said so`() {
-        assertTrue(Away.followsEnd(onScreen = true, soundBehind = false, nextBehind = false))
-        assertFalse(Away.followsEnd(onScreen = false, soundBehind = true, nextBehind = false))
-        assertTrue(Away.followsEnd(onScreen = false, soundBehind = true, nextBehind = true))
-        assertFalse(Away.followsEnd(onScreen = false, soundBehind = false, nextBehind = true))
+    @Test fun `the end is followed on screen, and behind it while the sound goes on there`() {
+        assertTrue(Away.followsEnd(onScreen = true, soundBehind = false))
+        assertTrue(Away.followsEnd(onScreen = false, soundBehind = true))
+        assertFalse(Away.followsEnd(onScreen = false, soundBehind = false))
     }
 
     @Test fun `the small window takes the picture's shape, inside what Android accepts`() {

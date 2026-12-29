@@ -633,12 +633,11 @@ class PhonePlayerActivity : Activity(), PhonePlayback.Listener {
     override fun ended() {
         model.onEnded()
         keepPlace()
-        // Behind the screen the next video is fetched only when the person said it may be (core/Away).
-        if (card.fromSource || !Away.followsEnd(visible, away, settings.nextInBackground)) return
+        if (card.fromSource || !Away.followsEnd(visible, away)) return
         when (val then = UpNext.atEnd(watched.endMode, Watched.trail.next(), nextUp, watched.queueKeepsMode)) {
             AtEnd.Replay -> { playback.seekTo(0); playback.play() }
             AtEnd.Close -> finish()
-            is AtEnd.Play -> load(then.card, then.fromQueue)
+            is AtEnd.Play -> { if (away) PlayService.stayAwake(); load(then.card, then.fromQueue) }
             AtEnd.Stay -> Unit
         }
     }

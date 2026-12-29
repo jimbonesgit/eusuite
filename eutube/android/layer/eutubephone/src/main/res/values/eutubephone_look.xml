@@ -344,9 +344,7 @@
     <string name="eutubephone_set_pip_note">Picture-in-picture: going home or to another app while a video plays keeps it in a small window. Back closes the player as before.</string>
     <string name="eutubephone_set_pip_none">This phone does not offer picture-in-picture.</string>
     <string name="eutubephone_set_background">Keep playing in the background</string>
-    <string name="eutubephone_set_background_note">The sound goes on with the screen off or eutube left, with controls in the notifications. Off, leaving pauses.</string>
-    <string name="eutubephone_set_next_behind">Go on to the next video in the background</string>
-    <string name="eutubephone_set_next_behind_note">Off, the sound stops at the end of a video while eutube is not on screen; Next in the notification still plays on.</string>
+    <string name="eutubephone_set_background_note">The sound goes on with the screen off or eutube left, also from one video to the next, with controls in the notifications. Off, leaving pauses.</string>
     <string name="eutubephone_channel_playback">Playing</string>
     <string name="eutubephone_set_tvs">Play on TV and linked TVs</string>
     <string name="eutubephone_set_tvs_note">Link, connect, rename and forget TVs; the link stays with a notification while eutube is away.</string>

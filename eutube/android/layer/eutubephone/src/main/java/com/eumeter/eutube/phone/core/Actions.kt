@@ -119,22 +119,16 @@ class PhoneSettings(private val store: TextStore) {
         get() = flag(PIP, true)
         set(on) = store.write(PIP, if (on) "1" else "0")
 
-    /** Sound goes on with the screen off or the app left. Off until the person turns it on. */
+    /** Sound goes on with the screen off or the app left, from one video to the next. Off until the person turns it on. */
     var backgroundSound: Boolean
         get() = flag(BACKGROUND, false)
         set(on) = store.write(BACKGROUND, if (on) "1" else "0")
-
-    /** While only the sound goes on, the next video starts by itself at the end (it asks the network with no screen up). Off until turned on. */
-    var nextInBackground: Boolean
-        get() = flag(NEXT_BEHIND, false)
-        set(on) = store.write(NEXT_BEHIND, if (on) "1" else "0")
 
     private fun flag(key: String, otherwise: Boolean): Boolean = when (store.read(key)) { "1" -> true; "0" -> false; else -> otherwise }
 
     companion object {
         const val PIP = "set.pip"
         const val BACKGROUND = "set.background"
-        const val NEXT_BEHIND = "set.background.next"
     }
 }
 
@@ -149,8 +143,8 @@ object Away {
      */
     fun keepsSound(playing: Boolean, setting: Boolean, windowClosed: Boolean): Boolean = playing && setting && !windowClosed
 
-    /** A video ended: "when it ends" is followed on screen (the small window is on screen), and behind it only when the person said so. */
-    fun followsEnd(onScreen: Boolean, soundBehind: Boolean, nextBehind: Boolean): Boolean = onScreen || (soundBehind && nextBehind)
+    /** A video ended: "when it ends" is followed on screen (the small window is on screen), and behind it while the sound goes on there. */
+    fun followsEnd(onScreen: Boolean, soundBehind: Boolean): Boolean = onScreen || soundBehind
 
     /** The small window's shape: the picture's own, inside what Android accepts (between 1:2.39 and 2.39:1). */
     fun shape(width: Int, height: Int): Pair<Int, Int> {

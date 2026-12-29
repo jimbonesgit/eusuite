@@ -329,7 +329,7 @@ word it says (`core/SettingsSearch`). Holding a row copies what it says.
 | Group | Rows | Kept in |
 |---|---|---|
 | **Playing** | Quality ("Up to 1080p": the most a video starts at; their own pick for the device until changed) · Keep the speed from one video to the next (their "remember speed", off) · Captions (off, the phone's language, languages used before) · Captions only on channels where I turned them on · Play the next video by itself (on; it is their "when it ends" at *play the next*) · When it ends · Skip marked parts (SponsorBlock, on) · Kinds of marked parts skipped (each kind: skipped or left alone) | SmartTube's `PlayerData`, `SponsorBlockData` |
-| **Leaving the player** | Small window when leaving the player (on) · Keep playing in the background (off) · Go on to the next video in the background (off) | ours, `core/PhoneSettings` |
+| **Leaving the player** | Small window when leaving the player (on) · Keep playing in the background (off) | ours, `core/PhoneSettings` |
 | **TVs** | Play on TV and linked TVs (opens that screen) · Notification settings (the system's) | |
 | **Your sources and home** | Your sources · Arrange home (open those screens) | |
 | **Kept on this phone** | Watched videos (count; clear) · Places to go on from (count; clear) · Hidden videos (count; show again one by one or all) · Queue (count; clear) · Cookies of pages opened in eutube (clear) | SmartTube's `VideoStateService`; ours |
@@ -376,10 +376,9 @@ id) · Open in browser · **Hide** · **Remove from watched**.
   plays, with one quiet notification showing the player's own media session:
   previous, play or pause, next, close. Off, leaving pauses exactly as
   before.
-- **The next video behind the screen** is its own switch, off: with only the
-  sound going on, a video's end stops there, because fetching the next one
-  would be a request with no screen up (eutube/CLAUDE.md, "a request the
-  person did not cause"). Next in the notification is the person asking.
+- **The next video behind the screen** follows by the same "when it ends" as
+  on screen (until 2026-12-29 it had a second switch, off). Between two
+  videos, when nothing sounds, the phone is held awake for a minute at most.
   SponsorBlock's skipping and the place kept go on behind the screen.
 - **One player at a time**: a player left playing behind stops when another
   video is opened.
@@ -388,7 +387,7 @@ id) · Open in browser · **Hide** · **Remove from watched**.
   picture-in-picture; `PlayService` is declared, of the media-playback kind,
   under the two permissions SmartTube's manifest already asks
   (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`; `apply.py` now
-  stops if theirs go). **No permission was added.** **No wake lock is taken**: sound that is playing keeps a
+  stops if theirs go). **No permission was added.** **No wake lock is taken** (but between two videos, above): sound that is playing keeps a
   phone awake by itself, but buffering may stall with the screen off on
   some phones (untested). The built app already holds `WAKE_LOCK` (it comes
   in with SmartTube's WorkManager library, not from their manifest or

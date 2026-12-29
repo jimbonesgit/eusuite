@@ -115,11 +115,10 @@ class PhoneSettingsActivity : Activity() {
         val leaving = ArrayList<Row>()
         val pipOffered = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
         leaving += Row(getString(R.string.eutubephone_set_pip), getString(if (pipOffered) R.string.eutubephone_set_pip_note else R.string.eutubephone_set_pip_none), on = if (pipOffered) settings.pictureInPicture else null, words = "pip small window picture") { if (pipOffered) settings.pictureInPicture = !settings.pictureInPicture }
-        leaving += Row(getString(R.string.eutubephone_set_background), getString(R.string.eutubephone_set_background_note), on = settings.backgroundSound, words = "audio screen off lock music") {
+        leaving += Row(getString(R.string.eutubephone_set_background), getString(R.string.eutubephone_set_background_note), on = settings.backgroundSound, words = "audio screen off lock music next") {
             settings.backgroundSound = !settings.backgroundSound
             if (!settings.backgroundSound) PlayService.stop(this)
         }
-        leaving += Row(getString(R.string.eutubephone_set_next_behind), getString(R.string.eutubephone_set_next_behind_note), on = settings.nextInBackground, words = "autoplay background") { settings.nextInBackground = !settings.nextInBackground }
         out += Group(getString(R.string.eutubephone_group_leaving), leaving)
 
         // TVs: their own screen holds linking, forgetting, the carrier and its log.

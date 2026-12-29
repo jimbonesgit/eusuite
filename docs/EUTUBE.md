@@ -324,8 +324,8 @@ SponsorBlock or any other service from this machine.
   a video plays keeps it in a small window, where Android offers one.
 - **Sound in the background**, off until the person turns it on once (the
   player's sheet or Settings): screen off or app left, the sound goes on,
-  with a media notification on the player's own session. The next video is
-  not fetched behind the screen unless a second switch is on (off).
+  with a media notification on the player's own session. The next video
+  follows there too, by the same switch (2026-12-29).
 - **Follow**: a channel's public feed added to the person's own sources,
   fetched only when opened.
 - **The manifest**: the player says it supports picture-in-picture; one

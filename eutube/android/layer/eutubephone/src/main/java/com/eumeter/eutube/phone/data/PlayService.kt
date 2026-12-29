@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import com.eumeter.eutube.phone.R
 import com.eumeter.eutube.phone.ui.PhonePlayerActivity
 
@@ -18,12 +19,15 @@ import com.eumeter.eutube.phone.ui.PhonePlayerActivity
  * previous, play or pause, next, close. It runs only when the person turned "Keep playing in the
  * background" on, from the first moment something plays until the player is closed.
  *
- * It plays nothing itself and holds no wake lock (whether one is wanted for long listening with
- * the screen off is for the first run on a phone to show): the player and its engine stay the screen's (ui/PhonePlayerActivity), and this is
+ * It plays nothing itself. Sound that plays keeps the phone awake; only between two videos, when
+ * nothing sounds yet, it holds the phone awake, a minute at most ([stayAwake]). The player and its engine stay the screen's (ui/PhonePlayerActivity), and this is
  * the app's process kept while that screen is away. When the player goes, so does this.
  */
 class PlayService : Service() {
     private var shown: List<Any?>? = null
+    private val awake by lazy {
+        (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "eutube:next").apply { setReferenceCounted(false) }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -89,6 +93,7 @@ class PlayService : Service() {
 
     override fun onDestroy() {
         if (running === this) running = null
+        if (awake.isHeld) awake.release()
         super.onDestroy()
     }
 
@@ -118,6 +123,9 @@ class PlayService : Service() {
                 // The system would not let it start (the app is not in front): the sound lasts as long as the system leaves the app alone.
             }
         }
+
+        /** The next video is being opened with the screen off: without this the phone may fall asleep before it sounds. */
+        fun stayAwake() { running?.awake?.acquire(60_000) }
 
         /** What plays, or whether it plays, changed. */
         fun refresh() { running?.show() }
