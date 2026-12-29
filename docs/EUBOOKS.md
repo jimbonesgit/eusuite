@@ -200,7 +200,7 @@ reader that showed a PDF's printed pages was built in two days, with a View menu
 "the whole point was being able to process a pdf to be usable as an epub, the navigation the text editing all of that.
 finding chapters, subsections, reformatting and making into a proper, readable ebook." So:
 
-- **The conversion is mended** (`PdfBook.kt`, `EpubWriter.MADE` 3 since 2026-12-29, so every made book is made again once). Contents from
+- **The conversion is mended** (`PdfBook.kt`, `EpubWriter.MADE` 4 since 2026-12-29, so every made book is made again once). Contents from
   the file's outline, else from its headings, with numbered sections under their chapters; a printed contents page as
   linked lines; paragraphs whole across lines, pages, figures and tables; a large first letter joined to its paragraph;
   capitals set apart read as words; footnotes and endnotes as notes; lists, quotations, captions; tables as tables, and
@@ -212,16 +212,28 @@ finding chapters, subsections, reformatting and making into a proper, readable e
   where eubrowser is installed (its door's `pdf`, as euview does), else whatever the desktop opens a PDF with; on the
   phone whichever app the person has for PDFs (`BooksHost.openFile`).
 - **Parts of a page before its lines** (2026-12-29, `PdfAreas`): what is drawn on a page (its strokes, frames, rules)
-  says what stands apart from the text: a figure is one picture, a sidebar is read by itself, a table is what lies
-  between its rules. Only the rest decides columns and paragraphs, and the document's own columns help a page that is
-  not clear by itself. A formula whose parts stand over one another is the picture of its place; a program keeps its lines.
+  says what stands apart from the text: a figure with its own words is a picture (a plot of level and upright strokes
+  too: it is told by its many marks and few words), a sidebar or a quotation pulled out of the text is read by itself, a
+  table is what lies between its rules. Only the rest decides columns and paragraphs, and the document's own columns help
+  a page that is not clear by itself.
+- **A table's columns are the upright strips its rows leave free** (`grid`), or its upright rules; two cells that nearly
+  touch are parted where the columns say so, a head over several columns is one cell as wide, and the rows are those its
+  level rules part, else those that begin in the first column. Where the lines do not keep to columns, the whole table is
+  one picture.
+- **A typewriter's letters stand on a grid**: the room between two of them is so many spaces. So a printed table keeps its
+  numbers apart and a program its indents, whatever the font is called (a face is a typewriter's when its widths say so).
+- **A formula set apart** whose parts stand over one another, or that has a sum, an integral or a root in it, is the
+  picture of its place. An accent, a bar or a root's stroke stays with its letters; what fits in a line is text.
+- **A raised number leads to the note of its own page**, the second "2" of a page to the second note 2, and a note that
+  found no room to the next page's first. Where that does not come out, there is no link rather than a wrong one.
 - **No word is lost in silence**: every letter of a page is in the book's text, in a picture there, or in a head or foot
   known for one; a page where that does not come out right, or whose letters come out as nonsense (a font that names
   them wrongly), goes in as its picture. `PdfEveryWordTest` holds this for every test document.
 - **A tagged PDF's structure is not used** (measured 2026-12-29): ten of the 41 PDFs at hand have one, all from
   LibreOffice, and nine already come out right from where their letters stand (the tenth names its letters wrongly in
   the tags too); none of the typeset ones has one.
-- **A scan** (no words), or a PDF whose words all stand sideways or cannot be read, cannot be set as a book: it is handed
+- **A scan** (no words), a scan whose words were read off it so badly that one in five has signs inside it that no language
+  writes there, or a PDF whose words all stand sideways or cannot be read, cannot be set as a book: it is handed
   to that PDF reader at once and the page says so. One that is locked or damaged says so and offers "The original pages".
 - **What was kept by the page** while the page reader stood: a place lands as far through the made book; a highlight is
   looked for by its words (`Refind`), and one that is not found stays in the list as unplaced. No row is dropped.
@@ -231,14 +243,32 @@ finding chapters, subsections, reformatting and making into a proper, readable e
 - **Tested on** seven made-up PDFs: five in `eubooks-desktop/src/test/resources/pdf/` (made by `gen.py` there: a novel
   with and without an outline, a handbook with sections, table, figure, list, quotation and index, a two-column paper,
   a French text) and two written by `PdfFixtures` (a typeset paper; a small-type table); `PdfMadeBookTest`,
-  `PdfOpensAsABookTest`. Looked at page by page (`MadeBookLookTest`) beside one long real scholarly book of Jim's
+  `PdfOpensAsABookTest`; and 27 small ones drawn in `PdfTypesetTest`, one for each way of typesetting that once came out
+  wrong. Looked at page by page (`MadeBookLookTest`) beside one long real scholarly book of Jim's
   choosing, which is in no test and no file here.
-- **Known to read badly still**: a line holding a note's number stands a little apart from its neighbours (the reader's
-  raised figures, in any book); the centred lines of a copyright page are each a paragraph; where a book parts its
-  paragraphs by room and a page ends on a full line with a full stop, two paragraphs may be read as one; a table shown
-  as a picture cannot be searched or highlighted; a table set in the text's own size keeps to the old reach (a head
-  row whose names nearly touch may stand as a line over it); a formula that keeps to one line is read as letters, its
-  small fractions as p/q; a page that is one large table of odd letters comes out muddled.
+- **Known to read badly still** (seen on some 80 PDFs, 2026-12-29):
+  - *Tables*: one that goes on over the page's edge is a table on each page; a table with no rules whose cells wander is a
+    picture, or lines with their cells apart where it has fewer than two clear rows; two rows may be one where no rule
+    parts them and the second has nothing in its first column; a table shown as a picture cannot be searched or
+    highlighted; a page that is one large table of odd letters comes out muddled; a table in a program's text stays lines.
+  - *Formulas*: one that keeps to a line is read as letters, its small fractions as p/q; a matrix or a tall fraction
+    within a sentence may leave a small part of it as a line of its own; the short lines between two formulas may be in
+    the formula's picture; a formula's picture cannot be searched.
+  - *Figures*: a photograph's or a plot's title a little apart from it stays a line of text; a figure whose plots stand
+    far from each other is several pictures; words printed round a drawing that has no line of its own are text.
+  - *Notes*: where the PDF itself prints another number at the note than in the text, the link goes by the number; a
+    note's own second paragraph is one with the first; a line that holds a note's number stands a little apart from its
+    neighbours (the reader's raised figures, in any book); notes at the side of the page are quotations in the text.
+  - *Paragraphs*: where a book parts them by room and a page ends on a full line with a full stop, two may be read as one;
+    the centred lines of a copyright page are each a paragraph; two lines of verse alone at a page's edge may be read as
+    a sentence; a term and what is said of it, with room between, are a line with a gap or a small table.
+  - *Lists*: an item's letter or number in brackets is words at its start, not a list's sign; how deep an item stands
+    within another is not shown.
+  - *Links*: those to another place in the same PDF ("see section 3") are plain words; the contents and the notes lead.
+  - *Contents*: with no outline in the file, a line in large or bold letters by itself may be taken for a heading,
+    and so may a long entry of a printed list of figures.
+  - *A scan read badly by a machine* is told by the signs among its words; where those are letters of the wrong word and
+    nothing else, or in a script without such signs, it is still made into a book that reads badly.
   **Never tried**: the phone (the conversion's core is shared, the phone's letters come through another library and
   were not run), "The original pages" on a phone, and eubrowser's door on a running desktop.
 
