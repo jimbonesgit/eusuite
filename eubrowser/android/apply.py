@@ -574,6 +574,15 @@ def main(src):
     edit(core, "a site stays translated (import)", "import org.mozilla.fenix.translations.TranslationsEnabledSettings\n",
          "import org.mozilla.fenix.translations.EubrowserTranslateSites\nimport org.mozilla.fenix.translations.TranslationsEnabledSettings\n")
     edit(core, "a site stays translated", "                AboutHomeMiddleware(homepageTitle", "                EubrowserTranslateSites(context),\n                AboutHomeMiddleware(homepageTitle")
+    # "FIND AN ARCHIVED VERSION" (Jim, 2026-12-27), under "Translate page" in the page's menu: two files of ours
+    # beside the menu's own items and one line that shows the item. The rule and its test: layer/archive,
+    # tests/archive_test.sh; the desktop's is desktop/layer/menu/EubrowserArchive.sys.mjs.
+    into = os.path.join(app, "src/main/java/org/mozilla/fenix/components/menu/compose")
+    for name in ("EubrowserArchiveCore.kt", "EubrowserArchiveMenuItem.kt"):
+        shutil.copyfile(os.path.join(here, "layer", "archive", name), os.path.join(into, name))
+    edit("src/main/java/org/mozilla/fenix/components/menu/compose/MoreSettingsSubmenu.kt", "find an archived version, under Translate page",
+         "        TranslationMenuItem(\n            translationInfo = translationInfo,\n            isReaderViewActive = isReaderViewActive,\n        )\n        SummarizationMenuItem(\n",
+         "        TranslationMenuItem(\n            translationInfo = translationInfo,\n            isReaderViewActive = isReaderViewActive,\n        )\n        EubrowserArchiveMenuItem() // eubrowser\n        SummarizationMenuItem(\n")
     # The sheet knows what language you read: "to" is the app's own where Firefox leaves it at "Choose a language"
     # (a page it could not tell, or took to be in your language already); "from" is then left open to choose.
     sheet = "src/main/java/org/mozilla/fenix/translations/TranslationsDialogBinding.kt"

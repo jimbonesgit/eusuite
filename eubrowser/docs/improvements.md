@@ -728,6 +728,9 @@ new tab: the Wayback Machine's newest copy, whose own bar goes further back. **N
 the press.** Only http and https pages; a name and password in an address are not sent along. Tested by
 `desktop/tests/archive_test.py`, headless, with a stand-in on 127.0.0.1; no test contacts web.archive.org.
 
+**The phone** has the same entry in the menu, under More, where Translate stands (`android/layer/archive/`); it opens the same
+address in a new tab. `android/tests/archive_test.sh` tests the address, and the entry was pressed on an emulator with no network.
+
 ## Cookie boxes refused (Jim, 2026-12-27; computer only)
 
 Jim: "eubrowser should ideally turn down all the cookies it realistically can for you automatically", then of the
