@@ -136,7 +136,7 @@ class WalkThreeFixesTest {
             change(lib); store.look()
             until("the shelf reads the changed file and knows it") { store.shelf().let { l -> l.any { it.id != old && it.read != null } && store.nowOf(old) != old } }; pump(30)
             val now = store.nowOf(old); assertNotEquals(old, now)
-            assertEquals(setOf("h", "k"), store.notes(now).map { it.uid }.toSet()); assertTrue("Go on reading is still there", has("Go on reading"))
+            assertEquals(setOf("h", "k"), store.notes(now).map { it.uid }.toSet()); assertTrue("it is still the book last opened", has("Last opened"))
             press("All highlights"); until("listed") { hasPart("Paragraph 7 of chapter 2") && has("remember this") }; assertFalse(hasPart("its file is not here"))
             pressPart("Paragraph 7 of chapter 2"); until("opened at it") { !has("Highlights and notes") }; pump(30)
             val p = store.places(now).first(); val text = texts(store, now)
@@ -300,7 +300,7 @@ class WalkThreeFixesTest {
         store.write(byPage("there", said)); store.write(byPage("gone", "words that stand nowhere in this paper at all"))
         store.savePlace(pdf.id, com.eumeter.eubooks.core.PdfPlace.chapter(6), 0, 58)
         press(title); until("open, as far through as the page was") { store.myPlace(pdf.id)?.let { !com.eumeter.eubooks.core.PdfPlace.isPage(it.chapter) && it.chapter in t.indices } == true }
-        pump(30); move(540f, 420f); move(560f, 400f); until("the bar") { has("View") }; press("Highlights")
+        pump(30); click(540f, 420f); until("the bar") { has("View") }; press("Highlights")
         until("one found, one listed without a place: ${words().map { it.first }}", 1500) { has(said) && has("words that stand nowhere in this paper at all") && has("Not placed in this copy yet. Its menu has Find its place.") && words().count { it.first.startsWith("Not placed") } == 1 }
         shot("w3-by-page-in-the-made-book")
         assertEquals("no row is rewritten or dropped by opening", setOf("there", "gone"), store.notes(pdf.id).map { it.uid }.toSet())
@@ -326,7 +326,7 @@ class WalkThreeFixesTest {
         store.savePlace(pdf.id, 40, 10, 50)
         press(title); until("open, half way through") { store.myPlace(pdf.id)?.let { it.chapter < 40 && it.percent in 45..55 } == true }
         shot("w3-earlier-place-half-way")
-        pump(30); move(540f, 420f); move(560f, 400f); until("the bar") { has("View") }; press("Highlights"); pump(30)
+        pump(30); click(540f, 420f); until("the bar") { has("View") }; press("Highlights"); pump(30)
         assertFalse("the bookmark has its place: ${words().map { it.first }.takeLast(12)}", hasPart("Not placed"))
         shot("w3-earlier-bookmark-listed")
         assertEquals("no row is rewritten by opening", P.chapter(5), store.notes(pdf.id).single().anchor!!.chapter)
@@ -370,7 +370,8 @@ class WalkThreeFixesTest {
     @Test fun theWayBackInContinuousReadingIsTheLineLeft() = Stage { Made.epub(File(it, "sample.epub"), paragraphs = 60) }.use {
         store.chooseTurn(com.eumeter.eubooks.TurnStyle.SCROLL); open(); repeat(3) { key(Key.PageDown, wait = 60) }; key(Key.DirectionDown, wait = 40); pump(60)      // (into the middle of a page: at a page's own start the line left and the page's start are one)
         val at = place(); assertTrue(at.second > 0); key(Key.MoveEnd, wait = 60); until("gone") { place() != at }
-        key(Key.Escape, wait = 80); until("back at the very line: ${place()} for $at") { place().let { it.first == at.first && kotlin.math.abs(it.second - at.second) < 90 } }
+        val chip = words().first { it.first.startsWith("Back to ") && it.first != "Back to your books" }.second.center
+        click(chip.x, chip.y, wait = 80); until("back at the very line: ${place()} for $at") { place().let { it.first == at.first && kotlin.math.abs(it.second - at.second) < 90 } }
     }
 
     // 26 ---- half a book under a hidden name is cleared away

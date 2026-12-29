@@ -71,7 +71,7 @@ class LeftoversTest {
                 var lost = 0
                 repeat(times) { i ->
                     until("the shelf ($i)") { has("A Sample") && has("Search your books") }
-                    press("A Sample"); until("the book, with its bar ($i)", 1500) { has("Contents") }
+                    press("A Sample"); until("the book, on its page ($i)", 1500) { !has("Search your books") && !has("A Sample") }
                     key(Key.L, ctrl = true, wait = 12)
                     if (!has("Chapter 3")) lost++ else key(Key.Escape, wait = 6)
                     key(Key.Escape, wait = 6)
@@ -112,7 +112,7 @@ class LeftoversTest {
     @Test fun aBookReadFromTheRightHasItsSidesTheOtherWay() {
         fun sides(rtl: Boolean): Triple<Float, Float, Float> = Stage(w = 900, h = 800) { Made.epub(File(it, "sample.epub"), rtl = rtl, ncxTitle = "A Sample") }.use {
             open()
-            until("the bar") { has("Contents") }
+            click(w / 2f, h / 2f); until("the bar") { has("Contents") }
             // the bar's line through the book: how far is said at its end, which is the left in a book read from the right
             val pct = words().first { it.first == "Start" || it.first.endsWith("%") }.second.center.x
             key(Key.L, ctrl = true); until("contents") { has("Chapter 3") }

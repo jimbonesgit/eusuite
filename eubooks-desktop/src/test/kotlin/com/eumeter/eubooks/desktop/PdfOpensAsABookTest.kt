@@ -18,7 +18,7 @@ class PdfOpensAsABookTest {
     private fun Stage.openTheBook(): File {
         store.chooseHinted(); until("the shelf", 3000) { has(title) && store.shelf().single().read != null }
         val pdf = store.shelf().single(); press(title); until("open") { store.myPlace(pdf.id) != null }
-        pump(30); move(540f, 420f); move(560f, 400f); until("any book's bar") { has("View") && has("Contents") && has("Highlights") }
+        pump(30); click(540f, 420f); until("any book's bar") { has("View") && has("Contents") && has("Highlights") }
         return pdf.pdf!!.canonicalFile
     }
     /** The bar, by a click in the middle of the page when it is not there. */

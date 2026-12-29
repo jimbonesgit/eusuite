@@ -102,8 +102,9 @@ fun BookPage(book: Shelved, store: Store, kindle: KindleIn?, onClose: () -> Unit
     val cover by produceState<ImageBitmap?>(null, Covers.key(b)) { value = coverOf(b, host) }
     val details by produceState<Epub.Details?>(null, b.read) { value = withContext(Dispatchers.IO) { runCatching { b.read?.let { r -> Epub.open(r).use { it.details } } }.getOrNull() } }
     val marks by produceState(0, store.notesVersion) { value = withContext(Dispatchers.IO) { runCatching { store.notes(b.id).count { it.kind != Kind.BOOKMARK } }.getOrDefault(0) } }
-    val percent by produceState<Int?>(null, b.id) { value = withContext(Dispatchers.IO) { runCatching { store.myPlace(b.id)?.percent }.getOrNull() } }
-    val stand = remember(store.stateVersion, percent, b.id) { store.stand(b.id, percent) }
+    val place by produceState<Place?>(null, b.id) { value = withContext(Dispatchers.IO) { runCatching { store.myPlace(b.id) }.getOrNull() } }
+    val percent = place?.percent
+    val stand = remember(store.stateVersion, place, b.id) { store.stand(b.id, place) }
     var editing by remember { mutableStateOf(false) }
     var bringing by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<String?>(null) }
@@ -139,7 +140,6 @@ fun BookPage(book: Shelved, store: Store, kindle: KindleIn?, onClose: () -> Unit
                             if (b.trouble == null) FilledTonalButton(onClick = { onOpen(b) }) { EuLabel("Open") }
                             TextButton(onClick = { editing = true }) { EuLabel("Edit details") }
                             TextButton(onClick = { store.markRead(listOf(b.id), stand != com.eumeter.eubooks.core.Reading.Stand.READ) }) { EuLabel(if (stand == com.eumeter.eubooks.core.Reading.Stand.READ) "Mark as unread" else "Mark as read") }
-                            if (stand == com.eumeter.eubooks.core.Reading.Stand.READING) TextButton(onClick = { store.notReading(b.id) }) { EuLabel("Not reading this") }
                         }
                     }
                 }

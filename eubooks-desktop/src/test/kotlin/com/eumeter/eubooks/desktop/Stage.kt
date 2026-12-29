@@ -160,6 +160,13 @@ internal class Stage(val w: Int = 720, val h: Int = 1000, val touch: Boolean = f
         for (o in owners.toList()) go(o.unmergedRootSemanticsNode)
         return out
     }
+    /** Where everything that carries [tag] stands: what is drawn without words (a mark on a cover). */
+    fun tagged(tag: String): List<Rect> {
+        val out = ArrayList<Rect>()
+        fun go(n: SemanticsNode) { if (n.config.getOrNull(SemanticsProperties.TestTag) == tag) out += n.boundsInRoot; n.children.forEach(::go) }
+        for (o in owners.toList()) go(o.unmergedRootSemanticsNode)
+        return out
+    }
     fun has(word: String) = words().any { it.first == word }
     fun hasPart(part: String) = words().any { it.first.contains(part) }
     fun at(word: String, n: Int = 0): Offset = words().filter { it.first == word }.let { l -> (l.getOrNull(n) ?: throw AssertionError("“$word” is not on the screen: ${words().map { it.first }}")).second.center }

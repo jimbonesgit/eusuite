@@ -136,7 +136,8 @@ class WalkTwoFixesTest {
         until("at the beginning") { place() == (0 to 0) }
         assertTrue("the way back is offered (there was none: no page could be asked where it was): ${words().map { it.first }}", words().any { it.first.startsWith("Back to ") && it.first != "Back to your books" })
         // (to the page the turn was going to: the turn was finished, so that is where the reading was)
-        key(Key.Escape); until("Escape took it") { place().let { it.first > before.first || (it.first == before.first && it.second >= before.second) } }
+        val chip = words().first { it.first.startsWith("Back to ") && it.first != "Back to your books" }.second.center
+        click(chip.x, chip.y); until("the chip took it") { place().let { it.first > before.first || (it.first == before.first && it.second >= before.second) } }
         assertFalse(onShelf())
     }
 

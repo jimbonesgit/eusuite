@@ -35,8 +35,8 @@ class BigLibraryWalkTest {
         assertTrue(hasPart("is a leftover word") || hasPart("The file's own title is")); assertTrue(has("All are right"))
         assertFalse("capitals already put right are not asked about", hasPart("The file writes it"))
         key(Key.Escape); until("back on the shelf") { has("300 books") }
-        // nothing is being read: no "Go on reading", no percent anywhere
-        assertFalse(has("Go on reading")); assertFalse(words().any { it.first.endsWith("%") })
+        // nothing was opened: no row at the foot, no percent anywhere
+        assertFalse(has("Last opened")); assertFalse(words().any { it.first.endsWith("%") })
         // finding a book: by words of its title or author
         press("Search your books"); pump(10)
         val sought = Regex("[A-Za-z]{5,}").find(Big.title(40))!!.value.lowercase() + " " + Big.author(40).substringAfterLast(' ').lowercase()
@@ -89,7 +89,7 @@ class BigLibraryWalkTest {
         val before = words().first { it.first.endsWith(" of 3000") }.first
         val row = words().first { it.first.contains("orchard", true) && it.first.contains("winter", true) && it.second.top > 180f }
         click(row.second.center.x, row.second.center.y)
-        until("the book opened at the highlight") { has("Contents") || has("Back") && !hasPart(" of 3000") }
+        until("the book opened at the highlight") { !hasPart(" of 3000") && !has("Search your books") }
         shot("big-10-book-at-highlight")
         key(Key.Escape); until("back among the highlights, as left: $before") { has(before) }
         // many at once: everything shown, removed and brought back
@@ -153,9 +153,10 @@ class BigLibraryWalkTest {
         press("All highlights"); until("the page of all highlights") { hasPart("200 in 20 books") }; shot("phone-4-all-highlights")
         assertTrue("twenty books: folded at opening", hasPart("folded away")); shot("phone-4b-folded")
         key(Key.Escape); until("the shelf again") { has("60 books") }
-        // into a book: the bar is there with the way back; a tap in the middle puts it away and brings it
+        // into a book: a tap in the middle brings the bar with the way back, and puts it away
         press(first.title); until("the book is open") { store.myPlace(first.id) != null }; pump(20)
-        assertTrue("the bar when a book opens: ${words().map { it.first }}", has("Contents") && has("Back"))
+        click(w / 2f, h / 2f)
+        assertTrue("the bar at a tap in the middle: ${words().map { it.first }}", has("Contents") && has("Back"))
         shot("phone-5-open")
         click(w / 2f, h / 2f); val shown = has("Contents"); click(w / 2f, h / 2f); assertNotEquals("a tap in the middle shows or hides the bar", shown, has("Contents"))
         if (has("Contents")) click(w / 2f, h / 2f)
@@ -181,27 +182,27 @@ class BigLibraryWalkTest {
         shot("phone-7-bar")
         press("View"); until("the view's choices") { has("Typeface") && has("Paper") }; shot("phone-8-view")
         key(Key.Escape); key(Key.Escape); until("the shelf again") { has("60 books") }
-        assertFalse("a look into a book does not put it on top", has("Go on reading"))
+        assertTrue("the book just looked into is the first at the foot", has("Last opened"))
     }
 
-    @Test fun aBookJoinsGoOnReadingOnlyOnceRead() = Stage { Made.epub(File(it, "sample.epub")); Made.epub(File(it, "other.epub"), title = "Another Book", author = "Some One") }.use {
+    @Test fun anOpenedBookIsBeingReadAndSaysHowFar() = Stage { Made.epub(File(it, "sample.epub")); Made.epub(File(it, "other.epub"), title = "Another Book", author = "Some One") }.use {
         ready()
         until("the shelf") { has("A Sample") }
         press("A Sample"); until("open") { store.myPlace(store.shelf().first { it.title == "A Sample" }.id) != null }
-        key(Key.DirectionRight); key(Key.DirectionRight)           // two pages: looking, not reading
+        repeat(6) { key(Key.DirectionRight) }
         key(Key.Escape); until("the shelf again") { has("Another Book") }
-        assertFalse("opened and leafed through: not forced on the shelf", has("Go on reading")); assertFalse(words().any { it.first.endsWith("%") })
-        press("A Sample"); pump(40); repeat(4) { key(Key.DirectionRight) }   // read on
-        key(Key.Escape); until("the shelf again") { has("Another Book") }
-        assertTrue("now it is being read: ${words().map { it.first }}", has("Go on reading") && has("Not reading this"))
+        assertTrue("it says how far it is: ${words().map { it.first }}", words().any { it.first.endsWith("%") })
         shot("reading-1-go-on")
-        press("Reading"); pump(20); assertFalse(has("Another Book")); press("All"); pump(20)
-        press("Not reading this"); pump(20)
-        assertFalse(has("Go on reading")); assertFalse(words().any { it.first.endsWith("%") })
+        press("Reading"); pump(20); assertFalse(has("Another Book")); assertTrue(has("A Sample")); press("All"); pump(20)
+        assertFalse("nothing judges whether that was reading", has("Not reading this"))
         // by the person's word: read, with the place untouched
         val id = store.shelf().first { it.title == "A Sample" }.id; val place = store.myPlace(id)
         store.markRead(listOf(id), true); pump(20)
         assertTrue(has("Read")); assertEquals(place, store.myPlace(id))
-        assertEquals(Reading.Stand.READ, Store(host, "test").stand(id, place!!.percent))
+        assertEquals(Reading.Stand.READ, Store(host, "test").stand(id, place))
+        // unread by the person's word, until it is opened again
+        store.markRead(listOf(id), false); pump(20); assertEquals(Reading.Stand.UNREAD, store.stand(id, store.myPlace(id)))
+        press("A Sample"); pump(40); key(Key.DirectionRight); key(Key.Escape); until("the shelf again") { has("Another Book") }
+        assertEquals(Reading.Stand.READING, store.stand(id, store.myPlace(id)))
     }
 }

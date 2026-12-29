@@ -209,7 +209,7 @@ class WalkFourFixesTest {
         store.chooseHinted(); val title = "On the Keeping of Lights"; until("the shelf", 3000) { has(title) && store.shelf().single().read != null }; val pdf = store.shelf().single()
         val t = texts(store, pdf.id); val c = t.indices.last { t[it].length > 200 }
         store.write(Annotation("n", pdf.id, Kind.NOTE, Anchor("", chapter = c, start = 100, end = 100), Placement.CHECK, quote = "my own thought about it", note = "my own thought about it", source = "kindle-clippings", kindleLocation = "40"))
-        press(title); until("open") { store.myPlace(pdf.id) != null }; pump(30); move(540f, 420f); move(560f, 400f); until("the bar") { has("View") }; press("Highlights")
+        press(title); until("open") { store.myPlace(pdf.id) != null }; pump(30); click(540f, 420f); until("the bar") { has("View") }; press("Highlights")
         until("on its page", 1500) { hasPart("p. ") && has("my own thought about it") && !has("Not found on this PDF's pages") && !has("Looking for it on the pages") }
     }
     // 2 ---- a few words made in another file of the PDF
@@ -217,7 +217,7 @@ class WalkFourFixesTest {
         store.chooseHinted(); until("the shelf", 3000) { store.shelf().singleOrNull()?.read != null && has(store.shelf().single().title) }; val pdf = store.shelf().single()
         val all = texts(store, pdf.id); val words = all.first { it.length > 400 }.split(Regex("\\W+")).first { x -> x.length in 4..12 && all.sumOf { t -> t.windowed(x.length).count { w -> w == x } } > 6 }
         store.write(Annotation("s", pdf.id, Kind.HIGHLIGHT, Anchor(words, "nothing that stands ", " anywhere near it", PdfPlace.chapter(2), 3, 3 + words.length), Placement.PLACED, quote = words, colour = "yellow", file = "0".repeat(32)))
-        press(pdf.title); until("open") { store.myPlace(pdf.id) != null }; pump(30); move(540f, 420f); move(560f, 400f); until("the bar") { has("View") }; press("Highlights"); until("to check", 1500) { has("Placed, to check") }
+        press(pdf.title); until("open") { store.myPlace(pdf.id) != null }; pump(30); click(540f, 420f); until("the bar") { has("View") }; press("Highlights"); until("to check", 1500) { has("Placed, to check") }
         press("More for this one"); until("its menu") { has("It is in the right place") }; press("It is in the right place"); until("said") { !has("Placed, to check") }; assertEquals(Placement.PLACED, store.mark("s")!!.placement); assertEquals("", store.mark("s")!!.file)
     }
 

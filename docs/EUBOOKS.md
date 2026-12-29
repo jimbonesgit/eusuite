@@ -185,7 +185,7 @@ highlight serve them all. The person's file is never changed.
 - **Highlights in a PDF** are looked for by their words (`Refind`): phone and computer read a PDF with two libraries, and a letter
   more or less moves everything after it.
 - **A whole folder at once** (2026-12-21, Jim: "full import any file type"): "Add a folder of books" (the empty shelf, and
-  the gear) takes every book in a folder and the folders inside it (eight deep, up to 20,000 files), of every kind above,
+  the gear) takes every book in a folder and the folders inside it, however many and however deep, of every kind above,
   known by what is in it; the rest is left alone. `Books.kt` `addFolder`.
 - **Not opened, and said why:** Topaz, CBR, DjVu, LIT, CHM, and any book with a lock. No lock is ever touched. (KFX, CB7, CBT and
   old .doc are read since 2026-12-21: below.)
@@ -907,11 +907,8 @@ and a burst of wheel events (one push is one page: the first event of a burst tu
 been still for 220 ms or is pushed the other way, turn nothing). A book read right to left (`page-progression-
 direction="rtl"`) is the mirror of all of it.
 
-**The reader's bar** shows when a book opens, when the pointer goes to the top or the foot of the window or moves
-after four seconds' rest, and at a key that is not a reading key; it fades while one reads. (Not at every move of
-the pointer: it would lie over the page's last lines each time one reaches for the edge to turn.) A click in the
-middle keeps it or puts it away; a click that comes within a second and a half of the pointer's own movement
-having brought the bar keeps it, since reaching for the middle to click is how one asks for it. The keys stay the
+**The reader's bar** is shown and put away by a click or a tap in the middle of the page; on a computer it is also
+there while the pointer is at the top or the foot of the window (plain since 2026-12-28: no timer). The keys stay the
 page's: when a button that had them goes away (the end's "Mark as read", a sheet), they return to the book. Top: the arrow back to the shelf with the book's name and the chapter one is
 in, Find, Bookmark, More (About this book, Go to a page, Use this page's picture as the cover, Full screen, Keys).
 Foot: where one is (the page of the chapter's pages, the printed page), a line to move through the book, Contents,
@@ -953,14 +950,9 @@ must be a picture by its first bytes, else the next way is tried. Decoded no lar
 held by book and cover, so a cover put right replaces the old one. The person can choose a picture of their own
 (kept on this device only) or a page's picture from inside the book (carried).
 
-**Read, being read, unread** (`eubooks-core` `Reading`). Opening a book is looking at it. A book is being read
-from the sitting in which three pages were turned onward, or one page and two minutes; that is said once as a row.
-The first opening of a book writes "not being read" (`Store.opened`), so a look into it, however far, leaves it
-unread; a book with a place of 1 % or more from before this rule and no word on it stays "being read", or every
-book in mid-reading would have dropped off the top. (A PDF read as its pages does not write that row yet: it is
-"being read" from 1 %.)
-Only then does the shelf offer "Go on reading" for it, show how far it is, and move it to the front. "Not reading
-this" takes it off in one action. Mark as read / unread: from a book's menu, its page, the end of the book, for
+**Read, being read, unread** (`eubooks-core` `Reading`; plain since 2026-12-28, see "Plain rules"). A book never
+opened is unread; an opened one is being read, as far as its place; at its last page or by the person's word it is
+read. Mark as read / unread: from a book's menu, its page, the end of the book, for
 many at once (Select), and for books just added. The place in the book never moves for it and no date is made up.
 The shelf filters by All, Unread, Reading, Read, and is left as it was while a book is open (its scroll, its
 filter). No percent is shown anywhere for a book at 0. Kindle's exports carry no "read" state, so none is taken
@@ -1004,7 +996,7 @@ Somebody set on finding fault walked eubooks with made-up books. Thirteen of its
 reader's and the shelf's (the PDF's and the Kindle pages' were other work). Each as it now stands:
 
 - **The place after a jump.** Back and Escape never jump. After Contents, a link, a search or the slider, a chip
-  "Back to 12%" is offered until the first page turned or for eight seconds, and only the chip goes back. Leaving
+  "Back to 12%" is offered until the first page turned or its cross, and only the chip goes back. Leaving
   the book keeps the place one was at. (Escape used to go back to before the jump, for the next five turns, and
   that became the place kept.)
 - **Escape closes what is on top.** The note's box, Go to a page, the meaning of a word, a footnote and every menu
@@ -1489,6 +1481,22 @@ It found nothing typed lost, and one fault made by the fifth's own mend.
 - **A held volume key is one page.**
 - **Undo of one's own lengthening**, after another device had made the same highlight longer and the two became one, takes
   one's own words back and leaves the other's.
+
+### Plain rules (2026-12-28)
+
+Jim, 28 December: "its just history of last opened… just do the simple, logical thing." Rules nobody asked for went:
+
+- **The books last opened** stand at the shelf's foot (`shared/Backlog.kt`): every opened book, newest first, the newest
+  larger at the left with its name; the row scrolls sideways and a press opens the book where it was left. The card
+  "Go on reading" at the head is this row now. A read book wears a small grey tick on its cover and its list line.
+- **No judging of reading.** Counting pages and minutes to decide whether a book "is being read" (`Reading.counts`) and
+  "Not reading this", which only undid it, are gone. Old `reading` rows stay in the state files, read by nothing.
+- **The reader's bar** is shown and put away by a click or tap in the middle of the page; on a computer it is also there
+  while the pointer is at the top or the foot of the window. No timer shows, keeps or hides it. Escape and Back always
+  leave the book; "Where you were" stays at the head of Contents.
+- **Add a folder of books** walks the whole folder; it used to stop silently eight folders down or at 20,000 files.
+
+Tests: `ShelfFootTest`, `PlainRulesTest`, `ReadingTest`; pictures of the shelf looked at (computer, phone, phone on its side).
 
 ### Open for Jim
 

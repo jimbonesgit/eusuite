@@ -40,7 +40,8 @@ class ReaderHandsTest {
 
     @Test fun aClickNeverHighlightsAndTheEdgesTurn() = Stage { Made.epub(File(it, "sample.epub")) }.use {
         open()
-        assertTrue("the bar is there when a book opens: the way back, the contents", has("Contents") && has("Back"))
+        assertFalse("a book opens on its page, without the bar", has("Contents"))
+        click(w / 2f, h / 2f); assertTrue("a click in the middle shows the bar: the way back, the contents", has("Contents") && has("Back")); click(w / 2f, h / 2f)
         val y = wordsAt()
         assertEquals("a double click and Escape made nothing", 0, highlights().size)
         // single clicks on words, again and again: never a highlight, never a selection; the bar goes and comes

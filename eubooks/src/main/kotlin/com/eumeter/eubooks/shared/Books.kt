@@ -44,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -217,6 +219,8 @@ fun LibraryScreen(
         val was = store.readWords(list); store.markRead(list, read)
         marked = (if (list.size == 1) (if (read) "Marked as read" else "Marked as unread") else "${list.size} books marked as " + (if (read) "read" else "unread")) to was
     }
+    // how high the row of books last opened stands at the shelf's foot: what is said over the foot stands above it
+    var foot by remember { mutableIntStateOf(0) }
     var naming by remember { mutableStateOf<Naming?>(null) }
     var collecting by remember { mutableStateOf<Set<String>?>(null) }
     var removingCollection by remember { mutableStateOf<String?>(null) }
@@ -266,7 +270,6 @@ fun LibraryScreen(
                 EuIconAction(EuIcons.More, "More", onClick = { more = true })
                 DropdownMenu(more, { more = false }) {
                     EuMenuItem(text = { EuLabel("Mark as unread") }, onClick = { more = false; mark(picked.keys, false); picked.clear() })
-                    EuMenuItem(text = { EuLabel("Not reading these") }, onClick = { more = false; picked.keys.forEach { store.notReading(it) }; picked.clear() })
                     EuMenuItem(text = { EuLabel("Add to collection") }, onClick = { more = false; collecting = picked.keys.toSet() })
                     // the books SHOWN (what a search or a filter left), never the whole library behind them
                     EuMenuItem(text = { EuLabel("Select all shown") }, onClick = { more = false; picked.selectAll(shownIds[0]) })
@@ -367,8 +370,8 @@ fun LibraryScreen(
         val sh = shelf
         val words = query?.let { Fold.key(it) }.orEmpty().split(' ').filter { it.isNotEmpty() }
         // how each book stands (core Reading): read from what was said of it, so it follows a word said here at once
-        val stands = remember(sh, store.stateVersion) { sh?.books.orEmpty().associate { it.id to store.stand(it.id, sh?.read?.get(it.id)?.percent) } }
-        // the order is by what is really being read: a book only opened to look at does not jump the shelf
+        val stands = remember(sh, store.stateVersion) { sh?.books.orEmpty().associate { it.id to store.stand(it.id, sh?.read?.get(it.id)) } }
+        // (the books opened and not finished, by when each was last opened)
         val readPlaces = sh?.read.orEmpty().filterKeys { stands[it] == Stand.READING }
         // (what a book is found by is made once for a shelf, not at every letter typed: at 423 books that was each letter's wait)
         val foundBy = remember(sh) { sh?.books.orEmpty().associate { b -> b.id to Fold.key(b.title + " " + b.authors.joinToString(" ") + " " + b.series) } }
@@ -442,7 +445,13 @@ fun LibraryScreen(
             // found, from the thread that read them) is either missed for good or met as two lengths in one frame
             else -> { val marksNow = marks; val marksAll = found.second; val filterNow = view.filter; val collectionNow = view.collection; val seriesNow = view.series
             // (a bar at its edge shows where the shelf stands, on a computer: eu-look EuScrollbar)
-            Box(Modifier.fillMaxSize()) {
+            // THE BOOKS LAST OPENED are at the shelf's foot (Backlog.kt); while books are picked or looked for, the foot is the
+            // keyboard's and the picked books' bar's.
+            val backlog = remember(sh) { Backlog.of(sh.books, sh.read) }
+            val backlogShown = backlog.isNotEmpty() && query == null && !picked.active
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) { val low = maxHeight < 420.dp
+            Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyVerticalGrid(if (store.shelfList) GridCells.Fixed(1) else GridCells.Adaptive((if (host.pointer) intArrayOf(104, 132, 190) else intArrayOf(76, 100, 150))[store.coverSize].dp),   // by default three covers across a phone, as book shelves there are
                  Modifier.fillMaxSize(), state = view.grid, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(if (store.shelfList) 4.dp else 20.dp)) {
@@ -459,25 +468,9 @@ fun LibraryScreen(
                         }
                     }
                 }
-                // the way straight back into the book BEING READ (core Reading): never a book that was only opened
-                val now = sh.read.filterKeys { id -> stands[id] == Stand.READING && sh.books.any { it.id == id } }.entries.maxByOrNull { it.value.at }
-                if (words.isEmpty() && filterNow == ShelfFilter.ALL && now != null) item(key = "now", span = { GridItemSpan(maxLineSpan) }) {
-                    // (by the id it stands under now: the place may have been kept in an earlier file of the book)
-                    val b = sh.books.first { it.id == now.key }
-                    Surface(Modifier.fillMaxWidth().clickable { onOpen(b) }, shape = MaterialTheme.shapes.medium, tonalElevation = 2.dp) {
-                        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Go on reading", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                                Text(b.title, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            if (now.value.percent > 0) Text("${now.value.percent}%", color = colors.onSurfaceVariant)
-                            TextButton(onClick = { store.notReading(b.id) }) { EuLabel("Not reading this") }
-                        }
-                    }
-                }
+                // (the way back into the books last opened is at the shelf's foot: Backlog.kt)
                 if (books.isEmpty() && words.isEmpty()) item(key = "nothing", span = { GridItemSpan(maxLineSpan) }) {
-                    Text(when (filterNow) { ShelfFilter.UNREAD -> "No unread books."; ShelfFilter.READING -> "No book is being read. A book joins once you have read a few pages of it."; ShelfFilter.READ -> "No book is marked as read. Hold a book (or right-click it) and choose Mark as read."
+                    Text(when (filterNow) { ShelfFilter.UNREAD -> "No unread books."; ShelfFilter.READING -> "No book is being read."; ShelfFilter.READ -> "No book is marked as read. Hold a book (or right-click it) and choose Mark as read."
                         else -> if (collectionNow.isNotEmpty()) (if (host.pointer) "No book is in this collection yet. Click its name above to see every book again, then right-click a book (or hold it) and choose Collections."
                             else "No book is in this collection yet. Tap its name above to see every book again, then hold a book and choose Collections.") else "" }, color = colors.onSurfaceVariant)
                 }
@@ -490,7 +483,7 @@ fun LibraryScreen(
                             if (a >= 0 && z >= 0) for (i in minOf(a, z)..maxOf(a, z)) { if (ids[i] !in picked) picked.toggle(ids[i]) } else picked.toggle(b.id)
                             lastPick = b.id
                         }, onCollect = { collecting = setOf(b.id) },
-                        onRead = { mark(listOf(b.id), it) }, onNotReading = { store.notReading(b.id) },
+                        onRead = { mark(listOf(b.id), it) },
                         onOpen = { if (b.trouble != null) tell("${b.title}: ${b.trouble}") else onOpen(b) }, onNotes = { onNotes(b) }, onStart = { onOpenAt(b, 0, 0) }, onRemove = { removing = b }, onAbout = { onAbout(b) })
                 }
                 if (words.isNotEmpty()) {
@@ -516,18 +509,24 @@ fun LibraryScreen(
             }
             host.Scrollbar(view.grid, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
             }
+            if (backlogShown) {
+                BacklogRow(backlog, low, onOpen = onOpen, modifier = Modifier.onSizeChanged { foot = it.height })
+                androidx.compose.runtime.DisposableEffect(Unit) { onDispose { foot = 0 } }
+            }
+            } }
             }
         }
     }
     // WHAT GOES ON BEHIND THE SHELF, at its foot: over the shelf's head its line came and went with every book made ready, all
     // that stood below it moved by that much, and a press in that moment was lost (or met what had moved under the finger)
     val coming = store.between?.coming.orEmpty().size
-    if (store.preparing > 0 || coming > 0) Surface(Modifier.align(Alignment.BottomStart).padding(10.dp), shape = MaterialTheme.shapes.small, color = colors.surfaceVariant, tonalElevation = 2.dp) { Text(listOfNotNull(
+    val footDp = with(androidx.compose.ui.platform.LocalDensity.current) { foot.toDp() }
+    if (store.preparing > 0 || coming > 0) Surface(Modifier.align(Alignment.BottomStart).padding(bottom = footDp).padding(10.dp), shape = MaterialTheme.shapes.small, color = colors.surfaceVariant, tonalElevation = 2.dp) { Text(listOfNotNull(
         store.preparing.takeIf { it > 0 }?.let { if (it == 1) "Making 1 book ready" else "Making $it books ready" },
         coming.takeIf { it > 0 }?.let { if (it == 1) "1 book on its way here" else "$it books on their way here" }).joinToString(" · "),
         Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
     // marking many books at once can be taken back
-    marked?.let { (words, was) -> com.eumeter.look.EuChip(words, onDismiss = { marked = null }, action = "Undo", onAction = { store.putRead(was); marked = null }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) }
+    marked?.let { (words, was) -> com.eumeter.look.EuChip(words, onDismiss = { marked = null }, action = "Undo", onAction = { store.putRead(was); marked = null }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = footDp + 14.dp)) }
     }
 
     naming?.let { n ->
@@ -604,7 +603,7 @@ fun LibraryScreen(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BookTile(b: Shelved, percent: Int?, stand: Stand, list: Boolean, picked: Boolean, picking: Boolean, onPick: () -> Unit, onPickRange: () -> Unit, onCollect: () -> Unit, onRead: (Boolean) -> Unit, onNotReading: () -> Unit,
+private fun BookTile(b: Shelved, percent: Int?, stand: Stand, list: Boolean, picked: Boolean, picking: Boolean, onPick: () -> Unit, onPickRange: () -> Unit, onCollect: () -> Unit, onRead: (Boolean) -> Unit,
                      onOpen: () -> Unit, onNotes: () -> Unit, onStart: () -> Unit, onRemove: () -> Unit, onAbout: () -> Unit) {
     val host = LocalHost.current
     val colors = MaterialTheme.colorScheme
@@ -630,7 +629,6 @@ private fun BookTile(b: Shelved, percent: Int?, stand: Stand, list: Boolean, pic
             EuMenuItem(text = { EuLabel("About this book") }, onClick = { menu = false; onAbout() })
             if (stand != Stand.READ) EuMenuItem(text = { EuLabel("Mark as read") }, onClick = { menu = false; onRead(true) })
             else EuMenuItem(text = { EuLabel("Mark as unread") }, onClick = { menu = false; onRead(false) })
-            if (stand == Stand.READING) EuMenuItem(text = { EuLabel("Not reading this") }, onClick = { menu = false; onNotReading() })
             if ((percent ?: 0) > 0) EuMenuItem(text = { EuLabel("Open at the beginning") }, onClick = { menu = false; onStart() })
             EuMenuItem(text = { EuLabel("Collections") }, onClick = { menu = false; onCollect() })
             EuMenuItem(text = { EuLabel("Select") }, onClick = { menu = false; onPick() })
@@ -645,6 +643,7 @@ private fun BookTile(b: Shelved, percent: Int?, stand: Stand, list: Boolean, pic
             if (picking) androidx.compose.material3.Checkbox(picked, { onPick() })
             Box(Modifier.width(36.dp).aspectRatio(2f / 3f).clip(MaterialTheme.shapes.extraSmall).background(colors.surfaceVariant)) {
                 cover?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                if (stand == Stand.READ && b.trouble == null) ReadTick(Modifier.align(Alignment.TopEnd).padding(2.dp), 14.dp)
                 itsMenu()
             }
             Spacer(Modifier.width(12.dp))
@@ -663,6 +662,9 @@ private fun BookTile(b: Shelved, percent: Int?, stand: Stand, list: Boolean, pic
             else PlainCover(b)
             if (b.trouble != null) Text(if (b.waits) "Not ready yet" else "Can't be opened", Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(colors.errorContainer).padding(4.dp), color = colors.onErrorContainer, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
             if (picking) androidx.compose.material3.Checkbox(picked, { onPick() }, Modifier.align(Alignment.TopStart).background(colors.surface.copy(alpha = 0.7f), MaterialTheme.shapes.small))
+            // A READ BOOK WEARS IT ON ITS COVER (Jim, 2026-12-27: "visually shown somehow as such"): a quiet tick at its
+            // corner, in the shelf's own grey, never the accent. The word "Read" under the cover says it to a screen reader.
+            if (stand == Stand.READ && b.trouble == null) ReadTick(Modifier.align(Alignment.TopEnd).padding(4.dp), 22.dp)
             itsMenu()
         }
         Spacer(Modifier.height(6.dp))
@@ -673,6 +675,18 @@ private fun BookTile(b: Shelved, percent: Int?, stand: Stand, list: Boolean, pic
         }
         seriesWords(b)?.let { Text(it, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) }
         stands?.takeIf { it != "Reading" }?.let { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+    }
+}
+
+/** What the tick on a read book's cover is known by to a test. */
+internal const val READ_MARK = "read-mark"
+
+/** The quiet mark of a book that is read: a tick on a small round of the page's own tone. It says nothing itself: "Read" stands in words beside it. */
+@Composable
+internal fun ReadTick(modifier: Modifier, size: androidx.compose.ui.unit.Dp) {
+    val colors = MaterialTheme.colorScheme
+    Box(modifier.size(size).background(colors.surface.copy(alpha = 0.88f), androidx.compose.foundation.shape.CircleShape).testTag(READ_MARK), Alignment.Center) {
+        Icon(EuIcons.Done, null, Modifier.size(size * 0.7f), tint = colors.onSurfaceVariant)
     }
 }
 

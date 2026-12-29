@@ -16,7 +16,7 @@ object BookState {
     const val AUTHORS = "authors"
     /** "read" or "unread", by the person's word. Never moves the place in the book and invents no date. */
     const val READ = "read"
-    /** "on": the book is being read ([Reading.counts]); "off": taken off "Go on reading" at that moment; it comes back only when the book is really read after it. */
+    /** Written until 2026-12-28 ("on" / "off", whether opening a book counted as reading it). Read by nothing now; rows of it stay in the files and are carried as any key. */
     const val READING = "reading"
     /** The cover the person chose: a picture's path inside the book, or "own" for one they picked from their files. */
     const val COVER = "cover"
@@ -52,39 +52,22 @@ object BookState {
 }
 
 /**
- * WHETHER A BOOK IS BEING READ (Jim, 2026-12-23: "you open a book once and it forces that on you"). Opening a book,
- * or leafing through a page or two of it, is looking at it. A book is being read from the sitting in which the person
- *
- *   - turned [TURNS] pages onward, or
- *   - turned at least one page onward and had it open for [MINUTES] minutes.
- *
- * That is said once, as a row ([BookState.READING] = "on"), and from then the shelf shows how far the book is and
- * offers to go on with it. "Not reading this" says "off"; reading it again says "on" again. Read and unread are the
- * person's own word ([BookState.READ]), or the last page reached while reading. Whichever was said last stands.
- *
- * Places kept before this rule (no row at all): a book at 1% or further counts as being read, one at 100% as read,
- * and one merely opened (0%) as neither.
+ * HOW A BOOK STANDS, plainly (Jim, 2026-12-28: "just do the simple, logical thing"). Never opened: unread. Opened: being
+ * read, as far as the place kept in it. At its last page, or marked as read by the person: read. Marked as unread: unread
+ * until it is opened again. Nothing counts pages or minutes to judge whether opening a book was reading it.
  */
 object Reading {
-    const val TURNS = 3
-    const val MINUTES = 2
     enum class Stand(val label: String) { UNREAD("Unread"), READING("Reading"), READ("Read") }
 
-    /** One sitting: [turnsOn] pages turned onward, the book open for [openMs]. */
-    fun counts(turnsOn: Int, openMs: Long): Boolean = turnsOn >= TURNS || (turnsOn >= 1 && openMs >= MINUTES * 60_000L)
-
-    /** How a book stands: by what was said of it ([said], its newest rows) and how far this device is in it ([percent], null when never opened). */
-    fun stand(said: Map<String, BookState.Row>, percent: Int?): Stand {
+    /** By the person's own word ([said], the book's newest rows), how far this device is in it ([percent], null when never opened) and when it was last opened ([openedAt]). */
+    fun stand(said: Map<String, BookState.Row>, percent: Int?, openedAt: Long? = null): Stand {
         val read = said[BookState.READ]?.takeIf { it.value == "read" || it.value == "unread" }
-        val reading = said[BookState.READING]?.takeIf { it.value == "on" || it.value == "off" }
-        val on = reading?.value == "on" && (read == null || reading.at > read.at)
         return when {
-            on -> if ((percent ?: 0) >= 100) Stand.READ else Stand.READING
-            read != null -> if (read.value == "read") Stand.READ else Stand.UNREAD
-            reading != null -> Stand.UNREAD
-            (percent ?: 0) >= 100 -> Stand.READ
-            (percent ?: 0) >= 1 -> Stand.READING
-            else -> Stand.UNREAD
+            read?.value == "read" -> Stand.READ
+            percent == null -> Stand.UNREAD
+            read != null && (openedAt ?: 0L) <= read.at -> Stand.UNREAD
+            percent >= 100 -> Stand.READ
+            else -> Stand.READING
         }
     }
 }

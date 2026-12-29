@@ -449,7 +449,8 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
      * its .sdr folder): those go in as one book. Kindle's notes stay the Kindle door's. Returns what happened, a sentence a book.
      */
     fun addFolder(folder: DoorFolder): List<String> {
-        val all = folder.files(depth = 8, limit = 20_000)
+        // the whole folder, however many files and however deep (64 folders down only stops a folder that leads back into itself)
+        val all = folder.files(depth = 64, limit = Int.MAX_VALUE)
         val beside = all.associate { it.path to it.open }
         val found = all.filter { BookFiles.named(it.name) && !KindleParts.isSide(it.path) }
         if (found.isEmpty()) return listOf("No books in ${folder.label}: ${BookFiles.WORDS} are taken.")
@@ -575,7 +576,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
     }
 
     /** How a book stands (core Reading): unread, being read, read. [percent]: how far this device is in it, null when never opened. */
-    fun stand(book: String, percent: Int?): com.eumeter.eubooks.core.Reading.Stand = com.eumeter.eubooks.core.Reading.stand(stateOf(book), percent)
+    fun stand(book: String, place: Place?): com.eumeter.eubooks.core.Reading.Stand = com.eumeter.eubooks.core.Reading.stand(stateOf(book), place?.percent, place?.at)
     /** The person's word: read, or not. The place in the book stays where it is, and no date is made up for it. */
     fun markRead(books: Collection<String>, read: Boolean) = sayAll(books.map { Triple(it, BookState.READ, if (read) "read" else "unread") })
     /** How each of [books] stood as read or unread by the person's word ("" where they never said), to put back ([putRead]). */
@@ -602,17 +603,6 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
     fun removeCollection(id: String) = say(BookState.COLLECTIONS, id, "")
     fun inCollection(book: String, id: String): Boolean = stateOf(book)[BookState.IN + id]?.value == "1"
     fun collect(books: Collection<String>, id: String, on: Boolean) = sayAll(books.filter { inCollection(it, id) != on }.map { Triple(it, BookState.IN + id, if (on) "1" else "") })
-    /** Taken off "Go on reading" in one action; reading it again puts it back. */
-    fun notReading(book: String) = say(book, BookState.READING, "off")
-    /**
-     * A book opened for the first time since eubooks tells looking from reading: not being read until a sitting counts
-     * (core Reading.counts), however far a look into it goes. A book with a place from before (1 % or more and no word
-     * on it) is left as it stands, being read, or every book the person is in the middle of would drop off the shelf's top.
-     */
-    fun opened(book: String) { if (stateOf(book)[BookState.READING] == null && (myPlace(book)?.percent ?: 0) < 1) say(book, BookState.READING, "off") }
-    /** This sitting counted as reading (core Reading.counts): said once, not at every page. */
-    fun reading(book: String) { val said = stateOf(book); val on = said[BookState.READING]; val read = said[BookState.READ]
-        if (on?.value != "on" || (read != null && read.at > on.at)) say(book, BookState.READING, "on") }
 
     /** Books whose names eubooks could not take from the book itself, or that name no author: looked at first when Kindle highlights wait. */
     fun poorlyNamed(books: List<Shelved>): Set<String> = books.filter { it.from != BookNames.From.BOOK && it.from != BookNames.From.PERSON || it.authors.isEmpty() }.map { it.id }.toSet()

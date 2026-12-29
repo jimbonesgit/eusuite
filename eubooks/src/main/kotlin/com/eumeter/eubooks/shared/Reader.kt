@@ -268,22 +268,11 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     // not the start of whichever page it fell on: that start lies a little earlier each time, so the book slipped back a page.
     var kept by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     // WHERE THE PERSON WAS BEFORE A JUMP (a link, the contents, a search, the slider, Home). The "Back to 12%" chip goes
-    // there, and while that chip is on the page Back and Escape go there too (the second walk: with the way back in
-    // sight, Escape left the book). The chip is offered until the first page turned or for a few seconds; the place
-    // itself is kept after that, at the head of Contents ("Where you were"), until it is used. Back and Escape never
-    // jump once the chip is gone: they used to, for the next five turns, so leaving a book after Contents threw the
-    // person back and kept that as the place.
+    // there, until the first page turned or its cross; the place itself is kept after that at the head of Contents
+    // ("Where you were"), until it is used. Back and Escape always leave the book.
     var cameFrom by remember { mutableStateOf(start?.takeIf { at != null && (it.chapter to it.offset) != at }?.let { ob.fromBase(it.chapter, it.offset) }) }
     var backOffered by remember { mutableStateOf(cameFrom != null) }
-    // (a jump made inside the book; a book only opened at a place, from the library's highlights, is left by Back as ever)
-    var jumped by remember { mutableStateOf(false) }
-    var offers by remember { mutableStateOf(0) }
-    LaunchedEffect(offers) { if (backOffered) { kotlinx.coroutines.delay(8000); backOffered = false } }
-    // THIS SITTING: pages turned onward and since when the book is open. Opening a book is not yet reading it (core Reading)
-    var turnsOn by remember { mutableStateOf(0) }
-    val openedAt = remember { System.currentTimeMillis() }
-    remember(ob.id) { store.opened(ob.id) }
-    fun turnedOn() { turnTimes += System.currentTimeMillis(); if (turnTimes.size > 40) turnTimes.removeAt(0); turnsOn++; if (com.eumeter.eubooks.core.Reading.counts(turnsOn, System.currentTimeMillis() - openedAt)) store.reading(ob.id) }
+    fun turnedOn() { turnTimes += System.currentTimeMillis(); if (turnTimes.size > 40) turnTimes.removeAt(0) }
     // opened only to look at one place (a highlight found from the library): closed again without reading on, the place in the book stays what it was
     var looking by remember { mutableStateOf(at != null && start != null) }
     val finder = remember { com.eumeter.eubooks.core.BookFind(ob.base.chapters.indices.map { i -> { ob.base.chapters[i].text } }) }
@@ -296,13 +285,10 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     // one before are a press (or F3) away without the list
     var hits by remember { mutableStateOf<List<com.eumeter.eubooks.core.BookFind.Hit>>(emptyList()) }
     var hitAt by remember { mutableStateOf(-1) }
-    // THE READER'S BAR: shown when a book opens and whenever the pointer moves, fading while one reads; a tap or a click
-    // in the middle of the page shows it to stay ([pinned]) or puts it away
-    var chrome by remember { mutableStateOf(true) }
-    var pinned by remember { mutableStateOf(false) }
-    var stir by remember { mutableStateOf(0) }
-    // when the pointer's own movement last brought the bar: a click that follows at once means "the bar", so it stays
-    val movedIn = remember { longArrayOf(0L) }
+    // THE READER'S BAR: a tap or a click in the middle of the page shows it, another puts it away. On a computer it is also
+    // there while the pointer is at the top or the foot of the window, where the bar is ([byEdge]). No clock in it.
+    var chrome by remember { mutableStateOf(false) }
+    var byEdge by remember { mutableStateOf(false) }
     var overBars by remember { mutableStateOf(false) }
     var hint by remember { mutableStateOf(!store.hinted) }
     var dragging by remember { mutableStateOf(false) }
@@ -346,12 +332,6 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
     host.Back(true, onClose)
     // Escape (Back on the phone) first lets go of what is chosen, with nothing made
     host.Back(selection != null || active != null) { selection = null; active = null }
-    // (the bar does not go by itself while a small chip stands over it, the way back after a jump or an Undo: the chip
-    // stands lower without the bar, so it dropped away from under the pointer reaching for it. Found by a test that
-    // failed one run in three: the press went where the chip had been. The chip has its own few seconds; then the bar's
-    // time begins again.)
-    val chipOverBar = backOffered || undoing
-    LaunchedEffect(chrome, pinned, stir, chipOverBar, held) { if (chrome && !pinned && !chipOverBar && !held) { kotlinx.coroutines.delay(if (stir == 0) 3500 else 2600); if (!overBars) chrome = false } }
     LaunchedEffect(chrome) { if (!chrome) held = false }
     var barTall by remember { mutableStateOf(0) }; val tallNow = barTall
     androidx.compose.runtime.SideEffect { store.board.foot = when {
@@ -473,7 +453,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             // (a page still turning lands first: its landing is a page turned, which takes the chip away, so it must not
             // come after the chip is offered)
             turn.finishNow()
-            if (keep) { if (cameFrom == null || !backOffered) cameFrom = line() ?: kept ?: pendingOffset; backOffered = cameFrom != null; jumped = true; offers++; looking = false } else { cameFrom = null; backOffered = false }
+            if (keep) { if (cameFrom == null || !backOffered) cameFrom = line() ?: kept ?: pendingOffset; backOffered = cameFrom != null; looking = false } else { cameFrom = null; backOffered = false }
             pendingOffset = ch to off; pos = null; selection = null; active = null; sheet = null }
 
         fun marksIn(ch: Int): List<Marked> = if (ob.base !== ob.book) emptyList() else notes.filter { it.kind == Kind.HIGHLIGHT && it.placement != Placement.UNPLACED && it.anchor?.chapter == ch }
@@ -538,7 +518,6 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                 host.volumeKeys = { down -> if (hint) { hint = false; store.chooseHinted() }; if (scroll) scroller[0]?.invoke(if (down) hPx * 0.88f else -hPx * 0.88f) else go(if (down) Dir.NEXT else Dir.PREV) }
             onDispose { host.volumeKeys = null }
         }
-        fun showBar(stay: Boolean) { chrome = true; pinned = stay; stir++ }
 
         /**
          * A CLICK OR A TAP, and all it ever does: lets go of a selection; follows a link; opens the highlight under it;
@@ -575,15 +554,13 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             when {
                 paged && x < width * zoneBack(host.pointer) -> go(Dir.PREV)
                 paged && x > width * (1 - ZONE_NEXT) -> go(Dir.NEXT)
-                // moving the mouse to click for the bar had already brought it: that click keeps it, it does not put it away
-                chrome && !pinned && System.currentTimeMillis() - movedIn[0] < 1500 -> { pinned = true; stir++ }
-                chrome -> { chrome = false; pinned = false }
-                else -> showBar(stay = true)
+                // (a bar the pointer's place brought is kept by the click, since the pointer is on it; else the click turns it)
+                else -> { chrome = byEdge || !chrome; byEdge = false }
             }
         }
         // SELECTING: a drag over words with a mouse, a long press with a finger. It chooses words and makes nothing.
         val footSince = remember { longArrayOf(0L) }
-        fun choose(page: Page, w: IntRange) { keyTip = null; selAnchor = w; selBase = w; selection = w; selChapter = page.chapter; active = null; chrome = false; pinned = false }
+        fun choose(page: Page, w: IntRange) { keyTip = null; selAnchor = w; selBase = w; selection = w; selChapter = page.chapter; active = null; chrome = false; byEdge = false }
         fun pressStart(page: Page?, p: Offset) {
             page ?: return
             if (hint) { hint = false; store.chooseHinted() }
@@ -773,35 +750,27 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
                 Key.PageDown, Key.DirectionDown -> { go(Dir.NEXT); true }
                 Key.PageUp, Key.DirectionUp -> { go(Dir.PREV); true }
                 Key.Spacebar -> { go(if (e.isShiftPressed) Dir.PREV else Dir.NEXT); true }
-                // any other key brings the bar, as a move of the pointer does
-                else -> { if (!ctrl && !e.isAltPressed && e.key != Key.Escape && e.key != Key.ShiftLeft && e.key != Key.ShiftRight && e.key != Key.CtrlLeft && e.key != Key.CtrlRight && e.key != Key.AltLeft && e.key != Key.AltRight) showBar(stay = false); false }
+                else -> false
             }
         }.pointerInput(Unit) {
-            // THE POINTER BRINGS THE BAR when it goes to the top or the foot of the window, where the bar is, or when it moves
-            // after having rested: not at every move, or the bar would lie over the page's last lines each time one reaches
-            // for the edge to turn the page
+            // THE POINTER AT THE TOP OR THE FOOT of the window, where the bar is, shows it; away from there it goes again
             awaitPointerEventScope {
-                var last = Offset.Unspecified; var busy = System.currentTimeMillis()
                 while (true) {
                     val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                     val c = ev.changes.firstOrNull() ?: continue
-                    if (c.type != androidx.compose.ui.input.pointer.PointerType.Mouse) continue
-                    val now = System.currentTimeMillis()
-                    if (ev.type == PointerEventType.Move && !c.pressed) {
-                        // while a small chip waits at the foot (the way back after a jump, Undo), the pointer going to it does
-                        // not bring the bar over it: only the very top does
-                        val chipWaits = !chrome && (backOffered || store.board.undo != null || said != null)
-                        overBars = c.position.y < 64 * density.density || (c.position.y > size.height - 132 * density.density && !chipWaits)
-                        val far = last == Offset.Unspecified || (c.position - last).getDistance() > 24 * density.density
-                        if ((overBars || (far && now - busy > BAR_REST_MS && !chipWaits)) && !hint && selection == null && active == null) { if (!chrome) { pinned = false; movedIn[0] = now }; chrome = true; stir++ }
-                        if (far) { last = c.position; busy = now }
-                    } else if (ev.type != PointerEventType.Enter && ev.type != PointerEventType.Exit) busy = now
+                    if (c.type != androidx.compose.ui.input.pointer.PointerType.Mouse || ev.type != PointerEventType.Move || c.pressed) continue
+                    // while a small chip waits at the foot (the way back after a jump, Undo), the pointer going to it does
+                    // not bring the bar over it: only the very top does
+                    val chipWaits = !chrome && (backOffered || store.board.undo != null || said != null)
+                    overBars = c.position.y < 64 * density.density || (c.position.y > size.height - 132 * density.density && !chipWaits)
+                    if (overBars && !chrome && !hint && selection == null && active == null) { chrome = true; byEdge = true }
+                    else if (!overBars && byEdge && !held) { chrome = false; byEdge = false }
                 }
             }
         }) {
             if (pos == null) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             else if (scroll && ob.pictures) {
-                PictureScroll(ob, pos!!.chapter, onTap = { if (chrome) { chrome = false; pinned = false } else showBar(stay = true) }, onLarge = { large = it }, onPlace = { c ->
+                PictureScroll(ob, pos!!.chapter, onTap = { chrome = !chrome; byEdge = false }, onLarge = { large = it }, onPlace = { c ->
                     // the place is a page here: kept without laying anything out
                     if (pos?.chapter != c) { kept = c to 0; pos = Pos(c, 0); scope.launch { ensure(c) } }
                 })
@@ -900,9 +869,6 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             // the way back after a jump
             // (in a book read from the right the chip is its mirror: its words at the right, its cross at the left)
             val wayBack = cameFrom?.takeIf { backOffered && active == null && selection == null && !undoing && limit == null }
-            // while it is offered, Back (Escape) is the way back and not the way out of the book
-            // (also while another chip stands in its place for a moment; words chosen, or a highlight's bar, are let go of first)
-            host.Back(backOffered && cameFrom != null && jumped && active == null && selection == null) { cameFrom?.let { (c, o) -> jump(c, o, keep = false) } }
             wayBack?.let { (c, o) ->
                 androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else LocalLayoutDirection.current) {
                 com.eumeter.look.EuChip(ob.percent(c, o).let { if (it > 0) "Back to $it%" else "Back to the beginning" }, onDismiss = { backOffered = false }, onText = { jump(c, o, keep = false) },
@@ -939,7 +905,7 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
 
             androidx.compose.animation.AnimatedVisibility(chrome && !hint, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
                 ReaderBars(ob, title, pos, paged = !scroll, rtl = rtl, onLarge = if (ob.pictures) ({ pos?.let { large = (ob.book.chapters[it.chapter].blocks.firstOrNull() as? Picture)?.src } }) else null, marked = bookmarkHere() != null, onMark = { toggleBookmark() }, onClose = onClose, onOriginal = original?.let { f -> { if (!host.openFile(f)) said = "No program on this device opened the PDF." } },
-                    onSheet = { sheet = it; chrome = false; pinned = false }, onAbout = { val at0 = line()?.let { (c, o) -> ob.toBase(c, o) }?.takeIf { looking && start != null }; leaving(); onAbout(at0) }, onHeld = { held = it },
+                    onSheet = { sheet = it; chrome = false; byEdge = false }, onAbout = { val at0 = line()?.let { (c, o) -> ob.toBase(c, o) }?.takeIf { looking && start != null }; leaving(); onAbout(at0) }, onHeld = { held = it },
                     onGoTo = { goingTo = true },
                     // a page that holds a picture can give the book its cover
                     onCover = (if (scroll) null else pageAt(0))?.pieces?.filterIsInstance<PicturePiece>()?.firstOrNull { it.src.isNotEmpty() }?.takeIf { ob.base === ob.book }?.let { pic -> { store.say(ob.id, com.eumeter.eubooks.core.BookState.COVER, pic.src); said = "This picture is the book's cover now." } },
@@ -1139,8 +1105,6 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
 
 private fun Color.luminance(): Float = 0.299f * red + 0.587f * green + 0.114f * blue
 
-/** How long the pointer must have rested before a move of it brings the reader's bar. */
-internal const val BAR_REST_MS = 4000L
 
 /** How long a wheel must have been still before its next event is a new push. */
 internal const val WHEEL_STILL_MS = 220L

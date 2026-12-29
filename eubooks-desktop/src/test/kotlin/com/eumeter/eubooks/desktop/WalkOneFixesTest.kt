@@ -49,15 +49,15 @@ class WalkOneFixesTest {
         press("Chapter 3"); until("at chapter 3") { place().first == 2 }
         assertTrue("the way back to where one was is offered: ${words().map { it.first }}", chip() != null)
         shot("walk-1-back-chip")
-        // WHILE THE CHIP IS THERE, Escape is the way back and not the way out (the second walk: with "Back to 8%" in
-        // sight, Escape left the book). It goes back once; the next Escape leaves, and the place kept is where one is.
-        key(Key.Escape); until("back where one was, still in the book") { place() == before }
-        assertFalse("the book is still open", onShelf()); assertTrue("the offer is used up", chip() == null)
-        key(Key.Escape); until("the shelf, at the next Escape") { onShelf() }
-        assertEquals("the place kept is where the person was when they left", before, store.myPlace(id())!!.let { it.chapter to it.offset })
-        assertEquals("and for a store opened afresh", before, Store(host, "test").myPlace(id())!!.let { it.chapter to it.offset })
-        // the chip itself goes back
+        // Escape leaves the book, with the chip in sight too (Jim, 2026-12-28: plain); the place kept is where one is
+        val there = place()
+        key(Key.Escape); until("the shelf: Escape leaves the book") { onShelf() }
+        assertEquals("the place kept is where the person was when they left", there, store.myPlace(id())!!.let { it.chapter to it.offset })
+        assertEquals("and for a store opened afresh", there, Store(host, "test").myPlace(id())!!.let { it.chapter to it.offset })
+        // back to where one was before the jump, to try the chip itself
         press("A Sample"); until("the book again") { !onShelf() && store.myPlace(id()) != null }; pump(20)
+        key(Key.MoveHome); pump(20); key(Key.DirectionRight); key(Key.DirectionRight); pump(10); assertEquals(before, place())
+        // the chip itself goes back
         key(Key.L, ctrl = true); until("contents") { has("Chapter 3") }
         press("Chapter 3"); until("at chapter 3") { place().first == 2 }
         val c = chip()!!

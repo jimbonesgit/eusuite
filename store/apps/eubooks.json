@@ -48,7 +48,7 @@
     },
     {
      "title": "Library",
-     "text": "Covers or a list, counted. Filter by unread, reading and read, by a collection of your own, or by a series. A book joins Go on reading only once you have really read in it. Search titles, authors, series and everything you highlighted."
+     "text": "Covers or a list, counted. Filter by unread, reading and read, by a collection of your own, or by a series. The books you opened last stand at the bottom of the shelf, the newest first and larger. A read book wears a tick on its cover. Search titles, authors, series and everything you highlighted."
     },
     {
      "title": "Collections and series",
@@ -129,7 +129,7 @@
   },
   {
    "title": "Read, reading, unread",
-   "text": "Mark a book as read or unread, one or many at once, or when you add them. Take a book off Go on reading in one press."
+   "text": "Mark a book as read or unread, one or many at once, or when you add them. A book you have opened counts as being read, as far as you are in it."
   },
   {
    "title": "A book's title, author and cover",
@@ -250,6 +250,10 @@
    "items": [
     "A PDF now opens as a proper book made from it: contents from its chapters and sections, whole paragraphs, footnotes as notes, tables, pictures and captions in place, the printed page numbers kept. Every PDF is made again once, by itself.",
     "The separate view of a PDF's pages is gone, and with it its own menu and settings. The original pages, in the menu at the top, opens the PDF in your PDF reader. Places and highlights kept by the page are found in the book by their words; one that is not found stays in the list.",
+    "The books you opened last stand in a row at the bottom of the shelf: the newest larger at the left, the ones before after it. Every book you opened is in it; a press opens it where you left it.",
+    "A book marked as read wears a small tick on its cover and in the list.",
+    "Simpler: nothing judges any more whether opening a book was reading it, and Not reading this is gone with that. In a book, a tap in the middle shows or hides the bar, with no timer, and Back or Escape always leaves the book.",
+    "Add a folder of books takes the whole folder, however deep and however many files.",
     "A new mark: a flat page with six dots and its cover opening, straight edges, as the family's other marks are.",
     "With the phone on its side and the keyboard up, a box you type in keeps its buttons in sight beside the field: a note, a book's details, a collection's name, Go to a page. They were under the keyboard.",
     "A library folder you tidied by hand is still your library: new books in it are carried to your other devices, and newer editions take the place of the old. If it is another folder, the shelf says so.",
