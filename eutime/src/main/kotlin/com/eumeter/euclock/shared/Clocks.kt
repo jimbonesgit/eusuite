@@ -28,11 +28,10 @@ interface Clocks {
 
     /**
      * KEEPS A TIMER ON EUTIME'S GRID, eutime's own (eumeter there or not:
-     * nothing is made in the person's record): [secs] long, named [name]; with
-     * [runId], the running one-off of that id becomes it, run and all. Its
+     * nothing is made in the person's record): [secs] long, named [name]. Its
      * uid, or null when it couldn't be kept. (core TimerShelf.keptHere)
      */
-    suspend fun keepOnGrid(secs: Long, name: String?, runId: String? = null): String? = null
+    suspend fun keepOnGrid(secs: Long, name: String?): String? = null
 
     /**
      * A LENGTH STARTED FROM THE TIMERS PAGE (the row of lengths, the sheet's
@@ -41,9 +40,8 @@ interface Clocks {
      * starts ([com.eumeter.euclock.core.TimerShelf.resting]); with none, a
      * new one is kept on the grid ([keepOnGrid]) and starts. Either way it
      * STAYS: when it ends or is reset it rests on its tile showing its
-     * length, until the person deletes it. Only a timer started from outside
-     * the page (the system's "set a timer", [FamilyClock.Act.QUICK]) is a
-     * one-off that goes when it is done — and its page offers to keep it.
+     * length, until the person deletes it. The system's "set a timer"
+     * starts one the same way.
      */
     suspend fun startOnGrid(secs: Long, name: String?): Boolean {
         com.eumeter.euclock.core.TimerShelf.resting(timersOf(listing.value), secs, name)?.let { t ->

@@ -29,7 +29,7 @@ import kotlin.math.abs
 
 /**
  * AN ALARM RINGS ON THE COMPUTER (2026-12-28: alarms must ring): an own alarm or timer that comes due sounds until Off, whether
- * or not notifications are shown; a timer that rang out rests on its tile.
+ * or not notifications are shown; a timer that rang out is written down as a run and rests on its tile.
  * The sound output is a counter here: nothing is played on this machine.
  */
 class DeskRingTest {
@@ -60,17 +60,31 @@ class DeskRingTest {
         assertNull(c.ring.ringing.value)
     }
 
-    @Test fun `a timer that runs out rings and rests on its tile`(): Unit = runBlocking {
+    @Test fun `a timer that runs out rings, is counted as a run, and rests on its tile`(): Unit = runBlocking {
         val c = clocks()
         val uid = c.keepOnGrid(60, "Tea")!!
         assertTrue(c.timer(FamilyClock.Act.START, uid))
         val due = timersOf(c.listing.value).single().run!!.dueAt!!
         assertTrue(c.look(due - 5_000, due + 1_000))
         assertEquals("Tea · Timer done", c.ring.ringing.value)
+        val row = c.events.value.single()
+        assertEquals(ClockUse.TIMER, row.kind); assertEquals(60L, row.value); assertEquals("Tea", row.label)
+        // written where the Data page and eumeter's `use` read it
+        assertTrue(DeskFiles.read(DeskClocks.EVENTS_FILE)!!.contains("Tea"))
         c.refresh()
         val tile = timersOf(c.listing.value).single()
         assertEquals(uid, tile.uid); assertNull(tile.run)
         c.ring.off()
+    }
+
+    @Test fun `a timer reset early is counted as a run of the time it ran, and nothing rings`(): Unit = runBlocking {
+        val c = clocks()
+        val uid = c.keepOnGrid(600, null)!!
+        c.timer(FamilyClock.Act.START, uid); delay(1_100)
+        c.timer(FamilyClock.Act.DISCARD, uid)
+        assertEquals(1, c.events.value.size)
+        assertNull(c.ring.ringing.value)
+        assertEquals(listOf(uid), timersOf(c.listing.value).map { it.uid })
     }
 
     @Test fun `one round of the ring is four loud beeps and a rest, ending in silence`() {
@@ -101,6 +115,28 @@ class DeskRingTest {
             assertEquals("Up · Alarm · 07:00", c.ring.ringing.value)
             c.ring.off()
             settle(400); shot("alarms-off.png")
+        } finally { s.close() }
+    }
+
+    /** The Timers page as it is drawn: a timer at rest, running (Pause, +1 min, Reset on its tile), and at rest again after Reset. */
+    @Test fun `the timers page keeps a timer through Start and Reset`(): Unit = runBlocking(Dispatchers.Swing) {
+        val prefs = DeskPrefs().also { it.notifications = false; it.tab = "timers" }
+        val c = DeskClocks(CoroutineScope(Job()), prefs, player)
+        val uid = c.keepOnGrid(300, "Tea")!!
+        val store = DeskStore(prefs, c)
+        val shots = System.getenv("EUTIME_SHOTS")?.let(::File)?.apply { mkdirs() }
+        val s = ImageComposeScene(560, 780, Density(1f), coroutineContext = Dispatchers.Swing) {
+            EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ClockDesktop(c, store, prefs, ThemeMode.DARK) {} } }
+        }
+        suspend fun settle(ms: Long) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { s.render(System.nanoTime()).close(); delay(8) } }
+        fun shot(name: String) = shots?.let { File(it, name).writeBytes(s.render(System.nanoTime()).use { i -> i.encodeToData()!!.bytes }) }
+        try {
+            settle(1_200); shot("timers-rest.png")
+            assertTrue(c.timer(FamilyClock.Act.START, uid))
+            settle(1_200); shot("timers-running.png")
+            assertTrue(c.timer(FamilyClock.Act.DISCARD, uid))
+            settle(800); shot("timers-reset.png")
+            assertEquals(listOf(uid), timersOf(c.listing.value).map { it.uid })
         } finally { s.close() }
     }
 }

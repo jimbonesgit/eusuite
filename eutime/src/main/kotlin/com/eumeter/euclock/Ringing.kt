@@ -168,12 +168,11 @@ class Ringing private constructor(private val app: Context) : Clocks {
         refresh(); ok
     }
 
-    /** A timer kept on eutime's grid as eutime's own (eumeter here or not), or a running one-off kept there ([runId]). */
-    override suspend fun keepOnGrid(secs: Long, name: String?, runId: String?): String? = withContext(Dispatchers.IO) {
+    /** A timer kept on eutime's grid as eutime's own (eumeter here or not). */
+    override suspend fun keepOnGrid(secs: Long, name: String?): String? = withContext(Dispatchers.IO) {
         if (secs <= 0) return@withContext null
         val id = java.util.UUID.randomUUID().toString()
-        val sound = runId?.let { own.book.value.timer(it)?.sound }.orEmpty()
-        runCatching { keepShelf(com.eumeter.euclock.core.TimerShelf.keptHere(shelf, secs, name, id, runId, sound)) }.getOrElse { return@withContext null }
+        runCatching { keepShelf(com.eumeter.euclock.core.TimerShelf.keptHere(shelf, secs, name, id)) }.getOrElse { return@withContext null }
         refresh(); id
     }
 

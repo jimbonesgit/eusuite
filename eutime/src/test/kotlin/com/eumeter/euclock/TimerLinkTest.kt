@@ -105,24 +105,15 @@ class TimerLinkTest {
         assertEquals(1, keeper.book.value.outbox.size)
     }
 
-    @Test fun `a timer's acts - Record when linked, Link when not, Reset always`() {
+    @Test fun `a timer's acts are Start, Pause, Reset by its state alone, linked or not`() {
         val running = FamilyClock.Run(now, 600_000L)
-        fun words(run: FamilyClock.Run?, eumeter: Boolean, linked: Boolean, records: Boolean) = TimerActs.of(run, eumeter, linked, records).map { it.word }
-        // one of eumeter's timers
-        assertEquals(listOf("Pause", "+1 min", "Stop", "Link…", "Reset"), words(running, eumeter = true, linked = false, records = true))
-        assertEquals(listOf("Pause", "+1 min", "Record", "Reset"), words(running, eumeter = true, linked = true, records = true))
-        // a countdown of eutime's own (a quick timer beside eumeter): no Stop of its own, but Record once it is linked
-        assertEquals(listOf("Pause", "+1 min", "Link…", "Reset"), words(running, eumeter = false, linked = false, records = true))
-        assertEquals(listOf("Pause", "+1 min", "Record", "Reset"), words(running, eumeter = false, linked = true, records = true))
-        // eutime alone: no word about recording at all
-        assertEquals(listOf("Pause", "+1 min", "Reset"), words(running, eumeter = false, linked = false, records = false))
-        // at rest: Start, and the link one tap away while there is none
-        assertEquals(listOf("Start", "Link…"), words(null, eumeter = true, linked = false, records = true))
-        assertEquals(listOf("Start"), words(null, eumeter = true, linked = true, records = true))
-        // when the icons don't all fit, Reset and Record outlast +1 min and the link
-        val keep = TimerActs.of(running, true, linked = true, records = true).sortedBy { it.keep }.map { it.word }
-        assertEquals(listOf("Pause", "Reset", "Record", "+1 min"), keep)
-        assertEquals(listOf("Off"), words(running.copy(finishedAt = now + 600_000L), eumeter = true, linked = true, records = true))
+        fun words(run: FamilyClock.Run?) = TimerActs.of(run).map { it.word }
+        assertEquals(listOf("Start"), words(null))
+        assertEquals(listOf("Pause", "+1 min", "Reset"), words(running))
+        assertEquals(listOf("Resume", "Reset"), words(running.copy(pauseStartedAt = now + 5_000L)))
+        assertEquals(listOf("Off"), words(running.copy(finishedAt = now + 600_000L)))
+        // when the icons don't all fit, Reset outlasts +1 min
+        assertEquals(listOf("Pause", "Reset", "+1 min"), TimerActs.of(running).sortedBy { it.keep }.map { it.word })
     }
 
     @Test fun `a linked metric's rows read and are typed back in the metric's own terms`() {

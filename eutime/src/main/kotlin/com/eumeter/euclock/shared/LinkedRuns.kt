@@ -239,7 +239,7 @@ internal fun TimerLink(clocks: Clocks, t: FamilyClock.Item, say: (String) -> Uni
     var picking by remember { mutableStateOf(false) }
     val tie = t.tie()
     fun set(next: Tie?) { scope.launch { if (!clocks.link(t, next)) say("${itemTitle(t)}: the link wasn't kept.") } }
-    LinkSection(tie, words = tie?.let { "Into ${it.words}" }, about = "Every run goes there when it finishes, or when you press Record.",
+    LinkSection(tie, words = tie?.let { "Into ${it.words}" }, about = "Every run that finishes goes there.",
         onPick = { picking = true }, onRemove = { set(null) })
     if (picking) TimerPick(clocks, t, onPick = { picking = false; set(it) }, onClose = { picking = false })
 }
@@ -250,7 +250,7 @@ internal fun TimerPick(clocks: Clocks, t: FamilyClock.Item, onPick: (Tie?) -> Un
     MetricPickDialog(
         clocks = clocks,
         title = "Link ${itemTitle(t)} to",
-        about = "Every run goes there when it finishes, or when you press Record. Reset never records. Change or remove this whenever you like.",
+        about = "Every run that finishes goes there. Change or remove this whenever you like.",
         current = t.tie(),
         onPick = { onPick(it) },
         onNone = if (t.link.isNotBlank()) ({ onPick(null) }) else null,

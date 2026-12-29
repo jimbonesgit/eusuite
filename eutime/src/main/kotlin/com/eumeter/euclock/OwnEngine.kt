@@ -153,8 +153,7 @@ class OwnEngine private constructor(private val app: Context) {
         if (silence) { stopRing(id); soundBeside(id) }
         val t = _book.value.timer(id) ?: return
         val now = System.currentTimeMillis()
-        val ran = t.run.elapsedMs(now)
-        if (ran >= 1000) addEvents(listOf(row(ClockUse.TIMER, t.run.startedAt, t.run.finishedAt ?: now, ran / 1000, t.name.ifBlank { "Timer" })))
+        com.eumeter.euclock.core.ClockRows.ofTimer(t.name, t.run, now)?.let { addEvents(listOf(it)) }
         change { it.dropTimer(id) }
         reschedule(); showTimers()
         if (record && t.tie != null) runCatching {

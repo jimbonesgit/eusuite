@@ -102,11 +102,10 @@ object TimerShelf {
 
     /**
      * A LENGTH STARTED WITH ONE TAP, KEPT ON THE GRID: a new [TimerDef.here]
-     * timer of [secs] (named [name], or by its length when blank), already
-     * on its run [runId] when it is a running one-off being kept.
+     * timer of [secs] (named [name], or by its length when blank).
      */
-    fun keptHere(defs: List<TimerDef>, secs: Long, name: String?, id: String, runId: String? = null, sound: String = ""): List<TimerDef> =
-        defs + TimerDef(id, name?.trim().orEmpty(), secs, sound, runId, here = true)
+    fun keptHere(defs: List<TimerDef>, secs: Long, name: String?, id: String): List<TimerDef> =
+        defs + TimerDef(id, name?.trim().orEmpty(), secs, here = true)
 
     /**
      * THE TIMER ON THE GRID A ONE-TAP LENGTH STARTS, before any new one is

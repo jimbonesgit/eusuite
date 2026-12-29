@@ -22,8 +22,7 @@ import java.io.File
  * desktop door — the caller is one of their programs; eumeter is the only
  * one that asks.
  *
- * The desktop's own engine only notifies (no ring is answered or missed), so
- * there are no own-engine rows here: runs and laps only.
+ * Stopwatch runs and laps, and the timer runs of this computer.
  */
 object DeskUse {
     const val OP = "use"
@@ -31,7 +30,7 @@ object DeskUse {
     fun answer(req: JSONObject): JSONObject {
         if (!DeskPrefs().shareWithEumeter) return FamilySocket.err("off")
         val (from, to) = FamilyClock.parseWindow(req.optString("arg").ifBlank { null }) ?: return FamilySocket.err("bad-window")
-        val rows = ClockRows.inWindow(ClockRows.all(book(), emptyList(), com.eumeter.euclock.core.WatchBook.parse(DeskFiles.read("watches.json"))), from, to)
+        val rows = ClockRows.inWindow(ClockRows.all(book(), com.eumeter.euclock.core.OwnEvents.parse(DeskFiles.read(DeskClocks.EVENTS_FILE)), com.eumeter.euclock.core.WatchBook.parse(DeskFiles.read("watches.json"))), from, to)
         return FamilySocket.ok()
             .put("rows", UseRows.file(rows))
             .put("through", minOf(to, System.currentTimeMillis()))

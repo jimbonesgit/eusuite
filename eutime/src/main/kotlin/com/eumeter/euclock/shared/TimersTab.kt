@@ -18,14 +18,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddLink
-import androidx.compose.material.icons.outlined.Done
 import androidx.compose.material.icons.outlined.MoreTime
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,14 +63,9 @@ import com.eumeter.look.EuSwitchRow
 import com.eumeter.look.EuTopBar
 import kotlinx.coroutines.launch
 
-/**
- * The timers on the grid: every kept timer — whether eumeter keeps it or
- * eutime does, a length started here with one tap included (it is kept from
- * then on: [Clocks.startOnGrid]) — at rest or running; and a one-off started
- * from outside the page (the system's "set a timer") only while it runs.
- */
+/** The timers on the grid: every timer, whether eumeter keeps it or eutime does, at rest or running. */
 fun timersOf(listing: FamilyClock.Listing?): List<FamilyClock.Item> =
-    listing?.items.orEmpty().filter { it.kind == FamilyClock.Kind.TIMER && (!it.quick || it.run != null) }
+    listing?.items.orEmpty().filter { it.kind == FamilyClock.Kind.TIMER }
 
 /** What a timer tile and page read: time left (or the length when it isn't running), "Time's up" when done. */
 private fun timerTime(t: FamilyClock.Item, now: Long): String {
@@ -84,37 +76,26 @@ private fun timerTime(t: FamilyClock.Item, now: Long): String {
 }
 
 /**
- * A TIMER'S ACTS, BY ITS STATE (plain, tested — the tile and the page read
- * this one list): at rest Start; running Pause · +1 min · Stop · Reset;
- * paused Resume · Stop · Reset; done, Off.
+ * A TIMER'S ACTS, BY ITS STATE AND NOTHING ELSE (plain, tested; the tile and
+ * the page read this one list): at rest Start; running Pause · +1 min ·
+ * Reset; paused Resume · Reset; done, Off.
  *
- * **Reset** lets the run go and keeps nothing (the door's `discard`) — it is
- * there whenever a run is in progress, linked or not. **Stop** is shown only
- * where it is a different thing: with eumeter, which keeps a stopped run as
- * one of the timer's rows. Alone, eutime keeps no timer runs, so Stop and
- * Reset would be one act under two names.
- *
- * LINKED to a metric ([linked], docs/EUTIME.md §11), that act is **Record**:
- * the run ends into the metric (for a timer eumeter keeps it IS eumeter's
- * stop, which logs the run where the timer is linked; for a countdown of
- * eutime's own it sends the run). Not linked, and eumeter takes runs
- * ([records]): **Link…** opens the picker right there, as on a
- * stopwatch.
+ * **Reset** lets the run go: nothing is recorded (Jim, 2026-11-22: a linked
+ * run must be let go without unlinking first). A timer linked to a metric
+ * records its run when it finishes (docs/EUTIME.md §11); the link is set on
+ * the timer's page.
  */
 object TimerActs {
-    const val TOGGLE = "toggle"; const val EXTEND = "extend"; const val STOP = "stop"; const val RESET = "reset"; const val OFF = "off"
-    const val LINK = "link"
+    const val TOGGLE = "toggle"; const val EXTEND = "extend"; const val RESET = "reset"; const val OFF = "off"
 
     data class Act(val kind: String, val word: String, val keep: Int)
 
-    fun of(run: FamilyClock.Run?, eumeter: Boolean, linked: Boolean = false, records: Boolean = false): List<Act> = when {
-        run == null -> listOfNotNull(Act(TOGGLE, "Start", 0), Act(LINK, WatchActs.LINK_WORD, 1).takeIf { records && !linked })
+    fun of(run: FamilyClock.Run?): List<Act> = when {
+        run == null -> listOf(Act(TOGGLE, "Start", 0))
         run.finishedAt != null -> listOf(Act(OFF, "Off", 0))
         else -> buildList {
             add(Act(TOGGLE, if (run.running) "Pause" else "Resume", 0))
-            if (run.targetMs != null && run.running) add(Act(EXTEND, "+1 min", 3))
-            if (linked) add(Act(STOP, "Record", 2)) else if (eumeter) add(Act(STOP, "Stop", 2))
-            if (records && !linked) add(Act(LINK, WatchActs.LINK_WORD, 4))
+            if (run.targetMs != null && run.running) add(Act(EXTEND, "+1 min", 2))
             add(Act(RESET, "Reset", 1))
         }
     }
@@ -124,7 +105,7 @@ object TimerActs {
  * TIMERS (docs/EUTIME.md §8 point 4): EUTIME'S OWN GRID OF TIMERS, the
  * same design as the stopwatches — eumeter's grid (hold to arrange), one
  * tile each with its acts on its face ([TimerActs]: start / pause, +1 min,
- * Stop, Reset — as many as the tile holds), a tap opens the timer.
+ * Reset — as many as the tile holds), a tap opens the timer.
  * Standalone, eutime keeps them and rings them; with eumeter each is one
  * of eumeter's TIMER metrics (eumeter's engine rings it) WITH NO TILE THERE:
  * it lives on this grid. "Put on home" on its page ([PutOnHome]) is the one
@@ -160,8 +141,6 @@ fun ColumnScope.TimersTab(
     var recent by remember { mutableStateOf(savedRecent) }
     val timers = timersOf(listing)
     val notTaken = if (eumeter == true) "eumeter didn't take it." else "it couldn't be kept."
-    val records by ringing.records.collectAsState()
-    var linking by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<FamilyClock.Item?>(null) }
     fun startOnce(secs: Long, name: String? = null) {
         scope.launch {
@@ -215,7 +194,6 @@ fun ColumnScope.TimersTab(
             layout = layout, keep = keepLayout, state = grid, onPhone = onPhone, modifier = Modifier.fillMaxSize(),
             // a tile goes from the grid only when the person takes it off (asked first): the timer goes with it
             onRemove = { removing = it },
-            fleeting = { it.quick },
         ) { t, cell ->
             val run = t.run
             val finished = run?.finishedAt != null
@@ -225,7 +203,6 @@ fun ColumnScope.TimersTab(
                     finished -> "Tap to turn off"
                     run?.paused == true -> "Paused" + (t.tie()?.let { " · Into ${it.words}" } ?: "")
                     t.link.isNotBlank() -> "Into ${t.tie()!!.words}"
-                    t.quick -> "Once"
                     eumeter == true && t.tile -> "On eumeter's home"
                     else -> null
                 },
@@ -234,7 +211,7 @@ fun ColumnScope.TimersTab(
                 progress = run?.targetMs?.takeIf { it > 0 && !finished }?.let { target -> ((run.remainingMs(now) ?: 0L).toFloat() / target).coerceIn(0f, 1f) },
                 onOpen = { if (finished) act(FamilyClock.Act.STOP, t) else open(t) },
                 onHold = { grid.arranging = true },
-                acts = TimerActs.of(run, eumeter == true && !ringing.isOwn(t.uid), linked = t.link.isNotBlank(), records = records).map { a ->
+                acts = TimerActs.of(run).map { a ->
                     when (a.kind) {
                         TimerActs.TOGGLE -> TileAct(a.word, if (run?.running == true) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, a.keep, main = true) {
                             when {
@@ -244,9 +221,7 @@ fun ColumnScope.TimersTab(
                             }
                         }
                         TimerActs.EXTEND -> TileAct(a.word, Icons.Outlined.MoreTime, a.keep) { act(FamilyClock.Act.EXTEND, t, 60) }
-                        TimerActs.STOP -> TileAct(a.word, if (t.link.isNotBlank()) Icons.Outlined.Done else Icons.Outlined.Stop, a.keep) { act(FamilyClock.Act.STOP, t) }
                         TimerActs.RESET -> TileAct(a.word, Icons.Outlined.RestartAlt, a.keep) { act(FamilyClock.Act.DISCARD, t) }
-                        TimerActs.LINK -> TileAct(a.word, Icons.Outlined.AddLink, a.keep) { linking = t.uid }
                         else -> TileAct(a.word, Icons.Outlined.NotificationsOff, a.keep, main = true) { act(FamilyClock.Act.STOP, t) }
                     }
                 },
@@ -262,12 +237,6 @@ fun ColumnScope.TimersTab(
             onConfirm = { removing = null; scope.launch { if (!ringing.delete(t)) say("${itemTitle(t)} wasn't deleted: $notTaken") } },
             onDismiss = { removing = null },
         )
-    }
-    // "Link…" on a tile: the stopwatch's picker, right there
-    linking?.let { uid ->
-        val t = timers.firstOrNull { it.uid == uid }
-        if (t == null) linking = null
-        else TimerPick(ringing, t, onPick = { tie -> linking = null; scope.launch { if (!ringing.link(t, tie)) say("${itemTitle(t)}: the link wasn't kept.") } }, onClose = { linking = null })
     }
     if (adding) NewTimerDialog(
         presets = presets, prefill = prefill,
@@ -391,7 +360,7 @@ private fun NewTimerDialog(
 
 /**
  * ONE TIMER, OPENED (depth; its acts are on its tile too): the time large,
- * the same acts (Start · Pause / Resume · +1 min · Stop · Reset; Off when it
+ * the same acts (Start · Pause / Resume · +1 min · Reset; Off when it
  * rings), its length, whether it stands on eumeter's home too — or "Put on
  * home" — Edit (name, length, sound: the one editor) and Delete.
  */
@@ -415,8 +384,8 @@ fun ColumnScope.TimerPage(
         scope.launch { if (!ringing.timer(a, uid, secs = secs, name = t.name)) say("${itemTitle(t)}: that didn't take. $notTaken") }
     }
     EuTopBar(itemTitle(t), onBack = onBack) {
-        if (!t.quick) IconButton(onClick = { onEdit(t) }) { androidx.compose.material3.Icon(EuIcons.Edit, contentDescription = "Name, length and sound") }
-        if (!t.quick) IconButton(onClick = { deleting = true }) { EuDeleteIcon("Delete this timer") }
+        IconButton(onClick = { onEdit(t) }) { androidx.compose.material3.Icon(EuIcons.Edit, contentDescription = "Name, length and sound") }
+        IconButton(onClick = { deleting = true }) { EuDeleteIcon("Delete this timer") }
     }
     LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         item {
@@ -434,26 +403,17 @@ fun ColumnScope.TimerPage(
             Spacer(Modifier.height(16.dp))
             // the tile's own acts (TimerActs), by their words
             val withEumeter = eumeter == true && !ringing.isOwn(uid)
-            val linked = t.tie()
             ActsFlow {
-                for (a in TimerActs.of(run, withEumeter, linked = linked != null, records = records)) when (a.kind) {
-                    // where its runs go stands just below, with Change and Remove
-                    TimerActs.LINK -> {}
+                for (a in TimerActs.of(run)) when (a.kind) {
                     TimerActs.OFF -> Button(onClick = { act(FamilyClock.Act.STOP) },
                         colors = ButtonDefaults.buttonColors(containerColor = c.error, contentColor = c.onError)) { EuLabel(a.word) }
                     TimerActs.TOGGLE -> if (run == null) FilledTonalButton(onClick = { act(FamilyClock.Act.START, t.timerSecs.takeIf { it > 0 && !t.stopwatch }); onStarted() },
                         contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp)) { EuLabel(a.word, style = MaterialTheme.typography.titleMedium) }
                     else FilledTonalButton(onClick = { act(if (run.running) FamilyClock.Act.PAUSE else FamilyClock.Act.RESUME) }) { EuLabel(a.word) }
                     TimerActs.EXTEND -> OutlinedButton(onClick = { act(FamilyClock.Act.EXTEND, 60) }) { EuLabel(a.word) }
-                    TimerActs.STOP -> if (linked != null) FilledTonalButton(onClick = { act(FamilyClock.Act.STOP) }) { EuLabel(a.word) }
-                        else OutlinedButton(onClick = { act(FamilyClock.Act.STOP) }) { EuLabel(a.word) }
                     else -> OutlinedButton(onClick = { act(FamilyClock.Act.DISCARD) }) { EuLabel(a.word) }
                 }
             }
-            if (run != null && !finished && (withEumeter || linked != null)) Text(
-                if (linked != null) "Record ends this run and puts it into ${linked.words} in eumeter; so does turning it off once it has rung. Reset lets it go: nothing is recorded."
-                else "Stop ends this run and eumeter keeps it. Reset lets it go: nothing is kept.",
-                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(20.dp))
             HorizontalDivider()
             // WHERE ITS RUNS GO (Jim, 2026-11-22: "of course. thats the whole d*** point here."): a timer is linked to
@@ -464,14 +424,6 @@ fun ColumnScope.TimerPage(
             }
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 when {
-                    // a one-off started from outside this page (the system's "set a timer"): said so, and one tap keeps it
-                    t.quick -> {
-                        Text("Started from outside eutime: it goes when it's done, unless it is kept here.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                        TextButton(onClick = {
-                            // kept, it is listed under its own uid: this page (the one-off's) closes by itself
-                            scope.launch { if (ringing.keepOnGrid(t.timerSecs.coerceAtLeast(1L), t.name, runId = t.uid) == null) say("${itemTitle(t)} wasn't kept: $notTaken") }
-                        }, contentPadding = PaddingValues(horizontal = 4.dp)) { EuLabel("Keep on this page") }
-                    }
                     eumeter == true && t.tile -> {
                         EuLabel("On eumeter's home too", style = MaterialTheme.typography.bodyLarge)
                         Text("Its tile there is this same timer: start it there or here.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)

@@ -180,9 +180,19 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
         refresh(); ok
     }
 
-    /** An own countdown ended: gone from the book, and — [record], and linked — its run on its way into its metric. */
+    /** The timer runs of this computer as clock-use rows (own-events.csv, the phone's file): what the Data page counts. */
+    private val _events = MutableStateFlow(com.eumeter.euclock.core.OwnEvents.parse(DeskFiles.read(EVENTS_FILE)))
+    val events: StateFlow<List<com.eumeter.common.UseRows.Row>> = _events
+
+    /** An own countdown ended: written down as a run, gone from the book, and — [record], and linked — its run on its way into its metric. */
     private fun endTimer(id: String, record: Boolean, at: Long = System.currentTimeMillis()) {
         val t = _own.value.timer(id) ?: return
+        com.eumeter.euclock.core.ClockRows.ofTimer(t.name, t.run, at)?.let { row ->
+            synchronized(_events) {
+                val all = _events.value + row
+                DeskFiles.write(EVENTS_FILE, com.eumeter.euclock.core.OwnEvents.write(all)); _events.value = all
+            }
+        }
         change { it.dropTimer(id) }
         if (record && t.tie != null) runCatching {
             t.runRow(at, java.util.TimeZone.getDefault().getOffset(t.run.startedAt) / 60_000)?.let { onRun(it, t.tie) }
@@ -258,12 +268,11 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
         timerAct(act, uid, secs, name)
     }
 
-    /** A timer kept on eutime's grid as eutime's own (eumeter running or not), or a running one-off kept there ([runId]). */
-    override suspend fun keepOnGrid(secs: Long, name: String?, runId: String?): String? = withContext(Dispatchers.IO) {
+    /** A timer kept on eutime's grid as eutime's own (eumeter running or not). */
+    override suspend fun keepOnGrid(secs: Long, name: String?): String? = withContext(Dispatchers.IO) {
         if (secs <= 0) return@withContext null
         val id = UUID.randomUUID().toString()
-        val sound = runId?.let { _own.value.timer(it)?.sound }.orEmpty()
-        runCatching { keepShelf(com.eumeter.euclock.core.TimerShelf.keptHere(shelf, secs, name, id, runId, sound)) }.getOrElse { return@withContext null }
+        runCatching { keepShelf(com.eumeter.euclock.core.TimerShelf.keptHere(shelf, secs, name, id)) }.getOrElse { return@withContext null }
         refresh(); id
     }
 
@@ -358,5 +367,8 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
         return b != _own.value
     }
 
-    private companion object { const val STALE_MS = 10 * 60_000L }
+    companion object {
+        private const val STALE_MS = 10 * 60_000L
+        const val EVENTS_FILE = "own-events.csv"
+    }
 }

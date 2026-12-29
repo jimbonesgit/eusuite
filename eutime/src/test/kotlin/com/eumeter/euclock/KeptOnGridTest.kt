@@ -82,11 +82,11 @@ class KeptOnGridTest {
         assertEquals(listOf("start d"), clocks.acts); assertEquals(0, clocks.kept)
         assertTrue(clocks.startOnGrid(120, null))
         assertEquals(listOf("start d", "start new1"), clocks.acts); assertEquals(1, clocks.kept)
-        // never QUICK: nothing started from the page is a one-off
+        // never QUICK: nothing started is a one-off, from the page or from the system's "set a timer" (which calls this too)
         assertFalse(clocks.acts.any { it.startsWith("quick") })
     }
 
-    @Test fun `the grid keeps the place of a tile missing for a moment, and forgets a fleeting or removed one`() {
+    @Test fun `the grid keeps the place of a tile missing for a moment, and forgets a removed one`() {
         val c = { col: Int -> FolderLayout.Cell(col, 0, 2, 2, 0) }
         val stored = mapOf("a" to c(0), "away" to c(2), "once" to c(4), "gone" to c(6))
         val out = keptWith(stored, shown = setOf("a"), after = mapOf("a" to c(1)), forget = setOf("once", "gone"))
@@ -106,7 +106,7 @@ class KeptOnGridTest {
         override suspend fun timer(act: FamilyClock.Act, uid: String?, secs: Long?, name: String?): Boolean {
             acts += "${act.name.lowercase()} $uid"; return true
         }
-        override suspend fun keepOnGrid(secs: Long, name: String?, runId: String?): String { kept++; return "new$kept" }
+        override suspend fun keepOnGrid(secs: Long, name: String?): String { kept++; return "new$kept" }
         override suspend fun metrics(): List<FamilyClock.MetricChoice>? = null
         override suspend fun openNewMetric() = false
     }

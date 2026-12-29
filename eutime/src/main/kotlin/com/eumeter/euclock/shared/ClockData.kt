@@ -120,7 +120,7 @@ fun ColumnScope.ClockDataPage(
                     Stat("runs", s.runs.toString()) { behind = Behinds.runs(rows) }
                     Stat("on the watch", TimeText.length(s.runSecs * 1000)) { behind = Behinds.onTheWatch(rows) }
                     Stat("laps", s.laps.toString()) { behind = Behinds.laps(rows) }
-                    if (s.timers > 0) Stat("own timers", s.timers.toString()) { behind = Behinds.timers(rows) }
+                    if (s.timers > 0) Stat("timers", s.timers.toString()) { behind = Behinds.timers(rows) }
                 }
                 Spacer(Modifier.height(20.dp))
                 EuSection("Time per tag", "A run with several tags counts to each")

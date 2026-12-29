@@ -37,6 +37,13 @@ object ClockRows {
         return (fromBook(book) + lasts + own).sortedBy { it.start }
     }
 
+    /** One timer run as a row: the time it ran, under the timer's name; null for a run of under a second. */
+    fun ofTimer(name: String, run: com.eumeter.common.FamilyClock.Run, now: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): UseRows.Row? {
+        val ran = run.elapsedMs(now)
+        if (ran < 1000) return null
+        return UseRows.Row(ClockUse.TIMER, "", run.startedAt, run.finishedAt ?: now, zone.getOffset(run.startedAt) / 60_000, zone.id, ran / 1000, name.ifBlank { "Timer" })
+    }
+
     fun inWindow(rows: List<UseRows.Row>, from: Long, to: Long) = rows.filter { it.start in from until to }
 }
 

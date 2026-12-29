@@ -40,8 +40,7 @@ object Behinds {
 
     fun laps(rows: List<UseRows.Row>) = Behind("Laps", "Every lap of every run eutime still holds, each with its own length.", rows.of(ClockUse.LAP).newest())
 
-    fun timers(rows: List<UseRows.Row>) = Behind("Own timers",
-        "Timers that eutime ran by itself. With eumeter installed its timers are eumeter's, so they are not counted here.", rows.of(ClockUse.TIMER).newest())
+    fun timers(rows: List<UseRows.Row>) = Behind("Timers", "Every run of a timer eutime keeps, each with the time it ran. A timer kept in eumeter has its runs there.", rows.of(ClockUse.TIMER).newest())
 
     /** The runs counted to [tag] ("" = untagged): a run with several tags is under each of them. */
     fun tag(rows: List<UseRows.Row>, tag: String) = Behind(

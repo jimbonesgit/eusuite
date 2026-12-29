@@ -53,8 +53,7 @@ internal fun placeAll(keys: List<String>, arranged: Map<String, FolderLayout.Cel
  * while eumeter is away (the desktop's eumeter closed), one listed a moment
  * late — so it comes back where the person put it. Before 2026-11-26 every
  * write kept only the tiles on screen, and any tile missing for a moment lost
- * its place for good. Only [forget] goes: tiles that are not the person's
- * arrangement (a one-off from outside, gone when done) or that were deleted.
+ * its place for good. Only [forget] goes: tiles that were deleted.
  */
 internal fun keptWith(stored: Map<String, FolderLayout.Cell>, shown: Set<String>, after: Map<String, FolderLayout.Cell>, forget: Set<String>): Map<String, FolderLayout.Cell> {
     val out = LinkedHashMap<String, FolderLayout.Cell>()
@@ -84,8 +83,6 @@ fun <T> ClockGrid(
     modifier: Modifier = Modifier,
     /** Taken off the grid in arranging (the host asks, and deletes): null = no Remove. */
     onRemove: ((T) -> Unit)? = null,
-    /** A tile that isn't part of the arrangement: its place is forgotten once it has gone. */
-    fleeting: (T) -> Boolean = { false },
     /** A tile's size until resized, in the grid's columns and rows (eumusic's players are wide). */
     span: Int = SPAN,
     rows: Int = ROWS,
@@ -93,14 +90,12 @@ fun <T> ClockGrid(
 ) {
     val keys = remember(items) { items.map(keyOf) }
     val shown = remember(keys) { keys.toHashSet() }
-    // fleeting tiles seen on screen, and tiles removed here: their places are not kept once they have gone
+    // tiles removed here: their places are not kept once they have gone
     val forget = remember { HashSet<String>() }
-    items.forEach { if (fleeting(it)) forget += keyOf(it) }
     var stored by remember { mutableStateOf(FolderLayout.decode(layout)) }
     val placed = remember(keys, stored) { placeAll(keys, stored, span, rows) }
     fun written(after: Map<String, FolderLayout.Cell>) = keptWith(stored, shown, after, forget)
-    // a new tile's place is written the first time it is shown (a fleeting one's is not: it is worked out each time, and
-    // only moving it by hand writes it — so a one-off that ends while this grid isn't on screen leaves nothing behind)
+    // a new tile's place is written the first time it is shown
     androidx.compose.runtime.LaunchedEffect(placed) {
         if (placed.keys.any { it !in stored && it !in forget }) {
             val w = written(placed.filterKeys { it !in forget || it in stored }); stored = w; keep(FolderLayout.encode(w))

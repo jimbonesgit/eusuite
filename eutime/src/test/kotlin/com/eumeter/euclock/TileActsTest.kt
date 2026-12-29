@@ -47,20 +47,6 @@ class TileActsTest {
         assertEquals(listOf("Pause"), TileActsPlan.of(running, 30.dp, rows = 1).rows.single().map { it.word })
     }
 
-    @Test fun `a timer in progress always has Reset, and Stop only where eumeter keeps the run`() {
-        val going = FamilyClock.Run(startedAt = 1_000, targetMs = 600_000)
-        val paused = going.copy(pauseStartedAt = 5_000)
-        fun kinds(run: FamilyClock.Run?, eumeter: Boolean) = TimerActs.of(run, eumeter).map { it.kind }
-        assertEquals(listOf("toggle"), kinds(null, true))
-        assertEquals(listOf("toggle", "extend", "stop", "reset"), kinds(going, true))
-        assertEquals(listOf("toggle", "stop", "reset"), kinds(paused, true))
-        // eutime alone keeps no timer runs: one way to end it, called what it does
-        assertEquals(listOf("toggle", "extend", "reset"), kinds(going, false))
-        assertEquals(listOf("toggle", "reset"), kinds(paused, false))
-        assertEquals(listOf("off"), kinds(going.copy(finishedAt = 700_000), true))
-        assertEquals("Resume", TimerActs.of(paused, false).first().word)
-    }
-
     @Test fun `a metric made in eumeter while the picker is open stands apart to pick`() {
         val before = listOf(FamilyClock.MetricChoice("a", "Reading"))
         val after = before + FamilyClock.MetricChoice("b", "Minutes read", "No tile", FamilyClock.TYPE_NUMERIC)

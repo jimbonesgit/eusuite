@@ -941,3 +941,11 @@ custom whatever one likes even in the future".
   at the top of the window (`DeskRing`, one hour at most as on the phone), whether notifications are on or off. It
   rings only while eutime is open: closing the window ends the program and nothing is kept running, so the editor says
   where the alarm is set that with eutime closed it does not ring (`EditorPlace.OWN_ON_DESKTOP`).
+- **A timer has Start, Pause and Reset**, with +1 min while it runs and Off while it rings. The tile's Stop, Record and
+  Link are gone and so is the paragraph that explained them; linking stays on the timer's page, a linked timer records
+  itself when it finishes, and Reset never records (§9.2, §11.3 stand).
+- **Every timer stays** (§12 without its exception): the system's "set a timer" starts a kept timer on the grid
+  (`startOnGrid`), so "Once" and "Keep on this page" are gone.
+- **The Data page counts on the computer too**: each run of an own timer is a row there as on the phone
+  (`own-events.csv`). Runs of a timer that eumeter keeps are still eumeter's and are not in the figure; its sentence
+  says so.
