@@ -38,6 +38,13 @@ WHAT IS A FINDING
            what stands after the words in the row is then 0 wide and gone (2026-12-26). The form is eu-look's
            EuSelectable(Modifier.weight(1f)) { … }. Places in modules that are in another hand are in SELECT_WAITS
            below: they are PRINTED at every run until they are mended, and are not counted
+  field    a box with a field in it that is Material's AlertDialog: AlertDialog( with a text field written inside it
+           (TextField(, OutlinedTextField(, EuOutlinedTextField(, a SearchField(). On a phone on its side with its
+           keyboard up 122 dp are left and such a box takes 190: its buttons lie under the keyboard (seen in eubooks,
+           2026-12-27). The form is eu-look's EuFieldBox (§7), which every app took that day. Places in a module
+           that is in another hand, or that is changed only through its layer, are in FIELD_WAITS below: PRINTED at
+           every run until they are mended, and not counted. A field the box only reaches through a part it calls
+           is not seen by this rule
   unseen   a program on the computer that can go on with no window (it starts with --hidden, it puts its window away
            when closed, it marks its window not wanted) in a module that has no tray icon to be seen and quit from
            (§22: closing the window closes the app; it goes on only in the tray, by the person's choice). Each such
@@ -59,7 +66,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOW = os.path.join(ROOT, "scripts", "family-look-allow.txt")
-KINDS = ["corner", "amber", "colour", "topbar", "filled", "emdash", "font", "select", "opening", "unseen", "scroll"]
+KINDS = ["corner", "amber", "colour", "topbar", "filled", "emdash", "font", "select", "field", "opening", "unseen", "scroll"]
 
 # The folders whose scrolling is held to the family's bar (kind `scroll`), each with how a bar is known to be there:
 # "shared" (screens the phone draws too: only through EdgeBars.kt) or "desk" (a computer's own files: EuScrollbar).
@@ -101,6 +108,15 @@ SKIP_DIRS = {"build", "out", "node_modules", ".gradle", ".git", "test", "android
 # Selectable words that lose their weight, in modules another hand is working in (2026-12-26): path, what is on the line.
 # Printed at every run, never counted. Take a line out when its place is mended (the check says when it finds nothing).
 SELECT_WAITS = [
+]
+
+# Boxes with a field that are still Material's AlertDialog (kind field), each with who holds it: path, what is on the
+# line of its AlertDialog(, the holder and why it waits. Printed at every run, never counted; taken out when mended.
+FIELD_WAITS = [
+    ("eusafe-ui/kotlin/com/eumeter/keys/ui/KindScreens.kt", "AlertDialog(", "eusafe's helper: a round is open in eusafe-ui (2026-12-27)"),
+    ("eusafe-ui/kotlin/com/eumeter/keys/ui/ShareScreens.kt", "AlertDialog(", "eusafe's helper: a round is open in eusafe-ui (2026-12-27)"),
+    ("eubrowser/android/layer/home/EubrowserHomeGrid.kt", "AlertDialog(", "eubrowser: changed only through its layer (eubrowser/CLAUDE.md)"),
+    ("eu-widget-kit/src/main/kotlin/com/eumeter/widgetkit/EuWidgetConfigActivity.kt", "AlertDialog(", "the kit has no eu-look (the apps that take it compile the look themselves, a second copy would collide): the box needs the look as a module, or to be handed in by the app"),
 ]
 
 SCALE = [(4, "Badge"), (8, "Small"), (12, "Card"), (20, "Sheet"), (28, "Full")]
@@ -232,6 +248,28 @@ def select_findings(code):
     return out
 
 
+RE_BOX = re.compile(r"(?<![\w])AlertDialog\s*\(")
+RE_FIELD = re.compile(r"(?<![\w])(?:\w*TextField|\w*SearchField)\s*\(")
+FIELD_FORM = "eu-look EuFieldBox (§7): on a phone on its side with its keyboard up an AlertDialog's buttons lie under the keyboard"
+
+
+def field_findings(code):
+    """(position, what is there) for each AlertDialog( that has a text field written inside it (docstring, field)."""
+    out = []
+    for m in RE_BOX.finditer(code):
+        if re.search(r"\bfun\s+$", code[max(0, m.start() - 8):m.start()]):  # a part of that name of the file's own
+            continue
+        i, depth = m.end(), 1
+        while i < len(code) and depth:
+            depth += code[i] in "([{"
+            depth -= code[i] in ")]}"
+            i += 1
+        f = RE_FIELD.search(code, m.end(), i)
+        if f:
+            out.append((m.start(), "an AlertDialog with a field in it (%s)" % f.group(0).rstrip("( ")))
+    return out
+
+
 def args_of(code, start):
     """The text between the parenthesis at start-1 and its partner on this line (or the line's end)."""
     depth, j = 1, start
@@ -263,7 +301,7 @@ def shape_finding(name, args):
 
 
 def scan_kotlin(rel, text, add, ui=True):
-    if not any(w in text for w in ("Corner", "Color(", "fontSize", "Button", "TopAppBar", "\u2014", "\\u2014", "ArrowBack", "SelectionContainer")):
+    if not any(w in text for w in ("Corner", "Color(", "fontSize", "Button", "TopAppBar", "\u2014", "\\u2014", "ArrowBack", "SelectionContainer", "AlertDialog")):
         return
     code, strs = lex(text)
     nl = [m.start() for m in re.finditer("\n", code)]
@@ -305,6 +343,9 @@ def scan_kotlin(rel, text, add, ui=True):
     if "SelectionContainer" in code and not rel.endswith("eu-look/kotlin/com/eumeter/look/EuSelectable.kt"):
         for pos, was in select_findings(code):
             add("select", rel, line(pos), was, SELECT_FORM)
+    if "AlertDialog" in code:
+        for pos, was in field_findings(code):
+            add("field", rel, line(pos), was, FIELD_FORM)
     for m in found(RE_FONT, "fontSize"):
         if float(m.group(1)) not in TYPE_SCALE:
             add("font", rel, line(m.start()), "%s sp" % m.group(1), "a size of the type scale (45, 28, 22, 16, 14, 12, 11)")
@@ -654,7 +695,7 @@ def main(argv):
         return None
 
     findings, excused, files = [], 0, 0
-    waits, waits_hit = [], set()  # select: places in a module another hand is in (SELECT_WAITS): printed, not counted
+    waits, waits_hit = [], set()  # places in a module another hand is in (SELECT_WAITS, FIELD_WAITS): printed, not counted
     seen = set()
     for r, _ in sorted(roots):
         top = os.path.join(ROOT, r)
@@ -689,10 +730,10 @@ def main(argv):
                     if want_kinds and kind not in want_kinds:
                         return
                     line = src[no - 1] if 0 < no <= len(src) else ""
-                    if kind == "select":
-                        hit = next((w for w in SELECT_WAITS if w[0] == rel and w[1] in line), None)
+                    if kind in ("select", "field"):
+                        hit = next((w for w in (SELECT_WAITS if kind == "select" else FIELD_WAITS) if w[0] == rel and w[1] in line), None)
                         if hit:
-                            waits.append((app, rel, no, kind, was, should)); waits_hit.add(hit)
+                            waits.append((app, rel, no, kind, was + (" [%s]" % hit[2] if kind == "field" else ""), should)); waits_hit.add(hit)
                             return
                     for e in allow:
                         if e["kind"] == kind and fnmatch.fnmatch(rel, e["path"]) and (e["needle"] == "*" or e["needle"] in line):
@@ -742,15 +783,18 @@ def main(argv):
             if not e["used"]:
                 print("excuses nothing: line %d: %s | %s | %s" % (e["no"], e["kind"], e["path"], e["needle"]))
     waiting = ""
-    if waits or (SELECT_WAITS and not want_apps and (not want_kinds or "select" in want_kinds)):
-        mended = [w for w in SELECT_WAITS if w not in waits_hit] if not want_apps and (not want_kinds or "select" in want_kinds) else []
+    if waits or ((SELECT_WAITS or FIELD_WAITS) and not want_apps):
+        mended = [("SELECT_WAITS", w) for w in SELECT_WAITS if w not in waits_hit and (not want_kinds or "select" in want_kinds)] + \
+                 [("FIELD_WAITS", w) for w in FIELD_WAITS if w not in waits_hit and (not want_kinds or "field" in want_kinds)] if not want_apps else []
         if not release:
             for app, rel, no, kind, was, should in sorted(waits):
                 print("waits for its owner (not counted): %-12s %s:%d  %s  ->  %s" % (app, rel, no, was, should))
-            for w in mended:
-                print("mended, or moved: take it out of SELECT_WAITS in scripts/check-family-look.py: %s | %s" % w)
+            for name, w in mended:
+                print("mended, or moved: take it out of %s in scripts/check-family-look.py: %s | %s" % (name, w[0], w[1]))
         if waits:
-            waiting = "; %d selectable rows wait for their owners%s" % (len(waits), "" if release else " (named above)")
+            rows, boxes = sum(1 for w in waits if w[3] == "select"), sum(1 for w in waits if w[3] == "field")
+            waiting = "; " + " and ".join(x for x in ("%d selectable rows" % rows if rows else "", "%d boxes with a field" % boxes if boxes else "") if x) + \
+                      " wait for their owners%s" % ("" if release else " (named above)")
     listed = [f for f in findings if f[3] == "amber"]  # read by a person: whether amber is real news is not a machine's call
     findings = [f for f in findings if f[3] != "amber"]
     by_kind = {k: sum(1 for f in findings + listed if f[3] == k) for k in KINDS}

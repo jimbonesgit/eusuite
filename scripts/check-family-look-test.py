@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The look check's rule for selectable words (kind select), tried on made-up Kotlin. Nothing is built or started.
+"""The look check's rules for selectable words (kind select) and for a box with a field in it (kind field), tried on
+made-up Kotlin. Nothing is built or started.
 
   python3 scripts/check-family-look-test.py      "look check good" and exit 0, or what it got wrong and exit 1
 """
@@ -13,11 +14,11 @@ look = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(look)
 
 
-def found(kotlin):
-    """What the check says of a file that holds [kotlin]: the lines of its select findings."""
+def found(kotlin, of="select"):
+    """What the check says of a file that holds [kotlin]: the lines of its findings of one kind."""
     out = []
     look.scan_kotlin("app/src/main/kotlin/Made.kt", kotlin, lambda kind, rel, no, was, should: out.append((kind, no, was)))
-    return [(no, was) for kind, no, was in out if kind == "select"]
+    return [(no, was) for kind, no, was in out if kind == of]
 
 
 FAULTS = [  # (what it is, the Kotlin, the line the finding is on)
@@ -47,7 +48,38 @@ FINE = [
     ("the import", "import androidx.compose.foundation.text.selection.SelectionContainer\nText(a)"),
 ]
 
+BOXES = [  # a box with a field in it that is still Material's: (what it is, the Kotlin, the line the finding is on)
+    ("a field in its text", 'AlertDialog(onDismissRequest = close, title = { Text("Rename") },\n  text = { OutlinedTextField(name, { name = it }) },\n  confirmButton = { TextButton(keep) { Text("Keep") } })', 1),
+    ("the family's field", 'AlertDialog(\n  onDismissRequest = close,\n  text = { Column { Text(about); EuOutlinedTextField(name, { name = it }) } },\n  confirmButton = { })', 1),
+    ("a search field over a list", 'if (open) {\n  AlertDialog(onDismissRequest = close, text = { Column { EuSearchField(q, { q = it }); LazyColumn { } } }, confirmButton = { })\n}', 2),
+    ("the whole name", 'androidx.compose.material3.AlertDialog(onDismissRequest = close, text = { BasicTextField(v, { v = it }) }, confirmButton = { })', 1),
+    ("a bracket in its words", 'AlertDialog(onDismissRequest = close, title = { Text("Rename (1)") }, text = { TextField(v, { v = it }) }, confirmButton = { })', 1),
+    ("the second of two boxes", 'AlertDialog(onDismissRequest = close, text = { Text(a) }, confirmButton = { })\nAlertDialog(onDismissRequest = close, text = { TextField(v, { v = it }) }, confirmButton = { })', 2),
+]
+NO_BOX = [
+    ("a question with no field", 'AlertDialog(onDismissRequest = close, title = { Text("Delete?") }, text = { Text(what) }, confirmButton = { TextButton(go) { Text("Delete") } })'),
+    ("a field after the box", 'AlertDialog(onDismissRequest = close, text = { Text(a) }, confirmButton = { })\nOutlinedTextField(v, { v = it })'),
+    ("the family's box", 'EuFieldBox(close, "Rename", confirmButton = { }) { OutlinedTextField(name, { name = it }) }'),
+    ("the box the family's one is made of", 'BasicAlertDialog(onDismissRequest = close) { Surface { OutlinedTextField(v, { v = it }) } }'),
+    ("a part of the file's own of that name", 'fun AlertDialog(content: @Composable () -> Unit) { OutlinedTextField(v, { v = it }) }'),
+    ("said in a comment", '// AlertDialog(text = { OutlinedTextField(v) })\nText(a)'),
+    ("a field named in its words only", 'AlertDialog(onDismissRequest = close, text = { Text("Type in the TextField(below)") }, confirmButton = { })'),
+]
+
 wrong = []
+for what, kotlin, line in BOXES:
+    got = found(kotlin, "field")
+    if [no for no, _ in got] != [line]:
+        wrong.append("a box with a field not found, or not once on line %d: %s: %r" % (line, what, got))
+for what, kotlin in NO_BOX:
+    got = found(kotlin, "field")
+    if got:
+        wrong.append("a box with a field found where there is none: %s: %r" % (what, got))
+for path, needle, holder in look.FIELD_WAITS:
+    if "AlertDialog(" not in needle or len(holder) < 12:
+        wrong.append("a wait that names no AlertDialog, or no holder: %s" % path)
+    elif not os.path.isfile(os.path.join(look.ROOT, path)):
+        wrong.append("a wait for a file that is not there: %s" % path)
 for what, kotlin, line in FAULTS:
     got = found(kotlin)
     if [no for no, _ in got] != [line]:
@@ -62,4 +94,4 @@ for path, needle in look.SELECT_WAITS:
 if wrong:
     print("look check WRONG:\n  " + "\n  ".join(wrong))
     sys.exit(1)
-print("look check good: %d faults found, %d sound forms passed" % (len(FAULTS), len(FINE)))
+print("look check good: %d faults found, %d sound forms passed; %d boxes with a field found, %d passed" % (len(FAULTS), len(FINE), len(BOXES), len(NO_BOX)))

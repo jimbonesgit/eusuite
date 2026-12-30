@@ -280,6 +280,29 @@ test window squeezes an `AlertDialog` and hides the fault: a drawn test says
 what the keyboard covers with `LocalEuCovered` and measures the box against
 what is left (eubooks-desktop `LowBoxTest`). First used by eubooks.
 
+**Every app takes it, since 2026-12-30** (the shared screens, eumeter on the phone and the computer, eutime, eusync,
+eumessages, eucalendar, eumusic, eustudio, euview, euhome, eufiles, eureferences): a name, a note, a page to go to, a chooser
+with its search field, an editor of several fields. What was learnt carrying it there, and holds for the next box:
+
+- **Where there is room it is the material box to the dot**: as wide as what is in it (a field that asks for no width
+  keeps its 280 dp and the box does not grow to 560), its buttons on two lines when they do not fit on one, the main act on top. eumeter's
+  `LowBoxTest` (desktop) draws the same content in both boxes and compares where every word stands.
+- **It scrolls what is in it, so nothing in it scrolls without a height of its own.** A column that scrolled the whole
+  text of the old box lost its scroll (`Column(Modifier.verticalScroll(…))` became `Column`); a list under a search
+  field keeps its own (`heightIn(max = …)` and its scroll, or a lazy list with a height), so the search stays in sight.
+- **Its name is a plain string**, drawn as the box's headline; a computer's small editor says `titleStyle`.
+- **It leaves a mark of no size where it is called** (it reads the window's height there). In a row or a column that
+  spaces what stands in it, call it beside that row or inside a box of it (eumeter's organise sheet).
+- **A drawn test**: eu-look `LowBox` (`eu-look/test/kotlin`, a test source folder of each computer module) draws one box
+  on a phone on its side, 914 by 411 with 122 dp left, types into it, measures it and presses its button. One
+  `LowBoxTest` per module that has a stage: eumeter (desktop), eutime, eucalendar, eustudio, eumessages, euview, eusync,
+  eufiles, eureferences. Each fails with `AlertDialog` put back. A box that opened ready to type in still does: these
+  tests type with nothing pressed where the old box took the keys.
+- **The look check holds it** (§21, kind `field`): an `AlertDialog(` with a text field written inside it is a finding.
+  What waits for its holder is named at every run (`FIELD_WAITS`): eusafe-ui's two, eubrowser's one (its layer),
+  eu-widget-kit's hex box (the kit has no eu-look). The rule reads what is written inside the box; a field the box
+  only reaches through a part it calls is not seen by it.
+
 A dialog that is a small editor (not a question) has its main act — "Save",
 "Done" — as a `FilledTonalButton`; one whose confirm is a weighty commit
 (§10) has it as a filled `Button`. An ask with one field (a name, a hex
@@ -1262,6 +1285,7 @@ when nothing is left. `--list` names each place as `app  file:line  kind  what i
 | `emdash` | an em dash in words a person reads, written as itself or as `\u2014` (in XML also `&#8212;`). Passed over: a line that only writes to a log, and a string that is nothing but the dash (an empty cell's mark, which is not a sentence) |
 | `font` | a `fontSize` that is not one of the type scale's (45, 28, 22, 16, 14, 12, 11 sp) |
 | `select` | words that can be selected, given a share of a row or a place in a column: `SelectionContainer(` with a modifier that holds `.weight(` or `.align(` (written there or in a `val` of the file), with a modifier the part was handed, or with a weight on what stands directly inside it. Compose's container loses all of these, on the computer and on the phone, and what stands after the words in the row is 0 wide and gone once the words are long (2026-12-26: eureferences' "Merge all", euweather's arrow to the next day). The one form is eu-look `EuSelectable(Modifier.weight(1f)) { … }`. Places in a module that is in another hand are in the script's `SELECT_WAITS`: **printed at every run, never counted**, until they are mended. `scripts/check-family-look-test.py` tries this rule on made-up Kotlin |
+| `field` | a box with a field in it that is Material's `AlertDialog` (§7): `AlertDialog(` with `TextField(`, `OutlinedTextField(`, `EuOutlinedTextField(` or a `SearchField(` written inside it. The form is eu-look `EuFieldBox`. Places in another hand, or changed only through a layer, are in the script's `FIELD_WAITS`, each with its holder: **printed at every run, never counted**. `scripts/check-family-look-test.py` tries this rule on made-up Kotlin too |
 | `opening` | a phone app whose opening screen is not the family's dark ground whatever the phone's mode (§19): the theme of a screen a launcher can start (a phone's or a TV's) that is not a child of `Theme.Eu.Opening`, names a ground or bar icons of its own, or has a `values-night` copy; the shared style itself changed; a layer whose `apply.py` no longer names the ground in its upstream's opening theme |
 | `unseen` | a program on the computer that can go on with no window (it starts with `--hidden`, puts its window away when closed, or marks its window not wanted) in a module with no tray icon (§22). Each such line is a fault, or excused with the reason nobody is left hunting |
 
