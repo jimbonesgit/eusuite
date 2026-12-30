@@ -58,6 +58,10 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         var second = x
         /** Its column is a list set with hanging indents (a bibliography, an index): what is set in goes on, what stands at the margin begins anew. */
         var hang = false
+        /** Its column is an index: entries that end with their pages. */
+        var entry = false
+        /** Whether the next line goes on with it, where that is known by more than the two lines' looks. */
+        var goes: Boolean? = null
         /** How wide a typewriter's letters are in it. */
         var pitch = 0f
         /** In such a list: where the lines that go on begin. */
@@ -68,6 +72,8 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
 
     /** Letters in a row, broken where a gap is too wide to be a space. */
     private class Piece(val glyphs: List<Glyph>, val y: Float, val size: Float, /** Not letters: a part of the page that stands apart ([PdfAreas]), at its place among the rows. */ val area: PdfAreas.Area? = null, /** An upright rule parts it from the letters before it: a table's cell. */ val cell: Boolean = false) {
+        /** (A frame stands a little out to the left of the text it is in line with.) */
+        val starts get() = if (area == null) x else x + min(12f, (right - x) * 0.1f)
         val x = area?.x ?: glyphs.first().x; val right = area?.r ?: glyphs.maxOf { it.x + it.w }
     }
 
@@ -96,10 +102,17 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
             if (g.text.isNotBlank() && same.any { abs(it.x - g.x) < g.size * 0.12f && abs(it.y - g.y) < g.size * 0.12f }) continue
             same += g; gs += g
         }
+        // a letter without a meaning that stands by itself before a line is the sign of an item
+        for ((i, g) in gs.withIndex()) if (g.text == "\uFFFD") { val row = gs.filter { it !== g && it.text.isNotBlank() && abs(it.y - g.y) < g.size * 0.4f }; val next = row.filter { it.x > g.x }.minByOrNull { it.x } ?: continue
+            if (next.text != "\uFFFD" && next.x - g.x - g.w in g.size * 0.25f..g.size * 3f && row.none { it.x < g.x && it.x > g.x - g.size * 3 }) gs[i] = g.with("\u2022") }
         // a small mark drawn before a line, with nothing before it, is the sign of an item
         for (s in p.ink) { if (s.w !in 1.5f..7f || abs(s.w - s.h) > max(0.7f, s.w * 0.35f)) continue; val mid = s.y + s.h / 2
             val next = gs.filter { it.text.isNotBlank() && it.y > mid && it.y - mid in it.size * 0.15f..it.size * 0.55f && it.x > s.x + s.w && it.x - s.x < it.size * 2.6f && s.h < it.size * 0.65f }.minByOrNull { it.x } ?: continue
             if (gs.none { it.text.isNotBlank() && abs(it.y - next.y) < next.size * 0.4f && it.x < s.x + s.w && it.x > s.x - next.size * 3 }) gs += Glyph("\u2022", s.x, next.y, s.w, next.size, false, false, false, next.space) }
+        // a short stroke at the letters' foot that fills the room between two of them is an underscore (TeX draws it)
+        for (s in p.ink) { if (!s.plain || s.h > 1.5f || s.w !in 1.5f..9f) continue
+            fun near(g: Glyph, gap: Float) = g.text.isNotBlank() && s.w in g.size * 0.2f..g.size * 0.7f && s.y - g.y in -g.size * 0.1f..g.size * 0.3f && abs(gap) < g.size * 0.15f
+            val a = gs.firstOrNull { near(it, s.x - it.x - it.w) } ?: continue; if (gs.any { near(it, it.x - s.x - s.w) }) gs.add(gs.indexOf(a) + 1, Glyph("_", s.x, a.y, s.w, a.size, a.bold, a.italic, a.mono, a.space)) }
         // A LARGE FIRST LETTER SET INTO THE LINES BESIDE IT (a drop cap) is its paragraph's first letter and no more:
         // it joins the first of those lines at their size, and they begin where it does
         caps.clear(); posts = PdfAreas.upright(p.ink); bars = p.ink.filter { it.plain && it.h < 2.5f && it.w in 2f..90f }.map { floatArrayOf(it.y + it.h / 2, it.x, it.x + it.w) }
@@ -112,6 +125,10 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
             caps += floatArrayOf(g.x, g.x + g.w + g.size * 0.6f, top.y, g.y + top.size * 0.5f)
             val first = beside.filter { abs(it.y - top.y) < 1f }.minOf { it.x }; val w = g.w * top.size / g.size
             gs[i] = Glyph(g.text, first - w, top.y, w, top.size, top.bold, top.italic, top.mono, top.space)
+            // (an opening quotation mark, or another letter, as large before it)
+            var next = g; var at = first - w
+            while (true) { val k = gs.indices.firstOrNull { k -> val o = gs[k]; o.size == g.size && o.text.isNotBlank() && abs(o.y - g.y) < 1f && abs(o.x + o.w - next.x) < g.size * 0.25f && o.x < next.x } ?: break
+                val o = gs[k]; val ow = o.w * top.size / g.size; at -= ow; gs[k] = Glyph(o.text, at, top.y, ow, top.size, top.bold, top.italic, top.mono, top.space); caps.last()[0] = o.x; next = o }
         }
         return gs
     }
@@ -222,163 +239,197 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
             }
         }
         for (g in blank) rows.indices.firstOrNull { !gone[it] && abs(ys[it] - g.y) < 1f }?.let { rows[it] += g }
-        return rows.indices.filter { !gone[it] }.sortedBy { ys[it] }.map { i ->
+        val left = rows.indices.filter { !gone[it] }.sortedBy { ys[it] }
+        // where something begins, or ends, in line after line with room beside it: a column's edge, or the text beside labels
+        val begin = HashMap<Int, Int>()
+        for (i in left) { val on = rows[i].filter { it.text.isNotBlank() && !it.mono }.sortedBy { it.x }; if (on.isEmpty()) continue
+            begin.merge(on[0].x.roundToInt(), 1, Int::plus)
+            for ((a, b) in on.zipWithNext()) if (b.x - a.x - a.w > sizes[i] * 1.1f) begin.merge(b.x.roundToInt(), 1, Int::plus) }
+        // (two columns' edges may stand nearer than that: then both are at one place in line after line)
+        val edges = left.flatMap { i -> rows[i].filter { it.text.isNotBlank() && !it.mono }.sortedBy { it.x }.zipWithNext().filter { (a, b) -> b.x - a.x - a.w > sizes[i] * 0.7f }.map { (a, b) -> a.x + a.w to b.x } }; val ends = edges.groupingBy { it.first.roundToInt() }.eachCount()
+        fun gutter(from: Float, to: Float) = edges.count { abs(it.first - from) < 1f && abs(it.second - to) < 1f } >= 5
+        fun many(of: Map<Int, Int>, x: Float) = x.roundToInt().let { k -> (-1..1).sumOf { of[k + it] ?: 0 } } >= 4
+        return left.map { i ->
             val row = rows[i].sortedBy { it.x }
-            val out = ArrayList<Piece>(); var cur = ArrayList<Glyph>(); var end = 0f; var cell = false
+            val out = ArrayList<Piece>(); var cur = ArrayList<Glyph>(); var end = 0f; var cell = false; var size = 0f
             val by = posts.filter { it[1] < ys[i] - sizes[i] * 0.3f && it[2] > ys[i] - sizes[i] * 0.3f }
+            // (in a line stretched to its column's edge every gap is wide: one of them parts nothing)
+            val solidly = row.filter { it.text.isNotBlank() }.zipWithNext { a, b -> b.x - a.x - a.w }.filter { it > sizes[i] * 0.16f }.sorted(); val usual = if (solidly.size < 4) 0f else solidly[solidly.size / 2].takeIf { it < sizes[i] * 1.1f } ?: 0f
             for (g in row) {
                 if (g.text.isBlank()) { if (cur.isNotEmpty()) cur += g; continue }
                 val post = cur.isNotEmpty() && by.any { it[0] > end - 1f && it[0] < g.x + 1f }
-                if (cur.isNotEmpty() && (post || g.x - end > sizes[i] * 1.1f)) { out += Piece(cur, ys[i], sizes[i], cell = cell); cur = ArrayList(); cell = post }
-                cur += g; end = max(if (cur.size == 1) -1e9f else end, g.x + g.w)
+                val gap = g.x - end; val wide = gap > (if (size > g.size * 1.2f || g.size > size * 1.2f) min(size, g.size) else sizes[i]) * 1.1f
+                if (cur.isNotEmpty() && (post || wide && (gap > usual * 2.5f || many(begin, g.x) || many(ends, end)) || !wide && !g.mono && gap > sizes[i] * 0.35f && (gap > usual * 1.6f && usual > 0f && many(begin, g.x) || gap > sizes[i] * 0.7f && gutter(end, g.x)))) { out += Piece(cur, ys[i], sizes[i], cell = cell); cur = ArrayList(); cell = post }
+                cur += g; end = max(if (cur.size == 1) -1e9f else end, g.x + g.w); size = g.size
             }
             if (cur.isNotEmpty()) out += Piece(cur, ys[i], sizes[i], cell = cell)
             out
         }.filter { it.isNotEmpty() }
     }
 
-    /** The empty upright strip that parts a page into columns: its middle, or null. */
-    private fun gutter(rows: List<List<Piece>>, from: Float, to: Float): Float? {
-        if (rows.size < 6 || to - from < 150) return null
-        val n = ((to - from) / 2).toInt(); val full = IntArray(n + 1)
-        for (r in rows) {
-            val hit = BooleanArray(n + 1)
-            for (p in r) for (k in ((p.x - from) / 2).toInt().coerceIn(0, n)..((p.right - from) / 2).toInt().coerceIn(0, n)) hit[k] = true
-            for (k in hit.indices) if (hit[k]) full[k]++
-        }
-        var best: Float? = null; var bestScore = 0f
-        var k = (n * 0.2f).toInt()
-        while (k < n * 0.8f) {
-            val limit = rows.size * 0.25f
-            if (full[k] > limit) { k++; continue }
-            var e = k; while (e < n * 0.85f && full[e] <= limit) e++
-            // the emptiest run inside: where a column has few lines, its own width looks nearly empty too
-            val low = (k until e).minOf { full[it] } + max(if (rows.size >= 12) 1 else 0, rows.size / 40); var a = k; var z = k
-            run { var i = k; while (i < e) { if (full[i] > low) { i++; continue }; var j = i; while (j < e && full[j] <= low) j++; if (j - i > z - a) { a = i; z = j }; i = j } }
-            val mid = from + (a + z)
-            if ((z - a) * 2 >= 7) {
-                val left = rows.count { r -> r.any { it.right <= mid } }; val right = rows.count { r -> r.any { it.x >= mid } }
-                val both = rows.count { r -> r.any { it.right <= mid } && r.any { it.x >= mid } }
-                val cross = rows.count { r -> r.any { it.x < mid && it.right > mid } }
-                // both sides are text in their own right, not a margin's few words or a table's figures
-                val lw = rows.flatten().filter { it.right <= mid }.sumOf { (it.right - it.x).toDouble() }; val rw = rows.flatten().filter { it.x >= mid }.sumOf { (it.right - it.x).toDouble() }
-                val lines = min(left, right)
-                if (lines >= 3 && cross <= rows.size * 0.4f && (lw > 0.45 * left * (mid - from) && rw > 0.45 * right * (to - mid) || lines >= 8 && both * 2 < lines) && (both >= 3 || lines >= 8 || straight(rows, mid))) {
-                    val score = (z - a) * 2f + lines
-                    if (score > bestScore) { bestScore = score; best = mid }
-                }
-            }
-            k = e + 1
-        }
-        return best
-    }
-
-    /** What stands right of [mid] begins at one left edge, as a column does. */
-    private fun straight(rows: List<List<Piece>>, mid: Float): Boolean {
-        val xs = rows.mapNotNull { r -> r.firstOrNull { it.x >= mid }?.x }
-        return xs.groupingBy { (it / 3).roundToInt() }.eachCount().values.max() >= xs.size * 0.6f
-    }
-
-    /**
-     * Two columns of short lines (an index): where the right one begins, when most rows have a piece that begins there
-     * and nothing runs across. A table looks the same on one page; so it counts only where the next page or the one
-     * before has the same ([twos]).
-     */
-    private fun second(rows: List<List<Piece>>): Float? {
-        if (rows.size < 12 || rows.count { it.size >= 3 } > rows.size * 0.2f) return null
-        // (one column may be shorter than the other)
-        val lo = rows.minOf { it[0].x }; val hi = rows.maxOf { it.last().right }
-        val starts = rows.flatMap { r -> r.filter { it.x > lo + (hi - lo) * 0.35f }.map { it.x } }
-        if (starts.size < rows.size * 0.45f) return null
-        // (the numbers beside a program's lines are no column)
-        if (rows.count { r -> r[0].glyphs.any { g -> g.text.any { it.isLetter() } } } * 2 < rows.size) return null
-        val x = starts.groupingBy { it.roundToInt() }.eachCount().filter { it.value >= 4 }.keys.minOrNull() ?: return null
-        val at = x - 2.5f
-        val right = rows.count { r -> r.any { it.x >= at && it.x < x + 40 } }; val cross = rows.count { r -> r.any { it.x < at - 2 && it.right > at + 2 } }
-        return if (right >= rows.size * 0.45f && cross <= rows.size * 0.05f) at else null
-    }
-    private var twos = arrayOfNulls<Float>(0)
-
-    /** Where the document's own columns lie, on left and on right pages: the gap's middle, and where the right column begins. */
-    private class Gap(val x: Float, val from: Float, val odd: Int) { var pages = 1 }
-    private val gaps = ArrayList<Gap>()
-
-    /** Pages that are clearly in columns say where a page that is not so clear (a figure over it, a table, a few lines) has them. */
-    private fun learn(rowsOf: List<List<List<Piece>>>, widths: List<Float>) {
-        gaps.clear()
-        for ((i, r) in rowsOf.withIndex()) {
-            val rs = r.filter { it[0].area == null }; val g = gutter(rs, 0f, widths[i]) ?: continue
-            val xs = rs.mapNotNull { row -> row.firstOrNull { it.x >= g - 1 }?.x }; val from = xs.groupingBy { it.roundToInt() }.eachCount().maxByOrNull { it.value }?.key?.toFloat() ?: g
-            gaps.firstOrNull { it.odd == i % 2 && abs(it.x - g) < 9 && abs(it.from - from) < 4 }?.let { it.pages++ } ?: run { gaps += Gap(g, from, i % 2) }
-        }
-        // left and right pages often have the same: they speak for each other
-        for (g in gaps.toList()) gaps.filter { it.odd != g.odd && abs(it.x - g.x) < 9 && abs(it.from - g.from) < 4 }.let { if (it.isEmpty()) gaps += Gap(g.x, g.from, 1 - g.odd).also { n -> n.pages = g.pages } }
-        gaps.removeAll { it.pages < 2 && rowsOf.size > 4 || it.pages < rowsOf.size * 0.08f }
-    }
-
     private var columnCount = 0
 
-    /** A band of rows that nothing crosses at [g]: columns of text, or a table whose cells happen to leave [g] free? */
-    private fun apart(band: List<List<Piece>>, g: Float, right: Float?): Boolean {
-        val rs = band.filter { it[0].area == null }; if (rs.isEmpty()) return true
-        val l = rs.mapNotNull { r -> r.filter { (it.x + it.right) / 2 < g }.ifEmpty { null } }; val r = rs.mapNotNull { x -> x.filter { (it.x + it.right) / 2 >= g }.ifEmpty { null } }
-        if (l.isEmpty() || r.isEmpty()) return true
-        if (right != null && r.count { it[0].x >= right - 2.5f } < r.size * 0.6f) return false
-        fun full(side: List<List<Piece>>): Int { val a = side.minOf { it[0].x }; val b = side.maxOf { it.last().right }; return side.count { it.size == 1 && it[0].right - it[0].x > (b - a) * 0.8f && it[0].glyphs.size >= 20 } }
-        val both = rs.count { x -> x.any { (it.x + it.right) / 2 < g } && x.any { (it.x + it.right) / 2 >= g } }
-        val cells = rs.count { it.size >= 3 }
-        return !(both >= 2 && cells * 2 >= rs.size && full(l) * 4 < l.size && full(r) * 4 < r.size)
+    // ── the order of reading ────────────────────────────────────────────────
+
+    /** An upright strip that a run of rows leaves empty: the rows, where what stands right of it begins, and what the two sides are to each other. */
+    private class Strip(val from: Int, val to: Int, val x: Float, val sides: Sides, /** Where its pairs begin. */ val pairs: List<Int> = emptyList())
+    private enum class Sides { COLUMNS, PAIRS, ROWS, LABELS, TAGS }
+
+    /**
+     * THE ORDER IN WHICH A PAGE IS READ. The tallest strip that rows leave empty between them is looked for first: what
+     * stands on its two sides is either
+     * - two columns, each read by itself, when their lines stand at heights of their own, or when both are running text; or
+     * - two texts that belong together paragraph by paragraph (a translation beside its original), read pair by pair; or
+     * - rows, when what stands left has its partner at the same height right: a table, or labels (a list's signs, terms) with
+     *   the text that belongs to each. A label and its text are one, and the lines that have no label go on with the one above.
+     * What is above and below the strip, and in each side of it, is read the same way.
+     */
+    private fun ordered(page: Int, rows: List<List<Piece>>, column: Int = ++columnCount, starts: Map<Int, Int> = starts(rows)): List<Line> {
+        if (rows.isEmpty()) return emptyList()
+        val s = strip(rows, starts) ?: return rows.map { r -> line(page, r).also { it.column = column } }
+        val out = ArrayList<Line>(); val band = rows.subList(s.from, s.to + 1)
+        out += ordered(page, rows.subList(0, s.from), column, starts)
+        fun left(r: List<Piece>) = r.filter { it.starts < s.x - 1.5f }
+        fun right(r: List<Piece>) = r.filter { it.starts >= s.x - 1.5f }
+        when (s.sides) {
+            Sides.ROWS -> for (r in band) out += line(page, r).also { it.column = column }
+            Sides.COLUMNS -> { out += ordered(page, side(band.map(::left)), starts = starts); out += ordered(page, side(band.map(::right)), starts = starts) }
+            Sides.PAIRS -> for ((f, t) in s.pairs.zipWithNext()) { for (half in listOf<(List<Piece>) -> List<Piece>>(::left, ::right)) { out += ordered(page, side(band.subList(f, t).map(half)), starts = starts); if (t < band.size) out.last().goes = false } }
+            Sides.LABELS -> { var i = 0
+                while (i < band.size) { var j = i + 1; while (j < band.size && left(band[j]).isEmpty()) j++
+                    // (what stands before the first label goes on from the page before)
+                    val first = if (left(band[i]).isEmpty()) null else line(page, bulleted(band[i]), true).also { it.column = column }
+                    val rest = ordered(page, band.subList(if (first == null) i else i + 1, j), column, starts)
+                    // (what stands deeper than the text beside its label, a list or a text within it, is read as anywhere)
+                    for (l in listOfNotNull(first) + rest) { if (!l.hang && (l === first || l.x < s.x + l.size)) { l.hang = true; l.deep = s.x }; out += l }
+                    i = j; if (i < band.size) out.last().goes = false } }
+            // a word at the right edge that says what the lines left of it are stands after the last of them
+            Sides.TAGS -> { var tag: List<Piece>? = null
+                for ((i, r) in band.withIndex()) { val l = left(r); right(r).ifEmpty { null }?.let { tag = it }
+                    val goes = i + 1 < band.size && right(band[i + 1]).isEmpty() && follows(l, left(band[i + 1]), s.x - l[0].size * 1.5f)
+                    out += line(page, if (goes || tag == null) l else l + tag!!.map { Piece(it.glyphs, l[0].y, l[0].size) }, true).also { it.column = column; if (tag != null) it.goes = goes }; if (!goes) tag = null } }
+        }
+        return out + ordered(page, rows.subList(s.to + 1, rows.size), if (s.sides == Sides.COLUMNS || s.sides == Sides.PAIRS) ++columnCount else column, starts)
     }
 
-    /** Rows in the order they are read, as lines of one column each. */
-    private fun ordered(page: Int, rows: List<List<Piece>>, from: Float, to: Float, deep: Int = 0): List<Line> {
-        val plain = rows.filter { it[0].area == null }
-        val own = if (deep < 3) gutter(plain, from, to) else null
-        var g = own; var right: Float? = null
-        if (deep == 0) {
-            // which of the gaps, its own or one the document has, does most of the page keep to?
-            fun kept(x: Float) = plain.count { r -> r.none { it.x < x - 3 && it.right > x + 3 } && r.any { it.right <= x + 3 } || r.none { it.x < x - 3 } }
-            fun side(x: Float, f: Float) = plain.count { r -> r.any { abs(it.x - f) < 2.5f } && r.none { it.x < x - 3 && it.right > x + 3 } }
-            val best = gaps.filter { it.odd == page % 2 }.filter { side(it.x, it.from).let { n -> n >= max(3, plain.size / 12) || n == 2 && kept(it.x) >= plain.size - 1 } }.maxByOrNull { kept(it.x) * 100 + it.pages }
-            if (best != null && (own == null || abs(own - best.x) > 9 && kept(best.x) >= kept(own) || abs(own - best.x) <= 9)) { g = best.x
-                // (where it begins on this very page: a hair further on than on the others)
-                right = plain.mapNotNull { r -> r.firstOrNull { abs(it.x - best.from) < 6f }?.x }.groupingBy { it.roundToInt() }.eachCount().maxByOrNull { it.value }?.key?.toFloat() ?: best.from }
-            if (g == null) g = twos.getOrNull(page)
-        }
-        if (g == null) { val c = ++columnCount; return rows.map { line(page, it).also { l -> l.column = c } } }
-        val gap = g
-        val out = ArrayList<Line>()
-        var band = ArrayList<List<Piece>>()
-        fun shut() {
-            if (band.isEmpty()) return
-            // (two columns' lines at nearly one height were read as one row: each half has its own height and size again)
-            fun half(r: List<Piece>, left: Boolean): List<Piece>? {
-                val h = r.filter { ((it.x + it.right) / 2 < gap) == left }; if (h.isEmpty() || h.size == r.size || h[0].area != null) return h.ifEmpty { null }
-                val gs = h.flatMap { it.glyphs }.filter { it.text.isNotBlank() }; if (gs.isEmpty()) return h
-                val size = gs.groupingBy { it.size }.eachCount().filter { it.value * 3 >= gs.size }.keys.maxOrNull() ?: gs.maxOf { it.size }
-                val y = gs.filter { it.size == size }.map { it.y }.sorted().let { it[it.size / 2] }
-                return h.map { Piece(it.glyphs, y, size, cell = it.cell) }
+    /** A small "o" as a label is the sign of an item, as plain pages write it. */
+    private fun bulleted(r: List<Piece>) = if (r.size < 2 || r[0].glyphs.singleOrNull { it.text.isNotBlank() }?.text != "o") r else listOf(Piece(r[0].glyphs.map { it.with(if (it.text == "o") "\u2022" else it.text) }, r[0].y, r[0].size)) + r.drop(1)
+
+    /** One side's rows by themselves: two columns' lines at nearly one height were read as one row, and each has its own height and size again. */
+    private fun side(rows: List<List<Piece>>): List<List<Piece>> = rows.filter { it.isNotEmpty() }.map { r -> if (r[0].area != null) return@map r
+        val gs = r.flatMap { it.glyphs }.filter { it.text.isNotBlank() }; if (gs.isEmpty()) return@map r
+        val size = gs.groupingBy { it.size }.eachCount().filter { it.value * 3 >= gs.size }.keys.maxOrNull() ?: gs.maxOf { it.size }
+        val y = gs.filter { it.size == size }.map { it.y }.sorted().let { it[it.size / 2] }
+        r.map { Piece(it.glyphs, y, size, cell = it.cell) } }.sortedBy { it[0].y }
+
+    /** The line [b] goes on where [a] ended: [a] is full, for b's first word would not have fitted between it and [edge]. */
+    private fun follows(a: List<Piece>, b: List<Piece>, edge: Float): Boolean { if (a.isEmpty() || b.isEmpty() || a[0].area != null || b[0].area != null) return false
+        val gs = b[0].glyphs; var w = gs[0].x + gs[0].w
+        for (g in gs.drop(1)) { if (g.text.isBlank() || g.x - w > g.size * 0.16f) break; w = g.x + g.w }
+        return b[0].y - a[0].y in 1f..a[0].size * 1.7f && a.last().right + (w - gs[0].x) + a[0].size * 0.2f > edge }
+
+    /** Where something begins that has room before it, or begins a line, and in how many rows. */
+    private fun starts(rows: List<List<Piece>>) = rows.flatMap { r -> r.filter { it.area == null }.map { (it.x).roundToInt() } }.groupingBy { it }.eachCount()
+
+    /** [at]: where things begin on the whole page (one of them left alone among the last rows is known by the others). */
+    private fun strip(rows: List<List<Piece>>, at: Map<Int, Int>): Strip? {
+        val found = ArrayList<Strip>(); val tried = HashSet<Int>()
+        for (x in rows.flatMap { r -> r.filter { it.area == null }.map { (it.x).roundToInt() } }.distinct().sorted()) {
+            if (tried.any { abs(it - x) < 2 } || (-1..1).sumOf { at[x + it] ?: 0 } < 2) continue
+            val best = (-1..1).maxByOrNull { at[x + it] ?: 0 }!! + x; if (!tried.add(best)) continue
+            // (a picture or a frame in the column stands anywhere across it)
+            fun here(p: Piece) = if (p.area == null) abs(p.x - best) < 1.6f else p.x > best - 1.6f
+            var i = 0
+            while (i < rows.size) {
+                fun crossed(r: List<Piece>) = r.any { it.starts < best - 1.6f && it.right > best - 2f }
+                if (crossed(rows[i])) { i++; continue }
+                var j = i; while (j + 1 < rows.size && !crossed(rows[j + 1])) j++
+                val a = (i..j).firstOrNull { k -> rows[k].any(::here) }; val b = (i..j).lastOrNull { k -> rows[k].any(::here) }
+                if (a != null && b != null && (a..b).any { k -> rows[k][0].starts < best - 1.6f }) sides(rows, i, a, b, j, best.toFloat())?.let { found += it }
+                i = j + 1
             }
-            // a table right across, its cells free at the gap, is told by its rows, stretch by stretch between wide spaces
-            val parts = ArrayList<ArrayList<List<Piece>>>()
-            for (r in band) { val b = parts.lastOrNull(); if (b != null && r[0].y - b.last()[0].y < r[0].size * 1.9f) b += r else parts += arrayListOf(r) }
-            val text = ArrayList<List<Piece>>()
-            fun columns() { if (text.isEmpty()) return
-                val l = text.mapNotNull { half(it, true) }; val r = text.mapNotNull { half(it, false) }
-                if (l.isNotEmpty()) out += ordered(page, l, from, gap, deep + 1); if (r.isNotEmpty()) out += ordered(page, r, gap, to, deep + 1); text.clear() }
-            var across = 0   // (a table's head row with room under it is the same table's)
-            for (q in parts) if (deep > 0 || apart(q, gap, right)) { text += q; across = 0 } else { columns(); val c = if (across > 0) across else ++columnCount; across = c; for (r in q) out += line(page, r).also { it.column = c } }
-            columns()
-            band = ArrayList()
         }
-        for (r in rows) if (r.any { it.x < gap - 4 && it.right > gap + 4 }) { shut(); val c = ++columnCount; out += line(page, r).also { it.column = c } } else band += r
-        shut()
-        // lines that cross the columns and follow each other are one column of their own
-        for (i in 1 until out.size) if (out[i].x < gap && out[i].right > gap && out[i - 1].x < gap && out[i - 1].right > gap) out[i].column = out[i - 1].column
-        return out
+        return found.maxWithOrNull(compareBy({ rows[it.to][0].y - rows[it.from][0].y }, { -it.x }))
     }
 
-    private fun line(page: Int, row: List<Piece>): Line {
+    /** What stands left and right of [x] in the rows [a] to [b], which nothing crosses from [low] to [high]. */
+    private fun sides(rows: List<List<Piece>>, low: Int, a: Int, b: Int, high: Int, x: Float): Strip? {
+        class Half(val of: List<List<Piece>>, beside: (List<Piece>) -> Piece) {
+            val at = of.indices.filter { of[it].isNotEmpty() }; val n = at.size
+            val edge = at.map { of[it].last().right }.sorted().let { it[((it.size - 1) * 0.9f).toInt()] }
+            private fun first(r: List<Piece>) = plainOf(r[0]).substringBefore(' ')
+            /** The column of it that stands right beside the strip. */
+            private val near = at.map { beside(of[it]) }.let { ps -> val x0 = ps.filter { it.area == null }.groupingBy { (it.x / 2).roundToInt() }.eachCount().maxByOrNull { it.value }?.key?.times(2f) ?: 0f
+                at.zip(ps).filter { (_, p) -> p.x > x0 - 3 && p.x < x0 + p.size * 4 }.map { (i, p) -> i to listOf(p) } }
+            /** Its lines that go on with the one before them (names that begin alike are a list). */
+            val goes = if (near.isEmpty()) emptyList() else near.map { it.second[0].right }.sorted().let { it[((it.size - 1) * 0.9f).toInt()] }.let { edge ->
+                near.zipWithNext().filter { (a, b) -> a.second[0].glyphs.size >= 12 && follows(a.second, b.second, edge) && first(a.second) != first(b.second) }.map { it.second.first } }
+            val single = at.count { of[it].size == 1 } >= n * 0.8f
+            /** It is running text. */
+            val text = goes.size >= 2 && goes.size * 10 >= near.size * 3
+            val wide = edge - at.minOf { of[it][0].x }
+            /** Its lines follow each other as a column's do (the numbers beside equations do not). */
+            val close = at.zipWithNext().let { ps -> ps.count { (i, j) -> of[i][0].area != null || of[j][0].area != null || of[j][0].y - of[i][0].y < of[i][0].size * 2.6f } * 2 >= ps.size }
+            /** It has words. */
+            val says = at.count { i -> of[i].any { p -> p.area != null || p.glyphs.any { it.text.any(Char::isLetter) } } } * 6 > n
+            /** How many depths its lines begin at. */
+            fun depths() = at.filter { of[it][0].glyphs[0].text[0].isLetter() }.groupBy { (of[it][0].x / 3).roundToInt() }.count { it.value.size >= 2 }
+        }
+        val band = rows.subList(a, b + 1)
+        val l = Half(band.map { r -> r.filter { it.starts < x - 1.6f } }) { it.last() }; val r = Half(band.map { q -> q.filter { it.starts >= x - 1.6f } }) { it.first() }
+        if (l.n == 0 || r.n == 0) return null
+        // whose lines have a partner at their own height: asked of the side with fewer lines, where both sides stand
+        val few = if (l.n <= r.n) l else r; val other = if (few === l) r else l
+        val within = few.at.filter { it in other.at.first()..other.at.last() }
+        val pairs = within.count { i -> other.of[i].isNotEmpty() && abs(foot(few.of[i]) - foot(other.of[i])) < 0.15f * few.of[i][0].size }
+        val even = within.isNotEmpty() && pairs >= within.size * 0.8f
+        // (a column goes on past the last line of the one beside it)
+        // (numbers alone, a note's at its left or a sum's at its right, are no column)
+        fun columns(): Strip? { if (!l.close || !r.close || !l.says || !r.says) return null; var f = a; var t = b
+            fun on(i: Int?, j: Int?) = i != null && j != null && rows[i][0].area == null && rows[j][0].area == null && rows[j][0].y - rows[i][0].y < rows[i][0].size * 2.2f
+            fun text(of: IntProgression) = of.firstOrNull { rows[it][0].area == null }
+            while (t < high && on(text(t downTo f), t + 1)) t++; while (f > low && on(f - 1, text(f..t))) f--
+            return Strip(f, t, x, Sides.COLUMNS) }
+        // the last lines of a column beside one that goes on: running text, longer than they are
+        var end = b; while (end < high && rows[end + 1][0].let { it.area == null && it.y - rows[end][0].y < it.size * 2.2f }) end++
+        val on = Half(rows.subList(a, end + 1).map { q -> q.filter { it.starts < x - 1.6f } }) { it.last() }
+        fun ends(few: Half, other: Half) = few.n >= 2 && other.n >= few.n + 2 && few.single && other.single && other.text && few.at.last() - few.at.first() < few.n && few.at.maxOf { few.of[it].last().right - few.of[it][0].x } > other.wide * 0.6f
+        if (ends(r, on) || ends(l, r)) columns()?.let { return it }
+        // (labels beside text that wraps meet it at most of their heights; two texts at few)
+        if (!even && (l.text && r.text || within.isEmpty() || pairs < within.size * 0.6f)) return if (l.n >= 3 && r.n >= 3) columns() else null
+        if (l.text && r.text) {
+            // two texts whose paragraphs begin together all the way down, the shorter one waiting for the longer, belong together piece by piece
+            val ls = l.at.drop(1).filter { it !in l.goes }; val rs = r.at.drop(1).filter { it !in r.goes }; val both = ls.filter { it in rs }
+            return if (both.count { l.of[it - 1].isEmpty() || r.of[it - 1].isEmpty() } * 2 >= max(both.size, 1) && both.size * 10 >= max(ls.size, rs.size) * 6) Strip(a, b, x, Sides.PAIRS, listOf(0) + both + (b + 1 - a)) else columns()
+        }
+        val mono = band.sumOf { q -> q.sumOf { p -> p.glyphs.count { it.mono } } } * 2 > band.sumOf { q -> q.sumOf { it.glyphs.size } }
+        val alone = l.at.count { r.of[it].isNotEmpty() } >= l.n * 0.75f
+        val signs = l.at.all { i -> l.of[i].size == 1 && l.of[i][0].glyphs.count { it.text.isNotBlank() } <= 4 } &&
+            // (a program's lines are counted at its left: those are rows)
+            l.at.any { i -> l.of[i][0].glyphs.any { g -> g.text.isNotBlank() && !g.text[0].isDigit() } }
+        val goes = r.goes.count { l.of[it].isEmpty() }
+        // (a bold name over each side, and none under it: a table's head)
+        fun bold(h: Half, i: Int) = h.of[i].flatMap { it.glyphs }.filter { it.text.isNotBlank() }.let { gs -> gs.isNotEmpty() && gs.all { it.bold } }
+        val headed = band.size >= 3 && bold(l, 0) && bold(r, 0) && r.at.drop(1).none { bold(r, it) }
+        if (!mono && alone && l.single && r.single && l.wide < r.wide * 0.8f && !headed && (goes >= 1 && goes * 2 >= r.n - l.n || signs && r.n >= l.n)) return Strip(a, high.let { b }, x, Sides.LABELS)
+        if (!mono && r.at.all { l.of[it].isNotEmpty() } && r.wide < l.wide * 0.4f && l.single && r.single && (l.at.zipWithNext().any { (i, j) -> r.of[i].isNotEmpty() && r.of[j].isEmpty() && follows(l.of[i], l.of[j], x - l.wide * 0.12f) } ||
+            b < high && follows(l.of.last(), rows[b + 1], x - rows[b][0].size * 1.5f))) {
+            var t = b; while (t < high && follows(rows[t].filter { it.x < x - 1.6f }, rows[t + 1], x - rows[t][0].size * 1.5f)) t++
+            return Strip(a, t, x, Sides.TAGS) }
+        // two columns of short lines on one grid (an index): each has its own depths, or its lines read as entries
+        fun entries(h: Half) = h.at.count { i -> h.of[i].joinToString(" ") { p -> plainOf(p) }.trim().let { PAGED_ENTRY.containsMatchIn(it) || DOTS.containsMatchIn(it) } } * 2 > h.n
+        if (l.single && r.single && l.n >= 6 && r.n >= 6 && (l.depths() >= 2 && r.depths() >= 2 || entries(l) && entries(r))) return columns()
+        return if (l.n >= 2 && r.n >= 2) Strip(a, b, x, Sides.ROWS) else null
+    }
+
+    /** The height its letters stand on. */
+    private fun foot(r: List<Piece>): Float { val gs = r.flatMap { it.glyphs }.filter { it.text.isNotBlank() }; val s = gs.maxOfOrNull { it.size } ?: return r[0].y; return gs.filter { it.size > s * 0.95f }.map { it.y }.sorted().let { it[it.size / 2] } }
+
+    /** A piece's words, its spaces guessed at. */
+    private fun plainOf(p: Piece) = buildString { var end = Float.NaN; for (g in p.glyphs) { if (g.text.isNotBlank()) { if (g.x - end > g.size * 0.16f) append(' '); append(g.text); end = g.x + g.w } } }
+
+    /** One line of its pieces; [whole]: the room between them is no table's (a label and its text). */
+    private fun line(page: Int, row: List<Piece>, whole: Boolean = false): Line {
         row[0].area?.let { a -> return Line(page, a.x, a.r, row[0].y, 1f, emptyList(), 0, emptyList(), a) }
         val size = row.maxOf { it.size }; val y = row.maxByOrNull { it.glyphs.size }!!.y
         val spans = ArrayList<Span>(); val sb = StringBuilder(); var last: Glyph? = null; var wide = 0; var least = Float.MAX_VALUE; var most = 0f
@@ -388,13 +439,22 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         val near = webs[page].filter { it.y < y + 1 && it.y + it.h > y - size * 0.6f }
         // (a small letter pushed in between two others, over both, is one of the word's: the A of LaTeX)
         val tucked = solid.windowed(3).filter { (a, g, b) -> g.size < size * 0.82f && a.x + a.w > g.x + size * 0.05f && b.x < g.x + g.w - size * 0.05f && listOf(a, g, b).all { it.text.all(Char::isUpperCase) && it.text.isNotEmpty() } }.map { it[1] }
-        fun style(g: Glyph) = Span("", g.bold, g.italic, g.mono, g.size < size * 0.82f && g.y < y - size * 0.12f && tucked.none { it === g }, g.size < size * 0.82f && g.y > y + size * 0.08f, near.firstOrNull { g.x + g.w / 2 in it.x..it.x + it.w }?.uri)
+        // (what stands apart and has no larger letter in it is raised or lowered nowhere: words beside a large number)
+        val own = java.util.IdentityHashMap<Glyph, Boolean>(); if (row.size > 1) for (p in row) if (p.glyphs.size >= 6 && p.glyphs.all { it.size < size * 0.82f }) p.glyphs.forEach { own[it] = true }
+        // (a letter with an accent from a font of its own, whose name says nothing, looks as the letters of its word do)
+        val lent = java.util.IdentityHashMap<Glyph, Glyph>(); solid.withIndex().forEach { (i, g) -> if (g.text.isNotEmpty() && g.text[0].isLetter() && g.text[0] > '\u007F' && !g.math) {
+            fun by(o: Glyph?) = o?.takeIf { it.text.isNotBlank() && it.text[0].isLetter() && it.text[0] <= '\u007F' && !it.math && it.set !== g.set && min(abs(it.x + it.w - g.x), abs(g.x + g.w - it.x)) < size * 0.15f }
+            (by(solid.getOrNull(i - 1)) ?: by(solid.getOrNull(i + 1)))?.let { lent[g] = it } } }
+        fun style(g: Glyph) = Span("", (lent[g] ?: g).bold, (lent[g] ?: g).italic, g.mono, g.size < size * 0.82f && g !in own && g.y < y - size * 0.12f && tucked.none { it === g }, g.size < size * 0.82f && g !in own && g.y > y + size * 0.08f, near.firstOrNull { g.x + g.w / 2 in it.x..it.x + it.w }?.uri)
         fun alike(x: Span, o: Span) = x.bold == o.bold && x.italic == o.italic && x.mono == o.mono && x.sup == o.sup && x.sub == o.sub && x.web == o.web
         var was: Span? = null
         fun shut() { was?.let { if (sb.isNotEmpty()) spans += it.with(sb.toString()) }; sb.setLength(0) }
         var space = false; var tab = false; var blank = false; var second = Float.NaN
         val cells = ArrayList<Pair<Float, Float>>(); var from = Float.NaN; var to = 0f
         val letters = if (rtl) reverse(solid) else solid
+        // (a space written where a letter stands parts nothing: small capitals set letter by letter have them)
+        val under = HashSet<Glyph>(); for (way in listOf(letters, letters.asReversed())) { var o: Glyph? = null
+            for (g in way) if (g.text.isNotBlank()) o = g else if (o != null && o.x < g.x + g.w * 0.2f && o.x + o.w > g.x + g.w * 0.8f) under += g }
         // letters set apart from each other (spaced capitals): only a gap much wider than the usual one parts two words
         val apart = letters.filter { it.text.isNotBlank() }.zipWithNext().filter { (a, b) -> a.text[0] !in DOT && b.text[0] !in DOT }.map { (a, b) -> b.x - (a.x + a.w) }.let { g -> if (!rtl && g.size >= 3 && letters.none { it.mono } && g.count { it > size * 0.04f } >= g.size * 0.7f) g.sorted()[g.size / 2] * 1.8f else null }
         // a line whose spaces are written as letters needs hardly be guessed at; and letters set a little apart ask for a wider gap
@@ -403,7 +463,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         // from letter to letter in a typewriter's word: as wide as the letters, or a little more where they are set apart
         val step = letters.filter { it.text.isNotBlank() && it.mono }.let { m -> m.zipWithNext { a, b -> b.x - a.x to a.w }.filter { it.first > it.second * 0.8f && it.first < it.second * 1.5f }.map { it.first }.sorted().let { if (it.isEmpty()) m.firstOrNull()?.w ?: 1f else it[it.size / 2] } }.coerceAtLeast(1f)
         for (g in letters) {
-            if (g.text.isBlank()) { blank = true; continue }
+            if (g.text.isBlank()) { if (g !in under) blank = true; continue }
             val l = last; val now = style(g)
             if (l != null) {
                 val gap = if (rtl) l.x - (g.x + g.w) else g.x - (l.x + l.w)
@@ -419,7 +479,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
                 val need = apart ?: (g.size * if (blanks) 0.24f else max(loose, (spaces.minOrNull()?.times(0.5f) ?: 0.16f).coerceIn(0.1f, 0.17f)))
                 // (a space that takes no room, after a hyphen where the line may break, parts nothing)
                 if (blank && gap > size * 0.05f) space = true
-                if (gap > size * 1.6f || cellAt.any { it === g }) { wide++; space = true; tab = true }
+                if (gap > size * 1.6f && row.any { it.glyphs[0] === g } || cellAt.any { it === g }) { space = true; if (!whole) { wide++; tab = true } }
                 if (gap > need && !(CJK(l.text.last()) && CJK(g.text.first()) && gap < g.size * 0.6f)) space = true
                 if (space && gap > 0) { least = min(least, gap); most = max(most, gap) }
                 if (space && gap < -g.size * 0.05f && gap > -g.size) space = gap > -g.size * 0.25f
@@ -439,7 +499,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         if (!from.isNaN()) cells += from to to
         return Line(page, row.first().x, row.maxOf { it.right }, y, size, spans,
             // a line stretched to the column's edge has wide gaps everywhere; a table's row only between its cells
-            if (cellAt.isEmpty() && least > most * 0.55f && cells.size >= 5 && solid.count { it.text.isNotBlank() } > 12) 0 else wide, cells).also { if (row.size > 1 || solid.filter { g -> g.text.isNotBlank() }.zipWithNext().any { (a, b) -> b.x - a.x - a.w > size * 0.32f }) it.row = row; if (!second.isNaN()) it.second = second; it.signs = solid.count { g -> g.math && g.text.isNotBlank() }; it.words = wordy(solid, size); it.pitch = if (solid.any { g -> g.mono }) step else 0f; if (!rtl) it.tangled = letters.filter { g -> g.text.isNotBlank() && !g.math && g.text[0].isLetterOrDigit() && g.w > size * 0.15f }.zipWithNext().count { (a, b) -> a.x + a.w - b.x > min(a.w, b.w) * 0.55f && a.text != b.text } }
+            if (cellAt.isEmpty() && (least > most * 0.55f && cells.size >= 5 || least > most * 0.95f && cells.size >= 3 && solid.none { it.text.any(Char::isDigit) }) && solid.count { it.text.isNotBlank() } > 12) 0 else wide, cells).also { if (row.size > 1 || solid.filter { g -> g.text.isNotBlank() }.zipWithNext().any { (a, b) -> b.x - a.x - a.w > size * 0.32f }) it.row = row; if (!second.isNaN()) it.second = second; it.signs = solid.count { g -> g.math && g.text.isNotBlank() }; it.words = wordy(solid, size); it.pitch = if (solid.any { g -> g.mono }) step else 0f; if (!rtl) it.tangled = letters.filter { g -> g.text.isNotBlank() && !g.math && g.text[0].isLetterOrDigit() && g.w > size * 0.15f }.zipWithNext().count { (a, b) -> a.x + a.w - b.x > min(a.w, b.w) * 0.55f && a.text != b.text } }
     }
 
     /** How many words of three letters and more stand among a line's signs. */
@@ -496,18 +556,21 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         val drop = HashSet<Line>()
         fun rest(i: Int, l: Line): String? { val n = printed[i] ?: return null; val t = l.text.trim(); if (l.size > body * 1.15f || t.length > 120) return null
             if (NUMBER.matches(t) && t.split(Regex("[^0-9A-Za-z]+")).any { it.equals(n, true) }) return ""
-            val ws = t.split(Regex("[\\s|\u00B7\u2022]+")); return if (ws.first().trim('.', '-', '[', ']', '(', ')').equals(n, true)) ws.drop(1).joinToString(" ") else if (ws.last().trim('-', '[', ']', '(', ')').equals(n, true)) ws.dropLast(1).joinToString(" ") else null }
+            val ws = t.split(Regex("[\\s|\u00B7\u2022]+")); return if (ws.first().trim('.', '-', '[', ']', '(', ')').equals(n, true)) ws.drop(1).joinToString(" ") else if (OF.replace(ws.last().trim('-', '[', ']', '(', ')'), "$1").equals(n, true)) ws.dropLast(1).joinToString(" ") else null }
         for (i in pages.indices) for (e in listOf(edges[i].top, edges[i].foot)) {
             val head = e === edges[i].top
             for (l in e) {
                 val r = rest(i, l)
-                if (r != null && (r.isEmpty() && (l === e.first() || l === e.last() || off(i, l, head)) || (l === (if (head) e.first() else e.last())) && off(i, l, head))) { drop += l; continue }
+                if (r != null && (r.isEmpty() && (l === e.first() || l === e.last() || off(i, l, head)) || (l === (if (head) e.first() else e.last())) && (off(i, l, head) ||
+                    // (the same words with their own numbers on the pages near: then it may stand close to the text)
+                    !r.isNullOrEmpty() && (maxOf(0, i - 6)..minOf(pages.size - 1, i + 6)).count { j -> j != i && edges[j].all.any { abs(it.y - l.y) < 2f && rest(j, it) == r } } >= 4))) { drop += l; continue }
                 if (l.size > body * 1.15f || l.mono) continue
                 val k = Fold.key(l.text); if (k.isEmpty()) continue
                 val like = (maxOf(0, i - 6)..minOf(pages.size - 1, i + 6)).count { j -> j != i && edges[j].all.any { abs(it.y - l.y) < 4f && Fold.key(it.text) == k } }
-                if (like >= (if (pages.size < 6) 1 else 2) && off(i, l, head)) drop += l
+                // (on most of the pages near: then it may stand close to the text, or be a head of two lines)
+                if (like >= (if (pages.size < 6) 1 else 2) && (like >= 8 || off(i, l, head))) drop += l
                 // "Page 12 of 40", where no count was found
-                else if (r == null && NUMBER.matches(l.text.trim()) && l === (if (head) e.first() else e.last()) && printed.none { it != null } && pages.size > 1 && off(i, l, head)) drop += l
+                else if (r == null && NUMBER.matches(l.text.trim()) && l.text.any { it.isLetter() || it == '/' } && l === (if (head) e.first() else e.last()) && printed.none { it != null } && pages.size > 1 && off(i, l, head)) drop += l
             }
         }
         // a head that changes with every section and carries no number: the page's first line, at the height where the pages near have their heads
@@ -548,7 +611,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
     }
 
     private fun number(word: String): Pair<Int, Int>? {
-        val t = word.trim('.', ',', '|', '-', '\u2013', '\u2014', '[', ']', '(', ')')
+        val t = OF.replace(word.trim('.', ',', '|', '-', '\u2013', '\u2014', '[', ']', '(', ')'), "$1")
         if (t.length in 1..4 && t.all { it in '0'..'9' }) return t.toInt().takeIf { it > 0 }?.let { 0 to it }
         if (t.length !in 1..7 || !(t.all { it in "ivxlcdm" } || t.all { it in "IVXLCDM" })) return null
         var v = 0; val low = t.lowercase()
@@ -604,6 +667,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
                 for (a in pages[c.page].stands) { val ls = b.filter { a.y - 2 < it.y && a.b + 3 > it.y - it.size * 0.7f }; if (ls.isEmpty()) continue
                     if (side == 1) { val r = ls.maxOf { it.right }; for (l in ls) l.edge = max(r, min(right, a.x - body)) } else { val x = ls.minOf { it.x }; for (l in ls) l.left = x } } }
             for (l in c.all) { l.margin = l.left; l.side = l.edge }
+            c.all.filter { it.gaps == 0 && it.area == null && !DOTS.containsMatchIn(it.text) }.let { ls -> if (ls.size > 7 && ls.count { PAGED_ENTRY.containsMatchIn(it.text.trim()) } * 2 > ls.size) for (l in ls) l.entry = true }
             if (c.flow || c.all.size > 6) { hanging(pages[c.page], c.all, c.left) }
         }
         // a list runs over pages: a column that looks like one, between pages that surely hold one, is one too
@@ -624,6 +688,10 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         for (c in cols) blocks(c.all)
     }
     private var indent = 0f
+    /** The size of a quotation that the column before ended in; less than nothing where it ended with a colon. */
+    private var quoted = 0f
+    /** The numbers that sections of the book begin with ("2.1" says that there is a chapter 2). */
+    private var chaptered: Set<String> = emptySet()
     /** From line to line of the text, and from how much on there is room between two paragraphs. */
     private var lead = 12f; private var apartFrom = 17f
     /** Its lines are set even at the right, at a page's foot too: only a paragraph's last one stops short of the edge. */
@@ -631,7 +699,15 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
     /** How many of its paragraphs are parted by a little room, and how many by a first line set in. */
     private var roomy = 0; private var setIn = 0
 
+    /** From line to line within a paragraph, for what is set in another size than the text: the least distance that is common there. */
+    private val tight = HashMap<Int, Float>()
+    /** The most room over a line that goes on. */
+    private fun reach(l: Line) = max(l.size * 1.3f, tight[(l.size * 2).roundToInt()]?.let { min(it * 1.2f, apartFrom) } ?: apartFrom)
+
     private fun leads() {
+        val of = pages.flatMap { p -> p.lines + p.apart.values.flatten() }.filter { it.area == null && !it.mono }.zipWithNext().filter { (a, b) -> a.page == b.page && a.column == b.column && abs(a.size - b.size) < 0.1f && abs(a.size - body) > 0.3f && b.y - a.y in a.size * 0.9f..a.size * 2.5f }.groupBy({ (it.first.size * 2).roundToInt() }, { it.second.y - it.first.y })
+        for ((s, g) in of) { val by = g.groupingBy { it.roundToInt() }.eachCount(); val least = max(3, g.size / 40)
+            by.keys.sorted().firstOrNull { (by[it] ?: 0) + (by[it + 1] ?: 0) >= least }?.let { tight[s] = g.filter { x -> x.roundToInt() in it..it + 1 }.average().toFloat() } }
         val g = pages.flatMap { p -> p.lines.zipWithNext().filter { (a, b) -> a.column == b.column && abs(a.size - b.size) < 0.6f && abs(a.size - body) < 1f }.map { (a, b) -> ((b.y - a.y) * 2).roundToInt() } }.filter { it in 8..120 }.groupingBy { it }.eachCount()
         lead = g.maxByOrNull { it.value }?.key?.div(2f) ?: (body * 1.25f)
         apartFrom = max(lead * 1.45f, body * 1.7f)
@@ -652,7 +728,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
     private fun hanging(p: Page, c: List<Line>, low: Float) {
         val notes = noteStart(p, c, false)?.let { f -> c.subList(0, c.indexOf(f)) } ?: c
         var item = Float.NaN
-        val text = notes.filter { l -> if (BULLET.containsMatchIn(l.text.trim())) { item = l.x; false } else if (!item.isNaN() && l.x > item + 2) false else { item = Float.NaN; l.beside == 0 && !l.mono && l.code == null } }
+        val text = notes.filter { l -> if (BULLET.containsMatchIn(l.text.trim())) { item = l.x; false } else if (!item.isNaN() && l.x > item + 2) false else { item = Float.NaN; !l.hang && l.beside == 0 && !l.mono && l.code == null } }
         // what each line says of the one before it: 1 as in a list, -1 as in prose, 0 nothing; and which lines are not one text
         val goes = arrayOfNulls<Int>(text.size); val says = IntArray(text.size); val stop = BooleanArray(text.size); var flat = 0; var flats = 0
         for (i in 1 until text.size) { val a = text[i - 1]; val b = text[i]
@@ -686,7 +762,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         listings(c)
         var i = 0
         while (i < c.size) {
-            fun inside(l: Line) = !l.hang && !l.mono && l.code == null && l.gaps == 0 && l.x > l.margin + body * 0.9f && l.x < l.margin + (l.side - l.margin) * 0.6f && !marked(l) && l.size < body * 1.17f && l.chars > 1
+            fun inside(l: Line) = !l.hang && !l.entry && !l.mono && l.code == null && l.gaps == 0 && l.x > l.margin + body * 0.9f && l.x < l.margin + (l.side - l.margin) * 0.6f && !marked(l) && l.size < body * 1.17f && l.chars > 1
             if (!inside(c[i])) { i++; continue }
             var j = i
             while (j + 1 < c.size && inside(c[j + 1]) && c[j + 1].y > c[j].y && c[j + 1].y - c[j].y < max(apartFrom, c[j].size * 1.4f) && abs(c[j + 1].size - c[j].size) < 0.6f && c[j + 1].margin == c[j].margin && c[j + 1].side == c[j].side) j++
@@ -703,7 +779,10 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
             // (every line begins with a capital; or, where it is much narrower than the text, the first and half of them)
             val upper = b.map { it.text.trim().first().let { x -> x.isUpperCase() || x in "\u201C\u2018\"'(" } }
             // (or its lines step in and out; a line that begins small then shows why the one before it ended there: a stop, or room for more)
-            val steps = b.none { it.x > left + body * 6 } && b.count { it.x < left + 1.5f } >= 2 && b.count { it.x > left + body * 0.5f } >= 2 && b.zipWithNext().count { (x, y) -> abs(x.x - y.x) > body * 0.5f } * 3 > (b.size - 1) * 2
+            // a quotation goes on at its own left edge under lines that are full to its own right edge
+            val goes = b.zipWithNext().count { (x, y) -> y.x < left + 1.5f && x.right + need(y) > right - 2f }
+            // (a verse's lines end where they like: not at one edge with the next back at the left)
+            val steps = goes * 3 < b.size && b.none { it.x > left + body * 6 } && b.count { it.x < left + 1.5f } >= 2 && b.count { it.x > left + body * 0.5f } >= 2 && b.zipWithNext().count { (x, y) -> abs(x.x - y.x) > body * 0.5f } * 3 > (b.size - 1) * 2
             val capital = upper.all { it } || (upper[0] || cut) && (steps || right < side - body * 2.5f) && (steps || upper.count { it } * 2 >= b.size) &&
                 (1 until b.size).all { upper[it] || steps || b[it - 1].text.trim().last() in ",;:\u2014.!?" || b[it - 1].right + need(b[it]) < right }
             val loose = b.zipWithNext().count { (x, y) -> x.right + need(y) < side - 1f }
@@ -711,11 +790,25 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
             // lines that all begin where a paragraph does and end as sentences do are talk
             if (asFirst && b.all { abs(it.x - left) < 2.5f } && ended >= b.size * 0.6f) continue
             if ((b.size >= 3 || cut && !asFirst && ended == 0) && capital && ended < b.size * 0.7f && (steps || loose == b.size - 1 && right < side - body * 0.5f) && b.none { it.bold } && b.sumOf { it.chars } > b.size * 8) { for (l in b) { l.setIn = 2 }; continue }
-            // a quotation goes on at its own left edge under lines that are full to its own right edge
-            val goes = b.zipWithNext().count { (x, y) -> y.x < left + 1.5f && x.right + need(y) > right - 2f }
             if (goes == 0 || goes * 3 < b.size - 1 || asFirst && right > side - body * 0.7f && b.size < 3) continue
             for (l in b) { l.setIn = 1; l.left = left; l.edge = right }
         }
+        // set in smaller letters between lines of the text, and not set in: a quotation too
+        i = 0
+        val notes = noteStart(pages[c.firstOrNull()?.page ?: return], c, false)?.let { c.indexOf(it) } ?: c.size
+        while (i < notes) {
+            fun small(l: Line) = l.setIn == 0 && l.size < body - 0.4f && l.size > body * 0.8f && !l.hang && !l.entry && !l.mono && l.code == null && l.gaps == 0 && !l.bold && !marked(l) && !CAPTION.containsMatchIn(l.text.trim())
+            if (!small(c[i])) { i++; continue }
+            var j = i; while (j + 1 < notes && small(c[j + 1]) && c[j + 1].y > c[j].y && abs(c[j + 1].size - c[j].size) < 0.3f) j++
+            val b = c.subList(i, j + 1); val over = c.getOrNull(i - 1); val under = c.getOrNull(j + 1); i = j + 1
+            fun text(l: Line?) = l != null && abs(l.size - body) < 0.4f && (l.chars > 15 || l.text.trimEnd().last() in ".:?") && !l.bold && !l.hang && l.gaps == 0
+            // (over the page's edge it goes on under nothing, and ends over nothing)
+            val goes = over == null && (quoted == b[0].size || quoted < 0); if (j + 1 == notes) quoted = 0f
+            if (b.minOf { it.x - it.margin } > body * 0.9f && over?.text?.trimEnd()?.endsWith(':') != true || !goes && b.sumOf { it.chars } < 60 || !(goes && (under == null || text(under)) || text(over) && (text(under) || over!!.text.trimEnd().endsWith(':') || j + 1 == notes && !ENDED(over.text)))) continue
+            if (j + 1 == notes) quoted = b[0].size
+            val left = b.minOf { it.x }; val right = b.maxOf { it.right }; for (l in b) { l.setIn = 1; l.left = max(l.left, left); l.edge = min(l.edge, right) }
+        }
+        c.getOrNull(notes - 1).let { if (it?.setIn != 1) quoted = if (it != null && it.text.trimEnd().endsWith(':')) -1f else 0f }
     }
 
     /** One line at the margin, full, with no line of its own paragraph over it, and [l] set in close under it: an item (a term, a book in a list) that goes on. */
@@ -730,6 +823,12 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         var i = 0
         while (i < c.size) {
             if (c[i].mono) { i++; continue }
+            // names with a colon, each step in under a line that ends with one (YAML): how far in a line stands is what it says
+            var y = i; while (y + 1 < c.size && !c[y + 1].mono && step(c[y], c[y + 1]) && KEYED.matches(c[y + 1].text.trim()) && (c[y + 1].x < c[y].x + 2 || c[y].text.trim().last() in ":-|")) y++
+            val keys = c.subList(i, y + 1); val steps = keys.zipWithNext { a, b -> b.x - a.x }.filter { it > 2 }
+            if (steps.isNotEmpty() && KEYED.matches(c[i].text.trim())) { val left = keys.minOf { it.x }; val unit = steps.min()
+                for (l in keys) l.code = "  ".repeat(((l.x - left) / unit).roundToInt().coerceIn(0, 20)) + l.text.trim()
+                i = y + 1; continue }
             var j = i; val n = number(c[i])
             if (n != null) while (j + 1 < c.size && step(c[j], c[j + 1]) && number(c[j + 1]) == n + (j + 1 - i)) j++
             var b = c.subList(i, j + 1); val counted = b.size >= 4 && b.count(::like) * 3 > b.size
@@ -778,8 +877,10 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
                 // rows that follow each other, with up to three lines among them that have no gap (a cell that goes on, a group's name), none
                 // of them out to the left of the rows (a head may have nothing over the first column)
                 fun left(k: Int) = c.subList(k, min(k + 3, c.size)).filter { row(it) }.fold(c[i].x) { x, l -> min(x, l.x) }
+                // (a line of text right across the place where the columns part is none of its rows)
+                fun across(l: Line) = !row(l) && l.chars > 40 && c[i].cells[1].first.let { l.x < it - body && l.right > it + body }
                 var j = i; var k = i + 1
-                while (k < c.size && k <= j + 3 && c[k].y > c[k - 1].y && c[k].y - c[k - 1].y < c[k].size * 2.6f && abs(c[k].size - c[i].size) < 1.1f && (row(c[k]) || c[k].x > left(k) - body * 1.5f)) { if (row(c[k])) j = k; k++ }
+                while (k < c.size && k <= j + 3 && c[k].y > c[k - 1].y && c[k].y - c[k - 1].y < c[k].size * 2.6f && abs(c[k].size - c[i].size) < 1.1f && (row(c[k]) || c[k].x > left(k) - body * 1.5f && !across(c[k]))) { if (row(c[k])) j = k; k++ }
                 // and the last row's cells may go on under it
                 while (j + 1 < c.size && c[j + 1].y - c[j].y in 0.1f..c[j].size * 1.5f && abs(c[j + 1].size - c[j].size) < 0.6f && !row(c[j + 1]) &&
                     c[j + 1].x > c[i].left + c[i].size * 2 && c[j + 1].right - c[j + 1].x < (c[i].edge - c[i].left) * 0.5f) j++
@@ -809,7 +910,15 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
      */
     private fun formulas(pi: Int, lines: List<Line>): List<Pair<List<Line>, Image>> {
         val out = ArrayList<Pair<List<Line>, Image>>()
+        // A LINE WITH A LETTER THE FILE GIVES NO MEANING is its picture: it would read as whole and is not
+        fun lost(l: Line) = '\uFFFD' in l.text
         for (c in lines.groupBy { it.column }.values) {
+            fun shown(block: List<Line>, over: Line?, below: Line?) {
+                val l = block.first(); val x = (min(l.left, block.minOf { it.x }) - 2).coerceAtLeast(0f); val r = min(max(l.edge, block.maxOf { it.right }) + 2, pages[pi].w)
+                val top = max(block.minOf { it.y - it.size * 1.6f }, over?.let { it.y + it.size * 0.28f } ?: 0f); val b = min(block.maxOf { it.y + it.size * 0.8f }, below?.let { it.y - it.size * 0.85f } ?: pages[pi].h)
+                val bytes = if (b > top + 4) runCatching { pdf.part(pi, x, top, r - x, b - top, 1400) }.getOrNull() else null
+                if (bytes != null) { pages[pi].pictured += block.sumOf { it.solid }; out += ArrayList(block) to Image(pi, Pic(pi, x, top, r - x, b - top, true) { bytes }) }
+            }
             // a chart's labels in a font that names its letters wrongly: signs for letters, line after line
             fun strange(l: Line) = l.chars >= 6 && l.signs == 0 && !l.mono && l.code == null && l.text.count { it.isLetter() } * 2 < l.chars && l.text.filter { it in "<>?@/#\$%&*+:;=!" }.toSet().size >= 3
             fun prose(l: Line) = !strange(l) && l.words >= 4 && l.signs * 3 < l.chars || !strange(l) && l.signs == 0 && l.chars > 8 || l.words >= 2 && l.x < l.left + 2 && l.right > l.edge - body * 3
@@ -817,9 +926,11 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
             fun close(a: Line, b: Line) = b.y - a.y < lead * (if (min(a.size, b.size) < max(a.size, b.size) * 0.8f && !prose(a) && !prose(b)) 1.35f else 0.86f)
             var i = 0
             while (i < c.size) {
+                if (lost(c[i])) { var j = i; while (j + 1 < c.size && c[j + 1].y > c[j].y && (lost(c[j + 1]) || !prose(c[j + 1]) && close(c[j], c[j + 1]))) j++
+                    shown(c.subList(i, j + 1), c.getOrNull(i - 1)?.takeIf { it.y < c[i].y - 1 }, c.getOrNull(j + 1)?.takeIf { it.y > c[j].y + 1 }); i = j + 1; continue }
                 if (prose(c[i]) || c[i].hang || c[i].mono || c[i].code != null) { i++; continue }
                 var j = i
-                while (j + 1 < c.size && !prose(c[j + 1]) && !c[j + 1].mono && c[j + 1].code == null && c[j + 1].y >= c[j].y && c[j + 1].y - c[j].y < lead * 2.4f) j++
+                while (j + 1 < c.size && !lost(c[j + 1]) && !prose(c[j + 1]) && !c[j + 1].mono && c[j + 1].code == null && c[j + 1].y >= c[j].y && c[j + 1].y - c[j].y < lead * 2.4f) j++
                 // ("if", "and thus": the text's own short lines before and after it stay text)
                 val end = j
                 while (i < j && c[i].words >= 1 && c[i].x < c[i].left + body * 1.6f && !close(c[i], c[i + 1])) i++
@@ -831,10 +942,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
                 // (a small part of the text's own line, left under or over it, is no formula of its own)
                 val large = block.any { l -> l.text.any { it in LARGE } }
                 if (((stacked >= 1 || large) && signs * 5 >= chars && chars >= 4 || block.count { strange(it) }.let { it >= 4 && it * 2 > block.size }) && (large && block.size > 1 || (over == null || !close(over, block.first())) && (below == null || !close(block.last(), below)))) {
-                    val l = block.first(); val x = (min(l.left, block.minOf { it.x }) - 2).coerceAtLeast(0f); val r = min(max(l.edge, block.maxOf { it.right }) + 2, pages[pi].w)
-                    val top = max(block.minOf { it.y - it.size * 1.6f }, over?.let { it.y + it.size * 0.28f } ?: 0f); val b = min(block.maxOf { it.y + it.size * 0.8f }, below?.let { it.y - it.size * 0.85f } ?: pages[pi].h)
-                    val bytes = if (b > top + 4) runCatching { pdf.part(pi, x, top, r - x, b - top, 1400) }.getOrNull() else null
-                    if (bytes != null) { pages[pi].pictured += block.sumOf { it.solid }; out += ArrayList(block) to Image(pi, Pic(pi, x, top, r - x, b - top, true) { bytes }) }
+                    shown(block, over, below)
                 }
                 i = end + 1
             }
@@ -924,7 +1032,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         // a printed contents (a name and its page) stays the lines it is
         fun words(r: Row, c: Int) = r.cells.firstOrNull { it.first.from == c }?.second?.joinToString(" ") { it.text.trim() }.orEmpty()
         if (area == null && rows.count { PAGE.matches(words(it, cuts.size)) } * 5 >= rows.size * 4 && rows.none { r -> (1 until cuts.size).any { PAGE.matches(words(r, it)) } } && cuts.size <= 2) return null
-        if (cuts.isEmpty() || rows.size < 2 || spans > max(1, parts.size / 4)) {
+        if (cuts.isEmpty() || rows.size < 2 && cuts.size < 2 || spans > max(1, parts.size / 4) || block.any { '\uFFFD' in it.text }) {
             // the place its own lines take, and its rules: not the column's
             val l = block.first(); val x = (min(area?.x ?: from, min(from, l.left)) - 4).coerceAtLeast(0f); val top = min(area?.y ?: 1e9f, block.minOf { it.y - it.size * 1.1f }) - 1; val h = max(area?.b ?: 0f, block.maxOf { it.y + it.size * 0.45f }) + 1 - top
             val wide = min(max(area?.r ?: to, max(to, l.edge)) + 4, pages[pi].w) - x
@@ -941,10 +1049,12 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
     }
     private enum class Kind { PARA, HEAD, ITEM, CODE, CENTER, ROW, NOTE, CAPTION, QUOTE, VERSE }
 
-    private fun centred(l: Line, next: Line?): Boolean {
+    private fun centred(l: Line, next: Line?, before: Line? = null): Boolean {
         val w = l.side - l.margin
         val a = l.x - l.margin; val b = l.side - l.right
         if (!(a > w * 0.06f && abs(a - b) < max(6f, w * 0.05f))) return false
+        // lines that begin at one place and end at others are set in, not centred
+        if (listOfNotNull(before, next).any { it.column == l.column && abs(it.x - l.x) < 1 && abs(it.right - l.right) > 12 }) return false
         // a paragraph's first line, set in, may end as far from the edge by chance: the line under it says so
         return next == null || next.column != l.column || next.y - l.y > l.size * 2 || abs((next.x - next.margin) - (next.side - next.right)) < max(6f, w * 0.05f) && next.x > next.margin + w * 0.06f || l.right + need(next) < l.side - body
     }
@@ -956,7 +1066,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         if (l.size < body * 0.95f) return false
         val short = l.right < l.edge - (l.edge - l.left) * 0.12f || centred(l, next)
         // capitals and nothing else, by themselves with room over them (at a page's head: under them)
-        if (short && t.length in 4..60 && t.count { it.isLetter() } * 2 >= t.length && t.none { it.isLowerCase() } && t.any { it.isUpperCase() } && l.gaps == 0 && !l.hang && l.signs == 0 && next != null && next.column == l.column && (gap ?: (next.y - l.y)) > lead * 1.25f) return true
+        if (short && t.length in 4..60 && t.count { it.isLetter() } * 2 >= t.length && t.none { it.isLowerCase() || it == '_' } && t.any { it.isUpperCase() } && l.gaps == 0 && !l.hang && l.signs == 0 && next != null && next.column == l.column && (gap ?: (next.y - l.y)) > lead * 1.25f) return true
         if (!short || t.last() in ",;-:") return false
         if (l.bold && !t.endsWith('.')) return true
         val room = gap == null || gap > lead * 1.25f
@@ -999,8 +1109,8 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         for ((pi, p) in pages.withIndex()) {
             main.prev = null
             var counted = 0
-            val openNote = (out.lastOrNull { it is Text && it.kind == Kind.NOTE } as? Text)?.takeIf { it.page == pi - 1 && it.plain.trimEnd().last() !in ".!?\u201D\")" }
-            val tails = p.lines.groupBy { it.column }.mapNotNull { (c, ls) -> noteStart(p, ls, openNote != null)?.let { c to it } }.toMap()
+            val lastNote = (out.lastOrNull { it is Text && it.kind == Kind.NOTE } as? Text)?.takeIf { it.page == pi - 1 }; val openNote = lastNote?.takeIf { it.plain.trimEnd().last() !in ".!?\u201D\")" }
+            val tails = p.lines.groupBy { it.column }.mapNotNull { (c, ls) -> noteStart(p, ls, openNote != null, lastNote?.lines?.last()?.size)?.let { c to it } }.toMap()
             val inNotes = HashSet<Int>()
             val (tables, inTable) = tables(pi, p.lines)
             val at = p.lines.withIndex().associate { (k, l) -> l to k }
@@ -1019,8 +1129,8 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
                     if (l.text.isBlank()) continue
                     val last = out.lastOrNull { it is Text && it.kind == Kind.NOTE } as? Text
                     // (a line within a note may begin with a year or a page: a number that is not raised must count on)
-                    val sign = note(l)?.takeIf { l.x < l.margin + l.size * 3 }; val n = sign?.toIntOrNull()
-                    if (sign != null && (n == null || raised(l) || counted == 0 || n == counted + 1 || last != null && last.page == pi && last.lines.last().let { b -> ENDED(b.text) && b.right + need(l) < b.edge - 1.5f }) || last == null || last.page != pi && last !== openNote) { out += Text(pi, arrayListOf(l), Kind.NOTE); if (n != null) counted = n } else last.lines += l
+                    val sign = note(l)?.takeIf { l.x < l.margin + l.size * 3 || tails[l.column] === l }; val n = sign?.toIntOrNull()
+                    if (sign != null && (n == null || raised(l) || counted == 0 || n == counted + 1 || last != null && last.page == pi && last.lines.last().let { b -> ENDED(b.text) && b.right + need(l) < b.edge - 1.5f }) || last == null || last.page != pi && last !== lastNote) { out += Text(pi, arrayListOf(l), Kind.NOTE); if (n != null) counted = n } else last.lines += l
                     continue
                 }
                 feed(l, p.lines.getOrNull(k + 1)?.takeIf { it.column !in inNotes && tails[it.column] !== it }, pi, main, p.lines, ::boxes)
@@ -1029,6 +1139,8 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         boxes()
         return out
     }
+
+    private fun Char.isDigitLike() = isDigit() || category == CharCategory.OTHER_NUMBER
 
     /** One line more: it goes on with the open paragraph or begins the next. [boxes] is called where one has ended. */
     private fun feed(l: Line, next: Line?, pi: Int, f: Flow, lines: List<Line>, boxes: () -> Unit) {
@@ -1040,6 +1152,8 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         val gap = f.prev?.takeIf { it.column == l.column }?.let { l.y - it.y }
         // "4.2.1 The Archaeology of…" with room above it is a heading by its number, whatever its type
         val number = SECTION.find(text)?.groupValues?.get(1)?.takeIf { !l.hang && (gap == null || gap > lead * 1.25f) && !text.endsWith('.') && !DOTS.containsMatchIn(text) && text.length < 160 && l.size >= body * 0.95f && l.gaps == 0 }
+            // ("2. The specifics of Sections", in bold, where the book has sections 2.1, 2.2: chapter 2, not a list's item)
+            ?: CHAPTERED.find(text)?.groupValues?.get(1)?.takeIf { it in chaptered && l.bold && text.length < 160 && !text.endsWith('.') && !DOTS.containsMatchIn(text) && l.gaps == 0 }
         // an item that counts on from the open one is the next, however the line before it ended
         val counts = cur?.takeIf { it.kind == Kind.ITEM }?.sign?.let { a -> val b = BULLET.find(text)?.groupValues?.get(1); val n = a.filter { it.isDigit() }.toIntOrNull(); if (b != null && n != null && b.filter { it.isDigit() }.toIntOrNull() == n + 1 && b.last() == a.last()) b else null }
         val sign = counts ?: sign(l, f.prev?.takeIf { gap != null && gap < lead * 1.45f }, lines)
@@ -1055,7 +1169,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
             CAPTION.find(text)?.let { m -> text.substring(m.range.last + 1).let { it.isBlank() || NAMED.containsMatchIn(it) } } == true && (gap == null || gap > lead * 1.2f || out.lastOrNull() is Image || l.size < body * 0.95f) -> Kind.CAPTION
             l.setIn == 2 -> Kind.VERSE
             l.setIn == 1 -> Kind.QUOTE
-            centred(l, below) -> Kind.CENTER
+            centred(l, below, f.prev) -> Kind.CENTER
             else -> Kind.PARA
         }
         // a caption's second line is the caption's, whatever is open above
@@ -1071,36 +1185,43 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         val lower = text.first().isLowerCase()
         val gapNow = if (open != null) null else gap
         val join = c != null && before != null && (c === open || c === f.through || out.lastOrNull { it !is Image && it !is Grid && !(it is Text && it.kind == Kind.NOTE) } === c) && when {
+            before.goes != null && kind != Kind.CODE -> before.goes!!
             c.kind == Kind.HEAD -> (kind == Kind.HEAD || full) && number == null && gapNow != null && gapNow > 0 && gapNow < l.size * 1.75f && abs(before.size - l.size) < 0.6f && before.bold == l.bold && before.italic == l.italic &&
                 c.lines.size < 5 && !LABEL.matches(c.plain)
             kind == Kind.HEAD -> false
             caption -> true
             kind == Kind.CAPTION || c.kind == Kind.CAPTION && (gapNow == null || gapNow < 0) -> false
             c.kind == Kind.CODE -> kind == Kind.CODE && (gapNow == null || gapNow < lead * 2.2f)
+            // in an index only pages go on ("138, 141"), and what broke off before them
+            l.entry && before.entry && kind != Kind.HEAD && c.kind != Kind.HEAD -> { val e = before.text.trimEnd().last(); val deeper = l.column == before.column && l.x > c.lines[0].x + body * 0.5f
+                if (text.first().isDigit()) e in ",;\u2013" || deeper else deeper && !e.isDigit() && !ended && (full || e in ",;") }
             // an index's entry ("frost, 3, 12") is whole when a name follows it; so is a letter in bold over the entries
             ENTRY.matches(c.plain.trim()) && text.first().isLetter() || c.lines.size == 1 && before.bold && !l.bold && before.chars < 3 -> false
+            // so is a line that begins with a figure under one that did ("2 tbsp oil", "150 g flour"): things counted out, one a line
+            c.lines.size == 1 && c.kind != Kind.ITEM && c.plain.trim().first().isDigitLike() && text.first().isDigitLike() && before.text.trimEnd().last() !in ",;" -> false
             // a line set to the right (a date, a signature) stands by itself
-            c.lines.size == 1 && before.x - before.margin > (before.side - before.margin) * 0.3f && l.x < before.x - body || l.x - l.margin > (l.side - l.margin) * 0.3f && l.right > l.edge - 3 && l.x > before.x + body -> false
+            c.lines.size == 1 && before.x - before.margin > (before.side - before.margin) * 0.3f && l.x < before.x - body || !l.hang && l.x - l.margin > (l.side - l.margin) * 0.3f && l.right > l.edge - 3 && l.x > before.x + body -> false
             // a line of the printed contents ends with its page
             DOTS.containsMatchIn(before.text.trim()) -> false
             // a list set with hanging indents: its lines that go on are the ones set in furthest, everything else begins the next
-            l.hang -> l.x > l.deep - 2.5f && (gapNow == null || gapNow < max(apartFrom, l.size * 1.3f)) && abs(before.size - l.size) < 0.6f
+            l.hang -> (l.x > l.deep - 2.5f || full && !ended && indent > body * 0.5f && abs(before.x - l.x) < 2) && (gapNow == null || gapNow < reach(l)) && abs(before.size - l.size) < 0.6f
             c.kind == Kind.VERSE || kind == Kind.VERSE -> c.kind == kind && (if (gapNow == null || gapNow < 0) !ended else gapNow < apartFrom)
             kind == Kind.CODE || kind == Kind.ITEM || kind == Kind.ROW || c.kind == Kind.ROW -> false
             abs(before.size - l.size) > body * 0.12f && !(lower && full) -> false
             c.kind == Kind.ITEM -> { val first = c.lines.first(); val hung = c.lines.getOrNull(1)?.takeIf { it.x > first.x + 2 }?.x
                 if (gapNow == null || gapNow < 0) (full || lower && !ended) && (kind == Kind.PARA || kind == Kind.QUOTE || kind == Kind.CENTER) && (indent > body * 0.5f || first.x < first.left + 2 && !ended)
-                else gapNow < max(apartFrom, l.size * 1.3f) && l.x >= first.x - 1f && (if (hung != null) l.x > hung - 3 else l.x > first.x + body * 0.4f && (full || lower || !ended || abs(l.x - first.second) < 2.5f) || full && (lower || !ended || first.second < first.x + body * 0.4f)) }
+                else gapNow < reach(l) && l.x >= first.x - 1f && (if (hung != null) l.x > hung - 3 else l.x > first.x + body * 0.4f && (full || lower || !ended || abs(l.x - first.second) < 2.5f) || full && (lower || !ended || first.second < first.x + body * 0.4f)) }
             c.kind == Kind.QUOTE && kind != Kind.QUOTE || kind == Kind.QUOTE && c.kind != Kind.QUOTE -> (gapNow == null || gapNow < 0) && !ended && (full || lower) && abs((before.x - before.margin) - (l.x - l.margin)) < 2.5f
             // over the page's or the column's edge
             gapNow == null || gapNow < 0 -> c.kind != Kind.CENTER && kind != Kind.CENTER && (lower || before.text.trimEnd().endsWith('-') || full && !ended) && indent < body * 2.5f || full && (!even || roomy <= setIn || !ended || before.right > before.edge - 2.5f) && indent < body * 0.6f && c.kind == kind
-            gapNow > max(apartFrom, l.size * 1.3f) -> false
+            // (a raised number, a tall sign can push a line down: a sentence that is not ended goes on over a little room)
+            gapNow > reach(l) -> gapNow < lead * 1.8f && full && lower && !ended && kind == Kind.PARA && abs(l.x - (if (c.lines.size > 1) before.x else l.left)) < 1.5f
             c.kind == Kind.CENTER -> false
             kind == Kind.CENTER -> full && lower
             // an item goes on set in, unless the line under it is back at the margin: then a paragraph of the text begins here
             c.lines.size == 1 && !l.hang && hung(null, before, l) && !(below != null && below.y - l.y < apartFrom && below.x < l.x - body * 0.5f && ended) || c.lines.size > 1 && hung(null, c.lines[0], c.lines[1]) && c.lines.drop(1).all { abs(it.x - l.x) < 2 } -> true
             // the first line set in: a paragraph begins, unless the whole one stands there
-            indent > body * 0.7f -> full && (lower && indent < body * 0.9f && before.x - before.left < body * 0.5f || c.lines.size >= 2 && c.lines.all { abs(it.x - l.x) < 2 } || c.lines.size == 1 && abs(before.x - l.x) < 2 && abs(indent - this.indent) > 2.5f && !ended)
+            indent > body * 0.7f -> full && (lower && indent < body * 0.9f && before.x - before.left < body * 0.5f || abs(before.x - l.x) < 2 && (c.lines.size >= 2 && c.lines.all { abs(it.x - l.x) < 2 } || !ended || abs(indent - this.indent) > 2.5f))
             // the first line set out (a bibliography): a line back at the margin starts the next
             c.lines.size >= 2 && c.lines[0].x < c.lines[1].x - body * 0.7f && l.x < c.lines[1].x - body * 0.7f -> false
             !full -> lower && !ended
@@ -1122,18 +1243,20 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
      * The first line of a column's footnotes: small letters to its foot, beginning with a number or a star,
      * or ([goesOn]) the rest of the note the page before broke off.
      */
-    private fun noteStart(p: Page, ls: List<Line>, goesOn: Boolean): Line? {
+    private fun noteStart(p: Page, ls: List<Line>, goesOn: Boolean, /** The size of a note on the page before. */ like: Float? = null): Line? {
         var i = ls.size; var first: Line? = null
         // of one size to the column's foot (a small table above them is no note), and begun at the column's margin (a line
         // set in the middle under the writers' names says where they work)
         val small = ls.lastOrNull()?.size ?: return null
-        while (i > 0 && ls[i - 1].size < body * 0.93f && abs(ls[i - 1].size - small) < 0.6f) { i--; if (note(ls[i]) != null && ls[i].x < ls[i].left + ls[i].size * 3 && (raised(ls[i]) || !row(ls[i]))) first = ls[i] }
+        while (i > 0 && ls[i - 1].size < body * 0.93f && abs(ls[i - 1].size - small) < 0.6f) { i--; if (note(ls[i]) != null && (ls[i].x < ls[i].left + ls[i].size * 3 || i == ls.size - 1 && raised(ls[i])) && (raised(ls[i]) || !row(ls[i]))) first = ls[i] }
+        // small lines under a sentence that breaks off are none of the text: the note of the page before goes on, though it had ended a sentence there
+        val goesOn = goesOn || first == null && like != null && abs(small - like) < 0.3f && i in 1 until ls.size && ls[i - 1].let { it.size >= body * 0.93f && it.chars > 25 && !it.bold && it.text.trimEnd().last().let { e -> e.isLetterOrDigit() || e in ",-" } } && ls[i].y - ls[i - 1].y > lead * 1.1f
         if (goesOn && i < ls.size && first !== ls[i] && ls[i].column == p.lines.first { it.size < body * 0.93f }.column) first = ls[i]
         // something of the body's size stands above them: in this column, or over notes that run across all columns
         // a footnote has its number raised in the text of its page, or a short rule over it; a chapter of notes has neither
         if (first != null && !goesOn) { val n = note(first)
             val ruled = PdfAreas.level(p.ink).any { it[0] < first.y && it[0] > first.y - first.size * 3f && it[2] > first.x && it[1] < first.x + 20 }
-            if (!ruled && p.order.none { l -> l.area == null && l.y < first.y + 1 && l.spans.any { it.sup && it.text.trim() == n } }) return null }
+            if (!ruled && p.order.none { l -> l.area == null && l.y < first.y + 1 && l.spans.any { it.sup && n in it.text.trim().split(',', ';').map(String::trim) } }) return null }
         return first?.takeIf { f -> (i > 0 || p.lines.any { it.y < f.y && it.size >= body * 0.93f }) }
     }
 
@@ -1141,7 +1264,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
 
     private fun mark(s: Span, t: String): String {
         var h = esc(t)
-        if (s.mono) h = "<code>$h</code>"; if (s.bold) h = "<b>$h</b>"; if (s.italic) h = "<i>$h</i>"; if (s.sup) h = "<sup>$h</sup>"; if (s.sub) h = "<sub>$h</sub>"
+        if (s.mono) h = "<code>$h</code>"; if (s.bold) h = "<b>$h</b>"; if (s.italic) h = "<i>$h</i>"; if (s.sup) h = if (TWO_NOTES.matches(t.trim())) t.trim().replace(Regex("[^,; ]+|[,;] ?")) { "<sup>${it.value}</sup>" } else "<sup>$h</sup>"; if (s.sub) h = "<sub>$h</sub>"
         if (s.web != null) h = "<a href=\"${esc(s.web)}\">$h</a>"
         return h
     }
@@ -1224,19 +1347,14 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
             // each stands among the rows where it begins
             (rows(gs) + areas.map { a -> listOf(Piece(emptyList(), a.y + body0 * 0.4f, 1f, a)) }).sortedBy { it[0].y }
         }
-        val alone = rowsOf.map { r -> second(r.filter { it[0].area == null }) }
-        learn(rowsOf, read.map { it.width })
-        // measured from where the page's lines begin: left and right pages have other margins
-        val margin = rowsOf.map { r -> r.minOfOrNull { it.first().x } ?: 0f }
-        twos = Array(n) { i -> alone[i]?.takeIf { x -> listOf(i - 1, i + 1).any { j -> alone.getOrNull(j)?.let { abs((it - margin[j]) - (x - margin[i])) < 10f } == true } } }
         for (i in 0 until n) {
             val p = read[i]
-            var lines = ordered(i, rowsOf[i], 0f, p.width)
-            var inside: Map<PdfAreas.Area, List<Line>> = apartOf[i].mapValues { (a, r) -> if (a.kind == PdfAreas.Kind.TABLE) { val c = ++columnCount; r.map { line(i, it).also { l -> l.column = c; l.row = it } } } else ordered(i, r, a.x, a.r, 1) }
+            var lines = ordered(i, rowsOf[i])
+            var inside: Map<PdfAreas.Area, List<Line>> = apartOf[i].mapValues { (a, r) -> if (a.kind == PdfAreas.Kind.TABLE) { val c = ++columnCount; r.map { line(i, it).also { l -> l.column = c; l.row = it } } } else ordered(i, r) }
             for (c in capsOf[i]) for (l in lines) if (l.y > c[2] + 1f && l.y < c[3] && l.x > c[0] && l.x < c[1]) l.x = c[0]
             // letters that say nothing (the file names them wrongly) are not a text: the page is its picture
             if (!gone[i] && nonsense(lines + inside.values.flatten())) { gone[i] = true; unread += i; had[i] = 0; hidden[i] = 0; inside = emptyMap()
-                lines = ordered(i, listOf(listOf(Piece(emptyList(), 0f, 1f, PdfAreas.Area(PdfAreas.Kind.FIGURE, 0f, 0f, p.width, p.height)))), 0f, p.width) }
+                lines = ordered(i, listOf(listOf(Piece(emptyList(), 0f, 1f, PdfAreas.Area(PdfAreas.Kind.FIGURE, 0f, 0f, p.width, p.height))))) }
             for (l in lines + inside.values.flatten()) { letters += l.chars; sizes.merge((l.size * 2).roundToInt(), l.chars, Int::plus) }
             pages += Page(p.width, p.height, lines, inside, p.ink).also { q -> q.had = had[i]; q.pictured = hidden[i]
                 for (l in lines) l.area?.takeIf { it.kind == PdfAreas.Kind.FIGURE }?.let { a -> val im = picsOf[i][a]
@@ -1255,6 +1373,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         undress()
         leads()
         edges()
+        chaptered = pages.flatMap { it.lines }.filter { it.bold || it.size > body * 1.05f }.mapNotNull { SECTION.find(it.text.trim())?.groupValues?.get(1)?.substringBefore('.') }.toSet()
         // (the two halves of a word cut at a line's end are no words)
         for (p in pages) { var half = false; for (l in p.lines + p.apart.values.flatten()) { val t = l.text.trim(); val cut = t.lastOrNull()?.let { it in "-\u2010\u00AD" } == true
             val all = WORD.findAll(t).toList(); for ((k, x) in all.withIndex()) if (!(half && k == 0 || cut && k == all.size - 1)) x.value.lowercase().let { t -> words.merge(t, 1, Int::plus); if ('-' in t) words.merge(t.substringAfterLast('-'), 1, Int::plus) }; half = cut } }
@@ -1349,7 +1468,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
     }
 
     /** Among the first pages, the one with few words and the largest of them: the title page. */
-    private fun titlePage(): Page? = pages.take(8).filter { p -> p.lines.sumOf { it.chars } in 9..349 && p.lines.any { it.chars >= 2 } }
+    private fun titlePage(): Page? = pages.take(8).filter { p -> p.lines.sumOf { it.chars } in 9..349 && p.lines.any { it.chars >= 2 } && p.lines.none { MATTER.matches(it.text.trim()) } }
         .maxByOrNull { p -> p.lines.filter { it.chars >= 2 }.maxOf { it.size } }
 
     /** The first line under the title, when it reads as a person's name or as several. */
@@ -1415,17 +1534,20 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
             for (m in marks) {
                 val key = Fold.key(m.title)
                 // where its words stand on its page (or the next); else the height it names; else the page's start
-                fun fits(t: Text): Boolean { val k = Fold.key(t.plain); return k.isNotEmpty() && key.isNotEmpty() && t.plain.length < m.title.length * 2 + 30 && (k == key || k.contains(key) || k.length >= 4 && key.endsWith(k) || similar(k, key)) }
+                fun fits(t: Text): Boolean { val k = Fold.key(t.plain); return k.isNotEmpty() && key.isNotEmpty() && t.plain.length < m.title.length * 2 + 30 && (k == key || k.contains(key) || k.length >= 4 && (key.endsWith(k) || t.kind == Kind.HEAD && t.page == m.page && key.startsWith("$k ")) || similar(k, key)) }
                 val here = all.indices.filter { it >= from && all[it].page in m.page..m.page + 1 && all[it] is Text }
                 // (a name with a formula in it is written another way in the outline: most of its words are enough for a heading)
                 fun close(t: Text): Double { val x = key.split(' ').filter { it.length > 1 }.toSet(); val y = Fold.key(t.plain).split(' ').filter { it.length > 1 }.toSet(); return if (x.isEmpty()) 0.0 else x.intersect(y).size * 2.0 / (x.size + y.size) }
-                val hit = here.firstOrNull { (all[it] as Text).let { t -> t.kind == Kind.HEAD && fits(t) } } ?: here.firstOrNull { fits(all[it] as Text) } ?: here.filter { (all[it] as Text).let { t -> t.kind == Kind.HEAD && close(t) >= 0.5 } }.maxByOrNull { close(all[it] as Text) }
+                // (an entry that says a chapter's number, name and writer in one begins where the first of them stands)
+                val hit = here.firstOrNull { (all[it] as Text).let { t -> t.kind == Kind.HEAD && Fold.key(t.plain) == key } } ?: here.firstOrNull { (all[it] as Text).let { t -> t.kind == Kind.HEAD && fits(t) } } ?: here.firstOrNull { fits(all[it] as Text) } ?: here.filter { (all[it] as Text).let { t -> t.kind == Kind.HEAD && close(t) >= 0.5 } }.maxByOrNull { close(all[it] as Text) }
                 val over = if (hit == null && all.none { it.page == m.page }) all.indexOfLast { t -> t is Text && t.breaks.any { it.second == m.page } }.takeIf { it >= from } else null
                 val at = hit ?: over ?: here.firstOrNull { i -> all[i].page == m.page && m.y != null && (all[i] as Text).lines.first().y >= m.y - 2 } ?: all.indexOfFirst { it.page >= m.page }.let { if (it < 0) all.size - 1 else it }
                 if (at < 0) continue
                 cuts += Cut(at, m.title.replace(Regex("\\s+"), " ").trim(), m.depth, hit?.let { all[it] as Text }, m.page.takeIf { at == over }); from = at
             }
-            for (c in cuts) c.item?.let { it.level = (c.depth + 1).coerceAtMost(5) }
+            for (c in cuts) c.item?.let { it.level = (c.depth + 1).coerceAtMost(5)
+                // ("Chapter 3" and under it the chapter's name: one entry, one height)
+                var j = c.at + 1; while (true) { val n = all.getOrNull(j++) as? Text ?: break; if (n.kind != Kind.HEAD || n.page != it.page || !" ${Fold.key(c.title)} ".contains(" ${Fold.key(n.plain)} ")) break; n.level = it.level } }
         } else {
             var i = 0
             while (i < all.size) {
@@ -1448,8 +1570,8 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
             // a paper's name over two lines far apart is still one name
             if (paper != null) cuts.filter { c -> c.item != null && c.item.lines.all { it in paper } }.drop(1).let { if (it.size < cuts.size - 1) cuts.removeAll(it.toSet()) }
             // a name that comes again and again ("Bug fixes", "Exercises") is a part of what stands over it, never a chapter
-            val often = cuts.groupingBy { Fold.key(it.title) }.eachCount(); val once = cuts.filter { often.getValue(Fold.key(it.title)) < 3 }.map { it.depth }.toSet()
-            for (c in cuts) if (often.getValue(Fold.key(c.title)) >= 3 && c.depth in once) { c.depth++; c.item?.let { it.level = (it.level + 1).coerceAtMost(6) } }
+            val often = cuts.groupingBy { Fold.key(it.title) }.eachCount(); val top = cuts.filter { often.getValue(Fold.key(it.title)) < 3 }.minOfOrNull { it.depth }
+            for (c in cuts) if (often.getValue(Fold.key(c.title)) >= 3 && c.depth == top) { c.depth++; c.item?.let { it.level = (it.level + 1).coerceAtMost(6) } }
             // the title page's big words are the book's name, not a chapter; nor is the writer's name
             val name = Fold.key(w.title); val by = w.authors.map { Fold.key(it) }
             cuts.filter { c -> all[c.at].page < 8 && Fold.key(c.title) in by }.let { if (it.size < cuts.size) cuts.removeAll(it.toSet()) }
@@ -1643,7 +1765,7 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         private val WEB = Regex("^(https?|mailto|ftp):", RegexOption.IGNORE_CASE)
         private val NOTE = Regex("""^([0-9]{1,3}|[*\u2217\u2020\u2021\u00A7\u00B6]{1,3})(?=[\s.)\u00A0\p{Lu}\u201C\u201E\u00AB\u2018"(])""")
         private val NOTED = Regex("^([0-9]{1,3}|[*\u2217\u2020\u2021\u00A7\u00B6]{1,3})$")
-        private val BULLET = Regex("""^([\u2022\u25CF\u25AA\u2751\u25A1\u2713\u25E6\u2023\u25A0\u25BA\u2013\u2014\u00B7\-*](?=\s)|\(?[0-9]{1,3}[.)](?=\s)|\(?[a-z][.)](?=\s)(?!\s\p{L}{1,2}\.)|\([ivx]{1,5}\)|\[[0-9A-Za-z+*]{1,8}\](?=\s))""")
+        private val BULLET = Regex("""^([\u2022\u25CF\u25AA\u2751\u25A1\u2713\u25E6\u2023\u25A0\u25BA\u2013\u2014\u00B7\-*](?=\s)|\(?[0-9]{1,3}[.)](?=\s)|\(?[a-z][.)](?=\s)(?!\s\p{L}{1,2}\.)|\([ivx]{1,5}\)|\[(?=[^\]]*[0-9+*])[0-9A-Za-z+*]{1,8}\](?=\s))""")
         private val CAPTION = Regex("""^(fig(ure|\.)?|table|tab\.|chart|plate|map|box|abb(ildung|\.)?|tabelle|tableau|figura|tabla|\u56F3|\u8868)\s*[0-9IVX]+""", RegexOption.IGNORE_CASE)
         private val FIGURE = Regex("""^(fig(ure|\.)?|chart|plate|map|abb(ildung|\.)?|figura|\u56F3)\s*[0-9IVX]+([.:)\s\u2013\u2014-]|$)""", RegexOption.IGNORE_CASE)
         private val HEADWORD = Regex("""^(chapter|part|book|appendix|act|canto|kapitel|teil|chapitre|partie|cap\u00EDtulo|parte|capitolo)\s+([0-9]+|[ivxlc]+|[a-z]+)\.?:?$|^(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|(twenty|thirty|forty|fifty)([- ](one|two|three|four|five|six|seven|eight|nine))?)$|^\u7B2C.{1,6}[\u7AE0\u56DE\u90E8\u8A71\u7DE8].{0,24}$|^(prologue|epilogue|preface|foreword|introduction|afterword|acknowledge?ments|contents|bibliography|references|index|glossary|vorwort|inhalt|literatur|pr\u00E9face|avant-propos|abstract|conclusion|notes)$""", RegexOption.IGNORE_CASE)
@@ -1653,6 +1775,10 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         private val ROMAN_ONLY = Regex("^[0-9]{1,3}\\.?$|^[IVXLC]{1,7}\\.?$")
         private val LABEL = Regex(HEADWORD.pattern.substringBefore("|^\\u7B2C") + "|" + ROMAN_ONLY.pattern, RegexOption.IGNORE_CASE)
         private val CHAPTER = Regex("^([0-9]{1,3}\\.?\\s|[IVXLC]{1,7}\\.?\\s|(chapter|kapitel|chapitre|cap\\u00EDtulo|capitolo)\\s)", RegexOption.IGNORE_CASE)
+        /** "7/96", as a browser prints it: page 7 of 96. */
+        private val OF = Regex("^([0-9]{1,4})/[0-9]{1,4}$")
+        private val KEYED = Regex("^([\\w./*\"'-]+:( ([\\[{\"'|>&#].*|\\S+( \\S+){0,2}))?|- .+|#.*|\\[\\.\\.\\.\\])$")
+        private val CHAPTERED = Regex("^([0-9]{1,2})\\.?\\s+\\p{Lu}")
         private val SECTION = Regex("^([0-9]{1,2}(?:\\.[0-9]{1,2}){1,4})\\.?\\s+\\p{Lu}")
         /** A printed contents' line: dots that lead to a page's number. */
         private val DOTS = Regex("(?:[.\\u2026\\u00B7] ?){4,}\\s*([0-9]{1,4}|[ivxlc]{1,7})$")
@@ -1665,10 +1791,14 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         private const val GUESSED = "~^|*;:,!?<>=_\\#%\$+{}[]()\"@&"
         private val COUNT = Regex("^[0-9]{1,4}(?=\\s|$)")
         /** A note's number in the text: raised by itself, not a figure within an exponent. */
-        private val RAISED = Regex("(?<!</sup>)<sup>([0-9]{1,3}|[*\u2217\u2020\u2021\u00A7]+)</sup>(?!<sup>)")
+        private val RAISED = Regex("(?<![0-9*]</sup>)<sup>([0-9]{1,3}|[*\u2217\u2020\u2021\u00A7]+)</sup>(?!<sup>[0-9*])")
+        /** "12,13" raised: two notes at one place. */
+        private val TWO_NOTES = Regex("[0-9]{1,3}([,;] ?[0-9]{1,3})+")
         private val PAGED = Regex("<span id=\"pg-([0-9]+)\">")
         private val START = Regex("^[0-9]{1,3}(?=[.)\\s])")
         private val SPACED = Regex("^\\p{Lu}( \\p{Lu}){2,}$")
+        /** The end of a line in an index: words or pages before it, a page number last. */
+        private val PAGED_ENTRY = Regex("[\\p{L})\\u2019.,0-9][ \\u2013-]n?\\.?[0-9]{1,4},?$")
         private val ENTRY = Regex("^(?=.{4,120}$)(?:[^.!?;:()0-9]|\\.(?=,))+?,( [0-9]{1,4}([\\u2013-] ?[0-9]{1,4})?,?)+$")
         private val PAGE = Regex("^(page\\s+)?([0-9]{1,4}|[ivxlc]{1,7})$", RegexOption.IGNORE_CASE)
         private val RULE = Regex("""^[\s*\u2217\u2022\u00B7~#\u2014_\-]{1,12}$""")
@@ -1682,6 +1812,8 @@ class PdfBook private constructor(private val pdf: PdfSource, private val w: Epu
         private fun ENDED(t: String): Boolean { val s = t.trimEnd().trimEnd { it.isDigit() || it in "*\u2020\u2021" }.ifEmpty { t.trimEnd() }; return s.isNotEmpty() && s.last() in ".!?:\u2026\u201D\"\u2019)\u00BB\u3002\u300D\uFF01\uFF1F" }
         private fun CJK(c: Char) = c in '\u3000'..'\u30FF' || c in '\u3400'..'\u9FFF' || c in '\uF900'..'\uFAFF' || c in '\uFF00'..'\uFFEF'
         private val ACCENTS = mapOf('\u0338' to '\u0338', '\u00B4' to '\u0301', '`' to '\u0300', '\u02CB' to '\u0300', '\u00A8' to '\u0308', '\u02C6' to '\u0302', '^' to '\u0302', '\u02DC' to '\u0303', '\u02C7' to '\u030C', '\u02D8' to '\u0306', '\u02DA' to '\u030A', '\u00B8' to '\u0327', '\u02DD' to '\u030B', '\u02DB' to '\u0328', '\u02D9' to '\u0307', '\u00AF' to '\u0304')
+        /** Whether a letter that has only a number is one that is known by it, in the fonts of older TeX files and in Word's Symbol. */
+        fun known(c: Char) = c in CODES
         private val CODES = mapOf('\u000B' to "ff", '\u000C' to "fi", '\u000D' to "fl", '\u000E' to "ffi", '\u000F' to "ffl", '\u0010' to "\u201C", '\u0011' to "\u201D", '\u0012' to "\u201E", '\u0013' to "\u00AB", '\u0014' to "\u00BB",
             '\u0015' to "\u2013", '\u0016' to "\u2014", '\u0019' to "\u0131", '\u001B' to "ff", '\u001C' to "fi", '\u001D' to "fl", '\u001E' to "ffi", '\u001F' to "ffl", '\u0088' to "\u2022", '\u009F' to "\u00A7",
             '\uF0B7' to "\u2022", '\uF0A7' to "\u25AA", '\uF0A8' to "\u25AA", '\uF0D8' to "\u2022", '\uF076' to "\u2022", '\uF06E' to "\u25AA", '\uF075' to "\u2022", '\uF071' to "\u2751", '\uF06F' to "\u25A1", '\uF0FC' to "\u2713",

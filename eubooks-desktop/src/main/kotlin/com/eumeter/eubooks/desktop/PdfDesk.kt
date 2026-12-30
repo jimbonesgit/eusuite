@@ -249,14 +249,28 @@ private class DeskPdfSource(file: File) : PdfSource, PagePainter {
                 found.filter { it.dir != dir && it.g.text.isNotBlank() }.take(500).map { o -> val (x, y) = held(o.x + box.lowerLeftX, o.y + box.lowerLeftY); val s = o.g.size; PdfStroke(x - s / 2, y - s / 2, s, s, false, true) })
         }
 
+        /** Whether the library passed on the letter just shown: one the file gives no meaning it leaves out without a word. */
+        private var came = false
+        /** A LETTER WITHOUT A MEANING IS SAID TO BE ONE where something is drawn for it: the core shows its line as it is printed, and no sentence reads as whole that is not. */
+        override fun showGlyph(at: org.apache.pdfbox.util.Matrix, font: org.apache.pdfbox.pdmodel.font.PDFont, code: Int, step: org.apache.pdfbox.util.Vector) {
+            came = false; super.showGlyph(at, font, code, step)
+            if (came || at.scaleX <= 0f || abs(at.shearX) + abs(at.shearY) > at.scaleX * 0.4f) return
+            if (font !is org.apache.pdfbox.pdmodel.font.PDType3Font && runCatching { (font as? org.apache.pdfbox.pdmodel.font.PDVectorFont)?.getPath(code)?.bounds2D?.isEmpty }.getOrNull() != false) return
+            val box = currentPage.cropBox; val x = at.translateX - box.lowerLeftX; val y = at.translateY - box.lowerLeftY; val face = faces.getOrPut(font) { faceOf(font) }; val size = abs(at.scaleY)
+            found += At(0, Glyph("\uFFFD", x, box.height - y, step.x * at.scaleX, size, face.bold, face.italic, false, size * 0.25f, face.math, face), x, y)
+        }
+
         override fun processTextPosition(t: TextPosition) {
             val u = t.unicode ?: if (spoken.any { it.first != null }) "\uFFFD" else return
             val f = t.font
             val face = faces.getOrPut(f) { faceOf(f) }
+            // (a control sign is no letter: the library makes one of a glyph called "C27". Its number in the font itself says which letter it is, as in TeX's)
+            val said = face.text(u); if (said.isNotEmpty() && said.all { it.isISOControl() } && !(said.length == 1 && com.eumeter.eubooks.core.PdfBook.known(said[0]) && t.characterCodes?.singleOrNull() == said[0].code)) return
+            came = true
             val size = abs(t.yScale).let { if (it < 0.5f) t.fontSizeInPt else it }
             face.saw(u, t.widthDirAdj / size)
             val low = t.characterCodes?.firstOrNull()?.let { c -> face.hangs(c) { (f as? org.apache.pdfbox.pdmodel.font.PDVectorFont)?.getPath(c)?.let { p -> val b = p.bounds2D; val s = f.fontMatrix.scaleY; (b.minY.toFloat() * s) to (b.maxY.toFloat() * s) } } } ?: 0f
-            found += At(t.dir.toInt(), Glyph(face.text(u), t.xDirAdj, t.yDirAdj + low * size, t.widthDirAdj, size, face.bold, face.italic, false, t.widthOfSpace, face.math, face), t.textMatrix.translateX, t.textMatrix.translateY)
+            found += At(t.dir.toInt(), Glyph(said, t.xDirAdj, t.yDirAdj + low * size, t.widthDirAdj, size, face.bold, face.italic, false, t.widthOfSpace, face.math, face), t.textMatrix.translateX, t.textMatrix.translateY)
         }
 
         override fun writePage() {}

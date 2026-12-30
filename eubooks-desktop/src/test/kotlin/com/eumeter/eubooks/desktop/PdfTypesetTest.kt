@@ -43,7 +43,7 @@ class PdfTypesetTest {
 
     private inner class Sheet(val d: PDDocument, val n: Int) : AutoCloseable {
         val page = PDPage(PDRectangle(468f, 648f)).also { d.addPage(it) }; val s = PDPageContentStream(d, page); val left = 72f; val right = 396f; var y = 580f
-        init { say(roman, 9f, 230f, 30f, "$n") }
+        init { if (numbered) say(roman, 9f, 230f, 30f, "$n") }
         fun say(f: PDFont, size: Float, x: Float, at: Float, t: String, space: Float = 0f) { s.beginText(); s.setFont(f, size); s.setWordSpacing(space); s.newLineAtOffset(x, at); s.showText(t); s.endText() }
         /** One line stretched to the right edge. */
         fun full(t: String, x: Float = left, size: Float = 10f, f: PDFont = roman, to: Float = right) { val w = wide(f, size, t)
@@ -59,8 +59,11 @@ class PdfTypesetTest {
     private val vocabulary = "the ferry left before the morning bell and nobody on the quay looked up because rain had started again over the lower town where a baker carried his boards inside and a clerk with a torn umbrella counted the steps to the office".split(' ')
     private fun prose(k: Int, words: Int) = (0 until words).joinToString(" ") { vocabulary[(k * 7 + it * (1 + k % 3)) % vocabulary.size] }.replaceFirstChar { it.uppercase() } + " by way $k."
 
+    private var nameless = false; private var numbered = true
     private fun <T> made(vararg pages: Sheet.() -> Unit, use: (Book) -> T): T {
         val f = tmp.newFile(); PDDocument().use { d -> d.documentInformation.title = "A Manual of Lamps"; d.documentInformation.author = "Ada Example"; for ((i, p) in pages.withIndex()) Sheet(d, i + 1).use { it.p() }; d.save(f) }
+        // (a font whose table of meanings was left out of the file, as some makers do)
+        if (nameless) org.apache.pdfbox.Loader.loadPDF(f.readBytes()).use { d -> for (p in d.pages) for (n in p.resources.fontNames) p.resources.getFont(n).cosObject.removeItem(COSName.TO_UNICODE); d.save(f) }
         val out = tmp.newFile(); BookFiles.convert(f, "lamps.pdf", out, DeskPdf); return Epub.open(out).use(use) }
     private fun Book.paras() = chapters.flatMap { it.blocks }.filterIsInstance<Para>()
     private fun Book.pictures() = chapters.sumOf { c -> c.blocks.count { it is Picture } }
@@ -223,4 +226,130 @@ class PdfTypesetTest {
         para(1); for (t in listOf("The lamps of the quay.", "The lamps of the wall.", "Two of the hill.")) { say(roman, 10f, 78f, y, "\u2022"); line(t, 90f) }
         line("Every keeper has a list of these, and the clerk another.", 86f); para(2)
     }) { b -> assertTrue(b.paras().any { it.text.endsWith("Two of the hill.") }); assertTrue(b.paras().any { it.text.startsWith("Every keeper") }) }
+
+    // ── what stands beside what, and what cannot be read (independent test of made books, 2026-12-29, third round) ──
+
+    /** [t] over as many lines as it needs between [x] and [to], stretched but for the last; how far down it came. */
+    private fun Sheet.block(t: String, x: Float, to: Float, at: Float, size: Float = 9f, stretch: Boolean = true, first: Float = 0f): Float { y = at; var l = ""; var x0 = x + first
+        for (w in t.split(' ')) { val n = if (l.isEmpty()) w else "$l $w"; if (wide(roman, size, n) > to - x0) { if (stretch) full(l, x0, size, to = to) else line(l, x0, size); l = w; x0 = x } else l = n }; line(l, x0, size); return y }
+    private fun Book.texts() = paras().map { it.text.replace(Regex("\\s+"), " ").trim() }
+    private fun Book.whole(vararg t: String) { val all = texts(); for (x in t) assertTrue("not one paragraph: $x\n  but: " + all.joinToString("\n  "), all.any { it == x }) }
+
+    @Test fun `plain text between a rule at the head and one at the foot is text`() = made(*Array(3) { p -> {
+        y = 604f; line("The Keeping of Lamps", size = 8f); rule(72f, 600f, 396f, 600f); rule(72f, 60f, 396f, 60f); y = 580f
+        for (k in 1..14) { say(roman, 10f, 72f, y, if (k % 3 == 1) "Marta" else "The clerk"); line(prose(p * 14 + k, 5 + k % 3), 130f); if (k % 3 == 0) line("Nobody answers, and it rains."); y -= 5 }; para(p + 1) } }) { b -> assertEquals(0, b.pictures()); assertEquals(0, b.tables().size); assertTrue(b.texts().any { it.startsWith("Marta") && it.endsWith("by way 4.") }) }
+
+    @Test fun `a tint behind some words of a line is no drawing`() = made({
+        para(1); y -= 6; fun tint(x: Float, w: Float) { s.setNonStrokingColor(0.9f, 0.9f, 0.9f); s.moveTo(x + 2, y - 3); s.lineTo(x + w - 2, y - 3); s.curveTo(x + w, y - 3, x + w, y - 3, x + w, y - 1); s.lineTo(x + w, y + 8); s.lineTo(x, y + 8); s.lineTo(x, y - 1); s.curveTo(x, y - 3, x, y - 3, x + 2, y - 3); s.fill(); s.setNonStrokingColor(0f, 0f, 0f) }
+        for ((c, t) in listOf("lamp.light" to "is said before the first boat comes in, and the others", "lamp.snuff" to "when the last of them has gone out again, and then the", "lamp.count" to "in the evening, so that the keeper knows them all.")) { tint(72f, 64f); say(courier, 10f, 74f, y, c); line(t, 142f) }; y -= 6; para(2)
+    }) { b -> assertEquals(0, b.pictures()); b.whole("lamp.light is said before the first boat comes in, and the others lamp.snuff when the last of them has gone out again, and then the lamp.count in the evening, so that the keeper knows them all.") }
+
+    @Test fun `three narrow columns whose lines stand at the same heights are read one after the other`() { val t = List(9) { prose(it + 2, 44) }
+        made({ line("News of the Quay", size = 16f, f = bold); for (c in 0..2) { var at = 540f; for (k in 0..2) at = block(t[c * 3 + k], 72f + c * 111, 174f + c * 111, at, first = 8f) } }, { line("Later", size = 16f, f = bold); para(1) }) { b -> b.whole(*t.toTypedArray()) } }
+
+    @Test fun `a text and its translation beside it are read piece by piece`() { val a = List(5) { prose(it + 2, 24 + it % 3 * 8) }; val o = List(5) { "Il " + prose(it + 11, 40 - it % 2 * 14).lowercase() }
+        made({ line("The Same Twice", size = 16f, f = bold); var at = 540f; for (k in 0..4) { val l = block(a[k], 72f, 226f, at); val r = block(o[k], 242f, 396f, at); at = minOf(l, r) - 6 } }, { para(1) }) { b ->
+            b.whole(*a.toTypedArray(), *o.toTypedArray()); val all = b.texts(); for (k in 0..4) assertTrue(all.indexOf(o[k]) == all.indexOf(a[k]) + 1) } }
+
+    @Test fun `each word at the left is with the text that says what it is`() { val names = listOf("lamp", "lamp.oil", "lamp.wick", "bell", "bell.rope", "rope.of.the.bell"); val t = List(6) { prose(it + 3, 14 + it * 5) }
+        made({ para(1); var at = y - 8; for ((k, n) in names.withIndex()) { say(roman, 10f, 72f, at, n); at = block(t[k], 144f, 396f, at, 10f, stretch = false) - 6 }; y = at; para(2) }) { b -> b.whole(*names.indices.map { "${names[it]} ${t[it]}" }.toTypedArray()) } }
+
+    @Test fun `a word at the right edge does not part the line it stands on from the next`() = made({
+        para(1); for (k in 1..5) { y -= 8; say(roman, 10f, 352f, y, "[Function]"); line("int lamp_light_$k (struct lamp *lamp, unsigned long lamp_hours,"); line("const char *keeper)", 100f); block("Lights the lamp of kind $k for as many hours as it is told, and says how many of them were left when the oil ran out before it.", 90f, 396f, y, 10f) }
+    }) { b -> for (k in 1..5) assertTrue(b.texts().joinToString("\n"), b.texts().any { "int lamp_light_$k (struct lamp *lamp, unsigned long lamp_hours, const char *keeper)" in it }) }
+
+    @Test fun `two tables under each other stay two`() = made({
+        para(1); y -= 12
+        for ((xs, rows) in listOf(listOf(74f, 180f, 300f) to listOf(listOf("Lamp", "Oil", "Hours"), listOf("North", "471", "12"), listOf("Steps", "202", "8"), listOf("Quay", "89", "10")), listOf(74f, 130f, 240f, 350f) to listOf(listOf("Year", "Keeper", "Boat", "Nets"), listOf("1901", "Marta", "Ferry", "4"), listOf("1902", "The clerk", "Heron", "9"), listOf("1903", "The baker", "Gull", "7")))) {
+            rule(72f, y + 11, 396f, y + 11); for ((k, r) in rows.withIndex()) { for ((i, c) in r.withIndex()) say(roman, 9f, xs[i], y, c); y -= 12; if (k == 0) rule(72f, y + 9, 396f, y + 9) }; rule(72f, y + 9, 396f, y + 9); y -= 6; if (xs.size == 3) line("Who kept them", f = bold); y -= 8 }
+        para(2)
+    }) { b -> assertEquals(listOf(listOf(3, 3, 3, 3), listOf(4, 4, 4, 4)), b.tables().map { t -> t.map { it.size } }) }
+
+    @Test fun `a line with letters the file does not name is shown as it is printed`() { nameless = true; made({
+        val ttf = org.apache.pdfbox.pdmodel.font.PDType0Font.load(d, PDType1Font::class.java.getResourceAsStream("/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf"), true)
+        para(1); y -= 8; say(roman, 10f, 72f, y, "Light the lamp when the bell has"); say(ttf, 10f, 212f, y, "not"); line("been rung.", 230f); y -= 8; para(2)
+    }) { b -> assertEquals(1, b.pictures()); assertTrue(b.texts().none { it.startsWith("Light the lamp") }) } }
+
+    @Test fun `underscores drawn as strokes are in their words`() = made({
+        para(1); y -= 8; val x = 72f + wide(roman, 10f, "Call lamp"); say(roman, 10f, 72f, y, "Call lamp"); s.setLineWidth(0.4f); rule(x + 0.5f, y - 0.6f, x + 4.5f, y - 0.6f); line("light before the bell, and then the others.", x + 5); y -= 8; para(2)
+    }) { b -> assertTrue(b.texts().any { it.startsWith("Call lamp_light before") }) }
+
+    @Test fun `a number alone at a page's head is not always its own`() { numbered = false; made({ para(1); y = 60f; full("The council met on the quay and gave the keeper another lamp in the winter of", to = 396f) }, { y = 600f; line("1935."); y -= 20; para(2) }, { para(3) }) { b -> assertTrue(b.texts().any { "1935." in it }) } }
+
+    @Test fun `the last rows of a tinted table are rows too`() = made({
+        para(1); y -= 14; val xs = listOf(74f, 150f, 210f, 360f); val rows = List(7) { listOf(if (it == 0) "Lamp" else "Lamp $it", if (it == 0) "Kind" else "old", if (it == 0) "What was said" else prose(it, 4 + it), if (it == 0) "Year" else "190$it") }
+        for ((k, r) in rows.withIndex()) { val h = 12f * maxOf(1, Math.ceil((wide(roman, 9f, r[2]) / 140).toDouble()).toInt()); if (k % 2 == 1) { s.setNonStrokingColor(0.92f, 0.92f, 0.92f); s.addRect(72f, y - h + 9, 324f, h); s.fill(); s.setNonStrokingColor(0f, 0f, 0f) }
+            for (i in listOf(0, 1, 3)) say(roman, 9f, xs[i], y, r[i]); val at = block(r[2], 210f, 352f, y, stretch = false); y = at - 1.5f }
+        y -= 12; para(2)
+    }) { b -> val t = b.tables().single(); assertEquals(7, t.size); assertEquals("1906", t[6].last().first) }
+
+    @Test fun `a box at the head of a column is read in that column`() { val t = List(4) { prose(it + 3, 30) }
+        made({ para(1); y -= 20; val top = y; rule(246f, top + 14, 396f, top + 14); rule(246f, top + 14, 246f, top - 50); rule(396f, top + 14, 396f, top - 50); rule(246f, top - 50, 396f, top - 50)
+            y = top; line("Kept in a box", 252f, 9f, bold); line("and by itself.", 252f, 9f)
+            y = top - 6; line("The Lower Town", 72f, 12f, bold); val l = y - 4; block(t[0], 72f, 226f, l); var at = top - 74; for (k in 1..2) at = block(t[k], 240f, 396f, at) - 4 }, { para(2) }) { b ->
+            b.whole(t[0], t[1], t[2]); val all = b.texts(); val at = listOf("The Lower Town", t[0], "Kept in a box", t[1], t[2]).map { x -> all.indexOfFirst { it.startsWith(x) } }; assertEquals(all.toString(), at.sorted(), at) } }
+
+    @Test fun `chapters two levels under a part stand beside each other in the contents`() { val f = tmp.newFile()
+        com.eumeter.eubooks.core.EpubWriter(f.outputStream()).use { w -> w.title = "Lamps"; w.part("a.xhtml", (0..5).joinToString("") { "<p id=\"c$it\">Lamp $it</p>" }); for ((i, d) in listOf(0, 2, 2, 4, 2, 0).withIndex()) w.contents += com.eumeter.eubooks.core.EpubWriter.Entry("Lamp $i", "a.xhtml#c$i", d) }
+        Epub.open(f).use { b -> assertEquals(listOf(0, 1, 1, 2, 1, 0), b.toc.map { it.depth }) } }
+
+    @Test fun `things counted out are one a line`() = made({ para(1); y -= 8; for (t in listOf("2 tbsp lamp oil, warm", "150 g wick, cut in short", "3 lamps from the lower", "1 bell")) line(t, 84f); y -= 8; para(2) }, { para(3) }) { b -> b.whole("2 tbsp lamp oil, warm", "150 g wick, cut in short", "3 lamps from the lower", "1 bell") }
+
+    @Test fun `lines that begin at one place are not centred`() = made({ para(1); y -= 8; for (t in listOf("lamp=value The keeper(3) will light it, value.", "bell=value The boy(3) will ring it, value.", "rope=value The baker of the town(3) will hold it, value.")) { line(t, 120f); y -= 8 }; para(2) }, { para(3) }) { b -> assertTrue(b.paras().filter { "=value" in it.text }.also { assertEquals(3, it.size) }.none { it.center }) }
+
+    @Test fun `an index in two columns is read one column after the other though no comma stands before the numbers`() { val names = "anchor baker bell boat bread candle clerk council door ferry glass harbour keeper ladder lamp market mirror night oil paper quay rain rope sail steps storm tower town umbrella wall".split(' ')
+        val at = names.withIndex().map { (i, n) -> "$n ${i + 3}\u2013${i + 5}${if (i % 3 == 0) " ${i + 40}" else ""}" }
+        made({ para(1) }, { line("Index", size = 16f, f = bold); val top = y - 10; for ((i, t) in at.withIndex()) say(roman, 9f, if (i < 15) 72f else 246f, top - i % 15 * 12, t) }) { b -> val all = b.texts().joinToString(" ").substringAfter("Index "); assertEquals(at.joinToString(" "), all) } }
+
+    @Test fun `a quotation whose paragraphs begin set in is no verse`() { val t = List(3) { (if (it == 1) "[A]nd so it was: " else "") + prose(it + 4, 34) }
+        made({ para(1); y -= 8; for ((k, q) in t.withIndex()) y = block(q, 92f, 376f, y, first = if (k == 0) 0f else 12f); y -= 8; para(2); para(3) }, { para(6); para(7) }) { b -> b.whole(*t.toTypedArray()) } }
+
+    @Test fun `two notes raised at one place are two`() = made({
+        para(1); say(roman, 10f, 72f, y, "Nobody had lit it before."); say(roman, 6f, 72f + wide(roman, 10f, "Nobody had lit it before."), y + 4, "1,2"); y -= 12; y -= 8; para(2)
+        y = 90f; rule(72f, 100f, 150f, 100f); for (k in 1..2) { say(roman, 5f, 72f, y + 3, "$k"); line("Said by keeper number $k of the northern wall.", 77f, 8f) }
+    }, { para(3) }) { b -> val p = b.paras().single { it.text.startsWith("Nobody had") }; assertEquals(listOf("1", "2"), p.styles.filter { it.sup && it.href != null }.map { p.text.substring(it.start, it.end) }) }
+
+    @Test fun `blanks written under the letters part no word`() = made({
+        fun small(t: String, x0: Float, at: Float) { var x = x0; for (w in t.split(' ')) { say(bold, 16f, x, at, w.take(1)); x += wide(bold, 16f, w.take(1)); val rest = w.drop(1); say(bold, 11f, x, at, rest); for (i in 1 until rest.length step 2) say(bold, 16f, x + wide(bold, 11f, rest.take(i)), at, " "); x += wide(bold, 11f, rest) + 5 } }
+        small("LAMPS UPON WATER", 72f, y); y -= 30; para(1); para(2)
+    }, { para(3) }) { b -> assertEquals("LAMPS UPON WATER", b.texts().first()) }
+
+    @Test fun `a letter whose meaning is only a sign for the machine is shown as printed`() {
+        val f = tmp.newFile(); PDDocument().use { d -> Sheet(d, 1).use { it.para(1); it.y -= 8
+            val ttf = org.apache.pdfbox.pdmodel.font.PDType0Font.load(d, PDType1Font::class.java.getResourceAsStream("/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf"), true)
+            it.say(roman, 10f, 72f, it.y, "Light the lamp when the bell has"); it.say(ttf, 10f, 212f, it.y, "Q"); it.line("been rung.", 230f); it.y -= 8; it.para(2) }; d.save(f) }
+        org.apache.pdfbox.Loader.loadPDF(f.readBytes()).use { d -> for (n in d.getPage(0).resources.fontNames) d.getPage(0).resources.getFont(n).cosObject.let { o -> (o.getDictionaryObject(COSName.TO_UNICODE) as? org.apache.pdfbox.cos.COSStream)?.let { c ->
+            val said = c.createInputStream().use { it.readBytes().toString(Charsets.ISO_8859_1) }; c.createOutputStream().use { it.write(said.replace("<0051>", "<0002>").toByteArray(Charsets.ISO_8859_1)) } } }; d.save(f) }
+        val out = tmp.newFile(); BookFiles.convert(f, "lamps.pdf", out, DeskPdf); Epub.open(out).use { b -> assertEquals(1, b.pictures()); assertTrue(b.texts().none { it.startsWith("Light the lamp") }) } }
+
+    @Test fun `an index keeps each entry with its pages and nothing else`() { val at = ("acid lamps see oil|baker 107, 165, 191, 219, 235|boats 1, 4, 24, 30\u201341, 57, 70, 103, 118, #126, 140, 146, 155\u2013163, 171, 197, #199, 204\u2013239|bell 27, 66\u201389|>see also rope; tower|clerk 3, 100\u2013101, 133, 153|council 37|" +
+            "Example, A. 3, 9, 47|ferry 180|glass 4, 79|harbour 90, 96|keeper 3, 4|>of the northern wall, lower #tower and quay 35, 98|ladder 7|market 5, 12|night 6, 206").split('|')
+        made({ para(1) }, { line("Index", size = 16f, f = bold); y -= 10; for (t in at) for ((k, l) in t.split('#').withIndex()) line(l.removePrefix(">").trim(), if (k > 0) 96f else if (t[0] == '>') 84f else 72f, 9f) }) { b -> b.whole(*at.map { it.replace("#", "").removePrefix(">") }.toTypedArray()) } }
+
+    @Test fun `a note that goes on over the page after a full stop is no text`() = made({
+        para(1); full("The keeper said it again to the clerk, but nobody on the quay had looked at the"); y = 90f; rule(72f, 104f, 150f, 104f); say(roman, 5f, 72f, y + 3, "1"); full("Said by the keeper of the northern wall, who had counted the lamps in the winter of", 77f, 8f); line("that year with the boy.", 72f, 8f)
+        say(roman, 6f, 72f + wide(roman, 10f, "x"), 584f, "1")
+    }, { y = 560f; full("lamps before the bell. And so the ferry left without him, and the baker carried the"); full("boards inside; it was the clerk who found the lamp and brought it back to the"); y = 90f; full("For the clerk it was another lamp, with another wick, and he had lit it by himself the", 72f, 8f); line("evening before.", 72f, 8f) },
+        { full("tower, where the keeper took it."); y -= 6; para(3) }) { b -> val t = b.texts(); assertTrue(t.joinToString("\n"), t.any { "brought it back to the tower, where the keeper took it." in it }); assertTrue(t.any { "with the boy. For the clerk it was another lamp" in it }) }
+
+    @Test fun `a quotation in smaller letters is one though it is not set in`() { val q = prose(9, 60)
+        made({ para(1); full("The keeper said more than that, and the clerk has written all of it in the book"); line("of the harbour. He writes:"); y -= 4; y = block(q, 72f, 396f, y, 9f); y -= 6; para(2); para(3) }, { para(4); para(5) }) { b -> b.whole(q); assertEquals(ParaKind.QUOTE, b.paras().single { it.text == q }.kind) } }
+
+    @Test fun `a foot close under the text is a foot when the pages near have the same`() { numbered = false; made(*Array<Sheet.() -> Unit>(9) { p -> {
+        val short = p % 3 != 1; if (short) { para(p + 1); y -= 30 } else { y = 150f; para(p + 1, 60); para(p + 20, 40) }
+        say(sans, 8f, 72f, 26f, "lamps.example/quay.html"); say(sans, 8f, 370f, 26f, "${p + 1}/9"); if (!short) { y = 38f; full("The keeper looked at the lamp once more and then he went down to the quay where the") } } }) { b -> assertTrue(b.texts().joinToString("\n"), b.texts().none { "quay.html" in it }) } }
+
+    @Test fun `what is slanted or bold is known by the end of a font's name too`() { fun named(n: String): PDFont = PDFontFactory.createFont(COSDictionary().apply { setItem(COSName.TYPE, COSName.FONT); setItem(COSName.SUBTYPE, COSName.TYPE1); setItem(COSName.BASE_FONT, COSName.getPDFName("ADAEXA+$n")); setItem(COSName.ENCODING, COSName.WIN_ANSI_ENCODING)
+            setInt(COSName.FIRST_CHAR, 32); setInt(COSName.LAST_CHAR, 255); setItem(COSName.WIDTHS, COSArray().also { a -> for (c in 32..255) a.add(COSInteger.get(runCatching { roman.getStringWidth(c.toChar().toString()).toLong() }.getOrDefault(500L))) })
+            setItem(COSName.FONT_DESC, COSDictionary().apply { setItem(COSName.TYPE, COSName.FONT_DESC); setItem(COSName.FONT_NAME, COSName.getPDFName("ADAEXA+$n")); setInt(COSName.FLAGS, 34) }) })
+        made({ for ((k, n) in listOf("AdvOT7d6df7ab.I", "AdvOT7d6df7ab.I+20", "AdvTim-i", "LampsOldStyle-Ita", "HarbourStd-Obl", "AdvOT7d6df7ab.B").withIndex()) { say(roman, 10f, 72f, y, "Read number $k,"); say(named(n), 10f, 142f, y, "Letters"); line("from the quay, before the bell.", 176f); y -= 8 }; val own = named("AdvP4C4E59"); val slant = named("AdvOT7d6df7ab.I"); say(roman, 10f, 72f, y, "The older"); say(slant, 10f, 118f, y, "Soci"); say(own, 10f, 118f + wide(roman, 10f, "Soci"), y, "\u00E9"); say(slant, 10f, 118f + wide(roman, 10f, "Soci\u00E9"), y, "t"); line("of the quay.", 150f); y -= 8; para(1) }) { b ->
+            b.paras().single { it.text.startsWith("The older") }.let { p -> assertTrue("${p.styles}", p.styles.any { it.italic && p.text.substring(it.start, it.end).trim() == "Soci\u00E9t" }) }
+            for (k in 0..5) { val p = b.paras().single { it.text.startsWith("Read number $k") }; assertTrue("$k ${p.styles}", p.styles.any { p.text.substring(it.start, it.end).trim() == "Letters" && if (k < 5) it.italic else it.bold }) } } }
+
+    @Test fun `letters that older TeX files give only a number are read`() = made({
+        val f = PDFontFactory.createFont(COSDictionary().apply { setItem(COSName.TYPE, COSName.FONT); setItem(COSName.SUBTYPE, COSName.TYPE1); setItem(COSName.BASE_FONT, COSName.getPDFName("Times-Roman"))
+            setItem(COSName.ENCODING, COSDictionary().apply { setItem(COSName.TYPE, COSName.ENCODING); setItem(COSName.DIFFERENCES, COSArray().apply { add(COSInteger.get(28)); add(COSName.getPDFName("a28")) }) }) })
+        para(1); y -= 8; say(roman, 10f, 72f, y, "The keeper was"); s.beginText(); s.setFont(f, 10f); s.newLineAtOffset(140f, y); @Suppress("DEPRECATION") s.appendRawCommands("<1C> Tj\n"); s.endText()
+        val x = 140f + f.getWidth(28) / 100; line("xing lamps before the bell.", x); y -= 8; para(2)
+    }) { b -> assertTrue(b.texts().joinToString("\n"), "The keeper was fixing lamps before the bell." in b.texts()) }
 }

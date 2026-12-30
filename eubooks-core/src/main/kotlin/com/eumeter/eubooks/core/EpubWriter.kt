@@ -85,14 +85,14 @@ class EpubWriter(out: OutputStream) : AutoCloseable {
         if (parts.isEmpty()) part("part1.xhtml", "<p>(This book holds nothing that could be read.)</p>")
         val list = StringBuilder()
         // nested as EPUB 3 asks: an entry deeper than the one before it opens a list inside that one
-        var depth = -1
+        // (levels are told apart, never counted: under a part may stand chapters two levels down, all of them beside each other)
+        val open = ArrayList<Int>()
         for (e in contents) {
-            val d = e.depth.coerceIn(0, depth + 1)
-            if (d > depth) list.append("<ol>") else { repeat(depth - d) { list.append("</li></ol>") }; list.append("</li>") }
-            depth = d
+            if (open.isEmpty() || e.depth > open.last()) { list.append("<ol>"); open += e.depth }
+            else { while (open.size > 1 && open[open.size - 2] >= e.depth) { list.append("</li></ol>"); open.removeAt(open.lastIndex) }; list.append("</li>"); open[open.lastIndex] = e.depth }
             list.append("""<li><a href="${esc(e.target)}">${esc(e.title)}</a>""")
         }
-        repeat(depth + 1) { list.append("</li></ol>") }
+        repeat(open.size) { list.append("</li></ol>") }
         val pageList = if (pages.isEmpty()) "" else pages.joinToString("", """<nav epub:type="page-list" hidden="hidden"><ol>""", "</ol></nav>") { (l, t) -> """<li><a href="${esc(t)}">${esc(l)}</a></li>""" }
         val locationList = if (locations.isEmpty()) "" else locations.joinToString("", """<nav epub:type="kindle-locations" hidden="hidden"><ol>""", "</ol></nav>") { (l, t) -> """<li><a href="${esc(t)}">$l</a></li>""" }
         put("nav.xhtml", """<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title></title></head><body><nav epub:type="toc">$list</nav>$pageList$locationList</body></html>""".toByteArray())
@@ -116,7 +116,7 @@ class EpubWriter(out: OutputStream) : AutoCloseable {
 
     companion object {
         /** Raised whenever a converter reads better than before: the books it made are then made again. */
-        const val MADE = 4
+        const val MADE = 5
         private const val EPOCH = 315_532_800_000L + 86_400_000L      // a zip's own first day, whatever the time zone
 
         fun write(file: File, make: (EpubWriter) -> Unit) {

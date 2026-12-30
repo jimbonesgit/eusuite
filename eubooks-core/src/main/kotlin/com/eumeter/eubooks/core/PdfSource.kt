@@ -81,8 +81,8 @@ class PdfFace(font: String, bold: Boolean, italic: Boolean, fixed: Boolean) {
     private val signs = if (SY.containsMatchIn(name)) SIGNS else if (EX.containsMatchIn(name)) LARGE else null
     fun text(t: String): String = if (signs == null || t.length != 1) t else signs[t[0]] ?: t
 }
-private val BOLD = Regex("bold|black|heavy|semibold|demi|cmbx|cmb10|-bd|sfbx|ecbx|-medi(ital)?$|libertineoz?b")
-private val ITALIC = Regex("italic|oblique|slanted|cmti|cmsl|cmmi|-it$|sfti|ecti|[a-z]-?ital|libertineoz?b?i$")
+private val BOLD = Regex("bold|black|heavy|semibold|demi|cmbx|cmb10|-bd|sfbx|sfrb|ecbx|-medi(ital)?$|(libertine|biolinum)[a-z]{0,2}b|[.-]bi?(\\+|$)")
+private val ITALIC = Regex("italic|oblique|obli?$|slant|cmti|cmsl|cmmi|-ita?$|sfti|sfsl|sfit|ecti|[a-z]-?ital|(libertine|biolinum)[a-z]{0,3}i$|[.-]b?i(\\+|$)")
 /** How high over the line the middle of its signs stands. */
 private const val AXIS = 0.25f
 private const val NARROW = "ijl.,:;'!|"

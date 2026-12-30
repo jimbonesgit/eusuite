@@ -200,7 +200,7 @@ reader that showed a PDF's printed pages was built in two days, with a View menu
 "the whole point was being able to process a pdf to be usable as an epub, the navigation the text editing all of that.
 finding chapters, subsections, reformatting and making into a proper, readable ebook." So:
 
-- **The conversion is mended** (`PdfBook.kt`, `EpubWriter.MADE` 4 since 2026-12-29, so every made book is made again once). Contents from
+- **The conversion is mended** (`PdfBook.kt`, `EpubWriter.MADE` 5 since 2026-12-30, so every made book is made again once). Contents from
   the file's outline, else from its headings, with numbered sections under their chapters; a printed contents page as
   linked lines; paragraphs whole across lines, pages, figures and tables; a large first letter joined to its paragraph;
   capitals set apart read as words; footnotes and endnotes as notes; lists, quotations, captions; tables as tables, and
@@ -216,6 +216,18 @@ finding chapters, subsections, reformatting and making into a proper, readable e
   too: it is told by its many marks and few words), a sidebar or a quotation pulled out of the text is read by itself, a
   table is what lies between its rules. Only the rest decides columns and paragraphs, and the document's own columns help
   a page that is not clear by itself.
+- **One rule for the order of reading** (2026-12-30, `ordered`/`strip`): the tallest upright strip that a run of lines leaves
+  empty is looked for, and what stands on its two sides is either two columns (their lines stand at heights of their own,
+  or both are running text), or two texts that belong together paragraph by paragraph (a translation beside its original:
+  the shorter waits for the longer), or labels with the text that belongs to each, or a word at the right edge of a line,
+  or a table's rows. What is above and below the strip, and in each side of it, is read the same way.
+- **Two level rules alone are no table** (a page's head and foot have them too): a table between few rules has cells under
+  each other; rows whose cells stand under none of those above are another table. A tint behind some words is how they
+  look: no drawing and no frame.
+- **A letter the file does not name** (nothing says what the drawn shape means) makes its line a picture of itself, at its
+  place: no line reads as whole that is not. An underscore drawn as a stroke is a letter of its word.
+- **An index** (a column whose lines mostly end with their pages) has one entry a paragraph; only numbers, and a line that
+  broke off, go on. **A quotation set in smaller letters** without being set in is a quotation.
 - **A table's columns are the upright strips its rows leave free** (`grid`), or its upright rules; two cells that nearly
   touch are parted where the columns say so, a head over several columns is one cell as wide, and the rows are those its
   level rules part, else those that begin in the first column. Where the lines do not keep to columns, the whole table is
@@ -243,10 +255,10 @@ finding chapters, subsections, reformatting and making into a proper, readable e
 - **Tested on** seven made-up PDFs: five in `eubooks-desktop/src/test/resources/pdf/` (made by `gen.py` there: a novel
   with and without an outline, a handbook with sections, table, figure, list, quotation and index, a two-column paper,
   a French text) and two written by `PdfFixtures` (a typeset paper; a small-type table); `PdfMadeBookTest`,
-  `PdfOpensAsABookTest`; and 27 small ones drawn in `PdfTypesetTest`, one for each way of typesetting that once came out
+  `PdfOpensAsABookTest`; and 53 small ones drawn in `PdfTypesetTest`, one for each way of typesetting that once came out
   wrong. Looked at page by page (`MadeBookLookTest`) beside one long real scholarly book of Jim's
   choosing, which is in no test and no file here.
-- **Known to read badly still** (seen on some 80 PDFs, 2026-12-29):
+- **Known to read badly still** (seen on some 120 PDFs, 2026-12-30):
   - *Tables*: one that goes on over the page's edge is a table on each page; a table with no rules whose cells wander is a
     picture, or lines with their cells apart where it has fewer than two clear rows; two rows may be one where no rule
     parts them and the second has nothing in its first column; a table shown as a picture cannot be searched or
@@ -257,16 +269,17 @@ finding chapters, subsections, reformatting and making into a proper, readable e
   - *Figures*: a photograph's or a plot's title a little apart from it stays a line of text; a figure whose plots stand
     far from each other is several pictures; words printed round a drawing that has no line of its own are text.
   - *Notes*: where the PDF itself prints another number at the note than in the text, the link goes by the number; a
-    note's own second paragraph is one with the first; a line that holds a note's number stands a little apart from its
-    neighbours (the reader's raised figures, in any book); notes at the side of the page are quotations in the text.
+    note's own second paragraph is one with the first; notes at the side of the page are quotations in the text.
   - *Paragraphs*: where a book parts them by room and a page ends on a full line with a full stop, two may be read as one;
     the centred lines of a copyright page are each a paragraph; two lines of verse alone at a page's edge may be read as
     a sentence; a term and what is said of it, with room between, are a line with a gap or a small table.
+  - *Letters*: a line with a letter the file does not name is a picture: it cannot be searched, and the paragraph it
+    stands in is parted there.
   - *Lists*: an item's letter or number in brackets is words at its start, not a list's sign; how deep an item stands
-    within another is not shown.
+    within another is not shown, nor an index's entry under another.
   - *Links*: those to another place in the same PDF ("see section 3") are plain words; the contents and the notes lead.
   - *Contents*: with no outline in the file, a line in large or bold letters by itself may be taken for a heading,
-    and so may a long entry of a printed list of figures.
+    and so may a long entry of a printed list of figures; the parts of a book may stand under its preface in the contents.
   - *A scan read badly by a machine* is told by the signs among its words; where those are letters of the wrong word and
     nothing else, or in a script without such signs, it is still made into a book that reads badly.
   **Never tried**: the phone (the conversion's core is shared, the phone's letters come through another library and
