@@ -420,6 +420,10 @@ by Android, it is set again by Android, and what is still wanted is kept (`Store
 too. A cut download goes on from the byte it reached (`core/Download.kt`). While the page is watched and something is
 being put on, the screen stays on. An update Android asks about still waits for the person.
 
+Seen on an emulator (2026-12-30, `tests/locked.sh`, airplane mode, 4 of 4): with the screen dark a slow download was cut,
+went on from the byte it had reached, and the update went on; the job ended with it. The job was started by hand there
+(it waits for a network, and airplane mode has none); Android starting it by itself is not seen yet.
+
 ## A nudge from the family
 
 Jim, 2026-12-27: "Our apps can also update themselves, euinstaller should itself but apps can even ping euinstaller to
