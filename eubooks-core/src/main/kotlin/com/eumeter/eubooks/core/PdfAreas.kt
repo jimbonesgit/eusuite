@@ -44,16 +44,18 @@ internal object PdfAreas {
         return out.sortedWith(compareBy({ it.y }, { it.x }))
     }
 
+    /** A TINT BEHIND SOME WORDS OF A LINE, or a line round them (as web pages print code), is how the words look: it is no drawing, no frame, and parts nothing. Each with its letters. */
+    fun tinted(ink: List<PdfStroke>, gs: List<Glyph>): List<Pair<PdfStroke, List<Glyph>>> = ink.filter { s -> (s.fill || !s.plain) && s.h in 5f..40f && s.w > 3f }.mapNotNull { s ->
+        val on = gs.filter { it.text.isNotBlank() && it.x + it.w / 2 in s.x..s.x + s.w && it.y - it.size * 0.3f in s.y..s.y + s.h }
+        (s to on).takeIf { on.any { g -> g.text[0].isLetter() } && on.all { abs(it.y - on[0].y) < it.size * 0.4f } && s.h < on.maxOf { it.size } * 2f } }
+
     private fun rowsOf(us: List<Run>): List<List<Run>> { val out = ArrayList<ArrayList<Run>>(); for (u in us) { val l = out.lastOrNull(); if (l != null && u.y - l[0].y < u.size * 0.4f) l += u else out += arrayListOf(u) }; return out }
 
     fun find(p: PdfPage, gs: List<Glyph>, pics: List<PdfImage>): List<Area> {
         val ink = p.ink.filter { !(it.w > p.width * 0.9f && it.h > p.height * 0.8f) }
         val upright = upright(ink); val runs = runs(gs, upright); val letters = runs.sumOf { it.letters }
         val out = ArrayList<Area>()
-        // A TINT BEHIND SOME WORDS OF A LINE (as web pages print code) is how the words look: it is no drawing, no frame, and parts nothing
-        val tints = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<PdfStroke, Boolean>())
-        for (s in ink) if (s.fill && s.h in 5f..40f && s.w > 3f) { val on = gs.filter { it.text.isNotBlank() && it.x + it.w / 2 in s.x..s.x + s.w && it.y - it.size * 0.3f in s.y..s.y + s.h }
-            if (on.any { g -> g.text[0].isLetter() } && on.all { abs(it.y - on[0].y) < it.size * 0.4f } && s.h < on.maxOf { it.size } * 2f) tints += s }
+        val tints = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<PdfStroke, Boolean>()); for ((s, _) in tinted(ink, gs)) tints += s
         // (a label's tint at the edge of something drawn belongs to the drawing)
         tints.removeAll(ink.filter { it !in tints && it.h > 2.5f }.flatMap { o -> tints.filter { o.h > it.h && o.x < it.x + it.w + 0.5f && o.x + o.w > it.x - 0.5f && o.y < it.y + it.h + 0.5f && o.y + o.h > it.y - 0.5f &&
             !(o.x < it.x - 1 && o.x + o.w > it.x + it.w + 1 && o.y < it.y - 1 && o.y + o.h > it.y + it.h + 1) } }.toSet())

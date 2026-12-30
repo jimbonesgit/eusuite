@@ -24,6 +24,19 @@ class Glyph(
     val mono get() = face?.mono ?: fixed
     /** What it is set in: one thing for one font. */
     val set: Any? get() = face
+    /** The same letter at another place, or with more or less room. */
+    fun placed(x: Float, w: Float, space: Float = this.space) = Glyph(text, x, y, w, size, bold, italic, fixed, space, math, face)
+}
+
+/**
+ * WHAT IS FILLED INTO A FIELD stands between its sides, from [left] to [right]. A page shows only as much of a longer text
+ * as its field has room for: here all of it is kept, drawn together so that it does not run through what stands beside the field.
+ */
+fun filled(gs: List<Glyph>, left: Float, right: Float): List<Glyph> {
+    val end = gs.maxOfOrNull { it.x + it.w } ?: return gs
+    if (end <= right + 1 || right <= left) return gs
+    val by = (right - left) / (end - left)
+    return gs.map { it.placed(left + (it.x - left) * by, it.w * by, it.space * by) }
 }
 
 /**
@@ -78,9 +91,19 @@ class PdfFace(font: String, bold: Boolean, italic: Boolean, fixed: Boolean) {
     fun hangs(code: Int, body: () -> Pair<Float, Float>?): Float = if (!math) 0f else drops.getOrPut(code) {
         val (low, high) = runCatching(body).getOrNull() ?: return@getOrPut 0f; val d = AXIS - (low + high) / 2; if (high < 0.15f && d > 0.4f) d else 0f }
     private val drops = HashMap<Int, Float>()
+    /**
+     * THE FONT'S OWN RAISED FIGURES (a note's number, in most books set by a press) and its lowered ones are written in the file as
+     * plain ones, in the size of the text and on its line: only how they are drawn tells them. For the figure asked for by [code] of [font]
+     * (a file may have several fonts of one name): how far over the line it stands and how large it is, both against the letters' size; null where it is an ordinary one.
+     */
+    fun small(font: Any, code: Int, body: () -> Pair<Float, Float>?): Pair<Float, Float>? = figures.getOrPut(font) { HashMap() }.getOrPut(code) {
+        val (low, high) = runCatching(body).getOrNull() ?: return@getOrPut NONE; val tall = high - low
+        if (tall in 0.2f..0.55f && (low > 0.18f || low < -0.04f && high < 0.4f)) low to (tall / 0.68f).coerceAtMost(0.75f) else NONE }.takeIf { it !== NONE }
+    private val figures = java.util.WeakHashMap<Any, HashMap<Int, Pair<Float, Float>>>()
     private val signs = if (SY.containsMatchIn(name)) SIGNS else if (EX.containsMatchIn(name)) LARGE else null
     fun text(t: String): String = if (signs == null || t.length != 1) t else signs[t[0]] ?: t
 }
+private val NONE = 0f to 0f
 private val BOLD = Regex("bold|black|heavy|semibold|demi|cmbx|cmb10|-bd|sfbx|sfrb|ecbx|-medi(ital)?$|(libertine|biolinum)[a-z]{0,2}b|[.-]bi?(\\+|$)")
 private val ITALIC = Regex("italic|oblique|obli?$|slant|cmti|cmsl|cmmi|-ita?$|sfti|sfsl|sfit|ecti|[a-z]-?ital|(libertine|biolinum)[a-z]{0,3}i$|[.-]b?i(\\+|$)")
 /** How high over the line the middle of its signs stands. */

@@ -123,7 +123,7 @@ object BookFiles {
         catch (e: CantWrite) { out.delete(); throw e }
         catch (e: OutOfMemoryError) { out.delete(); throw BookException("This book is too large for this device's memory.") }
         catch (e: StackOverflowError) { out.delete(); throw BookException("This ${kind.label} file is nested deeper than a book is, and can't be read.") }
-        catch (e: Exception) { out.delete(); throw BookException("This ${kind.label} file is damaged or made in a way eubooks doesn't know (${e.message ?: e.javaClass.simpleName}).") }
+        catch (e: Exception) { out.delete(); throw BookException("eubooks could not read this ${kind.label} file: it may be damaged, or made in a way eubooks doesn't know (${e.message ?: e.javaClass.simpleName}).") }
     }
 
     /** Where the PDF found inside a Kindle file is kept, beside the book made of it. */
@@ -134,7 +134,10 @@ object BookFiles {
 
     private fun pdf(file: File, name: String, out: File, opener: PdfOpener?) {
         val o = opener ?: throw BookException("PDFs can't be opened here.")
-        o.open(file).use { src -> EpubWriter.write(out) { w -> PdfBook.write(src, name, w) } }
+        o.open(file).use { src -> EpubWriter.write(out) { w ->
+            // (the file was opened: what fails from here on is eubooks' own reading, and it says so)
+            try { PdfBook.write(src, name, w) } catch (e: BookException) { throw e } catch (e: CantWrite) { throw e } catch (e: OutOfMemoryError) { throw e }
+            catch (e: Throwable) { throw BookException("eubooks could not make a book of this PDF. The fault is in eubooks, not in the file: its original pages can still be read in your PDF reader (${e.message ?: e.javaClass.simpleName}).") } } }
     }
 
     private fun small(f: File): ByteArray { if (f.length() > MAX) throw BookException("This file is too large to open (${f.length() / 1_000_000} MB)."); return f.readBytes() }

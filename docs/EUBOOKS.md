@@ -200,7 +200,7 @@ reader that showed a PDF's printed pages was built in two days, with a View menu
 "the whole point was being able to process a pdf to be usable as an epub, the navigation the text editing all of that.
 finding chapters, subsections, reformatting and making into a proper, readable ebook." So:
 
-- **The conversion is mended** (`PdfBook.kt`, `EpubWriter.MADE` 5 since 2026-12-30, so every made book is made again once). Contents from
+- **The conversion is mended** (`PdfBook.kt`, `EpubWriter.MADE` 6 since 2026-12-30, so every made book is made again once). Contents from
   the file's outline, else from its headings, with numbered sections under their chapters; a printed contents page as
   linked lines; paragraphs whole across lines, pages, figures and tables; a large first letter joined to its paragraph;
   capitals set apart read as words; footnotes and endnotes as notes; lists, quotations, captions; tables as tables, and
@@ -223,7 +223,7 @@ finding chapters, subsections, reformatting and making into a proper, readable e
   or a table's rows. What is above and below the strip, and in each side of it, is read the same way.
 - **Two level rules alone are no table** (a page's head and foot have them too): a table between few rules has cells under
   each other; rows whose cells stand under none of those above are another table. A tint behind some words is how they
-  look: no drawing and no frame.
+  look, and so is a line drawn round them: no drawing and no frame, and the room inside its edge is no gap in the line.
 - **A letter the file does not name** (nothing says what the drawn shape means) makes its line a picture of itself, at its
   place: no line reads as whole that is not. An underscore drawn as a stroke is a letter of its word.
 - **An index** (a column whose lines mostly end with their pages) has one entry a paragraph; only numbers, and a line that
@@ -238,6 +238,18 @@ finding chapters, subsections, reformatting and making into a proper, readable e
   picture of its place. An accent, a bar or a root's stroke stays with its letters; what fits in a line is text.
 - **A raised number leads to the note of its own page**, the second "2" of a page to the second note 2, and a note that
   found no room to the next page's first. Where that does not come out, there is no link rather than a wrong one.
+- **A font may draw its own raised figures** ("6" as a small high 6, on the line and at the size of the text, as many
+  typesetters' books have their note marks): a digit whose drawn shape is small and stands high or low is taken as a raised
+  or lowered one (`PdfFace.small`, asked once for each figure of a font).
+- **What is filled into a form**, or typed over a page, lies beside the page's text in the file. It is read where it
+  stands, the fields whose looks the file leaves to the program too; a text longer than its field is kept whole. What is
+  hidden on the page is not read.
+- **A scan with its words read off it**: how large its letters are was measured line by line, so a line has the size of
+  those round it, and what is near the text's size is the text's. Its gaps are wide everywhere, and some stand under each
+  other by chance: a gap parts a line only where hardly a line near it runs across.
+- **One page never fells the book** (`onPage`): each step that asks something of one page is tried by itself; a page where
+  one fails is laid out again as its picture, and the rest goes on. If the whole still fails, the message says that the
+  fault is eubooks', not the file's; "damaged" is said only of a file that cannot be opened.
 - **No word is lost in silence**: every letter of a page is in the book's text, in a picture there, or in a head or foot
   known for one; a page where that does not come out right, or whose letters come out as nonsense (a font that names
   them wrongly), goes in as its picture. `PdfEveryWordTest` holds this for every test document.
@@ -255,7 +267,7 @@ finding chapters, subsections, reformatting and making into a proper, readable e
 - **Tested on** seven made-up PDFs: five in `eubooks-desktop/src/test/resources/pdf/` (made by `gen.py` there: a novel
   with and without an outline, a handbook with sections, table, figure, list, quotation and index, a two-column paper,
   a French text) and two written by `PdfFixtures` (a typeset paper; a small-type table); `PdfMadeBookTest`,
-  `PdfOpensAsABookTest`; and 53 small ones drawn in `PdfTypesetTest`, one for each way of typesetting that once came out
+  `PdfOpensAsABookTest`; and 64 small ones drawn in `PdfTypesetTest`, one for each way of typesetting that once came out
   wrong. Looked at page by page (`MadeBookLookTest`) beside one long real scholarly book of Jim's
   choosing, which is in no test and no file here.
 - **Known to read badly still** (seen on some 120 PDFs, 2026-12-30):
@@ -267,19 +279,25 @@ finding chapters, subsections, reformatting and making into a proper, readable e
     within a sentence may leave a small part of it as a line of its own; the short lines between two formulas may be in
     the formula's picture; a formula's picture cannot be searched.
   - *Figures*: a photograph's or a plot's title a little apart from it stays a line of text; a figure whose plots stand
-    far from each other is several pictures; words printed round a drawing that has no line of its own are text.
+    far from each other is several pictures; words printed round a drawing that has no line of its own, or in a ring, are
+    text. A page that is empty but for a stamp at its side is shown as a picture. Pictures kept as JPEG 2000 are missing
+    on the computer. Words with a tint that runs over the line's end part the sentence there.
   - *Notes*: where the PDF itself prints another number at the note than in the text, the link goes by the number; a
     note's own second paragraph is one with the first; notes at the side of the page are quotations in the text.
   - *Paragraphs*: where a book parts them by room and a page ends on a full line with a full stop, two may be read as one;
     the centred lines of a copyright page are each a paragraph; two lines of verse alone at a page's edge may be read as
     a sentence; a term and what is said of it, with room between, are a line with a gap or a small table.
   - *Letters*: a line with a letter the file does not name is a picture: it cannot be searched, and the paragraph it
-    stands in is parted there.
+    stands in is parted there; two letters printed as one may be given as the wrong pair where the file names them wrongly.
   - *Lists*: an item's letter or number in brackets is words at its start, not a list's sign; how deep an item stands
     within another is not shown, nor an index's entry under another.
   - *Links*: those to another place in the same PDF ("see section 3") are plain words; the contents and the notes lead.
   - *Contents*: with no outline in the file, a line in large or bold letters by itself may be taken for a heading,
     and so may a long entry of a printed list of figures; the parts of a book may stand under its preface in the contents.
+    A subhead in small capitals, or a box's head, that has no line of its own may run into the text after it. A heading
+    with a drawing beside it (a version's badge) is a picture, and is not in the contents.
+  - *Forms*: a field's words may touch the word beside them; a form laid out in boxes comes out as small tables and lines.
+  - *A scan's* noise (what the machine read in a stamp or a drawing) stands among its text and in its contents.
   - *A scan read badly by a machine* is told by the signs among its words; where those are letters of the wrong word and
     nothing else, or in a script without such signs, it is still made into a book that reads badly.
   **Never tried**: the phone (the conversion's core is shared, the phone's letters come through another library and

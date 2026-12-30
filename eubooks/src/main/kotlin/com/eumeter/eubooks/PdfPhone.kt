@@ -19,6 +19,7 @@ import com.eumeter.eubooks.core.PdfOpener
 import com.eumeter.eubooks.core.PdfPage
 import com.eumeter.eubooks.core.PdfSource
 import com.eumeter.eubooks.core.PdfStroke
+import com.eumeter.eubooks.core.filled
 import com.eumeter.eubooks.core.saidText
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.contentstream.operator.Operator
@@ -63,7 +64,7 @@ class PdfPhone(ctx: Context) : PdfOpener {
         private val docBox = lazy {
             try { PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly().setTempDir(cache)) }
             catch (e: InvalidPasswordException) { throw BookException(LOCKED) }
-            catch (e: Exception) { throw BookException("This PDF is damaged and can't be opened.") }
+            catch (e: Exception) { throw BookException("This PDF could not be opened: it may be damaged, or made in a way eubooks doesn't know.") }
         }
         private val doc by docBox
         private val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -71,6 +72,8 @@ class PdfPhone(ctx: Context) : PdfOpener {
         private val renderer = runCatching { PdfRenderer(fd) }.getOrNull()
 
         override val pageCount: Int = renderer?.pageCount ?: doc.numberOfPages
+        /** (Asked for once: the library then draws the fields whose looks the file leaves to the program that shows it.) */
+        init { runCatching { doc.documentCatalog.acroForm } }
         override val title get() = doc.documentInformation?.title.orEmpty()
         override val author get() = doc.documentInformation?.author.orEmpty()
         override val language get() = doc.documentCatalog?.language.orEmpty()
@@ -191,6 +194,7 @@ class PdfPhone(ctx: Context) : PdfOpener {
             private val shown = ArrayList<Pair<FloatArray, PDImageXObject>>()
             private val directions = HashMap<PDPage, Int>()
             private val ink = PdfInk()
+            private var field = false
             private val faces = java.util.WeakHashMap<com.tom_roush.pdfbox.pdmodel.font.PDFont, PdfFace>()
             /** A font that comes again on another page under its name is the same font. */
             private val named = HashMap<String, PdfFace>()
@@ -212,6 +216,14 @@ class PdfPhone(ctx: Context) : PdfOpener {
             fun read(p: PDPage): PdfPage {
                 found.clear(); spoken.clear(); shown.clear(); ink.clear()
                 if (p.hasContents()) processPage(p)
+                // WHAT IS FILLED INTO A FORM, or typed over a page, lies beside its text in the file: it is read where it stands. (The boxes round it are no frames of the text)
+                field = true
+                for (a in runCatching { p.annotations }.getOrNull().orEmpty()) if (!a.isHidden && !a.isNoView && (a.subtype == "Widget" || a.subtype == "FreeText")) {
+                    val from = found.size; val ok = runCatching { showAnnotation(a) }.isSuccess; spoken.clear()
+                    val its = found.subList(from, found.size); val now = its.toList(); its.clear(); val r = a.rectangle; val x = p.cropBox.lowerLeftX
+                    if (ok) found += if (r == null || now.any { it.dir != 0 }) now else filled(now.map { it.g }, r.lowerLeftX - x, r.upperRightX - x).mapIndexed { n, g -> At(0, g, now[n].x, now[n].y) }
+                }
+                field = false
                 val dir = found.groupingBy { it.dir }.eachCount().maxByOrNull { it.value }?.key ?: ((p.rotation % 360 + 360) % 360)
                 directions[p] = dir
                 val box = p.cropBox
@@ -253,8 +265,10 @@ class PdfPhone(ctx: Context) : PdfOpener {
                 came = true
                 val size = abs(t.yScale).let { if (it < 0.5f) t.fontSizeInPt else it }
                 face.saw(u, t.widthDirAdj / size)
-                val low = t.characterCodes?.firstOrNull()?.let { c -> face.hangs(c) { (f as? com.tom_roush.pdfbox.pdmodel.font.PDVectorFont)?.getPath(c)?.let { p -> val b = android.graphics.RectF().also { p.computeBounds(it, true) }; val s = f.fontMatrix.scaleY; (b.top * s) to (b.bottom * s) } } } ?: 0f
-                found += At(t.dir.toInt(), Glyph(said, t.xDirAdj, t.yDirAdj + low * size, t.widthDirAdj, size, face.bold, face.italic, false, t.widthOfSpace, face.math, face), t.textMatrix.translateX, t.textMatrix.translateY)
+                fun body(c: Int) = (f as? com.tom_roush.pdfbox.pdmodel.font.PDVectorFont)?.getPath(c)?.let { p -> val b = android.graphics.RectF().also { p.computeBounds(it, true) }; val s = f.fontMatrix.scaleY; (b.top * s) to (b.bottom * s) }
+                val code = t.characterCodes?.firstOrNull(); val low = code?.let { c -> face.hangs(c) { body(c) } } ?: 0f
+                val small = code?.takeIf { said.length == 1 && said[0] in '0'..'9' }?.let { c -> face.small(f, c) { body(c) } }
+                found += At(t.dir.toInt(), Glyph(said, t.xDirAdj, t.yDirAdj + (low - (small?.first ?: 0f)) * size, t.widthDirAdj, size * (small?.second ?: 1f), face.bold, face.italic, false, t.widthOfSpace, face.math, face), t.textMatrix.translateX, t.textMatrix.translateY)
             }
 
             override fun writePage() {}
@@ -278,7 +292,7 @@ class PdfPhone(ctx: Context) : PdfOpener {
                         val now = saidText(said, gs.map { it.g }).map { At(dir, it, gs[0].x, gs[0].y) }; gs.clear(); found += now } }
                 }
                 if (operator.name == "Do") { ink.save(); super.processOperator(operator, operands); ink.restore(); return }
-                ink.op(operator.name, FloatArray(operands?.size ?: 0) { k -> (operands!![k] as? COSNumber)?.floatValue() ?: 0f }) { graphicsState.currentTransformationMatrix.let { floatArrayOf(it.scaleX, it.shearY, it.shearX, it.scaleY, it.translateX, it.translateY) } }
+                if (!field) ink.op(operator.name, FloatArray(operands?.size ?: 0) { k -> (operands!![k] as? COSNumber)?.floatValue() ?: 0f }) { graphicsState.currentTransformationMatrix.let { floatArrayOf(it.scaleX, it.shearY, it.shearX, it.scaleY, it.translateX, it.translateY) } }
                 super.processOperator(operator, operands)
             }
         }

@@ -13,6 +13,7 @@ import org.apache.pdfbox.cos.COSName
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.pdmodel.PDPage
 import org.apache.pdfbox.pdmodel.PDPageContentStream
+import org.apache.pdfbox.pdmodel.PDResources
 import org.apache.pdfbox.pdmodel.common.PDRectangle
 import org.apache.pdfbox.pdmodel.font.PDFont
 import org.apache.pdfbox.pdmodel.font.PDFontFactory
@@ -20,6 +21,8 @@ import org.apache.pdfbox.pdmodel.font.PDType1Font
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
+import org.apache.pdfbox.pdmodel.interactive.form.PDAcroForm
+import org.apache.pdfbox.pdmodel.interactive.form.PDTextField
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -352,4 +355,92 @@ class PdfTypesetTest {
         para(1); y -= 8; say(roman, 10f, 72f, y, "The keeper was"); s.beginText(); s.setFont(f, 10f); s.newLineAtOffset(140f, y); @Suppress("DEPRECATION") s.appendRawCommands("<1C> Tj\n"); s.endText()
         val x = 140f + f.getWidth(28) / 100; line("xing lamps before the bell.", x); y -= 8; para(2)
     }) { b -> assertTrue(b.texts().joinToString("\n"), "The keeper was fixing lamps before the bell." in b.texts()) }
+
+    /** Six pages, one of which cannot be read, whatever step of the reading fails. */
+    @Test fun `a page whose reading fails is its picture and the book goes on`() {
+        val pages = Array<Sheet.() -> Unit>(6) { p -> { line("${p + 1}  Lamps", size = 16f, f = bold); y -= 10; para(p * 2 + 1); say(roman, 6f, 200f, y + 16, "${p + 1}"); para(p * 2 + 2); y -= 30; for (r in 1..3) { line("wick $r"); y += 12; line("oil $r", 200f); y += 12; line("night $r", 300f) }; y = 90f; rule(72f, 100f, 150f, 100f); say(roman, 5f, 72f, y + 3, "${p + 1}"); line("Said by keeper number ${p + 1}.", 77f, 8f) } }
+        var steps = 0
+        try { for (fail in 1..40) { var asked = 0; val hook = { p: Int -> if (p == 3 && ++asked == fail) throw IllegalStateException("made to fail") }
+            com.eumeter.eubooks.core.PdfBook.TRIED = hook
+            made(*pages) { b -> val t = b.paras().map { it.text }
+                for (p in listOf(0, 1, 2, 4, 5)) for (k in 1..2) assertTrue("step $fail: page ${p + 1}", t.any { it.startsWith(prose(p * 2 + k, 50).take(60)) })
+                if (asked >= fail) { steps++; assertTrue("step $fail: page 4 is there, as text or as its picture", b.pictures() >= 1 || (1..2).all { k -> t.any { it.startsWith(prose(6 + k, 50).take(60)) } }) } }
+            if (asked < fail) break }
+        } finally { com.eumeter.eubooks.core.PdfBook.TRIED = null }
+        assertTrue("$steps steps", steps >= 6)
+    }
+
+    @Test fun `a picture between two columns that are told by their depths fells no page`() = made({
+        para(1); y -= 10; val top = y
+        for (i in 0..15) { say(roman, 10f, if (i % 3 == 0) 72f else 84f, top - i * 14, "lamp $i of ${i * 7}"); if (i !in 5..10) say(roman, 10f, if (i % 4 == 0) 246f else 258f, top - i * 14, "oil $i of ${i * 5}") }
+        for (k in 0..4) { s.moveTo(250f, top - 122); s.curveTo(260f + k * 5, top - 94, 290f, top - 120 + k * 4, 320f, top - 94); s.stroke() }
+    }, { para(3) }) { b -> assertTrue(b.paras().any { prose(3, 50) in it.text }); assertTrue(b.paras().any { "lamp 3 of 21" in it.text }) }
+
+    /** resources/pdf/raised-figures.pdf (raised.py there): the file writes these numbers as plain figures on the line of the text. */
+    @Test fun `a note's number drawn small and high by its font is a note's number`() {
+        val f = tmp.newFile().apply { writeBytes(PdfTypesetTest::class.java.getResourceAsStream("/pdf/raised-figures.pdf")!!.readBytes()) }
+        val out = tmp.newFile(); BookFiles.convert(f, "notes.pdf", out, DeskPdf); Epub.open(out).use { b ->
+            val on = b.paras().flatMap { p -> p.styles.filter { it.sup && it.href != null }.map { p.text.substring(it.start, it.end) } }
+            assertEquals((1..18).map { "$it" }, on); val t = b.paras().map { it.text }
+            for (n in 1..18) { assertTrue("the text by note $n: " + t.joinToString("\n"), t.any { " in 18${n + 10},$n and " in it && it.endsWith("by way ${n + 40}.") })
+                assertTrue("note $n", t.any { it.trim() == "$n " + (when (n % 3) { 1 -> "Said by the keeper of lamp $n, who had counted all of them twice before the winter and once after it."; 2 -> "Lamp $n."; else -> "The second book, p. $n." }) }) }
+        } }
+
+    @Test fun `text as wide as the book's is not set in though its page stands on the other side`() = made(*Array<Sheet.() -> Unit>(20) { p -> {
+        // (from the fifteenth page on the left pages stand where the right ones stood)
+        val x = if ((p + (if (p >= 14) 1 else 0)) % 2 == 0) 60f else 84f; for (k in 1..3) y = block(prose(p * 3 + k, 70), x, x + 300f, y, first = 14f) } }) { b ->
+        assertEquals(0, b.paras().count { it.kind == ParaKind.QUOTE }) }
+
+    @Test fun `a chapter's first note is no page number though the notes count on as the pages do`() = made(*Array<Sheet.() -> Unit>(12) { p -> { numbered = false
+        if (p !in 4..5) say(roman, 9f, 230f, 610f, "${p + 40}") else say(bold, 16f, 72f, 600f, "The Second Part")
+        para(p * 2 + 1); say(roman, 6f, 330f, 560f, "${if (p < 5) p + 1 else p - 4}"); para(p * 2 + 2); y = 60f; rule(72f, 72f, 150f, 72f)
+        say(roman, 5f, 72f, y + 3, "${if (p < 5) p + 1 else p - 4}"); line("Said by the keeper of the lamp of page ${p + 40}.", 77f, 8f) } }) { b ->
+        val t = b.paras().map { it.text }; for (p in 0..11) assertTrue("page ${p + 40}: ${t.joinToString("\n")}", t.any { it.endsWith("of the lamp of page ${p + 40}.") }) }
+
+    /** A field of a form with what is filled into it; [bare]: the file leaves its looks to the program that shows it. */
+    private fun Sheet.field(value: String, x: Float, w: Float, bare: Boolean = false, hidden: Boolean = false) {
+        val form = d.documentCatalog.getAcroForm(null) ?: PDAcroForm(d).also { it.defaultResources = PDResources().apply { put(COSName.getPDFName("Lamp"), roman) }; it.defaultAppearance = "/Lamp 10 Tf 0 g"; d.documentCatalog.acroForm = it }
+        val f = PDTextField(form); f.partialName = "f${form.fields.size}"; f.defaultAppearance = "/Lamp 10 Tf 0 g"; val seen = f.widgets[0]
+        seen.rectangle = PDRectangle(x, y - 4, w, 14f); seen.page = page; seen.isHidden = hidden; page.annotations.add(seen); form.fields = form.fields + f; f.value = value
+        if (bare) { seen.cosObject.removeItem(COSName.AP); form.setNeedAppearances(true) }
+    }
+    private fun Sheet.contract(bare: Boolean) { para(1); y -= 8
+        say(roman, 10f, 72f, y, "This is agreed between"); field("Ada Example", 172f, 60f, bare); say(roman, 10f, 234f, y, "and the keeper, who lights"); field("seventeen", 349f, 46f, bare); y -= 13
+        line("lamps on the wall."); y -= 8; say(roman, 10f, 72f, y, "Quay:"); field("the long quay of the lower town and its wall", 100f, 90f, bare); field("not to be seen", 100f, 90f, bare, true); line("in the harbour.", 200f); y -= 8; para(2) }
+    @Test fun `what is filled into a form is read where it stands`() { for (bare in listOf(false, true)) made({ contract(bare) }) { b ->
+        val t = b.texts(); assertTrue(t.joinToString("\n"), "This is agreed between Ada Example and the keeper, who lights seventeen lamps on the wall." in t)
+        // (longer than its field is wide: all of it, and not through the words beside it)
+        assertTrue(t.joinToString("\n"), "Quay: the long quay of the lower town and its wall in the harbour." in t); assertTrue(t.none { "not to be seen" in it }) } }
+
+    /** Words of code with a line round them, its corners round, as web pages print them; where it ends. */
+    private fun Sheet.boxed(l: Float, code: String): Float { val r = l + wide(courier, 9f, code) + 8; say(courier, 9f, l + 4, y + 0.4f, code); val low = y - 2.5f; val top = y + 8.5f; s.moveTo(l + 3, low); s.lineTo(r - 3, low); s.curveTo(r, low, r, low, r, low + 3); s.lineTo(r, top - 3); s.curveTo(r, top, r, top, r - 3, top); s.lineTo(l + 3, top); s.curveTo(l, top, l, top, l, top - 3); s.lineTo(l, low + 3); s.curveTo(l, low, l, low, l + 3, low); s.stroke(); return r }
+    @Test fun `words with a line drawn round them stay in their sentence`() = made({ para(1); y -= 8; y = 480f
+        for ((a, code, z) in listOf(Triple("The keeper looks first for", "wick>=1.0", "and then he looks for the oil"), Triple("of the lamp, and only with", "wick>=1.2", "can he light all of the wall"), Triple("before the night, or with", "glass9.x", "when there is no wind at all."))) {
+            say(roman, 10f, 72f, y, a); say(roman, 10f, boxed(72f + wide(roman, 10f, a) + 8, code) + 5, y, z); y -= 12 }
+        y -= 8; say(roman, 10f, 72f, y, "Both of"); say(roman, 10f, boxed(boxed(110f, "wick") + 3, "oil") + 5, y, "are the keeper's."); y -= 20
+        para(2) }) { b -> assertEquals(0, b.pictures()); assertTrue(b.texts().joinToString("\n"), "Both of wick oil are the keeper's." in b.texts())
+        assertTrue(b.texts().joinToString("\n"), "The keeper looks first for wick>=1.0 and then he looks for the oil of the lamp, and only with wick>=1.2 can he light all of the wall before the night, or with glass9.x when there is no wind at all." in b.texts()) }
+
+    /** A page as a scanner's program writes it: its picture, and over it the words it read, each where it stands and as large as it was measured. */
+    private fun Sheet.scanned(text: String, size: (Int) -> Float, split: (Int) -> Boolean) {
+        val ws = text.split(' '); var i = 0; var n = 0
+        s.drawImage(org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(d, java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_BYTE_GRAY).apply { for (x in 0..7) for (z in 0..7) setRGB(x, z, 0xFFFFFF) }), 0f, 0f, 468f, 648f)
+        fun part(from: Float, to: Float) { val f = size(n); val on = ArrayList<String>(); var w = 0f
+            while (i < ws.size && w + wide(roman, 9f, ws[i]) + on.size * 7.4f <= to - from) { w += wide(roman, 9f, ws[i]); on += ws[i++] }
+            // (each word is as wide as it was found to be, the gaps are alike)
+            val by = if (i == ws.size) 1f else (to - from - (on.size - 1) * 7.8f) / w; var x = from
+            for (t in on) { s.setHorizontalScaling(900f / f * by); say(roman, f, x, y, t); x += wide(roman, 9f, t) * by + 7.8f }; s.setHorizontalScaling(100f) }
+        while (i < ws.size) { if (split(n)) { part(72f, 320f); part(328f, 396f) } else part(72f, 396f); y -= 13; n++ }
+    }
+    @Test fun `gaps that stand under each other by chance part no line of a scan`() { numbered = false; made(*Array<Sheet.() -> Unit>(4) { p -> { for (k in 1..9) { scanned(prose(p * 9 + k, 28), { 9f }) { it == 1 }; y -= 6 } } }) { b -> val t = b.texts().joinToString(" "); for (k in 1..36) assertTrue("$k: $t", prose(k, 28) in t) } }
+    @Test fun `a scan's text is one text though its letters were measured line by line`() { numbered = false; made(*Array<Sheet.() -> Unit>(4) { p -> { scanned(prose(p + 1, 300), { listOf(9f, 8.8f, 7.6f, 8.9f, 8.6f, 9f, 8.2f)[it % 7] }) { false } } }) { b ->
+        b.whole(*Array(4) { prose(it + 1, 300) }); assertEquals(0, b.paras().count { it.kind == ParaKind.QUOTE }) } }
+
+    @Test fun `lines of small letters beside a large one are lines`() = made({ para(1); y -= 20; val top = y
+        val small = listOf("the lamp of the northern wall as", "it is lit before every long night", "by the keeper and by his old clerk"); for ((k, t) in small.withIndex()) say(roman, 7f, 180f - wide(roman, 7f, t), top + 5 - k * 8.4f, t)
+        say(roman, 11f, 183f, top, "Lamp"); y -= 40; para(2) }) { b -> val t = b.texts().joinToString("\n"); for (l in listOf("the northern wall as", "every long night", "his old clerk")) assertTrue(t, l in t) }
+
+    @Test fun `a hyphen for a line's end only, printed nowhere, is not in the word`() = made({ para(1); y -= 8
+        val w = wide(roman, 10f, "It was a high-"); say(roman, 10f, 72f, y, "It was a high-"); say(roman, 10f, 72f + w, y, "\u00AD"); say(roman, 10f, 72f + w, y, "density lamp on the wall."); y -= 20; para(2) }) { b ->
+        assertTrue(b.texts().joinToString("\n"), "It was a high-density lamp on the wall." in b.texts()) }
 }
