@@ -305,34 +305,40 @@ class DesktopPlatform(
     override fun copy(text: String, sensitive: Boolean, clearSeconds: Int) {
         val clip = clipboard()
         clip.setContents(if (sensitive) SecretSelection(text) else StringSelection(text), null)
-        copied = if (sensitive) text else null
+        val held = if (sensitive) Held(text).also { helds += it } else null
+        copied = held
         // Only a secret is cleared again: a copied username used to vanish from the clipboard too.
-        if (sensitive) {
+        if (held != null) {
             val due = steady() + clearSeconds * 1000L
             Thread({
                 // (looked at twice a second: a sleep of any length is over the moment the computer wakes)
-                while (steady() < due) try { Thread.sleep(clearTickMs) } catch (_: InterruptedException) { return@Thread }
-                clearIfHeld(text)
+                while (held.text != null && steady() < due) try { Thread.sleep(clearTickMs) } catch (_: InterruptedException) { return@Thread }
+                held.text?.let(::clearIfHeld); helds -= held
             }, "eusafe-clipboard").apply { isDaemon = true }.start()
         }
     }
 
     /** The last secret copied here and not yet cleared; null when there is none. */
-    @Volatile private var copied: String? = null
+    @Volatile private var copied: Held? = null
+    /** A copied secret for as long as its clearing waits. The clearing kept the text itself until its time was over, eusafe locked or not (2026-12-30). */
+    private class Held(@Volatile var text: String?)
+    private val helds = java.util.concurrent.CopyOnWriteArrayList<Held>()
 
     /** Off the clipboard, if it still holds [text]: what the person copied since, anywhere, is theirs and stays. */
-    private fun clearIfHeld(text: String) {
-        if (copied == text) copied = null
-        runCatching {
+    private fun clearIfHeld(text: String): Boolean {
+        if (copied?.text == text) copied = null
+        return runCatching {
             val clip = clipboard()
             if (clip.getData(DataFlavor.stringFlavor) as? String == text) clip.setContents(StringSelection(""), null)
-        }
+        }.isSuccess
     }
 
     /** eusafe locks or quits: its copied secret goes now (docs/EUSAFE.md §14.13). Off the caller's thread, with a short wait: another program holds the clipboard and may be slow to answer. */
     override fun clearCopied() {
-        val text = copied ?: return
-        Thread({ clearIfHeld(text) }, "eusafe-clipboard-clear").apply { isDaemon = true; start(); join(700) }
+        val text = copied?.text
+        if (helds.isEmpty()) return
+        // (where the clipboard could not be reached, the text waits for its time and is tried once more)
+        Thread({ if (text == null || clearIfHeld(text)) helds.forEach { it.text = null } }, "eusafe-clipboard-clear").apply { isDaemon = true; start(); join(700) }
     }
 
     /**
@@ -654,6 +660,8 @@ fun main(args: Array<String>) {
         val safeNow = SafeTray.state(model.screen, model.keyHeld)
         var own by remember { mutableStateOf(false) }
         val quickKeys = remember { QuickKeys() }
+        // (how many times the panel was put away with a passphrase typed in it)
+        var typedLeft by remember { mutableStateOf(0) }
         val toWindow = { awayAfter = false; visible = true; raised++ }
         val refuse: () -> Unit = {
             model.beforeAsk?.let { model.beforeAsk = null; it.answer.complete(null) }     // (not an answer: asked again)
@@ -669,11 +677,12 @@ fun main(args: Array<String>) {
                 onKey = { model.touched(); com.eumeter.keys.ui.quitKey(model, it) || (!model.asking && model.screen is LockModel.Screen.Open && quickKeys.door?.invoke(it) ?: false) },
                 // (the window manager's close on a question is a no, as its ✕ was)
                 onRefused = refuse,
-                onHidden = { own = false; unlocking = false; quickKeys.door = null; if (!model.asking) model.attention = null; if (SafeTray.state(model.screen, model.keyHeld) == SafeState.LOCKED) findWanted = false },
+                onHidden = { own = false; unlocking = false; quickKeys.door = null; if (!model.asking) model.attention = null; if (SafeTray.state(model.screen, model.keyHeld) == SafeState.LOCKED) findWanted = false
+                    if (model.keys.typed && !model.keyHeld) typedLeft++ },
                 onMade = { w -> boxSteps(w) { boxFront = true; caret++ } },
                 frame = { inside -> OwnFamily { com.eumeter.keys.ui.EuLockTheme { ownText(model) { inside() } } } }) {
                 val state = SafeTray.state(model.screen, model.keyHeld)
-                // (closed, nothing is kept drawn: no half-typed passphrase, no names)
+                // (closed, nothing is drawn. A hidden window's page still stands in memory: with a half-typed passphrase in it, or an entry at a lock, the window is let go)
                 if (isOpen) when {
                     model.asking -> androidx.compose.runtime.CompositionLocalProvider(com.eumeter.keys.ui.LocalQuitHere provides { com.eumeter.keys.ui.quitEusafe(model) }) { com.eumeter.keys.ui.Asks(model) }
                     state == SafeState.UNLOCKED && model.screen is LockModel.Screen.Open -> SafePanel(model, opened, quickKeys, close = ::close, openInMain = { uid -> model.wanted = "item:$uid"; toWindow() },
@@ -701,8 +710,10 @@ fun main(args: Array<String>) {
         // THE UNLOCK ASKED FOR BY A PROGRAM OR A KEY: the panel, where this computer has a passphrase; else the window's own locked
         // page (one place asks, never two). It goes the moment the vault is open, or there is nothing left to unlock.
         val canType = model.hasTyped && !model.pinDead
-        LaunchedEffect(safeNow, unlockWanted, model.hasTyped, model.pinDead) {
-            if (unlockWanted && safeNow != SafeState.STARTING) {
+        val locking = model.screen is LockModel.Screen.Locked
+        LaunchedEffect(safeNow, locking, unlockWanted, model.hasTyped, model.pinDead) {
+            // (locked, but its key still held by work under way: asked once that has let go)
+            if (unlockWanted && safeNow != SafeState.STARTING && !(locking && safeNow == SafeState.UNLOCKED)) {
                 unlockWanted = false
                 when {
                     safeNow == SafeState.UNLOCKED -> Unit
@@ -949,11 +960,28 @@ fun main(args: Array<String>) {
         LaunchedEffect(model.screen, model.busy) { Steps.at("page ${model.screen::class.simpleName}" + if (model.busy) ", working" else "") }
         val findKeys = remember { QuickKeys() }
         var findAgain by remember { mutableStateOf(0) }
-        // LOCKED, NO SEARCH IS LEFT BEHIND in a window that is out of sight, with the entries it had listed (QuickKeys.stands)
-        LaunchedEffect(safeNow, finding) {
+        // LOCKED, NO PAGE IS LEFT BEHIND in a window that is out of sight: one hidden, or down in the bar, draws nothing, so what it showed last
+        // would stand in memory until it is shown again; and it keeps every field changed anywhere in eusafe meanwhile, to draw it
+        // some day. So all of them go together: the panel, made again at the next click, and the other two, made anew at once,
+        // unseen and where they were left (WindowMemory). And Swing forgets what it painted, which held them too (forgetPainted).
+        var mainAgain by remember { mutableStateOf(0) }
+        val mainShown = remember { java.util.concurrent.atomic.AtomicBoolean() }; val wasOpen = remember { java.util.concurrent.atomic.AtomicBoolean() }
+        var letGo by remember { mutableStateOf(0) }
+        if (visible || safeNow == SafeState.UNLOCKED) mainShown.set(true)
+        if (safeNow == SafeState.UNLOCKED) wasOpen.set(true)
+        val letAllGo = { model.keys.typed = false; if (!panel.isOpen) panel.dispose(); if (!finding) findAgain++; if (!visible || minimized) { mainShown.set(false); mainAgain++ }; letGo++ }
+        LaunchedEffect(safeNow, finding, visible) {
             if (!finding) findKeys.door = null
-            if (safeNow == SafeState.LOCKED) { quickKeys.locked(panel.isOpen, panel::dispose); findKeys.locked(finding) { findAgain++ } }
+            if (safeNow == SafeState.LOCKED) {
+                quickKeys.locked(panel.isOpen, panel::dispose); findKeys.locked(finding) { findAgain++ }
+                if (wasOpen.getAndSet(false) || (model.keys.typed && !visible && !panel.isOpen)) letAllGo()
+                else { if (!visible && mainShown.getAndSet(false)) mainAgain++; letGo++ }
+            }
         }
+        // a passphrase half typed in the panel goes with it as it is put away (opened again at once, it stays, its field empty as ever)
+        LaunchedEffect(typedLeft) { if (typedLeft > 0 && !panel.isOpen) letAllGo() }
+        // (once the windows let go are gone, which the drawing after this does)
+        LaunchedEffect(letGo) { if (letGo > 0) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; forgetPainted() } }
         if (made < REST) return@application
         Steps.once("windows")
         // A WINDOW NOBODY HAS ASKED FOR IS NOT MADE YET: each of these held its whole page, drawn or not, from the start on. They
@@ -995,7 +1023,8 @@ fun main(args: Array<String>) {
         // the idle lock counts with no window to count in, too
         LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(5_000); model.tick() } }
         var windowMade by remember { mutableStateOf(false) }; if (visible || windowsToo) windowMade = true
-        if (windowMade) Window(
+        val raisedDone = remember { intArrayOf(0) }
+        if (windowMade) androidx.compose.runtime.key(mainAgain) { Window(
             // CLOSING THE WINDOW puts it away and eusafe goes on in the tray, in the state it is in, locking by its own
             // rules (or at once, where the person set that): but only while its icon really is in the tray. Where no
             // icon can show, closing QUITS. Until 2026-12-23 it could go on with nothing on screen at all (SafeStay).
@@ -1017,8 +1046,8 @@ fun main(args: Array<String>) {
             // The keyboard's doors (Esc, Ctrl+F, the row's Ctrl+B / Ctrl+C): the page on screen sets them, the window hands every key there first.
             onPreviewKeyEvent = { com.eumeter.keys.ui.quitKey(model, it) || com.eumeter.keys.ui.handleKey(model.keys, it) },
             icon = painterResource("eusafe-icon.png"),
-            // made where it was left, so its first frame is there (eu-desk WindowMemory.opening)
-            state = run { val o = remember { com.eumeter.desk.WindowMemory.opening("eusafe", 560, 760, decorated = true) }; rememberWindowState(placement = if (o.maximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating, position = if (o.x != null && o.y != null) androidx.compose.ui.window.WindowPosition((o.x ?: 0).dp, (o.y ?: 0).dp) else androidx.compose.ui.window.WindowPosition.PlatformDefault, size = DpSize(o.width.dp, o.height.dp)) },
+            // made where it was left, so its first frame is there (eu-desk WindowMemory.opening; made anew after a lock, the same)
+            state = run { val o = remember { com.eumeter.desk.WindowMemory.opening("eusafe", 560, 760, decorated = true) }; rememberWindowState(placement = if (o.maximized) androidx.compose.ui.window.WindowPlacement.Maximized else androidx.compose.ui.window.WindowPlacement.Floating, position = if (o.x != null && o.y != null) androidx.compose.ui.window.WindowPosition((o.x ?: 0).dp, (o.y ?: 0).dp) else androidx.compose.ui.window.WindowPosition.PlatformDefault, size = DpSize(o.width.dp, o.height.dp), isMinimized = minimized) },
         ) {
             boxSteps(window)
             // the window reopens as it was left: size, place, maximised (eu-desk WindowMemory)
@@ -1034,7 +1063,7 @@ fun main(args: Array<String>) {
             }
             // ("waits": eusafe is asking something, or a program waits for it to be unlocked. A plain Open eusafe is neither,
             // whatever page is up: the "eusafe is waiting" notice is not raised for it.)
-            LaunchedEffect(raised) { if (raised > 0) { window.isMinimized = false; comeForward(window, waits = Waiting.waits(false, model.attention, model.screen)) } }
+            LaunchedEffect(raised) { if (raised > raisedDone[0]) { raisedDone[0] = raised; window.isMinimized = false; comeForward(window, waits = Waiting.waits(false, model.attention, model.screen)) } }
             // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
             // someone who had eusafe before is told once what closing does now, in the window, until they put it away (TrayTold)
             var change by remember { mutableStateOf<String?>(null) }
@@ -1049,7 +1078,7 @@ fun main(args: Array<String>) {
                     }
                 }
             }
-        }
+        } }
     }
 }
 

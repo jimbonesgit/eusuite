@@ -6,6 +6,7 @@
 #   EUT_PLAY=closes: closing a window closes the app, closes.py, after scripts/gb :eumessages-desktop:packageDeb, :eusafe-desktop:packageDeb and, for its made-up vault, :eusafe-desktop:test --tests "*SafeTrayTest*")
 #   EUT_PLAY=fillwalk: eusafe and eubrowser together as a person uses them, fillwalk.py;
 #   EUT_PLAY=boxspeed: how long until the passphrase box takes keys, boxspeed.py;
+#   EUT_PLAY=safeheap: what a locked eusafe still holds in memory, safeheap.py;
 #   EUT_PLAY=closesall: EVERY program closed in EVERY way, closesall.py (all fourteen packaged; EUT_DEBS=folder of packages,
 #   EUT_ONE="eutime eusync" and EUT_WAYS="xerror corpse": only those; the whole of it takes over an hour)
 # The home folder in there is EMPTY and in memory (nothing of the person's is seen, eumeter's record least of all), there
@@ -38,7 +39,7 @@ if [ -z "${EUT_IN:-}" ]; then
     cp "$HERE/FillWalkSays.sys.mjs" "$E/layer/eulock/"
     printf '\n// TEST ONLY (eushell/tests/fillwalk.py)\ntry { ChromeUtils.importESModule("resource://eubrowser-eulock/FillWalkSays.sys.mjs").start(getenv("EUT_SAYS")); } catch (e) { Components.utils.reportError(e); }\n' >> "$E/layer/eubrowser.cfg"
   fi
-  [ "${EUT_PLAY:-}" = boxprobe ] && which="eusafe:eusafe-desktop"
+  [ "${EUT_PLAY:-}" = boxprobe ] || [ "${EUT_PLAY:-}" = safeheap ] && which="eusafe:eusafe-desktop"
   # (EUT_PLAY=safetray, safetray.py: eusafe's panel at its tray icon, and euweather's, one code)
   [ "${EUT_PLAY:-}" = safetray ] && which="eusafe:eusafe-desktop euweather:euweather-desktop"
   [ -n "${EUT_APPS:-}" ] && which="$EUT_APPS"
@@ -48,6 +49,8 @@ if [ -z "${EUT_IN:-}" ]; then
     n="${a%%:*}"; deb="$(ls -t "${EUT_DEBS:-$REPO/${a#*:}/build/compose/binaries/main/deb}/${n}"_*.deb 2>/dev/null | head -1)"
     [ -n "$deb" ] || { echo "$n is not built: see the top of this file" >&2; exit 1; }
     dpkg-deb -x "$deb" "$IN"
+    # (safeheap.py looks into its memory with Java's own tools, which the packaged eusafe keeps out: this unpacked copy lets them in)
+    [ "${EUT_PLAY:-}" = safeheap ] && sed -i '/DisableAttachMechanism/d' "$IN/opt/eusafe/lib/app/eusafe.cfg"
     apps+=(--ro-bind "$IN/opt/$n" "/tmp/opt/$n"); done
   # (the shared Java, where an app's package names it: only read, and no app of its own)
   [ -d /opt/euruntime ] && apps+=(--ro-bind /opt/euruntime /opt/euruntime)

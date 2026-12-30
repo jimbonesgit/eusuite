@@ -27,6 +27,8 @@ class KeyDoors {
     var leaving: ((go: () -> Unit) -> Boolean)? = null
     var back: (() -> Unit)? = null
     var page: ((KeyEvent) -> Boolean)? = null
+    /** A passphrase or words were typed on a locked page since the windows were last let go (the computer's Main.kt lets them go for it). */
+    var typed = false
 }
 
 /** A key press, before anything on screen sees it; true when a door took it. */
@@ -52,6 +54,7 @@ fun quitEusafe(model: LockModel) {
 /** Ctrl+Q in every window of eusafe, whatever is on it; true when the key was that. */
 fun quitKey(model: LockModel, ev: KeyEvent): Boolean {
     if (model.platform.quitWay == null || ev.key != Key.Q || !ev.isCtrlPressed || ev.isAltPressed || ev.isShiftPressed) return false
-    if (ev.type == KeyEventType.KeyDown) quitEusafe(model)
+    // (while a question stands, Quit waits as its buttons do: the key may be the end of what was being pressed elsewhere)
+    if (ev.type == KeyEventType.KeyDown && (!model.asking || model.askArmed())) quitEusafe(model)
     return true
 }

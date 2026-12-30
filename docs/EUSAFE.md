@@ -75,7 +75,7 @@ program may only do that to its own children; where `kernel.yama.ptrace_scope` i
 encrypted, where a page holding the key can be written while eusafe is unlocked; whoever starts eusafe with Java
 options of their own in the environment, which can undo the two switches (eusafe says so in its window); a
 computer without systemd's logind, or one put to sleep in a way logind does not wait for, where eusafe locks on
-waking as before. A locked eusafe holds no key, and none of this applies to it.
+waking as before. A locked eusafe holds no key. What it may still hold of what was shown: §14.61.
 
 ## 3. Rules carried over (settled)
 
@@ -8231,7 +8231,7 @@ pressed. Each line now says its kind (`FamilyTray`).
 1. Unlock… in the menu, pressed by another program, was taken for the person's: after an unlock for eubrowser the finding stayed open. A press from outside (the icon, Find a login…, Unlock…) is now
    an ask like any program's: locked first where nothing showed, and the panel goes once unlocked. Only the person's own click leaves the finding open.
 2. The search's keys outlived it: an Enter in the moment after the next unlock could copy the row marked last time. They end with the panel. Measured on the way: a hidden window draws nothing, so its page,
-   with the entries it had listed, stayed until it was shown again. At a lock such a window is let go (`QuickKeys.locked`), quick find's too; the next click makes the panel anew.
+   with the entries it had listed, stayed until it was shown again. At a lock such a window is let go (`QuickKeys.locked`), quick find's too; the next click makes the panel anew. (That alone did not free them: §14.61.)
 3. A question comes up where the search was, under the pointer. Every button of it, the refusing ones and Quit too, waits the 0.6 s the giving ones did.
 4. While a new passphrase is being chosen after the 24 words, the icon brings eusafe's window; the panel said "locked" (`SafeTray.click`).
 5. A panel dragged away has "Back under the tray icon" at its foot (`TrayPop.BACK`, euweather's words).
@@ -8247,3 +8247,26 @@ both can stand; one passphrase opens both. Where the desktop is empty, a click o
 
 Figures, alone on the computer: click to drawn, locked 136 ms the first time and 39 ms after (median of seven); unlocked 35 and 58 ms; euweather's 1159 and 35 ms. With other work beside it,
 from eubrowser's press to the box drawn: 30 ms with eusafe locked in the tray, about 1 s with eusafe not running.
+
+### 14.61 What a locked eusafe still holds in memory, 2026-12-30
+
+The second hostile read found that a lock took the key and left the pages: with the window closed to the tray, an entry's name, user name and password were still in memory. Looked for in the running
+program with a made-up vault (`EUT_PLAY=safeheap`, `eushell/tests/safeheap.py`): its live memory is written out after a lock and searched. The program from before kept it in every way tried;
+what held it, and what ends it now:
+
+- **a hidden or minimised window draws nothing**, so its last page stays; and it keeps every field changed anywhere in eusafe meanwhile. At a lock every eusafe window out of sight is let go: the panel is made
+  again at the next click, the main window and quick find are made anew at once, unseen, where they were left (`letAllGo` in Main.kt);
+- **Swing's painter** keeps the last window it painted, let go or not: it gets a new one (`forgetPainted`);
+- **the clearing of the clipboard** kept the copied password for its 45 seconds, eusafe locked or not. The lock empties it (`Held`);
+- **a passphrase typed and not sent**, in the panel or on the window's locked page, went only when that was shown again. Put away like that, the same is done.
+
+Also: a page's own keys (Ctrl+B, Ctrl+C) end at the lock, not when its window is drawn again. Ctrl+Q waits the 0.6 s while a question stands, as its buttons do. A press from another program while eusafe is still
+letting go of its key is no longer dropped: the unlock comes once it has locked.
+
+**Measured, and no more than this:** after a lock none of the made-up passwords, names, user names or passphrases is in the program's live memory, for an entry open with the window closed before the lock, after it, or
+minimised; a search in the panel put away or up; quick find; a copied password; half-typed passphrases. **Not freed:** what Java has let go but not yet written over, and what the drawing library keeps of
+text it drew. In the whole process a made-up password was still found once and a user name up to fourteen times, after collecting. eusafe cannot wipe those: Java's text cannot be overwritten. They go as the memory is
+used again, or when eusafe quits. Whoever may read eusafe's memory (§2) may find them in a locked eusafe too.
+
+Opening is no slower, the two packages one after the other on a stand-in desktop: the window after a lock, from the press to in sight, 133 ms before and 139 ms now (median of six); the panel's click to drawn 71 and 70 ms the first time,
+18 and 18 ms after; the panel after a search and a lock, to the keyboard, 48 to 70 ms before, 65 to 131 ms now. Locked and out of sight eusafe worked 10 ms in ten seconds. Quit works locked.

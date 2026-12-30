@@ -156,7 +156,7 @@ def typed(text, enter=True, title="Unlock eusafe"):
     time.sleep(0.5)
 
 
-LOCKED, UNLOCKED = ["eusafe is locked", "Unlock…", "Open eusafe", "Quit eusafe"], ["eusafe is unlocked", "Find a login…", "Lock now", "Open eusafe", "Quit eusafe"]
+LOCKED, UNLOCKED = ["eusafe is locked", "Find a login…", "Unlock…", "Open eusafe", "Quit eusafe"], ["eusafe is unlocked", "Find a login…", "Lock now", "Open eusafe", "Quit eusafe"]
 said = lambda: "unlocked" if "eusafe: unlocked" in tip() else "locked" if "eusafe: locked" in tip() else tip()
 
 

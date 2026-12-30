@@ -293,6 +293,7 @@ internal object SafeTray {
 @Composable
 fun UnlockBox(model: LockModel, shown: Int, cancel: () -> Unit, inWindow: () -> Unit, raised: Int = 0, caret: Int = 0) {
     var secret by remember(shown) { mutableStateOf("") }
+    androidx.compose.runtime.SideEffect { if (secret.isNotEmpty()) model.keys.typed = true }
     // (when it last came in front: each showing, and each time it was only brought forward again, which keeps what is typed)
     val frontAt = remember(shown, raised) { System.nanoTime() }
     // what is said in the error colour is this box's own try and nothing else of eusafe's

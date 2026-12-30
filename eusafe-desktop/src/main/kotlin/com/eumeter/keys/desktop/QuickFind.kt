@@ -181,6 +181,12 @@ class QuickKeys {
 }
 
 /**
+ * A WINDOW LET GO IS STILL HELD by Swing's painter, which keeps the last window it painted, with its page and what the page
+ * showed (found by reading the memory of a running eusafe, 2026-12-30). A new painter holds none; what shows is drawn by it from then on.
+ */
+internal fun forgetPainted() = javax.swing.RepaintManager.setCurrentManager(javax.swing.RepaintManager())
+
+/**
  * THE SHORTCUT. A program cannot take a key from the whole desktop by itself under Wayland; the desktop gives a
  * key to a COMMAND. On GNOME that is a custom shortcut in the desktop's own keyboard settings, which this writes
  * when the person presses the button (three `gsettings` calls, nothing of the vault in them) and removes again.

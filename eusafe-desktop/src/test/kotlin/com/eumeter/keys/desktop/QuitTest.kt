@@ -262,6 +262,54 @@ class QuitTest {
         on({ panel() }) { asks[0].second(a); settle(LockModel.ASK_ARM_MS + 200); press("Quit eusafe"); assertEquals("and Quit ends eusafe", 1, quits.get()); assertFalse("which answers nothing", a.isCompleted) }
     }
 
+    /** Ctrl+Q waits as the buttons of a question do; with none standing it ends eusafe at once. */
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    @Test fun whileAQuestionStandsTheKeyWaitsAsTheButtonsDo() {
+        opened(); val a = CompletableDeferred<Boolean>()
+        fun q() = com.eumeter.keys.ui.quitKey(model, KeyEvent(Key.Q, KeyEventType.KeyDown, isCtrlPressed = true))
+        model.pairAsk = LockModel.PairAsk("a made-up browser", a); model.askFront()
+        assertTrue("taken, and nothing done", q()); assertEquals(0, quits.get())
+        Thread.sleep(LockModel.ASK_ARM_MS + 50); q(); assertEquals("a moment later it ends eusafe", 1, quits.get()); assertFalse("and answers nothing", a.isCompleted)
+        model.pairAsk = null; model.askFront(); q(); assertEquals("no question: at once", 2, quits.get())
+    }
+
+    /** A page's keys end at the lock, not when its window, out of sight then, is drawn again. */
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    @Test fun aLockEndsThePagesKeys() {
+        opened(); var given = 0
+        model.keys.page = { given++; true }; model.keys.back = { given++ }
+        model.lock(); com.eumeter.keys.ui.handleKey(model.keys, KeyEvent(Key.B, KeyEventType.KeyDown, isCtrlPressed = true)); com.eumeter.keys.ui.handleKey(model.keys, KeyEvent(Key.Escape, KeyEventType.KeyDown))
+        assertEquals("nothing answers", 0, given); assertNull(model.keys.page); assertNull(model.keys.back)
+    }
+
+    /** What waits to clear a copied password lets go of it at the lock, not when its time is over. */
+    @Test fun aLockEndsTheWaitThatHeldACopiedPassword() {
+        opened(); val clip = java.awt.datatransfer.Clipboard("test"); platform.clipboard = { clip }
+        fun waiting() = Thread.getAllStackTraces().keys.filter { it.name == "eusafe-clipboard" }.toSet()
+        val before = waiting(); model.copy("s3cret-made-up", sensitive = true); val mine = waiting() - before
+        assertEquals("its clearing waits", 1, mine.size); model.lock()
+        mine.single().join(5_000); assertFalse("and ends with the lock", mine.single().isAlive)
+        assertEquals("", clip.getData(java.awt.datatransfer.DataFlavor.stringFlavor))
+    }
+
+    /** The panel and the window's locked page say that something was typed in them, so that put away like that they are let go. */
+    @Test fun theLockedPagesSayWhatIsHalfTyped() {
+        opened(); lock(); model.keys.typed = false
+        on({ UnlockBox(model, 1, cancel = {}, inWindow = {}) }) { settle(100); assertFalse(model.keys.typed); type(0, "made"); settle(100); assertTrue("half typed", model.keys.typed) }
+        model.keys.typed = false
+        on({ com.eumeter.keys.ui.LockedScreen(model) }) { settle(100); assertFalse(model.keys.typed); type(0, "made"); settle(100); assertTrue("the window's locked page too", model.keys.typed) }
+    }
+
+    /**
+     * WHAT A LOCKED EUSAFE KEEPS OF ITS PAGES. The windows themselves are looked at in a running eusafe, its memory searched
+     * (eushell/tests/safeheap.py, no display here); this holds the parts that make it so: every hidden window let go, and Swing's painter with it.
+     */
+    @Test fun lockedEveryWindowOutOfSightIsLetGo() {
+        val main = File("src/main/kotlin/com/eumeter/keys/desktop/Main.kt").readText()
+        for (part in listOf("if (!panel.isOpen) panel.dispose(); if (!finding) findAgain++; if (!visible || minimized)", "if (wasOpen.getAndSet(false) || ", "key(mainAgain) { Window(", "if (typedLeft > 0 && !panel.isOpen) letAllGo()", "forgetPainted() } }")) assertTrue(part, part in main)
+        val before = javax.swing.RepaintManager.currentManager(null); forgetPainted(); assertTrue("a painter that has painted nothing", javax.swing.RepaintManager.currentManager(null) !== before)
+    }
+
     @Test fun theUnlockBoxAndAQuestionsOwnWindowHaveItToo() {
         opened(); lock()
         on({ UnlockBox(model, 1, cancel = {}, inWindow = {}) }) { quitsHere("the small unlock box") }

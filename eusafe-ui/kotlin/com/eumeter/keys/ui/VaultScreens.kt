@@ -109,6 +109,7 @@ fun LockedScreen(model: LockModel) {
     var useWords by remember(finger || typed, model.pinDead) { mutableStateOf((!finger && !typed) || (model.pinDead && !finger)) }
     var words by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
+    androidx.compose.runtime.SideEffect { if (secret.isNotEmpty() || words.isNotEmpty()) model.keys.typed = true }
     val c = MaterialTheme.colorScheme
     // The phone asks for the fingerprint as soon as eusafe opens, and each time the person comes back to it locked.
     LaunchedEffect(finger, model.timesShown) { if (finger) model.askQuick() }
@@ -177,7 +178,7 @@ fun LockedScreen(model: LockModel) {
                 val pinOk = !setting || (pinA.length >= pl.typedMin && pinA == pinB)
                 if (setting) {
                     Text(if (pl.quickNeedsSecret) "1. A passphrase for this computer" else "1. Your PIN or passphrase for eusafe", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
-                    SecretField(pinA, { pinA = it }, if (pl.quickNeedsSecret) "Passphrase for this computer" else "PIN or passphrase")
+                    SecretField(pinA, { pinA = it; model.keys.typed = true }, if (pl.quickNeedsSecret) "Passphrase for this computer" else "PIN or passphrase")
                     SecretField(pinB, { pinB = it }, "The same again")
                     Hint(when {
                         pinA.isNotEmpty() && pinA.length < pl.typedMin -> "At least ${pl.typedMin} characters."

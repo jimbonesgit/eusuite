@@ -241,7 +241,7 @@
  },
  "notyet": [
   "No outside expert has reviewed its security yet.",
-  "On the computer, the key of an unlocked eusafe can be read by a program of your account that the system lets read other programs' memory, and can reach swap that is not encrypted. A locked eusafe holds no key.",
+  "On the computer, the key of an unlocked eusafe can be read by a program of your account that the system lets read other programs' memory, and can reach swap that is not encrypted. A locked eusafe holds no key, but traces of what it showed can stay in its memory until that is used again or eusafe quits.",
   "Locking before sleep, the crash limit and the seal on eusafe's settings are new on 24 December: tested with stand-ins, never with a real sleep, a real crash or on a real desktop.",
   "Filling on the phone failed on a real phone on 23 December. It is rebuilt and has been seen working on an emulator only, in an app and in Chrome; not yet in eubrowser, on a real phone, with a fingerprint or with Samsung's keyboard.",
   "On a Samsung phone, Samsung Pass may offer beside eusafe until it is switched off in the phone's settings (Passwords, passkeys and autofill).",
@@ -308,6 +308,7 @@
     "On the computer, a click on eusafe's tray icon opens a small panel there: unlock, find a login, copy its user name, password or one-time code, lock.",
     "When eubrowser or another program asks eusafe for something, the unlock and the question come in that small panel, not in a window of their own.",
     "In that panel, every button of a question waits a moment after it comes up, so a click meant for something else answers nothing. Dragged away, the panel has a way back under the icon.",
+    "On the computer, locking eusafe now also lets go of the entries its closed or minimised windows had shown, and of a copied password. Before, they stayed in memory until the window was opened again.",
     "On the computer, choosing a file to open, bring in or attach opens eufiles' chooser where eufiles stands in GNOME Files' place. Before, it was the system's.",
     "On the phone, the box that unlocks eusafe for a fill is made before everything else, and takes your PIN while the rest is still being read.",
     "On the phone, another app can no longer get eusafe's own screen opened inside its own."

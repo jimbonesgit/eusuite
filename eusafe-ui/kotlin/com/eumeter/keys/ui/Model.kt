@@ -2601,7 +2601,8 @@ class LockModel(
         park()
         // At once, so nothing of the vault is drawn again; the keys are wiped
         // as soon as running vault work lets go.
-        if (isOpen && record != null) { vault = VaultState.EMPTY; screen = Screen.Locked }
+        // (and the page's keys with it: a window out of sight draws nothing, so its page would answer for its entry until shown)
+        if (isOpen && record != null) { vault = VaultState.EMPTY; screen = Screen.Locked; keys.page = null; keys.back = null }
         // THE PAGE THAT HOLDS THE 24 WORDS WITH THE VAULT UNLOCKED BEHIND IT (the offer of an easier way in) is left
         // with the words wiped (2026-12-24). Until then a lock there dropped the page and left the words' bytes in
         // memory. (A first set-up's page, [Screen.Start], has no vault yet and is not left by a lock: its words go
