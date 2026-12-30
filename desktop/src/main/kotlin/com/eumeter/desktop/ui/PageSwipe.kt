@@ -295,6 +295,12 @@ internal object SwipeProbeLog {
  * (the Hotkeys handler is global, so anything registered here must clean up
  * after itself) and deliberately UNMODIFIED: Ctrl+PageUp/Down already means
  * "switch tab", so page flipping must not shadow it.
+ *
+ * THE PAGE TAKES AN ARROW LAST ([WindowKeys.after]; Jim, 2026-12-30: in a quick
+ * note the arrows turned the pages behind it). It used to take them first and
+ * stand down while a field was known to have the keyboard, but a sheet or a
+ * dialog is a layer with a text input of its own, which [TextFocusTracker]
+ * never hears of. Whatever has a cursor now simply gets the arrow before the page.
  */
 @Composable
 fun PageArrowKeys(enabled: Boolean, onFlip: (Int) -> Unit) {
@@ -302,8 +308,8 @@ fun PageArrowKeys(enabled: Boolean, onFlip: (Int) -> Unit) {
     val keys = LocalWindowKeys.current
     DisposableEffect(enabled) {
         if (!enabled) return@DisposableEffect onDispose { }
-        val previous = keys.handler
-        keys.handler = handler@{ e ->
+        val previous = keys.after
+        keys.after = { e ->
             // A text field with the keyboard keeps its arrows (Hotkeys.textInputActive).
             val handled = e.type == KeyEventType.KeyDown && !keys.textInputActive &&
                 !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed &&
@@ -312,10 +318,10 @@ fun PageArrowKeys(enabled: Boolean, onFlip: (Int) -> Unit) {
                     Key.DirectionRight -> { flip(1); true }
                     else -> false
                 }
-            // Anything we don't claim still reaches the app's own shortcuts.
+            // Anything we don't claim still reaches the app's own last step (Escape).
             handled || previous?.invoke(e) ?: false
         }
-        onDispose { keys.handler = previous }
+        onDispose { keys.after = previous }
     }
 }
 

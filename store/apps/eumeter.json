@@ -412,6 +412,12 @@
  ],
  "new": [
   {
+   "date": "2026-12-30",
+   "items": [
+    "On the computer, the arrow keys move the cursor in a quick note and in every other sheet with a text. Before, they turned the pages behind it."
+   ]
+  },
+  {
    "date": "2026-12-26",
    "items": [
     "On the computer, choosing a file to open, bring in or attach opens eufiles' chooser where eufiles stands in GNOME Files' place. Before, it was the system's.",

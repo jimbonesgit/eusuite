@@ -1,5 +1,6 @@
 package com.eumeter.desktop
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.getValue
@@ -63,7 +64,7 @@ class HotkeyTextFocusHarnessTest {
                     ),
                 )!!,
             )
-            val handler = Hotkeys.handler ?: error("PageArrowKeys installed no handler")
+            val handler: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { Hotkeys.onKey(it) || Hotkeys.onKeyAfter(it) }
 
             // Nothing focused: the arrow is the page's.
             assertFalse(Hotkeys.textInputActive)
@@ -85,6 +86,64 @@ class HotkeyTextFocusHarnessTest {
             assertFalse("the tracker should see the field let go", Hotkeys.textInputActive)
             assertTrue(handler(right))
             assertEquals(2, flips)
+        } finally {
+            scene.close()
+            Hotkeys.textInputActive = false
+        }
+    }
+
+    /**
+     * THE QUICK NOTE (Jim, 2026-12-30: "arrow keys swipe pages instead of moving the cursor"): it stands in a popup, a
+     * layer of its own with its own text input, which [TextFocusTracker] is never told about. Every key goes the window's
+     * way (Main.kt): the shortcuts first, then what has the focus, then what nothing took.
+     */
+    @Test
+    fun `an arrow in a popup's text moves its cursor and flips no page`() {
+        val focus = FocusRequester()
+        val behind = FocusRequester()
+        var flips = 0
+        var up by mutableStateOf(true)
+        var text by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("abc", androidx.compose.ui.text.TextRange(3)))
+        Hotkeys.textInputActive = false
+        val scene = ImageComposeScene(width = 600, height = 300, density = Density(1f)) {
+            EumeterTheme {
+                TextFocusTracker {
+                    PageArrowKeys(enabled = true) { flips += it }
+                    androidx.compose.foundation.layout.Box(Modifier.focusRequester(behind).focusable()) { BasicTextField("other", {}) }
+                    if (up) androidx.compose.ui.window.Popup(properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+                        BasicTextField(text, { text = it }, Modifier.focusRequester(focus))
+                    }
+                }
+            }
+        }
+        try {
+            var t = 0L
+            fun frames() = repeat(3) { t += 16_000_000L; scene.render(t).close() }
+            fun press(code: Int) {
+                val e = androidx.compose.ui.input.key.KeyEvent(
+                    Class.forName("androidx.compose.ui.input.key.KeyEvent_desktopKt").getMethod("toComposeEvent", java.awt.event.KeyEvent::class.java)
+                        .invoke(null, java.awt.event.KeyEvent(java.awt.Container(), java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, code, java.awt.event.KeyEvent.CHAR_UNDEFINED))!!,
+                )
+                Hotkeys.onKey(e) || scene.sendKeyEvent(e) || Hotkeys.onKeyAfter(e)
+                frames()
+            }
+            frames()
+            focus.requestFocus()
+            frames()
+            press(java.awt.event.KeyEvent.VK_LEFT)
+            assertEquals("no page turned under the note", 0, flips)
+            assertEquals("the cursor moved", 2, text.selection.start)
+            // at the very end of the text the arrow is still the text's
+            press(java.awt.event.KeyEvent.VK_RIGHT); press(java.awt.event.KeyEvent.VK_RIGHT)
+            assertEquals(0, flips)
+
+            // the note put away: the page has its arrows back, with the page itself focused
+            up = false
+            frames()
+            behind.requestFocus()
+            frames()
+            press(java.awt.event.KeyEvent.VK_RIGHT)
+            assertEquals(1, flips)
         } finally {
             scene.close()
             Hotkeys.textInputActive = false
