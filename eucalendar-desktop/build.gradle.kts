@@ -26,6 +26,8 @@ kotlin {
     sourceSets["main"].kotlin.srcDir("../eucalendar/src/main/kotlin/com/eumeter/eucalendar/shared")
     // the phone's JVM tests of core/ run here too (the very same files)
     sourceSets["test"].kotlin.srcDir("../eucalendar/src/test/kotlin")
+    // the stage of a box with a field in it, on a phone on its side with its keyboard up (eu-look LowBox; FAMILY_UI §7)
+    sourceSets["test"].kotlin.srcDir("../eu-look/test/kotlin")
 }
 
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }

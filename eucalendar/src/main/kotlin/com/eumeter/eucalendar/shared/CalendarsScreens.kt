@@ -212,12 +212,12 @@ private fun CalRow(store: Store, cal: Shelf.Cal, open: () -> Unit) {
 }
 
 @Composable
-private fun NameDialog(title: String, start: String, confirm: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+internal fun NameDialog(title: String, start: String, confirm: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
     var name by remember { mutableStateOf(start) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { EuOutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true) },
+        title = title,
+        content = { _ -> EuOutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true) },
         confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onDone(name.trim()) }) { EuLabel(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
@@ -229,11 +229,11 @@ private fun CalDialog(store: Store, cal: Shelf.Cal, onDismiss: () -> Unit, expor
     val c = MaterialTheme.colorScheme
     var name by remember(cal.id) { mutableStateOf(cal.name) }
     var removing by remember { mutableStateOf(false) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = { if (name.isNotBlank() && name.trim() != cal.name) store.change(cal.id) { copy(name = name.trim()) }; onDismiss() },
-        title = { Text(if (cal.kind == Shelf.Kind.OWN) "Your calendar" else "Imported calendar") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        title = if (cal.kind == Shelf.Kind.OWN) "Your calendar" else "Imported calendar",
+        content = { _ ->
+            Column {
                 EuOutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
