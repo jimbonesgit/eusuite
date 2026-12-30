@@ -152,11 +152,31 @@ class DesktopCaptureTest {
         val first = hand(one("Dinner · 19:00", 1_900_000_000_000L)); asked("Dinner · 19:00")
         val second = hand(one("Dinner · 20:00", 1_900_003_600_000L)); val ask = asked("Dinner · 20:00")
         assertEquals(false, first.get(5, java.util.concurrent.TimeUnit.SECONDS).optBoolean("ok"))
-        assertEquals(emptyList<JSONObject>(), DesktopCapture.takeSet(s, "eucalendar", ask.set!!) { DesktopCapture.addReminders(s, it, uid) != null })
+        assertEquals(emptyList<JSONObject>(), DesktopCapture.takeSet(s, "eucalendar", ask.set!!) { DesktopCapture.addReminders(s, it, uid) != null }!!.add)
         DesktopCapture.done(ask, FamilySocket.ok())
         assertTrue(second.get(5, java.util.concurrent.TimeUnit.SECONDS).optBoolean("ok"))
         val all = JSONObject(s.row(T.METRICS, uid)!!.getString("config")).getJSONArray("reminders")
         assertEquals(1, all.length()); assertEquals("Dinner · 20:00", all.getJSONObject(0).getString("text"))
+    }
+
+    /** [FamilyCapture.OP_SET]: handed at every start with no question on the screen; "Not now" holds until something changes. */
+    @Test fun `the quiet hand-over asks nothing, says what is reminded of, and Not now is remembered`() {
+        val s = DesktopStore(folder, "desk").also { it.load() }
+        val uid = Ops.createMetric(s, "Reminders", "REMINDER").getString("uid")
+        fun quiet(vararg i: JSONObject, now: String? = null) = DesktopCapture.quiet(s, "eucalendar", FamilyCapture.setArg(FamilyCapture.ReminderSet(i.toList()).itemsText(), now))!!
+        val d = event("d", "Dinner")
+        assertTrue(quiet(d).let { it.ask && it.reminded.isEmpty() }); assertTrue(DesktopCapture.asks.value.isEmpty())
+        val asking = java.util.concurrent.CompletableFuture.supplyAsync { DesktopCapture.answer(s, "eucalendar", FamilyCapture.ReminderSet(listOf(d)).toJson("eucalendar"), { FamilySocket.ok() }, { FamilySocket.err(it) }) }
+        while (DesktopCapture.asks.value.isEmpty()) Thread.sleep(5)
+        DesktopCapture.notNow(s, DesktopCapture.asks.value.single(), FamilySocket.err("declined"))
+        assertFalse(asking.get(5, java.util.concurrent.TimeUnit.SECONDS).optBoolean("ok"))
+        repeat(2) { assertFalse(quiet(d).ask) }
+        assertTrue("asked for by its button", quiet(d, now = d.getString("link")).ask)
+        assertTrue("another one set", quiet(d, event("e", "Rehearsal")).ask)
+        DesktopCapture.allowReminders("eucalendar", uid)
+        assertEquals(setOf("eucalendar/event/own/d"), quiet(d).reminded)
+        assertEquals(emptySet<String>(), quiet().reminded)
+        assertEquals(null, DesktopCapture.quiet(s, "eucalendar", "nonsense"))
     }
 
     /**

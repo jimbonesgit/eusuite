@@ -41,6 +41,7 @@ import com.eumeter.look.EuTopBar
 import com.eumeter.look.LocalEuOpen
 import com.eumeter.ui.time.parseReminders
 import com.eumeter.ui.time.scheduleSummary
+import com.eumeter.ui.time.toSpec
 import com.eumeter.ui.util.AlarmEditItem
 import com.eumeter.ui.util.ReminderEditItem
 import com.eumeter.ui.util.ReminderExtraTime
@@ -269,7 +270,9 @@ private fun TappedReminder(
                     }
                     if (state != null) Text(state, style = MaterialTheme.typography.bodyMedium, color = if (state.startsWith("Not") || state.startsWith("Passed")) c.error else c.onSurfaceVariant)
                     // EVERY time it has, each in its own words, when they say more than the moment above
-                    val times = item.allSchedules.filter { it.type != "none" }.map { scheduleSummary(it) }.filter { it.isNotBlank() }
+                    // (a long run of single days: the next few, and how many follow)
+                    val coming = item.allSchedules.filter { it.type != "none" }.let { all -> if (all.size <= TIMES_SAID) all else all.filter { s -> s.type != "once" || (s.toSpec()?.nextAt(now) != null) } }
+                    val times = coming.take(TIMES_SAID).map { scheduleSummary(it) }.filter { it.isNotBlank() } + listOfNotNull((coming.size - TIMES_SAID).takeIf { it > 0 }?.let { "and $it more" })
                     if (times.isNotEmpty() && (!once || times.size > 1)) {
                         Spacer(Modifier.height(8.dp))
                         times.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
@@ -288,8 +291,8 @@ private fun TappedReminder(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 // a repeating one is not finished by one Done: there it answers the ring that was tapped, when it rang and waits
                 val waits = ring?.takeIf { !it.answered && it.at <= now }
-                if (once) FilledTonalButton(onClick = { onDone(if (next == null) waits?.uid else null) }) { EuLabel("Done") }
-                else if (waits != null) FilledTonalButton(onClick = { onDone(waits.uid) }) { EuLabel("Done") }
+                val done = tappedDone(once, next, waits != null, shown, now)
+                if (done != TappedDone.NONE) FilledTonalButton(onClick = { onDone(if (done == TappedDone.RING) waits?.uid else null) }) { EuLabel("Done") }
                 Later(shown, now, onLater, onEdit)
                 FilledTonalButton(onClick = onEdit) { EuLabel("Edit") }
             }
@@ -299,6 +302,23 @@ private fun TappedReminder(
             }
         }
     }
+}
+
+/** How many of a reminder's times its page writes out. */
+private const val TIMES_SAID = 6
+
+/** What Done on a tapped reminder does: answers the ring that waits, takes the reminder off as done, or is not offered. */
+internal enum class TappedDone { RING, REMINDER, NONE }
+
+/**
+ * A RING THAT WAITS IS WHAT DONE ANSWERS, also of a reminder with single times still to come (a monthly event's, handed
+ * over by eucalendar: Done on January's took every month away). With none waiting, one made of single times is taken
+ * off as done: ahead of its time, or when nothing is left to come. One that repeats is never finished by one Done.
+ */
+internal fun tappedDone(once: Boolean, next: Long?, waits: Boolean, shown: Long?, now: Long): TappedDone = when {
+    waits -> TappedDone.RING
+    once && (next == null || (shown ?: next) > now) -> TappedDone.REMINDER
+    else -> TappedDone.NONE
 }
 
 @Composable

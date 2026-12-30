@@ -332,7 +332,7 @@ internal fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Un
             Spacer(Modifier.height(10.dp))
             EuSettingAnchor("Reminder for a new event") {
                 Pick("Reminder for a new event", ReminderChoices.choiceWords(s.defaultReminder), (ReminderChoices.CHOICES + s.defaultReminder).distinct().map { it to ReminderChoices.choiceWords(it) }) { m -> store.set { copy(defaultReminder = m) } }
-                Note("Kept with the event and written to its file. " + reminderAbout(store.eumeterHere, host.device))
+                Note("Kept with the event and written to its file. " + reminderAbout(store.eumeterHere, store.eumeterTakesSets, host.device))
             }
         },
         EuSettingsGroup(

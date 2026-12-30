@@ -58,6 +58,9 @@ class ReminderEngine @Inject constructor(
      *  them. Runs from the same observers that re-arm alarms. */
     suspend fun rescheduleAll() = mutex.withLock { rescheduleAllLocked() }
 
+    /** [write] with nothing else changing a reminder meanwhile (an app's whole set taken, family/FamilySets). It must not call back into this engine. */
+    suspend fun <T> alone(write: suspend () -> T): T = mutex.withLock { write() }
+
     /** (Re)arms one metric's next firing from [config] — the per-metric
      *  half of [rescheduleAllLocked], for edits that touch one row. */
     private suspend fun rescheduleOneLocked(metricId: Long, config: String?) {
@@ -120,7 +123,13 @@ class ReminderEngine @Inject constructor(
     }
 
     /** Receiver entry point: the scheduled signal arrived for [metricId]. */
-    suspend fun onFired(metricId: Long) = mutex.withLock {
+    suspend fun onFired(metricId: Long) {
+        fired(metricId)
+        // an event's reminder rang: eucalendar is asked for the times that follow (family/FamilySets.follow)
+        com.eumeter.app.family.FamilySets.followAfter(context, metricRepository.getMetricById(metricId)?.config)
+    }
+
+    private suspend fun fired(metricId: Long) = mutex.withLock {
         val metric = metricRepository.getMetricById(metricId) ?: return@withLock
         if (metric.isArchived || metric.inputType != Metric.InputType.REMINDER) {
             scheduler.cancelReminder(metricId)
@@ -308,6 +317,8 @@ class ReminderEngine @Inject constructor(
         com.eumeter.app.data.routine.RoutineEvents.tell(
             com.eumeter.app.data.routine.RoutineEvents.Event.ReminderDone(metricId, entryUid, at),
         )
+        // an event's reminder ticked off with times to come: only this one was answered
+        com.eumeter.app.family.FamilySets.followSoon(context, next)
     }
 
     /** Undo of [markDone]: the reminder back in the set, the completion row gone. */
@@ -399,6 +410,7 @@ class ReminderEngine @Inject constructor(
             com.eumeter.app.data.routine.RoutineEvents.tell(
                 com.eumeter.app.data.routine.RoutineEvents.Event.ReminderDone(entry.metricId, fireUid, now),
             )
+            com.eumeter.app.family.FamilySets.followSoon(context, next)
         }
     }
 }

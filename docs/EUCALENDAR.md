@@ -99,20 +99,35 @@ manifest now asks for READ_CALENDAR alone), the permission ask on save, `DeskRem
 - **The reminder itself stays.** It is part of the event and of its file (VALARM): read, shown on the event's page,
   set in the editor (and as the default for a new event in Settings), written back unchanged (`ReminderChoices` holds
   the choices and their words).
-- **eumeter delivers it, with no button (2026-12-28).** Saving an own event that has a reminder hands it to eumeter
-  through the family's capture ask (eumeter asks the person which tile the first time; "without asking" stands on in
-  that question, since every save would ask again) and eumeter's own engine reminds. All of eucalendar's reminders go
-  as one set (`core/Handover`, eu-common `FamilyCapture.ReminderSet`), after every save and once at each start, only
-  when the set changed. An event that repeats every N days or weeks for good is one repeating reminder; any other is
-  reminded at each of its coming times, a year ahead and 24 at most, and later ones follow at the next start. An event
-  with no reminder is not handed.
-- **What eumeter takes back** is only what this device's eucalendar handed it and nobody touched: eumeter keeps that
-  list on the device (`ReminderSet.change`). A changed event's reminder is replaced; a deleted event's, or a removed
-  calendar's, is withdrawn. A reminder the person changed in eumeter is theirs and stays; one they deleted or did does
-  not come back until its event changes; one switched off stays off while its time stays. One handed by eucalendar on
-  the person's other device is that device's to take back. A calendar that could not be read withdraws nothing.
-- **"Not now", or an eumeter older than this**, takes nothing: eucalendar says so in one line and hands the set again
-  at the next save or start.
+- **eumeter delivers it, with no button (2026-12-28; the rule below 2026-12-30).** Saving an own event that has a
+  reminder hands it to eumeter, whose own engine reminds. eumeter asks the person which tile, once for all ("without
+  asking" stands on in that question, since every save would ask again).
+- **One rule: every coming time of an event that has a reminder is in eumeter** (`core/Handover`, eu-common
+  `FamilyCapture.ReminderSet.change`). A repeat eumeter knows goes over as a repeat and never ends: every N days or
+  weeks for good (after a day taken out or changed, from the day after it, the ones before as single times), and every
+  month on a day up to the 28th. Any other goes over as its times of the coming 366 days, or the next one when that is
+  further away. There is no other limit.
+- **When it is handed.** The whole set, after every save, at every start and each time the window is looked at again,
+  with no question on the screen (op `capture-set`); only something new that has no tile yet brings the question. On
+  the phone eumeter also asks eucalendar for the set by itself (op `reminders-wanted`, answered to eumeter alone, no
+  permission): after one of its reminders rang or was done, when the phone's zone changes, and once a day at its own
+  start. On the computer nothing asks, so there the times go on being topped up only when eucalendar is opened: a
+  list of single times ends after a year without it, a yearly event after its next time; the repeats go on.
+- **A time answered is answered for that time only.** Done on a ring, or a reminder ticked off, leaves the event's
+  other times (they are handed again when ticking took them along). A reminder that rang and is not done stays,
+  overdue, until it is done: it is never taken back.
+- **What the person changed or deleted in eumeter stays as they left it** until the event itself is changed. A changed
+  copy stands for its event while it has a time to come; a time switched off stays off. What the person made
+  themselves, and what eucalendar handed on their other device, is never touched. A calendar that could not be read
+  withdraws nothing.
+- **Travel.** A reminder in eumeter is a day and a clock time. When the phone's zone changes eumeter asks eucalendar
+  again, which gives the clock times of the new zone, so an event with a zone of its own keeps its exact moment. The
+  record's format did not change for this.
+- **"eumeter reminds you."** is said on an event's page only when eumeter answered that it does. Otherwise the page
+  says it does not and has the button **Remind me in eumeter**, which also brings back what was deleted, switched off
+  or refused. After "Not now" nothing is asked again until a reminder is set or changed, or the button is pressed.
+- **An eumeter from before 2026-12-30** takes no quiet set: the button hands it the event's next time as one reminder,
+  as in the release of 2026-12-27, and the page says that a later change does not follow it.
 - **Without eumeter** (not installed, or not answering): one muted line where the reminder is set and shown, saying
   eucalendar does not remind by itself and eumeter does, and that nothing will ring. It is handed as soon as
   eucalendar sees eumeter again.

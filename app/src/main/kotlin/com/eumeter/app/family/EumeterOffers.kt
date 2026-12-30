@@ -45,6 +45,8 @@ interface RoutineDoorEntryPoint {
  *    `clock-reminders` (one reminder metric whole: its reminders, what came
  *    of the past ones, and the manager's own acts) is answered to
  *    eucalendar too, which shows a tapped reminder's content itself.
+ *  - `capture-set` (eu-common FamilyCapture.OP_SET): a family app's own whole set of reminders, put in the place of
+ *    what it handed before ([FamilySets]); a new one still needs the person's yes ([CaptureActivity]).
  *  - `clock-sound` + the `sound/<hash>.<ext>` pipe — the custom ring sounds
  *    eumeter keeps, so a sound eutime picks is copied into the app that
  *    rings it ([ClockDoor.sound], [ClockDoor.openSound]); eutime alone.
@@ -67,6 +69,8 @@ class EumeterOffers : EuOffers {
         *com.eumeter.common.FamilyClock.OPS.toTypedArray(),
         // eutime: the custom ring sounds eumeter keeps (copies; ClockDoor.sound), and the audio piped in and out
         com.eumeter.common.FamilyClock.OP_SOUND,
+        // eucalendar's events that have a reminder, handed as one set with no question (FamilySets)
+        com.eumeter.common.FamilyCapture.OP_SET,
     )
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = when (method) {
@@ -85,6 +89,9 @@ class EumeterOffers : EuOffers {
             if (ClockDoor.allowed(ctx, caller) || ClockDoor.mayTouch(ctx, caller, method, arg)) runCatching { ClockDoor(ctx).answer(method, arg) }.getOrNull() else null
         com.eumeter.common.FamilyClock.OP_SOUND ->
             if (ClockDoor.allowed(ctx, caller)) runCatching { ClockDoor.sound(ctx, arg) }.getOrNull() else null
+        com.eumeter.common.FamilyCapture.OP_SET ->
+            caller?.let { EuApps.byPackage(it) }?.takeIf { it.door && it != EuApps.EUMETER && EuTriggers.signedAlike(ctx, caller) }
+                ?.let { app -> runCatching { kotlinx.coroutines.runBlocking { FamilySets.answer(ctx, app, arg) } }.getOrNull() }
         else -> answer(ctx, method, arg, extras)
     }
 

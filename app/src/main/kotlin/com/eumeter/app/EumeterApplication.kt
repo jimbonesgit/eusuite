@@ -218,6 +218,9 @@ class EumeterApplication : Application() {
             alarmEngine.restore()
             runCatching { timerEngine.restore() }
             runCatching { reminderEngine.rescheduleAll() }
+            // eucalendar's events that have a reminder, once a day (family/FamilySets)
+            kotlinx.coroutines.delay(20_000L)
+            com.eumeter.app.family.FamilySets.follow(this@EumeterApplication, daily = true)
         }
         // Routines (docs/ROUTINES.md): listen for answered alarms, arm the
         // next time-triggered routine, and re-arm whenever routines change.

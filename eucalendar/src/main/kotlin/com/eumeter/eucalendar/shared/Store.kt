@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.eumeter.common.FamilyCalendar
 import com.eumeter.common.FamilyCapture
 import com.eumeter.eucalendar.core.Agenda
 import com.eumeter.eucalendar.core.Event
@@ -111,7 +112,7 @@ class Store(val host: CalHost) {
             // what they hold may have changed while this window was away: the rows are read again, not only the list of who is here
             if (here || list.isNotEmpty() || wasHere) changes++
             // what was saved while eumeter was away, and later times of events already saved: once each time it is there
-            if (!here) handedOnceHere = false else if (ready && !handedOnceHere) { handedOnceHere = true; remind() }
+            if (!here) handedOnceHere = false else if (ready) { remind(mayAsk = !handedOnceHere); handedOnceHere = true }
             wasHere = here
         }
     }
@@ -348,37 +349,73 @@ class Store(val host: CalHost) {
     // ── eumeter ──────────────────────────────────────────────────────────
 
     private var handedOnceHere = false
+    /** The events eumeter said it reminds of (FamilyCapture.ReminderSet.eventOf); null = not heard yet. */
+    private var remindedOf by mutableStateOf<Set<String>?>(null)
+    /** The eumeter here takes an event's reminder by itself; false = an older one, which takes one at a time by the button. */
+    var eumeterTakesSets by mutableStateOf(true)
+        private set
     @Volatile private var handing = 0
     private var reminding: kotlinx.coroutines.Job? = null
 
     /**
      * AN EVENT WITH A REMINDER REMINDS: every own event's reminder goes to eumeter as one set (core Handover), after
-     * every save and once at each start, when it differs from what eumeter was last handed. A changed event's
-     * reminder is replaced there, a deleted event's withdrawn. Nothing is said when eumeter is not here: the line
-     * under the reminder says so already. A calendar that could not be read hands nothing: its events are unknown,
-     * not gone.
+     * every save and at each start, and eumeter does what differs: a changed event's reminder is replaced there, a
+     * deleted event's withdrawn, later times follow. It asks the person only when something new needs their yes and
+     * they have not said "Not now" to just that. Nothing is said when eumeter is not here: the line under the
+     * reminder says so already. A calendar that could not be read hands nothing: its events are unknown, not gone.
+     * [now]: the link of the event whose button was pressed.
      */
-    private fun remind() {
+    private fun remind(mayAsk: Boolean = true, now: String? = null) {
         reminding?.cancel()
+        // a hand-over that may ask is not lost to one that may not and came right after it
+        val ask = mayAsk || askWaits; askWaits = ask
         reminding = scope.launch(Dispatchers.IO) {
-            delay(400)   // an event moved to another calendar is two saves: one hand-over
+            if (now == null) delay(400)   // an event moved to another calendar is two saves: one hand-over
             val f = files
             if (ownCalendars.any { f[it.id]?.unreadable == true }) return@launch
-            val items = Handover.items(ownCalendars.map { it.id to f[it.id]?.events.orEmpty() }, System.currentTimeMillis(), zone)
-            val mark = Handover.mark(items)
-            if (mark == settings.handedMark) return@launch
             if (!runCatching { host.eumeter.present() }.getOrDefault(false)) { eumeterHere = false; handedOnceHere = false; return@launch }
+            val takes = runCatching { host.eumeter.takesSets() }.getOrDefault(false)
+            eumeterTakesSets = takes
+            if (!takes) { remindedOf = emptySet(); return@launch }
+            val items = Handover.items(ownCalendars.map { it.id to f[it.id]?.events.orEmpty() }, System.currentTimeMillis(), zone)
+            val text = FamilyCapture.ReminderSet(items).itemsText()
             val mine = ++handing
-            host.eumeter.remindAll(FamilyCapture.ReminderSet(items).itemsText()) { ok ->
-                if (mine != handing) return@remindAll
-                if (ok) keep(state.copy(settings = settings.copy(handedMark = mark)))
-                else if (items.isNotEmpty()) chips.say("eumeter did not take the reminder, so it will not remind you.")
+            val reply = runCatching { host.eumeter.hand(text, now) }.getOrNull()
+            if (reply == null) { if (remindedOf == null) remindedOf = emptySet(); if (now != null) chips.say("eumeter did not answer. Nothing was changed: try again."); return@launch }
+            remindedOf = reply.reminded; changes++
+            askWaits = false
+            if (reply.ask && ask) host.eumeter.askAll(text, now) { ok ->
+                if (mine != handing) return@askAll
+                if (!ok) chips.say("eumeter did not take the reminder, so it will not remind you.")
+                scope.launch(Dispatchers.IO) { runCatching { host.eumeter.hand(text, null) }.getOrNull()?.let { if (mine == handing) { remindedOf = it.reminded; changes++ } } }
             }
+        }
+    }
+    @Volatile private var askWaits = false
+
+    /** Does eumeter remind of [e]? Null = not heard yet, or [e] has no time still to come. */
+    fun reminds(calId: String, e: Event): Boolean? {
+        val of = remindedOf ?: return null
+        if (FamilyCapture.ReminderSet.eventOf(FamilyCalendar.eventLink(calId, e.uid).format()) in of) return true
+        val min = e.reminderMin ?: return null
+        return if (Occurrences.nextStart(eventsOf(calId), e, System.currentTimeMillis() + min * 60_000L, zone) == null) null else false
+    }
+
+    /** The button on an event's page: this event's reminder, whatever was said to eumeter about it before; an older eumeter is handed its next time alone. */
+    fun remindInEumeter(calId: String, e: Event) {
+        if (eumeterTakesSets) { remind(now = FamilyCalendar.eventLink(calId, e.uid).format()); return }
+        val min = e.reminderMin ?: 0
+        val next = Occurrences.nextStart(eventsOf(calId), e, System.currentTimeMillis() + min * 60_000L, zone) ?: return
+        val title = e.summary.ifBlank { "Event" }
+        val words = if (next.allDay) title else title + " · " + Agenda.clock(next.startMs, zone)
+        host.eumeter.remindOne(words, next.startMs - min * 60_000L, FamilyCalendar.eventLink(calId, e.uid, title).format()) { ok ->
+            changes++
+            if (!ok) chips.say("eumeter did not take the reminder, so it will not remind you.")
         }
     }
 
     /** Something of eumeter's was changed or looked at here: the rows are read again. */
-    fun looked() { changes++ }
+    fun looked() { changes++; if (eumeterHere && ready) remind(mayAsk = false) }
 
     fun open(row: Shown) {
         scope.launch(Dispatchers.IO) {

@@ -54,7 +54,7 @@ fun CaptureAskHost(store: DesktopStore) {
         var into by remember { mutableStateOf(e?.metricUid?.takeIf { u -> choices.any { it.optString("uid") == u } } ?: choices.firstOrNull()?.optString("uid") ?: newUid) }
         // a set comes by itself at every save: its first Add is the yes, unless the person switches this off
         var always by remember(ask) { mutableStateOf(set != null) }
-        fun decline() = DesktopCapture.done(ask, FamilySocket.err("declined"))
+        fun decline() = DesktopCapture.notNow(store, ask, FamilySocket.err("declined"))
         AlertDialog(
             onDismissRequest = ::decline,
             title = { Text(if (e != null) "A length of time from ${ask.app}" else if (ask.add.size > 1) "${ask.add.size} reminders from ${ask.app}" else "A reminder from ${ask.app}") },
@@ -107,7 +107,7 @@ fun CaptureAskHost(store: DesktopStore) {
                     } else {
                         var name: String? = null
                         val put = { items: List<org.json.JSONObject> -> name = DesktopCapture.addReminders(store, items, target); name != null }
-                        val written = if (set != null) DesktopCapture.takeSet(store, ask.app, set, put) != null else put(listOf(FamilyCapture.reminderItem(r!!)))
+                        val written = if (set != null) DesktopCapture.takeSet(store, ask.app, set, ask.byHand, put) != null else put(listOf(FamilyCapture.reminderItem(r!!)))
                         if (!written) null else {
                             val uid = target ?: DesktopCapture.reminderTiles(store).lastOrNull()?.optString("uid")
                             if (always && uid != null) DesktopCapture.allowReminders(ask.app, uid)

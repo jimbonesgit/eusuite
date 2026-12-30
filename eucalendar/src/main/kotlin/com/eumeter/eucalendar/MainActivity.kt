@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
 
     private var onCapture: ((Boolean) -> Unit)? = null
     private val capture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        // eumeter asked in its own words; "Not now", or an eumeter too old to know a set, is a no
+        // eumeter asked in its own words; "Not now" is a no
         val then = onCapture; onCapture = null
         then?.invoke(it.resultCode == RESULT_OK)
     }

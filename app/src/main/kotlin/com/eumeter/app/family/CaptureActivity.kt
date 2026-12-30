@@ -93,16 +93,16 @@ class CaptureActivity : ComponentActivity() {
         val link = intent.getStringExtra(EXTRA_LINK)?.takeIf { com.eumeter.common.EuLink.parse(it) != null }.orEmpty()
 
         lifecycleScope.launch {
-            val choices = withContext(Dispatchers.IO) {
-                metrics.observeActive().first()
-                    .filter { it.inputType == Metric.InputType.REMINDER && !it.isArchived }
-            }
-            val allowedInto = Consent.target(this@CaptureActivity, app.name)?.let { uid ->
-                withContext(Dispatchers.IO) { choices.firstOrNull { metrics.getMetricUid(it.id) == uid } }
-            }
+            val choices = withContext(Dispatchers.IO) { FamilySets.tiles(this@CaptureActivity) }
+            val allowedInto = withContext(Dispatchers.IO) { FamilySets.target(this@CaptureActivity, app.name) }
+            // the one event asked for by hand ("Remind me in eumeter" on its page)
+            val byHand = intent.getStringExtra(com.eumeter.common.FamilyCapture.KEY_NOW)
             // what is to add: the one reminder, or what is new in the set (what the app took back is gone by now)
-            val add = if (set == null) listOf(itemJson(text, at, link))
-                else withContext(Dispatchers.IO) { runCatching { takeSet(choices, app.name, set, allowedInto?.id) }.getOrNull() } ?: run { setResult(Activity.RESULT_CANCELED); finish(); return@launch }
+            val taken = if (set == null) null
+                else runCatching { FamilySets.take(this@CaptureActivity, app.name, set, allowedInto?.id, byHand) }.getOrNull() ?: run { setResult(Activity.RESULT_CANCELED); finish(); return@launch }
+            val add = taken?.add ?: listOf(itemJson(text, at, link))
+            // a no to these is kept, so they are not asked about again until one is set or changed
+            fun notNow() { taken?.let { Consent.keepHanded(this@CaptureActivity, app.name, it.refused) }; setResult(Activity.RESULT_CANCELED); finish() }
             if (add.isEmpty()) { setResult(Activity.RESULT_OK); finish(); return@launch }
             if (allowedInto != null) {
                 val ok = withContext(Dispatchers.IO) { runCatching { addTo(allowedInto.id, add) }.isSuccess }
@@ -117,7 +117,7 @@ class CaptureActivity : ComponentActivity() {
                     // a set comes by itself at every save: its first Add is the yes, unless the person switches this off
                     var always by remember { mutableStateOf(set != null) }
                     AlertDialog(
-                        onDismissRequest = { setResult(Activity.RESULT_CANCELED); finish() },
+                        onDismissRequest = ::notNow,
                         title = { Text(if (add.size == 1) "A reminder from ${app.name}" else "${add.size} reminders from ${app.name}") },
                         text = {
                             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
@@ -145,7 +145,7 @@ class CaptureActivity : ComponentActivity() {
                                     var ok = true
                                     val (id, name) = withContext(Dispatchers.IO) {
                                         val target = if (into == NEW) newTile() else into
-                                        ok = runCatching { if (set != null) takeSet(choices, app.name, set, target) else addTo(target, add) }.isSuccess
+                                        ok = runCatching { if (set != null) FamilySets.take(this@CaptureActivity, app.name, set, target, byHand) else addTo(target, add) }.isSuccess
                                         target to (metrics.getMetricById(target)?.name ?: "Reminders")
                                     }
                                     if (always) withContext(Dispatchers.IO) { metrics.getMetricUid(id) }?.let { Consent.allow(this@CaptureActivity, app.name, it) }
@@ -153,7 +153,7 @@ class CaptureActivity : ComponentActivity() {
                                 }
                             }) { EuLabel("Add") }
                         },
-                        dismissButton = { TextButton(onClick = { setResult(Activity.RESULT_CANCELED); finish() }) { EuLabel("Not now") } },
+                        dismissButton = { TextButton(onClick = ::notNow) { EuLabel("Not now") } },
                     )
                 }
             }
@@ -276,19 +276,6 @@ class CaptureActivity : ComponentActivity() {
     private suspend fun addTo(metricId: Long, items: List<JSONObject>) {
         val m = metrics.getMetricById(metricId) ?: error("gone")
         metrics.updateMetric(m.copy(config = com.eumeter.common.FamilyCapture.ReminderSet.added(m.config, items)))
-    }
-
-    /**
-     * [set] in the place of what [app] handed on this phone before (each tile read fresh at the write). What is new
-     * goes into [into]; with none chosen yet it comes back, to be asked about. Empty: all is in place.
-     */
-    private suspend fun takeSet(tiles: List<Metric>, app: String, set: com.eumeter.common.FamilyCapture.ReminderSet, into: Long?): List<JSONObject> {
-        val now = tiles.mapNotNull { metrics.getMetricById(it.id) }.associateBy { it.id.toString() }
-        val c = com.eumeter.common.FamilyCapture.ReminderSet.change(app, set, now.mapValues { it.value.config }, Consent.handed(this, app))
-        for ((id, config) in c.configs) metrics.updateMetric(now.getValue(id).copy(config = config))
-        if (into != null && c.add.isNotEmpty()) addTo(into, c.add)
-        Consent.keepHanded(this, app, if (into != null) c.all else c.handed)
-        return if (into != null) emptyList() else c.add
     }
 
     /** A new reminders tile on the main home's first page with room. */

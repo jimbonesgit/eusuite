@@ -123,13 +123,22 @@ class PhoneHost(private val activity: MainActivity) : CalHost {
             return EuSeam.open(app, FamilyClock.inEumeter(row.eumeterUid, row.eumeterKind, row.title))
         }
 
-        override fun remindAll(itemsText: String, done: (Boolean) -> Unit) {
+        override fun takesSets(): Boolean = EuSeam.offers(app, EuApps.EUMETER, FamilyCapture.OP_SET)
+        override fun hand(itemsText: String, now: String?) = FamilyCapture.SetReply.parse(
+            EuSeam.call(app, EuApps.EUMETER, FamilyCapture.OP_SET, FamilyCapture.setArg(itemsText, now), timeoutMs = 8_000L)?.getString(FamilyClock.KEY_JSON))
+
+        /** eumeter's own capture ask (family/CaptureActivity): started for a result so Android names the caller. */
+        private fun capture(done: (Boolean) -> Unit, put: Intent.() -> Unit) {
             val pkg = EuApps.EUMETER.androidPackage
             if (pkg == null || !EuSeam.installed(app, EuApps.EUMETER)) { done(false); return }
-            // eumeter's own capture ask (family/CaptureActivity): started for a result so Android names the caller
-            val i = Intent().setComponent(ComponentName(pkg, "com.eumeter.app.family.CaptureActivity"))
-                .putExtra(FamilyCapture.KEY_KIND, FamilyCapture.KIND_SET).putExtra(FamilyCapture.KEY_ITEMS, itemsText)
+            val i = Intent().setComponent(ComponentName(pkg, "com.eumeter.app.family.CaptureActivity")).apply(put)
             activity.runOnUiThread { activity.startCapture(i, done) }
+        }
+        override fun askAll(itemsText: String, now: String?, done: (Boolean) -> Unit) = capture(done) {
+            putExtra(FamilyCapture.KEY_KIND, FamilyCapture.KIND_SET).putExtra(FamilyCapture.KEY_ITEMS, itemsText); now?.let { putExtra(FamilyCapture.KEY_NOW, it) }
+        }
+        override fun remindOne(text: String, atMs: Long, link: String, done: (Boolean) -> Unit) = capture(done) {
+            putExtra(FamilyCapture.KEY_TEXT, text).putExtra(FamilyCapture.KEY_AT, atMs).putExtra(FamilyCapture.KEY_LINK, link)
         }
     }
 

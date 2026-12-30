@@ -2,6 +2,7 @@ package com.eumeter.eucalendar.shared
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.eumeter.common.FamilyCapture
 import com.eumeter.common.FamilyClock
 import com.eumeter.eucalendar.core.Shown
 import java.io.File
@@ -64,7 +65,7 @@ interface DeviceCalendars {
     fun rows(from: LocalDate, to: LocalDate, zone: ZoneId, off: Set<String>, order: Int, dayEnd: Int = 0): List<Shown>
 }
 
-/** eumeter's alarms and reminders, read through the family seam (phone) or its family socket (computer). All blocking but [open] and [remindAll]. */
+/** eumeter's alarms and reminders, read through the family seam (phone) or its family socket (computer). All blocking but [open], [askAll] and [remindOne]. */
 interface EumeterSide {
     /** eumeter is here and answers. */
     fun present(): Boolean
@@ -85,22 +86,34 @@ interface EumeterSide {
     fun edit(e: FamilyClock.Edit): Boolean
     /** One of eumeter's rows opened in eumeter itself, when the person asks for that. False when nothing took it. */
     fun open(row: Shown): Boolean
+    /** Does the eumeter here take an event's reminder by itself ([hand])? One from before 2026-12-30 takes single ones only ([remindOne]). */
+    fun takesSets(): Boolean
     /**
      * Hands eumeter every reminder eucalendar's events ask for, as one set ([itemsText], eu-common
-     * FamilyCapture.ReminderSet): eumeter asks the person the first time, then keeps them in a reminders tile in
-     * place of the set it had, and its own engine reminds. [done] false when eumeter did not take it.
+     * FamilyCapture.ReminderSet), with no question: eumeter keeps them in step and its own engine reminds. The answer
+     * says which events it reminds of, and whether something new needs the person's yes ([askAll]). [now]: the link of
+     * the one event the person asks for. Null = no answer.
      */
-    fun remindAll(itemsText: String, done: (Boolean) -> Unit)
+    fun hand(itemsText: String, now: String?): FamilyCapture.SetReply?
+    /** The same set with eumeter's own question on the screen: which tile, once for all. [done] when it was answered. */
+    fun askAll(itemsText: String, now: String?, done: (Boolean) -> Unit)
+    /** One reminder by itself, for an eumeter that takes no set. [done] false when it was not taken. */
+    fun remindOne(text: String, atMs: Long, link: String, done: (Boolean) -> Unit)
 }
 
 /**
  * WHO REMINDS. eucalendar shows no notification of its own and arms nothing (the question put to Jim on
  * 2026-12-14, "Remove it, or keep it as a quiet fallback?": "remove"). An event's reminder stays part of the
  * event and of its file (VALARM); it reaches the person through eumeter, handed over when the event is saved
- * ([EumeterSide.remindAll], core Handover). One muted line, said wherever a reminder is set or shown.
+ * ([EumeterSide.hand], core Handover). One muted line, said where a reminder is set; an event's page says how it
+ * stands for that event (EventScreens Reminding).
  */
-fun reminderAbout(eumeterHere: Boolean, device: String): String =
-    if (eumeterHere) "eumeter reminds you."
+fun reminderAbout(eumeterHere: Boolean, takesSets: Boolean, device: String): String =
+    if (eumeterHere && takesSets) "eumeter reminds you: it is handed the reminder when you save."
+    else if (eumeterHere) "eumeter reminds you once you hand it over: $HAND_OVER, on the event's page."
     else "eucalendar does not remind by itself: eumeter does. eumeter is not on this $device, or is not answering, so the reminder is kept with the event and nothing will ring."
+
+/** The button on an event's page while eumeter does not remind of it. */
+const val HAND_OVER = "Remind me in eumeter"
 
 val LocalCalHost = staticCompositionLocalOf<CalHost> { error("no host") }

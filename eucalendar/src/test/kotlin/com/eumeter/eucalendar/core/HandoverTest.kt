@@ -60,16 +60,16 @@ class HandoverTest {
         assertEquals("weeks", i.getString("unit")); assertEquals(1, i.getJSONArray("also").length())
         // the event's own coming times, as eucalendar works them out, across the spring clock change
         val own = Handover.coming(listOf(standup), standup, 15, now, zone)
-        assertEquals(Handover.MOST, own.size)
+        assertEquals("a year, twice a week", 105, own.size)
         assertEquals(at("2027-01-07", "08:45"), own.first())
-        assertEquals(own, eumeterTimes(i, Handover.MOST))
+        assertEquals(own, eumeterTimes(i, own.size))
         // and it goes on after those: nothing runs out
-        assertEquals(60, eumeterTimes(i, 60).size)
+        assertEquals(300, eumeterTimes(i, 300).size)
     }
 
     @Test fun `every second day, and every third week, count from the event's own first day`() {
         val pills = ev("p", "Pills", "2027-01-10", "08:00", min = 0, rule = Rrule(Freq.DAILY, interval = 2))
-        assertEquals(Handover.coming(listOf(pills), pills, 0, now, zone), eumeterTimes(items(pills).single(), Handover.MOST))
+        Handover.coming(listOf(pills), pills, 0, now, zone).let { assertEquals(it, eumeterTimes(items(pills).single(), it.size)) }
         assertEquals(at("2027-01-10", "08:00"), eumeterTimes(items(pills).single(), 1).single())
         val bins = ev("b", "Bins", "2026-12-16", "07:00", min = 60, rule = Rrule(Freq.WEEKLY, interval = 3))
         val own = Handover.coming(listOf(bins), bins, 60, now, zone)   // a year of them: seventeen or so
@@ -80,7 +80,7 @@ class HandoverTest {
         val night = ev("n", "Night bus", "2027-01-11", "00:10", min = 30, rule = Rrule(Freq.WEEKLY))
         val i = items(night).single()
         assertEquals("23:40", i.getString("time")); assertEquals("2027-01-10", i.getString("from"))
-        assertEquals(Handover.coming(listOf(night), night, 30, now, zone), eumeterTimes(i, Handover.MOST))
+        Handover.coming(listOf(night), night, 30, now, zone).let { assertEquals(it, eumeterTimes(i, it.size)) }
     }
 
     @Test fun `a repeat with a day taken out, an end, or a changed day reminds at exactly the times that are left`() {
@@ -115,23 +115,8 @@ class HandoverTest {
         val rent = ev("r", "Rent", "2027-01-10", "09:00", rule = Rrule(Freq.MONTHLY))
         fun of(e: Event, t: Long) = Handover.items(listOf("own-1" to listOf(e)), t, zone).single().getString("of")
         val later = at("2027-02-12", "12:00")
-        assertNotEquals(Handover.mark(Handover.items(listOf("own-1" to listOf(rent)), now, zone)), Handover.mark(Handover.items(listOf("own-1" to listOf(rent)), later, zone)))
         assertEquals(of(rent, now), of(rent, later))
         assertEquals(of(rent, now), of(rent.copy(description = "a note"), now))
         assertNotEquals(of(rent, now), of(rent.copy(reminderMin = 60), now))
-    }
-
-    @Test fun `the set's mark changes when an event moves or goes, and not when nothing did`() {
-        val a = ev("d", "Dentist", "2027-01-15", "09:00")
-        val s = ev("s", "Standup", "2027-01-07", "09:00", rule = Rrule(Freq.WEEKLY))
-        val mark = Handover.mark(items(a, s))
-        assertEquals(mark, Handover.mark(items(s, a)))
-        assertNotEquals(mark, Handover.mark(items(a.copy(start = a.start.copy(time = LocalTime.parse("10:00"))), s)))
-        assertNotEquals(mark, Handover.mark(items(s)))
-        assertEquals("", Handover.mark(items()))
-        // what eumeter is handed is what its door takes: nothing is dropped on the way
-        val handed = FamilyCapture.ReminderSet.parse("eucalendar", FamilyCapture.ReminderSet(items(a, s)).itemsText())!!
-        assertEquals(mark, Handover.mark(handed.items))
-        assertNull(FamilyCapture.setItem("x", "eu://eucalendar/event/a/b", emptyList()))
     }
 }

@@ -145,7 +145,7 @@ internal fun DetailScreen(store: Store, row: Shown, day: LocalDate, back: () -> 
                     Spacer(Modifier.height(14.dp))
                     if (own) {
                         Line("Reminder", ReminderChoices.choiceWords(e.reminderMin))
-                        Text(reminderAbout(store.eumeterHere, host.device), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                        Reminding(store, row.calendarId, store.eventsOf(row.calendarId).firstOrNull { it.uid == e.uid && it.recurrenceId == null } ?: e)
                     } else Line("Reminder", "The file asks for one ${ReminderChoices.choiceWords(e.reminderMin).replaceFirstChar { it.lowercase() }}. eucalendar does not remind for imported calendars: the service it came from does.")
                 }
             }
@@ -174,6 +174,26 @@ private fun Line(label: String, text: String) {
     Spacer(Modifier.height(10.dp))
     Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     com.eumeter.look.EuLinkedText(text)
+}
+
+/** Whether eumeter reminds of this event: said only when it is so, and with the way to it when it is not. */
+@Composable
+private fun Reminding(store: Store, calId: String, e: Event) {
+    val host = LocalCalHost.current
+    val c = MaterialTheme.colorScheme
+    @Composable fun say(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+    if (!store.eumeterHere) { say(reminderAbout(false, false, host.device)); return }
+    when (store.reminds(calId, e)) {
+        null -> Unit
+        true -> say("eumeter reminds you.")
+        false -> {
+            say(if (store.eumeterTakesSets) "eumeter does not remind you of this event."
+                else "The eumeter on this ${host.device} is an older one. It takes one reminder, for the next time this happens; a later change to the event does not follow it there.")
+            androidx.compose.foundation.text.selection.DisableSelection {
+                FilledTonalButton(onClick = { store.remindInEumeter(calId, e) }, modifier = Modifier.padding(top = 8.dp)) { EuLabel(HAND_OVER) }
+            }
+        }
+    }
 }
 
 /** Where it is: a web address in it opens in the browser; a place of the world opens in the person's map app, or is copied where there is none. */
@@ -384,7 +404,7 @@ internal fun EditorScreen(store: Store, calId: String?, event: Event?, day: Loca
             Spacer(Modifier.height(14.dp))
 
             Pick("Reminder", ReminderChoices.choiceWords(reminder), (ReminderChoices.CHOICES + reminder).distinct().map { it to ReminderChoices.choiceWords(it) }) { reminder = it }
-            if (reminder != null) Text(reminderAbout(store.eumeterHere, host.device), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            if (reminder != null) Text(reminderAbout(store.eumeterHere, store.eumeterTakesSets, host.device), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             if (own.size > 1) Pick("Calendar", own.firstOrNull { it.id == inCal }?.name.orEmpty(), own.map { it.id to it.name }) { inCal = it }
             if (problem.isNotBlank()) Text(problem, style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.padding(top = 10.dp))
             Spacer(Modifier.height(72.dp))

@@ -135,18 +135,24 @@ class DeskHost(private val backs: DeskBack, /** A stand-in for eumeter (tests: n
             return FamilyOpen.open(FamilyClock.inEumeter(row.eumeterUid, row.eumeterKind, row.title))
         }
 
+        override fun takesSets(): Boolean = FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", "hello"), 800)
+            ?.optJSONArray("offers")?.let { a -> (0 until a.length()).any { a.optString(it) == FamilyCapture.OP_SET } } == true
+        override fun hand(itemsText: String, now: String?) = FamilyCapture.SetReply.parse(
+            FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", FamilyCapture.OP_SET).put(FamilyCapture.KEY_APP, EuApps.EUCALENDAR.name).put("arg", FamilyCapture.setArg(itemsText, now)), 6_000)
+                ?.takeIf { it.optBoolean("ok") }?.optString(FamilyClock.KEY_JSON)?.ifBlank { null })
+
         /** eumeter's own capture ask, in its window; the reply waits while the person answers there. */
-        override fun remindAll(itemsText: String, done: (Boolean) -> Unit) {
+        private fun capture(what: JSONObject, done: (Boolean) -> Unit) {
             Thread {
-                val reply = FamilySocket.ask(
-                    EuApps.EUMETER,
-                    JSONObject().put(FamilyCapture.KEY_APP, EuApps.EUCALENDAR.name).put(FamilyCapture.KEY_KIND, FamilyCapture.KIND_SET)
-                        .put(FamilyCapture.KEY_ITEMS, itemsText).put("op", FamilyCapture.OP),
-                    FamilyCapture.ASK_WAIT_MS,
-                )
+                val reply = FamilySocket.ask(EuApps.EUMETER, what.put("op", FamilyCapture.OP), FamilyCapture.ASK_WAIT_MS)
                 javax.swing.SwingUtilities.invokeLater { done(reply?.optBoolean("ok") == true) }
             }.apply { isDaemon = true }.start()
         }
+        override fun askAll(itemsText: String, now: String?, done: (Boolean) -> Unit) = capture(
+            JSONObject().put(FamilyCapture.KEY_APP, EuApps.EUCALENDAR.name).put(FamilyCapture.KEY_KIND, FamilyCapture.KIND_SET)
+                .put(FamilyCapture.KEY_ITEMS, itemsText).apply { now?.let { put(FamilyCapture.KEY_NOW, it) } }, done)
+        override fun remindOne(text: String, atMs: Long, link: String, done: (Boolean) -> Unit) =
+            capture(FamilyCapture.Reminder(text, atMs, link).toJson(EuApps.EUCALENDAR.name), done)
     }
 
     /** eumaps has no program on a computer: a place is copied instead (EventScreens PlaceLine). */

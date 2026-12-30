@@ -103,10 +103,13 @@ fun ReminderTimesFields(
     updateItem: (ReminderEditItem.() -> ReminderEditItem) -> Unit,
 ) {
     val several = item.also.isNotEmpty()
+    // a reminder with a year of single days (an event's, by eucalendar) does not draw them all at once
+    var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(TIMES_DRAWN) }
     // A separate reminder starts half an hour before the item's own time,
     // on its day — the "event at 5, remind at 4:30" case, ready to adjust.
-    fun addReminder() = updateItem {
-        copy(also = also + ReminderExtraTime(schedule = reminderBefore(schedule)))
+    fun addReminder() {
+        if (item.also.size >= shown) shown = Int.MAX_VALUE
+        updateItem { copy(also = also + ReminderExtraTime(schedule = reminderBefore(schedule))) }
     }
     if (several) TimeHeader(
         label = "Time", armed = item.mainArmed,
@@ -132,6 +135,7 @@ fun ReminderTimesFields(
         promptDay = true,
     )
     item.also.forEachIndexed { k, extra ->
+        if (k >= shown) return@forEachIndexed
         Spacer(Modifier.height(6.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
         TimeHeader(
@@ -159,6 +163,7 @@ fun ReminderTimesFields(
             promptDay = true,
         )
     }
+    if (item.also.size > shown) androidx.compose.material3.TextButton(onClick = { shown = Int.MAX_VALUE }) { com.eumeter.look.EuLabel("${item.also.size - shown} more times") }
 }
 
 /**
@@ -558,6 +563,9 @@ internal fun SmallSwitch(
         }
     }
 }
+
+/** How many of a reminder's further times are drawn before "more". */
+private const val TIMES_DRAWN = 12
 
 /** One line for all of an item's times: "Wed 24 Sep at 17:00 · +1 reminder"
  *  ("" for a reminder that is only its words — no time is said by having

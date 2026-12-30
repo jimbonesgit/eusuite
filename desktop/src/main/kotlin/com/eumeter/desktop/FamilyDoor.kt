@@ -196,7 +196,7 @@ object FamilyDoor {
             com.eumeter.desk.DeskBackup.BACKUP,
             com.eumeter.common.FamilyTriggers.OP_WANTED, com.eumeter.common.FamilyTriggers.OP_FIRE,
             *com.eumeter.common.FamilyClock.OPS.toTypedArray(),
-            com.eumeter.common.FamilyCapture.OP,
+            com.eumeter.common.FamilyCapture.OP, com.eumeter.common.FamilyCapture.OP_SET,
             com.eumeter.desk.TabWire.OP,
         ),
     ) { op, req ->
@@ -256,6 +256,14 @@ object FamilyDoor {
                     ?: return@FamilySocket FamilySocket.err("not-family")
                 val store = captureStore ?: return@FamilySocket FamilySocket.err("busy")
                 com.eumeter.desktop.store.DesktopCapture.answer(store, app.name, req, { FamilySocket.ok() }, { FamilySocket.err(it) })
+            }
+            // the same app's whole set of reminders with no question (DesktopCapture.quiet)
+            com.eumeter.common.FamilyCapture.OP_SET -> {
+                val app = com.eumeter.desk.DeskTriggers.callerOf(req.optString(com.eumeter.common.FamilyCapture.KEY_APP))
+                    ?: return@FamilySocket FamilySocket.err("not-family")
+                val store = captureStore ?: return@FamilySocket FamilySocket.err("busy")
+                val reply = com.eumeter.desktop.store.DesktopCapture.quiet(store, app.name, req.optString("arg").ifBlank { null }) ?: return@FamilySocket FamilySocket.err("failed")
+                FamilySocket.ok().put(com.eumeter.common.FamilyClock.KEY_JSON, reply.toJson())
             }
             // eutime: eumeter's alarms, timers and reminders (ClockDesk); "busy" until the record is open
             in com.eumeter.common.FamilyClock.OPS -> {

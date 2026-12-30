@@ -13,6 +13,7 @@ import java.util.TimeZone
  * A changed one is replaced, a deleted one withdrawn, one that is unchanged is left exactly as it stands.
  */
 class ReminderSetTest {
+    private companion object { /** A day before the first of the times below (2027/01/15, 08:00 UTC). */ const val NOW = 1_800_000_000_000L - 86_400_000L; const val DAY = 86_400_000L; const val A = 1_800_000_000_000L }
     private val utc = TimeZone.getTimeZone("UTC")
     private fun link(uid: String, title: String) = FamilyCalendar.eventLink("own-1", uid, title).format()
     private fun item(uid: String, title: String, vararg times: JSONObject) = FamilyCapture.setItem(title, link(uid, title), times.toList())!!
@@ -41,17 +42,24 @@ class ReminderSetTest {
     /** One device's eumeter with one tile: hands [s] as eumeter does, and keeps what was handed. */
     private inner class Tile(var config: String = mine) {
         var handed: String? = null
-        fun hand(s: FamilyCapture.ReminderSet, yes: Boolean = true): Int {
-            val c = FamilyCapture.ReminderSet.change("eucalendar", s, mapOf("t" to config), handed)
+        /** Would eumeter put its question on the screen for the last set? */
+        var asks = false
+        var now = NOW
+        fun hand(s: FamilyCapture.ReminderSet, yes: Boolean = true, byHand: String? = null): Int {
+            val c = FamilyCapture.ReminderSet.change("eucalendar", s, mapOf("t" to config), handed, now, utc.toZoneId(), byHand)
             c.configs["t"]?.let { config = it }
             if (yes) config = if (c.add.isEmpty()) config else FamilyCapture.ReminderSet.added(config, c.add)
-            handed = if (yes) c.all else c.handed
+            handed = if (yes) c.all else c.refused; asks = c.ask
             return c.add.size
         }
+        val reminded get() = FamilyCapture.ReminderSet.reminded("eucalendar", listOf(config), now, utc.toZoneId())
+        /** Ticked off in eumeter's list: out of the set and among the done ones, at [now]. */
+        fun tick(text: String) { val o = named(text); drop(text); config = JSONObject(config).put("doneReminders", (JSONObject(config).optJSONArray("doneReminders") ?: JSONArray()).put(JSONObject(o.toString()).put("doneAt", now).put("entryUid", "e"))).toString() }
         val items get() = JSONObject(config).getJSONArray("reminders").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        fun named0(text: String) = items.first { it.getString("text") == text }
         fun named(text: String) = items.single { it.getString("text") == text }
         fun edit(text: String, how: JSONObject.() -> Unit) { val o = JSONObject(config); o.getJSONArray("reminders").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.single { it.getString("text") == text }.how(); config = o.toString() }
-        fun drop(text: String) { config = JSONObject().put("reminders", JSONArray().apply { items.filter { it.getString("text") != text }.forEach { put(it) } }).toString() }
+        fun drop(text: String) { config = JSONObject(config).put("reminders", JSONArray().apply { items.filter { it.getString("text") != text }.forEach { put(it) } }).toString() }
         val said get() = texts(config)
     }
     private val moved = item("d", "Dentist · 10:00", FamilyCapture.onceAt(1_800_003_600_000L, utc))
@@ -93,19 +101,106 @@ class ReminderSetTest {
         assertEquals(listOf("mine", "Standup · 09:00"), t.said)
     }
 
-    @Test fun `one deleted or done in eumeter does not come back until its event changes`() {
-        val of = { times: List<Long>, v: String -> FamilyCapture.setItem("Rent", link("r", "Rent"), times.map { FamilyCapture.onceAt(it, utc) }, v)!! }
-        val day = 86_400_000L; val a = 1_800_000_000_000L
-        val t = Tile(); t.hand(set(of(listOf(a, a + 30 * day), "v1"), dentist))
+    private fun rent(vararg at: Long, v: String = "v1") = FamilyCapture.setItem("Rent", link("r", "Rent"), at.map { FamilyCapture.onceAt(it, utc) }, v)!!
+
+    @Test fun `one the person deleted stays deleted until its event changes`() {
+        val t = Tile(); t.hand(set(rent(A, A + 30 * DAY), dentist))
         assertTrue("what it is for is not written in the tile", t.items.none { it.has("of") })
         t.drop("Rent")
-        t.hand(set(of(listOf(a + 30 * day, a + 60 * day), "v1"), moved))   // its times moved on by themselves
-        assertEquals(listOf("mine", "Dentist · 10:00"), t.said)
-        t.hand(set(of(listOf(a + 31 * day), "v2"), moved))                 // the person changed the event
-        assertEquals(listOf("mine", "Dentist · 10:00", "Rent"), t.said)
-        val done = JSONObject(t.config).put("reminders", JSONArray()).put("doneReminders", JSONArray().put(t.named("Rent").put("doneAt", 9).put("entryUid", "e"))).toString()
-        t.config = done; t.hand(set(of(listOf(a + 31 * day), "v2")))
-        assertTrue(t.items.isEmpty())
+        for (k in 0..14) { t.now = A + k * 30 * DAY; t.hand(set(rent(*LongArray(12) { A + (k + 1 + it) * 30 * DAY }))); assertTrue("month $k", "Rent" !in t.said) }
+        t.hand(set(rent(t.now + 31 * DAY, v = "v2")))
+        assertTrue("Rent" in t.said)
+    }
+
+    @Test fun `a time answered is answered for that time only`() {
+        // the only time of the year, done after its ring: next year's is there
+        val t = Tile(); t.hand(set(rent(A))); t.now = A + 60_000; t.tick("Rent")
+        t.hand(set(rent(A + 365 * DAY)))
+        assertEquals(listOf(A + 365 * DAY), t.named("Rent").let { at(it) })
+        // ticked off right after its ring with months to come: those are back, that one is not
+        val u = Tile(); u.hand(set(rent(A, A + 30 * DAY, A + 60 * DAY))); u.now = A + 60_000; u.tick("Rent")
+        u.hand(set(rent(A + 30 * DAY, A + 60 * DAY)))
+        assertEquals(listOf(A + 30 * DAY, A + 60 * DAY), at(u.named("Rent")))
+        // ticked off ahead of its time: that next one is answered, the later ones are not
+        val v = Tile(); v.hand(set(rent(A, A + 30 * DAY))); v.now = A - 3_600_000; v.tick("Rent")
+        repeat(3) { v.hand(set(rent(A, A + 30 * DAY))) }
+        assertEquals(listOf(A + 30 * DAY), at(v.named("Rent")))
+        // also when eucalendar looked in between, which moves the times on: the ring just past is what the tick answers
+        val w = Tile(); w.hand(set(rent(A, A + 30 * DAY, A + 60 * DAY))); w.now = A + 60_000
+        w.hand(set(rent(A + 30 * DAY, A + 60 * DAY, A + 90 * DAY))); w.tick("Rent")
+        w.hand(set(rent(A + 30 * DAY, A + 60 * DAY, A + 90 * DAY)))
+        assertEquals(listOf(A + 30 * DAY, A + 60 * DAY, A + 90 * DAY), at(w.named("Rent")))
+    }
+    private fun at(o: JSONObject): List<Long> = (listOf(o) + (o.optJSONArray("also")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()))
+        .map { java.time.LocalDate.parse(it.getString("date")).atTime(java.time.LocalTime.parse(it.getString("anchor"))).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() }
+
+    @Test fun `overdue and not done stays until it is done`() {
+        val t = Tile(); t.hand(set(dentist)); t.now = A + 3_600_000
+        t.edit("Dentist · 09:00") { put("armed", false) }   // it rang
+        t.hand(set())                                       // eucalendar opened: nothing of it is still to come
+        assertEquals(listOf("mine", "Dentist · 09:00"), t.said)
+        val u = Tile(); u.hand(set(rent(A))); u.now = A + 60_000; u.edit("Rent") { put("armed", false) }
+        repeat(2) { u.hand(set(rent(A + 365 * DAY))) }
+        assertEquals("last year's, not done, and the next", listOf(A, A + 365 * DAY), u.items.filter { it.getString("text") == "Rent" }.flatMap(::at))
+    }
+
+    @Test fun `a copy the person changed stands for its event while it has a time to come, then the event is handed again`() {
+        val t = Tile(); t.hand(set(rent(A, A + 30 * DAY)))
+        t.edit("Rent") { put("anchor", "06:00") }
+        val his = t.config
+        t.now = A + DAY; t.hand(set(rent(A + 30 * DAY, A + 60 * DAY))); assertEquals(his, t.config)
+        t.now = A + 31 * DAY; t.hand(set(rent(A + 60 * DAY, A + 90 * DAY)))
+        assertEquals(2, t.items.count { it.getString("text") == "Rent" })
+        assertEquals("06:00", t.named0("Rent").getString("anchor")); assertEquals(listOf(A + 60 * DAY, A + 90 * DAY), at(t.items.last()))
+        // a single one moved earlier by hand: its old time does not come back
+        val u = Tile(); u.hand(set(dentist)); u.edit("Dentist · 09:00") { put("anchor", "06:00") }; u.now = A - 3_600_000
+        u.hand(set(dentist)); assertEquals(2, u.items.size)
+    }
+
+    @Test fun `eumeter put back with nothing kept takes the set again, and doubles nothing that is still there`() {
+        val t = Tile(); t.hand(set(dentist, standup))
+        t.config = mine; t.handed = null                       // its data cleared
+        t.hand(set(dentist, standup)); assertEquals(listOf("mine", "Dentist · 09:00", "Standup · 09:00"), t.said)
+        t.handed = null                                        // the record came back, what was handed did not
+        val was = t.config; t.hand(set(dentist, standup)); assertEquals(was, t.config)
+        t.hand(set(moved)); assertEquals(listOf("mine", "Dentist · 10:00"), t.said)
+    }
+
+    @Test fun `the button on an event's page brings back what was deleted, refused or switched off`() {
+        val l = link("r", "Rent")
+        val t = Tile(); t.hand(set(rent(A))); t.drop("Rent"); t.hand(set(rent(A))); assertTrue(t.reminded.isEmpty())
+        t.hand(set(rent(A)), byHand = l); assertEquals(setOf("eucalendar/event/own-1/r"), t.reminded)
+        t.edit("Rent") { put("armed", false) }; t.hand(set(rent(A))); assertTrue(t.reminded.isEmpty())
+        t.hand(set(rent(A)), byHand = l); assertEquals(1, t.reminded.size); assertEquals(1, t.items.count { it.getString("text") == "Rent" })
+        val u = Tile(); u.hand(set(rent(A)), yes = false); u.hand(set(rent(A)), yes = false, byHand = l); assertTrue(u.asks)
+    }
+
+    /** Whatever eucalendar hands, in whatever order, over a year: the person's own reminders stand byte for byte. */
+    @Test fun `no reminder the person made is ever touched`() {
+        val own = JSONArray().put(JSONObject("{\"text\":\"mine\",\"anchor\":\"07:00\"}")).put(JSONObject("{\"text\":\"Rent\",\"anchor\":\"08:00\",\"once\":true,\"date\":\"2027-01-15\",\"armed\":true}"))
+            .put(JSONObject("{\"text\":\"answer Ada\",\"none\":true,\"link\":\"eu://eumessages/thread/7\",\"later\":{\"x\":1}}")).put(JSONObject("{\"text\":\"\",\"odd\":[1,2]}"))
+            .put(JSONObject("{\"text\":\"Rent\",\"anchor\":\"5 08:45\",\"armed\":false,\"link\":\"${link("r", "Rent")}\"}"))
+        val t = Tile(JSONObject().put("reminders", own).put("reminderMode", "manager").toString()); val was = (0 until own.length()).map { own.get(it).toString() }
+        val rnd = java.util.Random(7)
+        repeat(400) { k ->
+            t.now = NOW + k * DAY
+            val s = listOf(rent(*LongArray(1 + rnd.nextInt(5)) { t.now + (1 + it + rnd.nextInt(3)) * DAY }, v = "v${rnd.nextInt(3)}"), dentist, standup, moved).filter { rnd.nextBoolean() }.distinctBy { it.getString("link") }
+            t.hand(set(*s.toTypedArray()), yes = rnd.nextInt(4) != 0, byHand = if (rnd.nextInt(9) == 0) link("r", "Rent") else null)
+            val now = t.items.map { it.toString() }
+            assertEquals("day $k", was, now.take(was.size))
+            if (rnd.nextInt(5) == 0) t.items.drop(was.size).firstOrNull()?.let { o -> if (t.items.count { it.getString("text") == o.getString("text") } == 1) t.tick(o.getString("text")) }
+        }
+    }
+
+    @Test fun `a long set travels packed`() {
+        // forty events that repeat daily until some day, and four hundred on one day each, under the uids calendars give
+        fun uid() = java.util.UUID.randomUUID().toString()
+        val s = FamilyCapture.ReminderSet((1..40).map { n -> FamilyCapture.setItem("Event $n", link(uid(), "Event $n"), (0L until 366L).map { FamilyCapture.onceAt(A + it * DAY, utc) }, uid().take(16))!! } +
+            (1..400).map { n -> FamilyCapture.setItem("Meeting $n", link(uid(), "Meeting $n"), listOf(FamilyCapture.onceAt(A + n * 7_000_000L, utc)), uid().take(16))!! })
+        val text = s.itemsText()
+        assertTrue("${text.length}", text.length < 62_000)
+        assertEquals(s.items.map(FamilyCapture.ReminderSet::same), FamilyCapture.ReminderSet.parse("eucalendar", text)!!.items.map(FamilyCapture.ReminderSet::same))
+        assertNull(FamilyCapture.ReminderSet.parse("eucalendar", "gz:nonsense"))
     }
 
     @Test fun `switched off in eumeter stays off when its times move on, and is on again at a new time`() {
@@ -125,17 +220,20 @@ class ReminderSetTest {
         assertEquals(true, v.named("Dentist · 10:00").getBoolean("armed"))
     }
 
-    @Test fun `not now adds nothing, still withdraws, and is asked again`() {
+    @Test fun `not now adds nothing, still withdraws, and is asked again only when a reminder is set or changed`() {
         val t = Tile(); t.hand(set(standup))
-        assertEquals(1, t.hand(set(dentist), yes = false))
+        assertEquals(1, t.hand(set(dentist), yes = false)); assertTrue(t.asks)
         assertEquals(listOf("mine"), t.said)
-        assertEquals(1, t.hand(set(dentist)))
-        assertEquals(listOf("mine", "Dentist · 09:00"), t.said)
+        repeat(3) { t.hand(set(dentist), yes = false); assertTrue("started again: no question", !t.asks) }
+        t.hand(set(moved), yes = false); assertTrue("the event moved", t.asks)
+        t.hand(set(moved, standup), yes = false); assertTrue("another one set", t.asks)
+        assertEquals(2, t.hand(set(moved, standup)))
+        assertEquals(listOf("mine", "Dentist · 10:00", "Standup · 09:00"), t.said)
     }
 
     @Test fun `another app's set never touches eucalendar's`() {
         val t = Tile(); t.hand(set(dentist))
-        val c = FamilyCapture.ReminderSet.change("eumessages", FamilyCapture.ReminderSet(emptyList()), mapOf("t" to t.config), t.handed)
+        val c = FamilyCapture.ReminderSet.change("eumessages", FamilyCapture.ReminderSet(emptyList()), mapOf("t" to t.config), t.handed, NOW, utc.toZoneId())
         assertTrue(c.configs.isEmpty())
     }
 
