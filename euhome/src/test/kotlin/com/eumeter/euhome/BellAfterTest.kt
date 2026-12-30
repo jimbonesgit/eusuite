@@ -18,6 +18,10 @@ class BellAfterTest {
         assertEquals(listOf(1L, 2L), BellAfter.unseen(items, 0, emptyMap()).map { it.id })
     }
 
+    @Test fun whatAnEarlierTimeGaveBackKeepsItsPlace() {
+        assertEquals(48, BellAfter.room(0)); assertEquals(8, BellAfter.room(40)); assertEquals(0, BellAfter.room(50))
+    }
+
     @Test fun words() {
         assertEquals("1 notification you haven't seen from while you were in Work", BellAfter.title(1, "Work"))
         assertEquals("3 notifications you haven't seen from while they were held", BellAfter.title(3, ""))

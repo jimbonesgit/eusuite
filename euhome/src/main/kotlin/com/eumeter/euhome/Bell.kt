@@ -416,11 +416,11 @@ object Bell {
         if (came.isEmpty()) return
         prepareChannel(ctx)
         if (!nm.areNotificationsEnabled()) return
-        // the last time's ones go first: a new summary never stands beside an old one's leftovers
-        runCatching { nm.activeNotifications.filter { it.tag?.startsWith(TAG_ONE) == true || it.id == AFTER_ID }.forEach { nm.cancel(it.tag, it.id) } }
+        // what an earlier time gave back and still stands in the shade stays there; only the summary is made anew
+        val standing = runCatching { nm.activeNotifications.count { it.tag?.startsWith(TAG_ONE) == true } }.getOrDefault(0)
         val fresh = BellAfter.unseen(came, prefs(ctx).getLong(K_SEEN_UP_TO, 0L), resumedSince(ctx, from))
         if (fresh.isEmpty()) return
-        val each = fresh.takeLast(BellAfter.ANDROID_MOST)
+        val each = fresh.takeLast(BellAfter.room(standing))
         val title = BellAfter.title(fresh.size, where)
         val line = BellAfter.line(came.size - fresh.size, fresh.size - each.size)
         val style = Notification.InboxStyle().setBigContentTitle(title)

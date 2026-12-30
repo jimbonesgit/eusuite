@@ -18,6 +18,9 @@ object BellAfter {
     /** Android shows at most 50 notifications of one app and drops the rest unsaid; two are left for the summary and euhome's own. */
     const val ANDROID_MOST = 48
 
+    /** How many more can be shown beside [standing] ones an earlier time gave back and nobody has looked at. */
+    fun room(standing: Int): Int = (ANDROID_MOST - standing).coerceAtLeast(0)
+
     /** [items] held since then, [seenUpTo] = when eumeter's bell was last looked over, [resumed] = pkg → when it came to the front. Oldest first. */
     fun unseen(items: List<Bell.Item>, seenUpTo: Long, resumed: Map<String, List<Long>>): List<Bell.Item> =
         items.filter { it.at > seenUpTo && resumed[it.pkg].orEmpty().none { t -> t >= it.at } }.sortedBy { it.at }
