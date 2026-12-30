@@ -94,7 +94,7 @@ private class PhoneHost(private val ctx: Context, override val device: Device) :
 
     override fun check() { scope.launch { Updater.check(ctx) } }
     override fun install(apps: List<String>) = Updater.enqueue(ctx, apps.mapNotNull { row(it)?.build?.pkg })
-    override fun stop(app: String) { row(app)?.let { Updater.stop(it.build.pkg) } }
+    override fun stop(app: String) { row(app)?.let { Updater.stop(ctx, it.build.pkg) } }
     override fun open(app: String) { row(app)?.let { r -> Updater.front(ctx, r.build.pkg)?.let { go(it) } } }
     override val about: (String) -> Unit = { app -> row(app)?.let { go(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${it.build.pkg}"))) } }
     override val remove: ((String) -> Unit)? = null   // (Android's own page does it: asking Android from here takes one more permission)
@@ -149,6 +149,10 @@ fun InstallerApp(back: Int, page: String? = null, onPage: () -> Unit = {}) {
         Updater.known(ctx)   // what is known already, at once; then the check
         if (first || System.currentTimeMillis() - store.lastCheck > 10 * 60_000L) Updater.check(ctx) else Updater.refresh(ctx)
     }
+    // the screen does not go dark by itself while something is being put on and this page is looked at
+    val view = androidx.compose.ui.platform.LocalView.current
+    val busy = up.now != null
+    androidx.compose.runtime.DisposableEffect(busy) { view.keepScreenOn = busy; onDispose { view.keepScreenOn = false } }
     val ui = remember(up, mayInstall) { storeUi(up, mayInstall, store.lastCheck, host.device) }
     Box(Modifier.fillMaxSize().statusBarsPadding()) { StoreApp(ui, host, page, onPage) }
 }

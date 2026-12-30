@@ -62,20 +62,25 @@ class BuiltFrom : BroadcastReceiver() {
 class CheckJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     override fun onStartJob(params: JobParameters): Boolean {
-        scope.launch {
+        works[params.jobId] = scope.launch {
             try {
-                if (params.jobId == NUDGED) Updater.nudgedRun(applicationContext, params.extras.getString(EXCEPT), params.extras.getInt(LEFT, 0))
+                if (params.jobId == HOLD) Updater.held(applicationContext)
+                else if (params.jobId == NUDGED) Updater.nudgedRun(applicationContext, params.extras.getString(EXCEPT), params.extras.getInt(LEFT, 0))
                 else Updater.daily(applicationContext)
             } finally { jobFinished(params, false) }
         }
         return true
     }
-    override fun onStopJob(params: JobParameters): Boolean = true
+    /** Ended by Android before its time: again later. (The hold's own waiting ends with it; the work it stood for is not touched.) */
+    override fun onStopJob(params: JobParameters): Boolean { if (params.jobId == HOLD) works[HOLD]?.cancel(); return true }
+    private val works = java.util.concurrent.ConcurrentHashMap<Int, kotlinx.coroutines.Job>()
 
     companion object {
         const val ID = 1
         /** The daily check run once because a family app said so (Updater.nudged), and its later looks. */
         const val NUDGED = 2
+        /** Lasts as long as what was pressed on the page is being put on (Updater.holdOn). */
+        const val HOLD = 3
         const val EXCEPT = "except"
         const val LEFT = "left"
     }

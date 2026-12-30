@@ -47,6 +47,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -200,11 +201,12 @@ object Updater {
         scope.launch {
             Store(app).early = on
             if (!on) {
-                ui.value.now?.let(::stop)
+                ui.value.now?.let { stop(app, it) }
                 confirmations.clear()
                 val pi = app.packageManager.packageInstaller
                 pi.mySessions.forEach { s -> if (!results.containsKey(s.sessionId)) runCatching { pi.abandonSession(s.sessionId) } }
                 ui.update { it.copy(queued = emptyList(), waiting = emptySet(), earlySaid = null) }
+                Store(app).wanted = emptyList()
             }
             ui.update { it.copy(early = on) }
             kept(app).read(testHost = testList(app) != null)?.let { p -> offered(p, keptEarly(app), Build.VERSION.SDK_INT) }?.let { ix ->
@@ -268,20 +270,65 @@ object Updater {
         val app = ctx.applicationContext
         val fresh = pkgs.filter { p -> ui.value.let { it.now != p && p !in it.queued } }.sortedBy { it == app.packageName }
         ui.update { it.copy(queued = (it.queued + fresh).sortedBy { p -> p == app.packageName }) }
+        if (fresh.isNotEmpty()) holdOn(app)
         fresh.forEach { _ -> scope.launch {
             one.withLock {
                 val u = ui.value
                 val pkg = u.queued.firstOrNull() ?: return@launch
-                ui.update { it.copy(queued = it.queued - pkg) }
-                val ix = u.index ?: return@launch
-                ix.phone.firstOrNull { it.pkg == pkg }?.let { put(app, it, ix, quiet = false) }
+                // (one step: never a moment with neither, or [held] would take the work for done)
+                ui.update { it.copy(queued = it.queued - pkg, now = pkg) }
+                val ix = u.index ?: return@launch ui.update { it.copy(now = null) }
+                ix.phone.firstOrNull { it.pkg == pkg }?.let { put(app, it, ix, quiet = false) } ?: ui.update { it.copy(now = null) }
+                keepWanted(app)
             }
         } }
     }
 
+    // GOING ON WITH THE SCREEN LOCKED (Jim, 2026-12-30: "seems to stop when the screen locks"). An app without its page on
+    // the screen is soon stopped by Android and its network with it. So a press on Install or Update also asks Android
+    // for a job ([CheckJob.HOLD]) that does nothing but last as long as the work: while it runs, Android lets the work
+    // go on. No permission and no notice. A job Android ends early is started again by itself, and what was still
+    // wanted is kept, so it goes on even in a new process.
+    private val holdLock = Any()
+    private var holding = false
+
+    private fun keepWanted(ctx: Context) { Store(ctx).wanted = ui.value.let { listOfNotNull(it.now) + it.queued } }
+
+    private fun holdOn(ctx: Context) = synchronized(holdLock) {
+        keepWanted(ctx)
+        if (holding) return@synchronized
+        val js = ctx.getSystemService(JobScheduler::class.java) ?: return@synchronized
+        fun job() = JobInfo.Builder(CheckJob.HOLD, ComponentName(ctx, CheckJob::class.java))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setBackoffCriteria(10_000L, JobInfo.BACKOFF_POLICY_LINEAR)
+        runCatching {
+            // at once, where Android has that; its share of those used up, an ordinary one
+            val now = Build.VERSION.SDK_INT >= 31 && js.schedule(job().setExpedited(true).build()) == JobScheduler.RESULT_SUCCESS
+            if (!now) js.schedule(job().build())
+        }.onFailure { android.util.Log.w("euinstaller", "the job that lasts as long as the work could not be set", it) }
+    }
+
+    /** The job itself: lasts until nothing is being put on and nothing waits its turn. */
+    suspend fun held(ctx: Context) {
+        val left = synchronized(holdLock) { holding = true; Store(ctx).wanted }
+        try {
+            if (ui.value.now == null && ui.value.queued.isEmpty() && left.isNotEmpty()) {
+                // a new process: what was wanted and is still newer than what is here
+                known(ctx)
+                enqueue(ctx, ui.value.rows.filter { it.build.pkg in left && (it.kind == Kind.UPDATE || it.have == null) }.map { it.build.pkg })
+            }
+            while (true) {
+                ui.first { it.now == null && it.queued.isEmpty() }
+                synchronized(holdLock) {
+                    if (ui.value.let { it.now == null && it.queued.isEmpty() }) { holding = false; Store(ctx).wanted = emptyList(); return }
+                }
+            }
+        } finally { synchronized(holdLock) { holding = false } }
+    }
+
     /** Out of the queue, or its download ended. Once Android has the file it is Android's. */
-    fun stop(pkg: String) {
+    fun stop(ctx: Context, pkg: String) {
         ui.update { it.copy(queued = it.queued - pkg) }
+        Store(ctx).let { it.wanted -= pkg }
         if (ui.value.now == pkg) stopping = pkg
     }
 
@@ -592,22 +639,8 @@ object Updater {
         } finally { c.disconnect() }
     }
 
-    private fun download(ctx: Context, url: String, to: File, size: Long, progress: (Float) -> Unit) {
-        val c = connect(ctx, url)
-        try {
-            if (c.responseCode != 200) throw IOException("the server answered ${c.responseCode}")
-            var got = 0L; var shown = -1
-            c.inputStream.use { s -> to.outputStream().use { out ->
-                val buf = ByteArray(1 shl 16)
-                while (true) {
-                    val n = s.read(buf); if (n < 0) break
-                    got += n; if (got > size) throw IOException("the download is larger than the list says")
-                    out.write(buf, 0, n)
-                    val pc = (got * 100 / size.coerceAtLeast(1)).toInt(); if (pc != shown) { shown = pc; progress(pc / 100f) }
-                }
-            } }
-        } finally { c.disconnect() }
-    }
+    private fun download(ctx: Context, url: String, to: File, size: Long, progress: (Float) -> Unit) =
+        com.eumeter.euinstaller.core.Download.whole(to, size, { connect(ctx, url) }, ends = { it is Stopped }, progress = progress)
 
     private fun fileSha(f: File): String {
         val md = MessageDigest.getInstance("SHA-256")

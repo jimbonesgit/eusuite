@@ -37,6 +37,10 @@ class Store(ctx: Context) {
     /** When a family app's nudge was last taken. */
     var lastNudge: Long get() = p.getLong("nudged", 0); set(v) = p.edit().putLong("nudged", v).apply()
 
+    /** What was pressed on the page and is not on yet, by package: gone on with where Android ended euinstaller on the way (Updater.held). */
+    var wanted: List<String> get() = p.getString("wanted", null)?.split('|')?.filter { it.isNotEmpty() }.orEmpty()
+        set(v) = p.edit().putString("wanted", v.joinToString("|")).apply()
+
     /** A debug build's tests only: the list's address on the test computer (Updater.testList). */
     var testList: String? get() = p.getString("test.list", null); set(v) = p.edit().putString("test.list", v).apply()
 

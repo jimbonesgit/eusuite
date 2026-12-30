@@ -411,6 +411,15 @@ Since the same day no family program stays running where it cannot be seen (docs
 first case should not come up again; the row and the button stay for the tray apps and for a window left open
 on another workspace.
 
+## With the screen locked (Jim, 2026-12-30)
+
+An app whose page is not on the screen is soon stopped by Android, its connections with it, so "Update all" stood still
+once the phone locked. A press on Install or Update now also sets a job (`CheckJob.HOLD`, expedited from Android 12)
+that does nothing but last as long as the work (`Updater.held`). It needs no permission and shows no notice. Ended early
+by Android, it is set again by Android, and what is still wanted is kept (`Store.wanted`), so it goes on in a new process
+too. A cut download goes on from the byte it reached (`core/Download.kt`). While the page is watched and something is
+being put on, the screen stays on. An update Android asks about still waits for the person.
+
 ## A nudge from the family
 
 Jim, 2026-12-27: "Our apps can also update themselves, euinstaller should itself but apps can even ping euinstaller to
