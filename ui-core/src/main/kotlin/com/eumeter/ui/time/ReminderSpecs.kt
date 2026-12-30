@@ -167,7 +167,7 @@ private fun parseOneSpec(o: JSONObject): AlarmSpec? {
  *
  * [armed] null = toggle. Returns null when [index] doesn't resolve.
  */
-fun configWithReminderArmed(config: String?, index: Int, armed: Boolean? = null): String? {
+fun configWithReminderArmed(config: String?, index: Int, armed: Boolean? = null, now: Long = System.currentTimeMillis()): String? {
     val cfg = runCatching { JSONObject(config ?: "{}") }.getOrElse { return null }
     val arr = cfg.optJSONArray("reminders") ?: return null
     var kept = 0
@@ -176,7 +176,7 @@ fun configWithReminderArmed(config: String?, index: Int, armed: Boolean? = null)
         if (!isKeptReminder(o)) continue
         if (kept == index) {
             o.put("armed", armed ?: !o.optBoolean("armed", true))
-            ReminderSet.noteSwitched(cfg, o)
+            ReminderSet.noteSwitched(cfg, o, now)
             return cfg.toString()
         }
         kept++
@@ -449,7 +449,11 @@ fun configKeepingStoredReminders(newConfig: String, storedConfig: String?): Stri
         }
     }
     if (reminderMode(newConfig) == "manager") {
-        storedCfg.optJSONArray("reminders")?.let { cfg.put("reminders", it); touched = true }
+        storedCfg.optJSONArray("reminders")?.let {
+            cfg.put("reminders", it); touched = true
+            // and what is known of them: the page holds it as it was when it opened
+            for (k in listOf(FamilyCapture.KEY_EVENTS, DONE_REMINDERS)) if (storedCfg.has(k)) cfg.put(k, storedCfg.get(k)) else cfg.remove(k)
+        }
     }
     // Untouched = the form's own string, byte for byte.
     return if (touched) cfg.toString() else newConfig

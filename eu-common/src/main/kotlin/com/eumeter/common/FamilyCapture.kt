@@ -276,7 +276,7 @@ object FamilyCapture {
             //  sig   the item as it was put there: while it matches, the item is the app's own; changed by the person it is theirs
             //  zone  the zone the item's times are written in: a time is a moment, wherever a device stands (absent: every clock's own)
             //  until the last single moment put there; put: when that was
-            //  gone  the person removed it with times to come; off: they switched it off as a whole
+            //  gone  the person removed it with times to come; off: they switched it off as a whole; said: when they did either
             //  later the times "Later" put beside it (their sig): each is the person's, and goes only when that is taken away
 
             private fun sig(o: JSONObject): String = java.security.MessageDigest.getInstance("SHA-256").digest(same(o).toByteArray()).take(6).joinToString("") { "%02x".format(it) }
@@ -358,11 +358,13 @@ object FamilyCapture {
             private fun laters(r: JSONObject?): Set<String> = r?.optJSONArray("later")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty().toSet()
 
             /** The person switched [o] on or off as a whole: said of the event, so a time put there later is as quiet. */
-            fun noteSwitched(cfg: JSONObject, o: JSONObject) { ownRecord(cfg, o)?.let { if (o.optBoolean("armed", true)) it.remove("off") else it.put("off", true) } }
+            fun noteSwitched(cfg: JSONObject, o: JSONObject, now: Long = System.currentTimeMillis()) { ownRecord(cfg, o)?.let { if (o.optBoolean("armed", true)) it.remove("off") else it.put("off", true).put("said", now) } }
 
             // ── the person's answers, about one time of an event ─────────────────────────────────────────────────
 
             private const val DAY = 24 * 3_600_000L
+            /** How long a device remembers an event that is gone: another device may have been away as long. */
+            private const val KEPT_GONE = 366 * DAY
 
             /** The next moment of [o], when it is an app's own reminder with a time still to come; null for every other reminder. */
             private fun more(cfg: JSONObject, o: JSONObject, now: Long, zone: java.time.ZoneId): List<Time>? =
@@ -431,7 +433,7 @@ object FamilyCapture {
                 for (event in events.keys().asSequence().toList()) {
                     val old = was[event].orEmpty(); val new = are[event].orEmpty(); val r = events.getJSONObject(event)
                     // off because it rang and stood down is not off by the person: only a switch this save moved
-                    new.firstOrNull { ownRecord(after, it) != null }?.let { o -> if (old.any { ownRecord(before, it) != null && it.optBoolean("armed", true) != o.optBoolean("armed", true) }) noteSwitched(after, o) }
+                    new.firstOrNull { ownRecord(after, it) != null }?.let { o -> if (old.any { ownRecord(before, it) != null && it.optBoolean("armed", true) != o.optBoolean("armed", true) }) noteSwitched(after, o, now) }
                     val own = old.firstOrNull { ownRecord(before, it) != null }; val stands = new.any { ownRecord(after, it) != null }
                     // "Later": a single time put beside the event's own, or in the place of such a one
                     val had = old.map(::sig); val late = laters(r); val still = new.map(::sig)
@@ -439,7 +441,7 @@ object FamilyCapture {
                     val fresh = if (!moved) emptyList() else new.filter { o -> ownRecord(after, o) == null && sig(o) !in had && timesOf(o, zone).filter { it.coming(now) }.let { t -> t.isNotEmpty() && t.all { it.at != null } } }.map(::sig)
                     (late.filter { it in still } + fresh).let { if (it.isEmpty()) r.remove("later") else r.put("later", org.json.JSONArray(it)) }
                     if (new.size >= old.size || stands) continue
-                    if (if (own != null) more(before, own, now, zone) != null else new.isEmpty() && old.any { o -> timesOf(o, zone).any { it.coming(now) } }) r.put("gone", true)
+                    if (if (own != null) more(before, own, now, zone) != null else new.isEmpty() && old.any { o -> timesOf(o, zone).any { it.coming(now) } }) r.put("gone", true).put("said", now)
                 }
             }
 
@@ -453,13 +455,21 @@ object FamilyCapture {
              */
             class Change(val configs: Map<String, String>, val add: List<JSONObject>, val ask: Boolean, val handed: String, val all: String, val refused: String)
 
-            /** What THIS device's copy of the app last said of one event ([of]), and whether the person said "Not now" to it here. */
-            private data class Handed(val of: String, val no: Boolean = false)
+            /**
+             * What THIS device's copy of the app last said of one event ([of]) and when it first did ([at]); whether the person
+             * said "Not now" to it here; since when the event is [gone] from the app, kept so that a withdrawal another
+             * device's older tile undoes is made again. [items]: as main of 2026-12-30 kept what it handed, before the tile did.
+             */
+            private data class Handed(val of: String, val at: Long, val no: Boolean = false, val gone: Long = 0, val items: List<String> = emptyList())
 
             private fun readHanded(before: String?): Map<String, Handed> = runCatching { JSONObject(before ?: "{}") }.getOrDefault(JSONObject())
-                .let { o -> o.keys().asSequence().mapNotNull { k -> o.optJSONObject(k)?.let { k to Handed(it.optString("of"), it.optBoolean("no")) } }.toMap() }
+                .let { o -> o.keys().asSequence().mapNotNull { k -> o.optJSONObject(k)?.let { h ->
+                    k to Handed(h.optString("of"), h.optLong("at"), h.optBoolean("no"), h.optLong("gone"), h.optJSONArray("items")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty())
+                } }.toMap() }
 
-            private fun written(m: Map<String, Handed>): String = JSONObject().apply { for ((k, h) in m) put(k, JSONObject().put("of", h.of).apply { if (h.no) put("no", true) }) }.toString()
+            private fun written(m: Map<String, Handed>): String = JSONObject().apply { for ((k, h) in m) put(k, JSONObject().put("of", h.of).put("at", h.at).apply {
+                if (h.no) put("no", true); if (h.gone > 0) put("gone", h.gone); if (h.items.isNotEmpty()) put("items", org.json.JSONArray(h.items))
+            }) }.toString()
 
             private class Row(val tile: String, val o: JSONObject, val own: Boolean, val later: Boolean, val times: List<Time>) {
                 var now: JSONObject? = o
@@ -501,7 +511,8 @@ object FamilyCapture {
                         // nothing is known of this event: the very words, and no time but the event's, are what was handed
                         val same = event !in records && event !in was && w != null && o.optString(KEY_TEXT).trim() == w.optString(KEY_TEXT).trim() &&
                             times.filter { it.coming(now) }.let { c -> c.isNotEmpty() && c.all { within(it, timesOf(w, zoneIn(w) ?: zone)) } }
-                        event to Row(tile, o, r != null || same, sig(o) in laters(record(cfg, o.optString(KEY_LINK))), times)
+                        val earlier = event !in records && same(o) in was[event]?.items.orEmpty()
+                        event to Row(tile, o, r != null || same || earlier, sig(o) in laters(record(cfg, o.optString(KEY_LINK))), times)
                     }
                 }.groupBy({ it.first }, { it.second })
                 val done = parsed.flatMap { (tile, cfg) -> objects(cfg, "doneReminders").map { tile to it } }.groupBy({ eventOf(it.second.optString(KEY_LINK)) }, { it })
@@ -509,49 +520,58 @@ object FamilyCapture {
                 fun forget(event: String) = records[event].orEmpty().forEach { (tile, _) -> parsed.getValue(tile).getJSONObject(KEY_EVENTS).remove(event); touched += tile }
 
                 val kept = LinkedHashMap<String, Handed>(); val all = LinkedHashMap<String, Handed>(); val add = ArrayList<JSONObject>(); var ask = false
-                for (event in rows.keys + records.keys + want.keys) {
+                for (event in rows.keys + records.keys + want.keys + was.keys) {
                     val w = want[event]; val here = rows[event].orEmpty(); val own = here.filter { it.own && it.coming(now) }; val h = was[event]
                     if (w == null) {
-                        // an event with nothing left to come is not in the set either: a later time goes only with an own one still to come
-                        // only what this device's app handed is its to take back, not what another device's has made of the event since
-                        if (h != null && records[event].orEmpty().none { it.second.optString("of") != h.of }) { own.forEach { it.now = null }; if (own.isNotEmpty()) here.filter { it.later && it.coming(now) }.forEach { it.now = null }; if (here.none { it.own && it.now != null }) forget(event) }
+                        // Its to take back: an own event is in one device's eucalendar only (calendars are not synced), whatever a tile
+                        // written elsewhere holds of it. An event with nothing left to come is not in the set either: a later time
+                        // goes only with an own one still to come.
+                        if (h == null) continue
+                        own.forEach { it.now = null }; if (own.isNotEmpty()) here.filter { it.later && it.coming(now) }.forEach { it.now = null }
+                        val left = here.any { it.own && it.now != null }; if (!left) forget(event)
+                        val since = if (h.gone > 0) h.gone else now
+                        if (left || now - since < KEPT_GONE) h.copy(gone = since).let { kept[event] = it; all[event] = it }
                         continue
                     }
                     val asked = event == hand; val of = whatFor(w); val r = records[event]?.let { rs -> (rs.firstOrNull { (t, _) -> here.any { it.own && it.tile == t } } ?: rs.maxByOrNull { it.second.optLong("put") })?.second }
                     val asItWas = r != null && r.optString("of") == of
-                    // this device's app says what it said before: another device has the event as it is since, or took it away
-                    val stale = !asked && h != null && !h.no && h.of == of && !asItWas
-                    if (stale && (r != null || own.isEmpty())) { kept[event] = h!!; all[event] = h; continue }
+                    // The tile has the event as it stood before: what was handed here was lost to another device's newer tile, and is
+                    // put there again. But what the person said of it SINCE it was handed here stands, though they saw the older one.
+                    val heard = if (h != null && !h.no && h.of == of) h.copy(gone = 0, items = emptyList())
+                        // what the tile already says came before this change, whatever the other device's clock made of it
+                        else Handed(of, maxOf(now, r?.optLong("said") ?: 0L))
+                    val stands = !asked && r != null && (asItWas || heard.at < r.optLong("said"))
                     if (asked) done[event].orEmpty().forEach { (tile, d) -> d.put(KEY_BACK, 0L); touched += tile }
                     val answered = if (asked) emptySet() else done[event].orEmpty().map { it.second.optLong(KEY_BACK) }.filter { it > now }.toSet()
                     val wanted = timesOf(w, zoneIn(w) ?: zone).flatMap { it.past(answered, now) }
                     if (own.isNotEmpty()) {
                         val row = own.first(); own.drop(1).forEach { it.now = null }
-                        val next = put(w, wanted, answered, row, now, keepOff = !asked, off = asItWas && r!!.optBoolean("off"))
+                        val next = put(w, wanted, answered, row, now, keepOff = !asked, off = stands && r!!.optBoolean("off"))
                         val old = row.times.filter { it.coming(now) }; val new = timesOf(next, zoneIn(w) ?: zone).filter { it.coming(now) }
                         fun said(o: JSONObject, t: List<Time>) = listOf(o.optString(KEY_TEXT).trim(), o.optString(KEY_LINK), o.optBoolean("armed", true)) + t.map { Triple(it.key, it.next(now), it.on) }.toSet()
                         val stays = said(row.o, old) == said(next, new)
                         if (!stays) row.now = next
-                        if (!stays || !asItWas) { known(parsed.getValue(row.tile), w, row.now!!, wanted, now, answered); touched += row.tile }
-                        Handed(of).let { kept[event] = it; all[event] = it }
+                        if (!stays || !asItWas) { known(parsed.getValue(row.tile), w, row.now!!, wanted, now, answered, r); touched += row.tile }
+                        kept[event] = heard; all[event] = heard
                         continue
                     }
                     var new = wanted.filter { it.at !in answered }
-                    if (asItWas && !asked) {
+                    if (stands && r!!.optBoolean("gone")) new = emptyList()
+                    else if (asItWas && !asked) {
                         // the person's own copy stands for the event as long as it has a time to come; what they removed stays away
                         val until = r!!.optLong("until"); fun later(t: Time) = t.at == null || t.at > until
                         // a tick took it whole (the last time there was, or an eumeter that knows nothing of events): what else comes is there again
                         val ticked = done[event].orEmpty().any { (_, d) -> !d.optBoolean(KEY_PART) && d.optLong("doneAt") >= r.optLong("put") }
-                        if (here.any { it.coming(now) } || r.optBoolean("gone")) new = emptyList()
+                        if (here.any { it.coming(now) }) new = emptyList()
                         // removed by an eumeter that does not note it
-                        else if (here.isEmpty() && !ticked && new.any { it.at == null || !later(it) }) { r.put("gone", true); records[event]!!.forEach { touched += it.first }; new = emptyList() }
+                        else if (here.isEmpty() && !ticked && new.any { it.at == null || !later(it) }) { r.put("gone", true).put("said", now); records[event]!!.forEach { touched += it.first }; new = emptyList() }
                         else if (!ticked) new = new.filter(::later)
                     }
-                    if (new.isEmpty()) { (h?.takeIf { it.of == of } ?: Handed(of)).let { kept[event] = it; all[event] = it }; continue }
-                    add += setItem(w.optString(KEY_TEXT), w.optString(KEY_LINK), new.map { it.json }, of, w.optString(KEY_ZONE))!!.apply { if (asItWas && !asked && r!!.optBoolean("off")) put("armed", false) }
+                    if (new.isEmpty()) { (h?.takeIf { it.no && it.of == of } ?: heard).let { kept[event] = it; all[event] = it }; continue }
+                    add += setItem(w.optString(KEY_TEXT), w.optString(KEY_LINK), new.map { it.json }, of, w.optString(KEY_ZONE))!!.apply { if (stands && r!!.optBoolean("off")) put("armed", false) }
                     if (asked || h?.no != true || h.of != of) ask = true
                     h?.let { kept[event] = it }
-                    all[event] = Handed(of)
+                    all[event] = heard
                 }
                 for (row in rows.values.flatten()) if (row.now !== row.o) touched += row.tile
                 val configs = LinkedHashMap<String, String>()
@@ -564,7 +584,7 @@ object FamilyCapture {
                     }
                     configs[tile] = cfg.toString()
                 }
-                val refused = kept + add.associate { a -> eventOf(a.optString(KEY_LINK))!! to Handed(whatFor(a), no = true) }
+                val refused = kept + add.associate { a -> eventOf(a.optString(KEY_LINK))!! to Handed(whatFor(a), now, no = true) }
                 return Change(configs, add, ask, written(kept), written(all), written(refused))
             }
 
@@ -598,14 +618,14 @@ object FamilyCapture {
             }
 
             /** Notes in [cfg] that [item] is there for the event of [w], with [times]. */
-            private fun known(cfg: JSONObject, w: JSONObject, item: JSONObject, times: List<Time>, now: Long, answered: Set<Long> = emptySet()) {
+            private fun known(cfg: JSONObject, w: JSONObject, item: JSONObject, times: List<Time>, now: Long, answered: Set<Long> = emptySet(), before: JSONObject? = null) {
                 val events = cfg.optJSONObject(KEY_EVENTS) ?: JSONObject().also { cfg.put(KEY_EVENTS, it) }
                 val late = record(cfg, w.optString(KEY_LINK))?.optJSONArray("later")
                 events.put(eventOf(w.optString(KEY_LINK))!!, JSONObject().put(KEY_OF, whatFor(w)).put("sig", sig(item)).put("put", now).apply {
                     w.optString(KEY_ZONE).takeIf { it.isNotBlank() }?.let { put(KEY_ZONE, it) }
                     times.mapNotNull { it.at }.maxOrNull()?.let { put("until", it) }
-                    // quiet because its only time was answered ahead is not off by the person
-                    if (!item.optBoolean("armed", true) && times.singleOrNull()?.at !in answered) put("off", true)
+                    // quiet only because its one time was answered ahead is not off by the person
+                    if (!item.optBoolean("armed", true) && (before?.optBoolean("off") == true || times.singleOrNull()?.at !in answered)) put("off", true).put("said", before?.optLong("said") ?: now)
                     if (late != null) put("later", late)
                 })
             }

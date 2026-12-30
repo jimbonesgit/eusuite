@@ -102,6 +102,12 @@ class AlarmQuickSetTest {
         assertFalse(kept.getJSONArray("reminders").getJSONObject(0).getBoolean("armed"))
         val single = edited.replace("manager", "single")
         assertEquals(single, configKeepingStoredReminders(single, stored.replace("manager", "single")))
+        // What is known of the reminders goes with them: as stored, not as it was when the page opened.
+        val known = """{"reminderMode":"manager","reminders":[],"events":{"x":{"of":"new"}},"doneReminders":[{"text":"b"}]}"""
+        val open = """{"reminderMode":"manager","reminders":[],"events":{"x":{"of":"old"}},"displayName":"R"}"""
+        val both = JSONObject(configKeepingStoredReminders(open, known))
+        assertEquals("new", both.getJSONObject("events").getJSONObject("x").getString("of")); assertEquals(1, both.getJSONArray("doneReminders").length())
+        assertFalse(JSONObject(configKeepingStoredReminders(open, stored)).has("events"))
         // Nothing stored yet (a new manager): the editor's write stands.
         assertEquals(edited, configKeepingStoredReminders(edited, null))
         assertEquals(edited, configKeepingStoredReminders(edited, "{}"))

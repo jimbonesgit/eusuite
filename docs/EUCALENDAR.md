@@ -111,7 +111,15 @@ manifest now asks for READ_CALENDAR alone), the permission ask on save, `DeskRem
   it was put there, the zone its times are written in, the last single time given, and whether the person removed or
   switched it off. It is synced with the reminders, so the phone and the computer read the same facts and neither has
   to ask the other. Each device keeps for itself only which events its own eucalendar handed (it may take back no
-  others) and "Not now". An older eumeter reads the reminders as before and carries `events` along untouched.
+  others), when, and "Not now". An older eumeter reads the reminders as before and carries `events` along untouched.
+- **A write that was lost is made again.** The tile is one value and the newer one wins whole, so what eucalendar put
+  there can be undone by a tile the other device wrote without having heard of it. eucalendar's calendars are not
+  synced, so nobody but the device the event is on knows better: at the next hand-over an event made or moved is put
+  there again, and one that is gone taken away again (a device remembers an event it handed for a year after it is
+  gone). What the person removed or switched off on the other device after the change stays so; it is noted with its
+  time. (Only between two devices that have not been in touch is that time compared across their
+  clocks: said within the minutes the clocks differ by, it can be taken for before the change, and the reminder is
+  there again, or for after it, and it stays away; the event's page then says so.)
 - **When it is handed.** The whole set, after every save, at every start and each time the window is looked at again,
   with no question on the screen (op `capture-set`); only something new that has no tile yet brings the question. On
   the phone eumeter also asks eucalendar for the set by itself (op `reminders-wanted`, answered to eumeter alone, no
@@ -182,6 +190,12 @@ Calendars page; nothing is added unasked.
 - **VTIMEZONE** blocks are not written for own events: times carry an IANA zone name, which every current calendar
   reads. Imported files keep their own.
 - Attendees, invitations, free/busy, tasks (VTODO is kept in the file, not shown).
+- **Reminders joined one by one between devices.** The reminders tile is one row and the newer one wins whole: a
+  reminder the person adds, or a tick, a removal or a switch, on a computer that is offline is lost, with nothing said,
+  when the phone writes the same tile afterwards (a ring is enough). Older than the hand-over, but a tile with events
+  is written more often. An event's times are put right at the next hand-over; what the person said of them in the
+  tile that lost is not, nor is a reminder of their own. It needs a merge by reminder in eusync's own rules: a piece
+  of work of its own.
 - Dragging a block to move it or change its length (§12); search; a home-screen widget; eusafe backup and eusync carrying of eucalendar's folder.
 - Registering the app's icon with eumeter's and euhome's family icon lists (waits for the mark).
 
