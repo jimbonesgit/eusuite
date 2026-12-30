@@ -888,6 +888,7 @@ own update channel (defaults/pref/channel-prefs.js) is not "release";
 Thunderbird's own updater (Mozilla-signed, unchanged) does the rest.
 Upkeep: after a monthly update, run `ui_test.py` and `family_door_test.py`
 on a copy of the new engine (they make a full copy themselves).
+After a change of the door's extension: `door_update_test.py` (the released version's profile, updated with eumail open, still answers).
 
 ### 10.17 Gmail's habits, and Thunderbird's known complaints (Jim: "so many of those are crucial")
 
@@ -1596,7 +1597,8 @@ are Mozilla's).
   (every element holding words of its own; a plain-text mail paragraph by paragraph), each translated as HTML
   and put back; the result is shown by the mail's own view (which keeps JavaScript off), the mail as it came
   kept for "Show original". Not piece by piece on screen: the whole mail changes when it is done. The
-  translator stays loaded for the next mail in that language and is let go after 3 minutes idle.
+  translator stays loaded for the next mail in that language and is let go after 3 minutes idle. One mail at a time: what a
+  person presses or opens goes before the mails that wait because they only came in (2026-12-30; the one in hand is finished first).
 - **Mozilla's files in the layer** (`layer/assets/eumail-translate/`, MPL-2.0, headers kept):
   `bergamot-translator.js` is taken **whole and unchanged** from the desktop engine,
   `omni.ja!chrome/toolkit/content/global/translations/bergamot-translator.js` of **Thunderbird 161.0** (Gecko

@@ -29,7 +29,8 @@ import org.json.JSONObject
  * way to a network, and the mail goes from here to the page and back, nowhere else.
  *
  * One job at a time, the others wait their turn (a mail that arrives while another is translated; 2026-12-28:
- * before, a newer job replaced the one in hand). The translator stays loaded for the next mail in
+ * before, a newer job replaced the one in hand); one a person waits for goes before the mails that only came in
+ * (2026-12-30, [first]). The translator stays loaded for the next mail in
  * the same language and is let go after [IDLE_MS] without work (a language's model takes a lot of memory).
  * All calls on the main thread.
  */
@@ -59,7 +60,7 @@ internal object EumailTranslateEngine {
     private var ready = false
     private var job: Job? = null
     private var sending = ""
-    private val waiting = java.util.ArrayDeque<Job>()
+    private val waiting = EumailTranslateCore.Turns<Job>()
     private var app: Context? = null
     private var nextId = 1
     private val served = ConcurrentHashMap<String, File>()
@@ -73,13 +74,17 @@ internal object EumailTranslateEngine {
     /**
      * Translates [html] (a mail as its view shows it) by [plan], whose files are [files] (record id to the
      * unpacked file). Answers on the main thread through [listener]. Returns the job's number for [cancel].
+     * [asked]: a person waits for it.
      */
-    fun translate(context: Context, plan: EumailTranslateCore.Plan, files: Map<String, File>, html: String, listener: Listener): Int {
+    fun translate(context: Context, plan: EumailTranslateCore.Plan, files: Map<String, File>, html: String, asked: Boolean, listener: Listener): Int {
         val j = Job(nextId++, listener, plan, files, html)
         app = context.applicationContext
-        if (job == null) begin(j) else waiting.add(j)
+        if (job == null) begin(j) else waiting.add(j, asked)
         return j.id
     }
+
+    /** A person now waits for the job [id]: it goes before those nobody waits for. The one in hand is finished first. */
+    fun first(id: Int) = waiting.first { it.id == id }
 
     private fun begin(j: Job) {
         val address = { record: EumailTranslateCore.Record ->
@@ -121,13 +126,13 @@ internal object EumailTranslateEngine {
     /** The job in hand has ended: the one that waited longest starts, or the translator rests. */
     private fun next() {
         if (job != null) return
-        val j = waiting.poll()
+        val j = waiting.next()
         if (j == null) rest() else begin(j)
     }
 
     /** Stop the job [id], in hand or waiting; its listener hears nothing more. */
     fun cancel(id: Int) {
-        if (waiting.removeAll { it.id == id }) return
+        if (waiting.remove { it.id == id }) return
         if (job?.id != id) return
         job = null
         mail = null
@@ -164,10 +169,9 @@ internal object EumailTranslateEngine {
 
     /** The language files are being removed: every job, in hand or waiting, fails and says so. */
     fun drop() {
-        val all = listOfNotNull(job) + waiting
+        val all = listOfNotNull(job) + waiting.clear()
         job = null
         mail = null
-        waiting.clear()
         stop()
         for (j in all) j.listener.failed("the language's files were removed")
     }

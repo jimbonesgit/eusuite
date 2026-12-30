@@ -127,6 +127,7 @@ internal object EumailTranslateLine {
         var why = ""
         var job = -1
         var stopped = false
+        var asked = false // a person waits for it: it goes before the mails that only came in
         var watch: (() -> Unit)? = null // the line showing this mail just now, if any
     }
     private val working = HashMap<String, Work>()
@@ -151,6 +152,7 @@ internal object EumailTranslateLine {
     private fun work(app: Context, html: String, from: String, to: String, known: EumailTranslateCore.Plan?, told: Boolean, keep: Boolean = true): Work {
         working[html]?.let { return it }
         val w = Work(html, from, to, keep)
+        w.asked = told && !keep // pressed in another family app (ask); a press here says so in [follow]
         working[html] = w
         fetching.execute {
             try {
@@ -205,6 +207,7 @@ internal object EumailTranslateLine {
                         plan,
                         files,
                         html,
+                        w.asked,
                         object : EumailTranslateEngine.Listener {
                             override fun progress(done: Int, total: Int) {
                                 w.done = done
@@ -550,6 +553,8 @@ internal object EumailTranslateLine {
         private fun follow(s: State, w: Work) {
             val mine = turn
             s.shown = "busy"
+            w.asked = true
+            EumailTranslateEngine.first(w.job)
             val tell = tell@{
                 if (mine != turn || state !== s) return@tell
                 w.plan?.let { s.plan = it }

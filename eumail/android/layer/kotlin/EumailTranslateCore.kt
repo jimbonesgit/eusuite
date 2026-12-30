@@ -25,6 +25,26 @@ import java.security.MessageDigest
  * HTTPS to Mozilla's server goes; every file is used only if its size and SHA-256 are the list's.
  */
 object EumailTranslateCore {
+    /** Who waits for the translator: what a person asked for, in the order asked, then the rest in the order it came. Main thread. */
+    class Turns<T : Any> {
+        private val asked = ArrayDeque<T>()
+        private val others = ArrayDeque<T>()
+        fun add(one: T, first: Boolean) = (if (first) asked else others).addLast(one)
+        fun first(which: (T) -> Boolean) {
+            val one = others.firstOrNull(which) ?: return
+            others.remove(one)
+            asked.addLast(one)
+        }
+        fun next(): T? = asked.removeFirstOrNull() ?: others.removeFirstOrNull()
+        fun remove(which: (T) -> Boolean): Boolean = asked.removeAll(which) or others.removeAll(which)
+
+        /** Everyone sent home: who they were. */
+        fun clear(): List<T> = (asked + others).also {
+            asked.clear()
+            others.clear()
+        }
+    }
+
     const val LISTS = "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/" // Mozilla's settings server
     const val FILES = "https://firefox-settings-attachments.cdn.mozilla.net/" // Mozilla's file server for these lists
     const val MODELS = "translations-models-v2"

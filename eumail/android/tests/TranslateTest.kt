@@ -57,6 +57,17 @@ fun main() {
 }
 
 fun run(tmp: File) {
+    // whose turn it is: a pressed translation goes before the mails that only came in (2026-12-30)
+    val turns = Core.Turns<String>()
+    listOf("came 1", "came 2", "came 3").forEach { turns.add(it, first = false) }
+    turns.add("pressed", first = true)
+    turns.first { it == "came 3" } // that mail is opened: its press joins the work already waiting
+    turns.first { it == "not there" }
+    check("a pressed translation goes before the mails waiting since they came, then those in their order",
+        generateSequence { turns.next() }.toList() == listOf("pressed", "came 3", "came 1", "came 2"))
+    turns.add("a", first = false); turns.add("b", first = true); turns.add("c", first = false)
+    check("one taken back waits no more, and all can be sent home", turns.remove { it == "a" } && !turns.remove { it == "a" } && turns.clear() == listOf("b", "c") && turns.next() == null)
+
     // ── the unpacker, against the zstd program ──
     println("unpacking (Zstandard)")
     val rnd = Random(7)

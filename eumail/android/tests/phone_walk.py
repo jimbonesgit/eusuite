@@ -445,7 +445,14 @@ def translating():
     # a foreign mail that arrives
     ask("/deliver")
     if front(): adb("shell", "input", "keyevent", "4"); time.sleep(3)
-    if front(): adb("shell", "input", "swipe", "540", "700", "540", "1700", "400")
+    # a pull now and then does not take (the circle goes away and nothing is asked, 2026-12-30): again until the server was asked
+    last = lambda: max((l[0] for l in state().get("harbour", {}).get("log", []) if l[1] == "SELECT"), default=0)
+    before = last(); pulls = 0
+    while last() <= before and pulls < 6 and front():
+        adb("shell", "input", "swipe", "540", "700", "540", "1700", "400"); pulls += 1
+        end = time.time() + 15
+        while last() <= before and time.time() < end: time.sleep(1)
+    check(f"pulled down, the server is asked for new mail ({pulls} pulls)", last() > before)
     if not sees("Bootsfahrt", 60, part=True): bad("the new German mail did not come", texts(dump())[:20]); return
     ok("a new German mail comes in; it is not opened"); time.sleep(40)
     if not open_mail("Bootsfahrt"): return
