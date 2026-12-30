@@ -39,7 +39,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -648,10 +647,10 @@ private fun GoToPageDialog(pages: Int, current: Int, onDismiss: () -> Unit, onGo
     val n = text.text.toIntOrNull()?.takeIf { it in 1..pages }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Go to page") },
-        text = {
+        title = "Go to page",
+        content = { _ ->
             OutlinedTextField(text, { v -> text = v.copy(text = v.text.filter(Char::isDigit).take(6)) }, singleLine = true,
                 label = { Text("1 – $pages") }, modifier = Modifier.focusRequester(focus),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
@@ -665,10 +664,10 @@ private fun GoToPageDialog(pages: Int, current: Int, onDismiss: () -> Unit, onGo
 @Composable
 private fun PasswordDialog(again: Boolean, onCancel: () -> Unit, onOpen: (String) -> Unit) {
     var pw by remember { mutableStateOf("") }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onCancel,
-        title = { Text("Password") },
-        text = {
+        title = "Password",
+        content = { _ ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (again) "That password didn't open it. Try again." else "This PDF is locked. Its password opens it here only; euview keeps no copy.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

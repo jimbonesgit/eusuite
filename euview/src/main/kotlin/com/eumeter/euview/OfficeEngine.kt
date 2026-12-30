@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -527,10 +526,10 @@ private fun openOffice(ctx: android.content.Context, source: FileSource, passwor
 @Composable
 private fun OfficePasswordDialog(again: Boolean, onCancel: () -> Unit, onOpen: (String) -> Unit) {
     var pw by remember { mutableStateOf("") }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onCancel,
-        title = { Text("Password") },
-        text = {
+        title = "Password",
+        content = { _ ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (again) "That password didn't open it. Try again." else "This file is locked. Its password opens it here only; euview keeps no copy.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

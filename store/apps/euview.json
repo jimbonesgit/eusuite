@@ -176,7 +176,8 @@
     "A signature can be kept on the phone for next time. Kept ones are removed one by one where you sign, or all at once in Settings, PDFs.",
     "Anything you select on a PDF page (a note, a drawing, a signature) can be removed with the new bin button beside Undo.",
     "On the computer, where eubrowser is installed, a PDF offers \"Open in eubrowser's reader\", which fills forms and signs. Without eubrowser nothing is offered and euview reads the PDF as before.",
-    "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it."
+    "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it.",
+    "With the phone on its side and the keyboard up, a box you type in keeps its buttons in sight beside the field: Go to page, a file's password. They were under the keyboard."
    ]
   },
   {

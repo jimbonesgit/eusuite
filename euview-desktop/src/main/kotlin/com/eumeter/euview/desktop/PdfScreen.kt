@@ -620,16 +620,16 @@ private fun PdfBar(win: Win, ctl: PdfCtl) {
 }
 
 @Composable
-private fun GoToPage(count: Int, current: Int, onDismiss: () -> Unit, go: (Int) -> Unit) {
+internal fun GoToPage(count: Int, current: Int, onDismiss: () -> Unit, go: (Int) -> Unit) {
     var text by remember { mutableStateOf("") }
     val n = text.trim().toIntOrNull()
     val ok = n != null && n in 1..count
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Go to page") },
-        text = {
+        title = "Go to page",
+        content = { _ ->
             Column {
                 com.eumeter.look.EuOutlinedTextField(
                     value = text, onValueChange = { text = it.filter(Char::isDigit).take(7) }, singleLine = true,
