@@ -132,6 +132,9 @@ class RubyMark(val layout: TextLayoutResult, val start: Int, val end: Int)
 /** The least room between the lines of a paragraph that carries readings over its words, in em. */
 internal const val RUBY_LINE = 1.75f
 
+/** The small raised figures 0 to 9, as every typeface for books has them. */
+private const val RAISED = "\u2070\u00B9\u00B2\u00B3\u2074\u2075\u2076\u2077\u2078\u2079"
+
 class TextPiece(
     override val block: Int,
     override val y: Float,
@@ -508,15 +511,20 @@ object Paginator {
             lineBreak = if (spec.hyphens && !heading) androidx.compose.ui.text.style.LineBreak.Paragraph else androidx.compose.ui.text.style.LineBreak.Simple,
             localeList = if (spec.language.isNotBlank()) androidx.compose.ui.text.intl.LocaleList(spec.language) else null,
         )
-        val text = AnnotatedString.Builder(p.text).apply {
+        // A NOTE'S NUMBER is drawn with the typeface's own small raised figures, letter for letter: a letter shifted up pushed
+        // its whole line away from the one above it
+        fun figures(s: com.eumeter.eubooks.core.Style) = s.sup && p.text.substring(s.start, s.end).all { it in '0'..'9' || it == ',' }
+        val shown = StringBuilder(p.text); for (s in p.styles) if (s.start < s.end && s.end <= p.text.length && figures(s)) for (i in s.start until s.end) if (p.text[i] in '0'..'9') shown.setCharAt(i, RAISED[p.text[i] - '0'])
+        val text = AnnotatedString.Builder(shown.toString()).apply {
             for (s in p.styles) {
                 if (s.start >= s.end || s.end > p.text.length) continue
+                val figures = figures(s)
                 addStyle(SpanStyle(
                     fontWeight = if (s.bold) FontWeight.Bold else null,
                     fontStyle = if (s.italic) FontStyle.Italic else null,
                     fontFamily = if (s.mono) FontFamily.Monospace else null,
-                    baselineShift = when { s.sup -> BaselineShift.Superscript; s.sub -> BaselineShift.Subscript; else -> null },
-                    fontSize = if (s.sup || s.sub) 0.72.em else androidx.compose.ui.unit.TextUnit.Unspecified,
+                    baselineShift = when { figures -> null; s.sup -> BaselineShift.Superscript; s.sub -> BaselineShift.Subscript; else -> null },
+                    fontSize = if (!figures && (s.sup || s.sub)) 0.72.em else androidx.compose.ui.unit.TextUnit.Unspecified,
                     textDecoration = when {
                         s.underline && s.strike -> TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
                         s.underline || s.href != null -> TextDecoration.Underline

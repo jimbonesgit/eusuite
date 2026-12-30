@@ -390,8 +390,11 @@ private fun Reading(ob: OpenBook, store: Store, at: Pair<Int, Int>?, onNotes: Bo
             }
             if (ob.specKey == spec) {
                 ob.pages[ch] = laid
-                // a page is some ten megabytes of picture: only those around the open one are held
-                if (ob.pictures) { val at0 = pos?.chapter ?: ch; ob.pages.keys.filter { kotlin.math.abs(it - ch) > 2 && kotlin.math.abs(it - at0) > 2 }.forEach { ob.pages.remove(it) } }
+                // a picture is some ten megabytes: only those around the open page are held (the one long column needs every height)
+                if (ob.pictures || !scroll) { val at0 = pos?.chapter ?: ch
+                    fun shown(c: Int) = ob.book.chapters[c].blocks.filterIsInstance<Picture>().map { it.src }
+                    ob.pages.keys.filter { kotlin.math.abs(it - ch) > 2 && kotlin.math.abs(it - at0) > 2 && shown(it).isNotEmpty() }.forEach { ob.pages.remove(it) }
+                    synchronized(ob.images) { ob.images.keys.retainAll(ob.pages.keys.flatMap(::shown).toSet()) } }
             }
             return laid
         }
