@@ -34,7 +34,6 @@ import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewTimeline
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -405,11 +404,11 @@ private fun PieceSettings(s: Studio, p: Project, done: () -> Unit) {
     var tempo by remember { mutableStateOf(Math.round(p.tempo).toString()) }
     var key by remember { mutableStateOf(p.key.orEmpty()) }
     var beats by remember { mutableStateOf(p.beatsPerBar.toString()) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = done,
-        title = { Text("This song") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        title = "This song",
+        content = { _ ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 EuOutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") })
                 EuOutlinedTextField(tempo, { tempo = it.filter(Char::isDigit).take(3) }, singleLine = true, label = { Text("Speed, beats a minute") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 EuOutlinedTextField(beats, { beats = it.filter(Char::isDigit).take(2) }, singleLine = true, label = { Text("Beats in a bar") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))

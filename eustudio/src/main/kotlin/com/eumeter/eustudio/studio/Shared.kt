@@ -204,9 +204,9 @@ fun TakeChoices(s: Studio, take: FloatArray) {
 @Composable
 fun RenameDialog(was: String, onClose: () -> Unit, onName: (String) -> Unit) {
     var name by remember { mutableStateOf(was) }
-    AlertDialog(
-        onDismissRequest = onClose, title = { Text("Rename") },
-        text = { com.eumeter.look.EuOutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }) },
+    com.eumeter.look.EuFieldBox(
+        onDismissRequest = onClose, title = "Rename",
+        content = { _ -> com.eumeter.look.EuOutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }) },
         confirmButton = { FilledTonalButton({ onClose(); if (name.isNotBlank() && name != was) onName(name.trim()) }, enabled = name.isNotBlank()) { EuLabel("Rename") } },
         dismissButton = { TextButton(onClose) { EuLabel("Cancel") } },
     )

@@ -33,6 +33,8 @@ kotlin {
     // stays out (the activity, its sound, its Back); the tests have their own in its place (phone/PhoneStandIn.kt).
     sourceSets["test"].kotlin.srcDir("../eustudio/src/main/kotlin/com/eumeter/eustudio/phone")
     sourceSets["test"].kotlin.exclude("MainActivity.kt", "PhoneAudio.kt", "Back.kt")
+    // the stage of a box with a field in it, on a phone on its side with its keyboard up (eu-look LowBox; FAMILY_UI §7)
+    sourceSets["test"].kotlin.srcDir("../eu-look/test/kotlin")
 }
 
 dependencies {
