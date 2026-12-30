@@ -95,6 +95,8 @@ fun LogScreen(
                 metricIdNarrow = setOf(id),
                 metricScope = if (archived) MetricScope.Archived else MetricScope.Active,
             )
+            // the phone's rule (LogViewModel): asked for one metric, the log shows its timeline, whatever view it was left on
+            mode = LogViewMode.TIMELINE
         }
         onConsumedInitial()
     }

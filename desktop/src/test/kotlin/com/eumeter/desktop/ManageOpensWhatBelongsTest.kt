@@ -79,6 +79,11 @@ class ManageOpensWhatBelongsTest {
             click("Sleep"); save("manage-survey-tapped.png")
             val answers = words()
             assertTrue("the survey's sitting: $answers", "No answers recorded." in answers)
+            // a metric page's "Timeline" button: the entries themselves, not the log's Browse page
+            ui { scene.setContent { EumeterTheme { com.eumeter.desktop.ui.LogScreen(store, initialMetricUid = water.optString("uid")) } } }
+            settle(1_500); save("metric-timeline.png")
+            val timeline = words().joinToString(" | ")
+            assertTrue("both entries: $timeline", "tomatoes watered" in timeline && "nothing to do with it" in timeline)
         } finally { ui { scene.close() } }
     }
 }

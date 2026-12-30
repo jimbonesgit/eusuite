@@ -421,7 +421,8 @@
     "On the phone, an app you have just installed works as a tile at once, also when it goes straight into a drawer: its icon is there and a press opens it.",
     "On the computer, eumeter's Home left open uses about half the processor time it did.",
     "As your home screen, eumeter can give each app you install a tile on the home's last page, with Undo: a switch in Settings, Home screen, off until you turn it on.",
-    "In Manage, a tap on a tag opens the log on what carries it, a tap on a survey opens the answers given to it, and a tap on a room opens what is in it. A survey is edited with the pencil on its row, and on the phone a room's name stands on a line of its own above its buttons."
+    "In Manage, a tap on a tag opens the log on what carries it, a tap on a survey opens the answers given to it, and a tap on a room opens what is in it. A survey is edited with the pencil on its row, and on the phone a room's name stands on a line of its own above its buttons.",
+    "On the computer, the Timeline button on a metric's page opens that metric's entries, not the log's first page."
    ]
   },
   {
