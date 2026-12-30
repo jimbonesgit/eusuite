@@ -15,11 +15,15 @@ import java.time.temporal.TemporalAdjusters
  * deleted event's withdrawn, with no button.
  *
  * WHEN IT REMINDS, in a reminders tile's own grammar: every coming time of the event.
- *  - every N days or weeks, or every month on its day, with no end: one repeating reminder, for good. A day taken
- *    out or changed is told apart: single times up to it, and the repeat from there on;
- *  - anything else (one day; yearly; one that ends; the last Friday of the month): each of its times in the coming
+ *  - every N days or weeks with no end: one repeating reminder, for good. A day taken out or changed is told
+ *    apart: single times up to it, and the repeat from there on;
+ *  - anything else (one day; monthly; yearly; one that ends; the last Friday of the month): each of its times in the coming
  *    year, and its next one however far ahead. Handed again at every start and save, and whenever eumeter asks
- *    (after a ring, a journey, once a day: FamilyCapture.OP_WANTED), so later times follow by themselves.
+ *    (after a ring, when it starts: FamilyCapture.OP_WANTED), so later times follow by themselves.
+ *
+ * ALL IN THE EVENT'S OWN ZONE, its words' clock too: every device hands the same reminder wherever it stands, and
+ * eumeter reads its times as the moments they are (FamilyCapture.KEY_ZONE). A date and a floating time have none:
+ * they are every clock's own.
  *
  * Plain Kotlin, tested on the JVM (HandoverTest).
  */
@@ -35,8 +39,8 @@ object Handover {
             events.filter { it.recurrenceId == null && it.reminderMin != null && !it.cancelled }.mapNotNull { e -> item(cal, byUid.getValue(e.uid), e, now, zone) }
         }
 
-    private fun item(cal: String, events: List<Event>, e: Event, now: Long, zone: ZoneId): JSONObject? {
-        val min = e.reminderMin ?: return null
+    private fun item(cal: String, events: List<Event>, e: Event, now: Long, device: ZoneId): JSONObject? {
+        val min = e.reminderMin ?: return null; val zone = e.start.zoneId(device)
         val title = e.summary.ifBlank { "Event" }
         val own = starts(events, e, now + min * 60_000L, zone); val next = own.firstOrNull() ?: return null
         val words = if (e.allDay) title else title + " · " + Agenda.clock(next, zone)
@@ -46,7 +50,7 @@ object Handover {
         val every = steady(events, e, min, now, zone)
         val alone = if (every == null) own else own.filter { it !in every.second }
         val times = alone.map { FamilyCapture.onceAt(it - min * 60_000L, tz) } + every?.first.orEmpty()
-        return FamilyCapture.setItem(words, link, times, stands(cal, events, e))
+        return FamilyCapture.setItem(words, link, times, stands(cal, events, e), if (e.start.zone == null) "" else zone.id)
     }
 
     /**
@@ -78,10 +82,10 @@ object Handover {
         val r = e.rrule ?: return null
         if (r.count != null || r.until != null) return null
         if (r.byMonth.isNotEmpty() || r.byMonthDay.isNotEmpty() || r.bySetPos.isNotEmpty() || r.byDay.any { it.ordinal != 0 }) return null
-        // its clock must be this device's: a repeating reminder counts this device's days
-        if (e.start.zoneId(zone) != zone) return null
         val after = now + min * 60_000L; val today = Instant.ofEpochMilli(after).atZone(zone).toLocalDate()
-        val odd = (e.exdates + e.rdates + events.mapNotNull { it.recurrenceId }).map { if (it.allDay) it.date else it.instant(zone).atZone(e.start.zoneId(zone)).toLocalDate() }.filter { it >= today }.maxOrNull()
+        val odd = (e.exdates + e.rdates + events.mapNotNull { it.recurrenceId }).map { if (it.allDay) it.date else it.instant(zone).atZone(e.start.zoneId(zone)).toLocalDate() }.plus(
+            // a first day that is none of its weekdays is a time of the event, and none of the repeat's
+            listOf(e.start.date).filter { r.freq == Freq.WEEKLY && r.byDay.isNotEmpty() && r.byDay.none { d -> d.day == it.dayOfWeek } }).filter { it >= today }.maxOrNull()
         val first = maxOf(e.start.date, odd?.plusDays(1) ?: e.start.date)
         fun remind(day: LocalDate) = Instant.ofEpochMilli(e.start.copy(date = day).instant(zone).toEpochMilli() - min * 60_000L).atZone(zone)
         /** The first day of the count that starts at [day], every [n] days, not before [first]. */
@@ -95,16 +99,6 @@ object Handover {
                     val at = remind(day)
                     FamilyCapture.everyFrom(r.interval, if (r.freq == Freq.DAILY) "days" else "weeks", "%02d:%02d".format(at.hour, at.minute), at.toLocalDate().toString())
                 }
-            }
-            Freq.MONTHLY -> {
-                // eumeter's "every month on day N" has no first day and takes a short month's last day: only where neither shows
-                val d = e.start.date.dayOfMonth
-                if (r.interval != 1 || r.byDay.isNotEmpty() || odd != null || d > 28) return null
-                val day = generateSequence(java.time.YearMonth.from(today)) { it.plusMonths(1) }.map { it.atDay(d) }.first { e.start.copy(date = it).instant(zone).toEpochMilli() >= after }
-                if (day < e.start.date) return null
-                val at = remind(day)
-                if (java.time.temporal.ChronoUnit.DAYS.between(at.toLocalDate(), day) >= d) return null   // it falls in the month before
-                listOf(FamilyCapture.everyMonth(at.dayOfMonth, "%02d:%02d".format(at.hour, at.minute)))
             }
             else -> return null
         }

@@ -111,9 +111,9 @@ class YearOfRemindersTest {
     }
 
     @Test fun `with nobody asking, what repeats for good goes on for years, and only single times end`() {
-        val d = Device(listOf(pills, rent, bins)); val from = at(start, LocalTime.of(12, 0)); val to = at(start.plusDays(1100), LocalTime.of(12, 0))
+        val d = Device(listOf(pills, bins)); val from = at(start, LocalTime.of(12, 0)); val to = at(start.plusDays(1100), LocalTime.of(12, 0))
         d.open(from); d.live(from, to, done = true)
-        for (e in listOf("Pills", "Rent", "Bins")) assertEquals(e, expected(from, to).filter { it.first == e }, d.rang.filter { it.first == e })
+        for (e in listOf("Pills", "Bins")) assertEquals(e, expected(from, to).filter { it.first == e }, d.rang.filter { it.first == e })
     }
 
     @Test fun `a day of the pills taken out after they were handed does not ring`() {
@@ -130,10 +130,10 @@ class YearOfRemindersTest {
         val call = zoned(ev("k", "Call", "2027-01-06", "15:00", null)); val stand = zoned(ev("s", "Standup", "2027-01-04", "10:00", Rrule(Freq.DAILY)))
         val now = at(start, LocalTime.of(12, 0)); val d = Device(listOf(call, stand)); d.open(now)
         val ny = ZoneId.of("America/New_York"); TimeZone.setDefault(TimeZone.getTimeZone(ny))
-        // eumeter hears of the new zone and asks eucalendar, which reckons in it
+        // read here as the moments they are, with nobody asked; and eucalendar, reckoning on this clock, changes nothing
         val set = FamilyCapture.ReminderSet(Handover.items(listOf("own-1" to listOf(call, stand)), now, ny))
         val c = FamilyCapture.ReminderSet.change("eucalendar", set, mapOf("t" to d.config), d.handed, now, ny)
-        assertTrue("nothing to ask", c.add.isEmpty()); d.config = c.configs.getValue("t")
+        assertTrue("nothing to ask, nothing to change", c.add.isEmpty() && c.configs.isEmpty())
         d.live(now, now + 3 * 86_400_000L, done = false)
         val p = LocalTime.of(14, 45); val q = LocalTime.of(9, 45)
         assertEquals(listOf(at(start.plusDays(1), q), at(start.plusDays(2), q), at(start.plusDays(2), p), at(start.plusDays(3), q)), d.rang.map { it.second })

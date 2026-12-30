@@ -48,13 +48,18 @@ class ReminderSetTest {
         fun hand(s: FamilyCapture.ReminderSet, yes: Boolean = true, byHand: String? = null): Int {
             val c = FamilyCapture.ReminderSet.change("eucalendar", s, mapOf("t" to config), handed, now, utc.toZoneId(), byHand)
             c.configs["t"]?.let { config = it }
-            if (yes) config = if (c.add.isEmpty()) config else FamilyCapture.ReminderSet.added(config, c.add)
+            if (yes) config = if (c.add.isEmpty()) config else FamilyCapture.ReminderSet.added(config, c.add, now, utc.toZoneId())
             handed = if (yes) c.all else c.refused; asks = c.ask
             return c.add.size
         }
         val reminded get() = FamilyCapture.ReminderSet.reminded("eucalendar", listOf(config), now, utc.toZoneId())
-        /** Ticked off in eumeter's list: out of the set and among the done ones, at [now]. */
-        fun tick(text: String) { val o = named(text); drop(text); config = JSONObject(config).put("doneReminders", (JSONObject(config).optJSONArray("doneReminders") ?: JSONArray()).put(JSONObject(o.toString()).put("doneAt", now).put("entryUid", "e"))).toString() }
+        /** Ticked off in eumeter's list at [now]: the next time answered, or the whole reminder with nothing else to come ([old]: by an eumeter that knows nothing of events, always whole). */
+        fun tick(text: String, old: Boolean = false) {
+            val cfg = JSONObject(config); val o = cfg.getJSONArray("reminders").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.single { it.getString("text") == text }
+            val part = if (old) null else FamilyCapture.ReminderSet.tick(cfg, o, now, utc.toZoneId())
+            config = cfg.put("doneReminders", (cfg.optJSONArray("doneReminders") ?: JSONArray()).put((part ?: JSONObject(o.toString()).apply { if (!old) put("back", at(o).firstOrNull { it > now } ?: 0L) }).put("doneAt", now).put("entryUid", "e"))).toString()
+            if (part == null) drop(text)
+        }
         val items get() = JSONObject(config).getJSONArray("reminders").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
         fun named0(text: String) = items.first { it.getString("text") == text }
         fun named(text: String) = items.single { it.getString("text") == text }
@@ -118,19 +123,21 @@ class ReminderSetTest {
         t.hand(set(rent(A + 365 * DAY)))
         assertEquals(listOf(A + 365 * DAY), t.named("Rent").let { at(it) })
         // ticked off right after its ring with months to come: those are back, that one is not
-        val u = Tile(); u.hand(set(rent(A, A + 30 * DAY, A + 60 * DAY))); u.now = A + 60_000; u.tick("Rent")
+        val u = Tile(); u.hand(set(rent(A, A + 30 * DAY, A + 60 * DAY))); u.now = A + 60_000; u.tick("Rent", old = true)
         u.hand(set(rent(A + 30 * DAY, A + 60 * DAY)))
         assertEquals(listOf(A + 30 * DAY, A + 60 * DAY), at(u.named("Rent")))
         // ticked off ahead of its time: that next one is answered, the later ones are not
         val v = Tile(); v.hand(set(rent(A, A + 30 * DAY))); v.now = A - 3_600_000; v.tick("Rent")
         repeat(3) { v.hand(set(rent(A, A + 30 * DAY))) }
-        assertEquals(listOf(A + 30 * DAY), at(v.named("Rent")))
+        assertEquals(listOf(A + 30 * DAY), live(v.named("Rent")))
         // also when eucalendar looked in between, which moves the times on: the ring just past is what the tick answers
         val w = Tile(); w.hand(set(rent(A, A + 30 * DAY, A + 60 * DAY))); w.now = A + 60_000
-        w.hand(set(rent(A + 30 * DAY, A + 60 * DAY, A + 90 * DAY))); w.tick("Rent")
+        w.hand(set(rent(A + 30 * DAY, A + 60 * DAY, A + 90 * DAY))); w.tick("Rent", old = true)
         w.hand(set(rent(A + 30 * DAY, A + 60 * DAY, A + 90 * DAY)))
         assertEquals(listOf(A + 30 * DAY, A + 60 * DAY, A + 90 * DAY), at(w.named("Rent")))
     }
+    /** The times of [o] that are switched on. */
+    private fun live(o: JSONObject): List<Long> { val a = o.optJSONArray("also"); return at(o).filterIndexed { i, _ -> if (i == 0) o.optBoolean("mainArmed", true) else a!!.getJSONObject(i - 1).optBoolean("armed", true) } }
     private fun at(o: JSONObject): List<Long> = (listOf(o) + (o.optJSONArray("also")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()))
         .map { java.time.LocalDate.parse(it.getString("date")).atTime(java.time.LocalTime.parse(it.getString("anchor"))).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() }
 

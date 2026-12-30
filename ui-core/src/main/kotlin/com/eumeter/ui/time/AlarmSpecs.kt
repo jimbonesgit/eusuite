@@ -39,7 +39,9 @@ sealed class AlarmSpec {
      *  `from`): that day and every N days after it, never before it. Null = an alarm
      *  stored before there was a start day, counted from 1970-01-01 as it always
      *  was ([nextIntervalDaysAt]). */
-    data class IntervalDays(val days: Int, val hour: Int, val minute: Int, val from: String? = null) : AlarmSpec()
+    data class IntervalDays(val days: Int, val hour: Int, val minute: Int, val from: String? = null,
+        /** The zone its days and clock are counted in, when that is not this device's (an event's own: FamilyCapture.ReminderSet.here). */
+        val zone: String? = null) : AlarmSpec()
     /**
      * A RANDOM moment inside a window, once a day — drawn from a SEED, not
      * from chance, so the draw is the same on every device that holds the
@@ -68,7 +70,7 @@ sealed class AlarmSpec {
             }.getOrNull()?.takeIf { it > now }
         }
         is Interval -> nextIntervalAt(minutes, now, java.util.TimeZone.getDefault().toZoneId())
-        is IntervalDays -> nextIntervalDaysAt(days, hour, minute, isoDayOrNull(from), now, java.util.TimeZone.getDefault().toZoneId())
+        is IntervalDays -> nextIntervalDaysAt(days, hour, minute, isoDayOrNull(from), now, java.util.TimeZone.getTimeZone(zone ?: java.util.TimeZone.getDefault().id).toZoneId())
     }
 }
 

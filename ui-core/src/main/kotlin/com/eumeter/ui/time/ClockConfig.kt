@@ -206,7 +206,7 @@ object ClockConfig {
     /** What eucalendar and eutime show of a reminder metric (FamilyClock.OP_REMINDERS). [history]: its past rings, newest first. */
     fun remindersPage(uid: String, name: String, config: String?, history: List<FamilyClock.Happened>, ok: Boolean = true, why: String = ""): FamilyClock.RemindersPage {
         val back = doneReminderEntryUids(config)
-        return FamilyClock.RemindersPage(uid, name, reminderMode(config) == "single", (cfg(config).optJSONArray("reminders") ?: JSONArray()).toString(),
+        return FamilyClock.RemindersPage(uid, name, reminderMode(config) == "single", cfg(config).let { c -> JSONArray().apply { c.optJSONArray("reminders")?.let { a -> for (i in 0 until a.length()) put(a.optJSONObject(i)?.let { com.eumeter.common.FamilyCapture.ReminderSet.here(c, it) } ?: a.get(i)) } } }.toString(),
             history.take(FamilyClock.RemindersPage.HISTORY).map { it.copy(restorable = it.entry in back) }, ok, why)
     }
 

@@ -35,7 +35,7 @@ class HandoverTest {
 
     /** The next [n] times eumeter would remind for [item], as its own reader and engine see it. */
     private fun eumeterTimes(item: JSONObject, n: Int): List<Long> {
-        val r = parseReminders(JSONObject().put("reminders", JSONArray().put(item)).toString()).single()
+        val r = parseReminders(FamilyCapture.ReminderSet.added(null, listOf(item))).single()
         val out = ArrayList<Long>(); var t = now
         repeat(n) { val next = r.nextAt(t) ?: return out; out += next; t = next }
         return out
@@ -104,10 +104,12 @@ class HandoverTest {
         assertTrue("a year ahead, not twenty-four", eumeterTimes(i, 5).size <= 2)
     }
 
-    @Test fun `a meeting in another zone says this device's clock`() {
+    @Test fun `a meeting in another zone is written in its own zone and rings at its moment here`() {
         val e = ev("z", "Call", "2027-01-15", "09:00").let { it.copy(start = it.start.copy(zone = "Asia/Tokyo")) }
         val i = items(e).single()
-        assertEquals("Call · 01:00", i.getString("text"))
+        assertEquals("Call · 09:00", i.getString("text")); assertEquals("Asia/Tokyo", i.getString("zone"))
+        // the same from wherever it is handed
+        assertEquals(i.toString(), Handover.items(listOf("own-1" to listOf(e)), now, ZoneId.of("America/New_York")).single().toString())
         assertEquals(listOf(at("2027-01-15", "00:45")), eumeterTimes(i, 3))
     }
 

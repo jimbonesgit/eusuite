@@ -1,5 +1,7 @@
 package com.eumeter.ui.time
 
+import com.eumeter.common.FamilyCapture
+import com.eumeter.common.FamilyCapture.ReminderSet
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -39,7 +41,20 @@ data class ReminderItem(
     val extra: List<ReminderSchedule> = emptyList(),
     /** A family link the reminder opens when tapped (eu://…); "" = none. */
     val link: String = "",
+    /** The zone of the clock in its words ("Call · 15:15"), for an event's reminder read in another one; "" = this one. */
+    val zone: String = "",
 ) {
+    /** Its words told at [moment]: a clock written in the event's zone is said as this device's. The words themselves
+     *  stay one on every device (they are part of a ring's identity). */
+    fun wordsAt(moment: Long): String {
+        if (zone.isBlank()) return text
+        val clock = Regex(" · (\\d\\d:\\d\\d)$").find(text) ?: return text
+        val there = java.time.Instant.ofEpochMilli(moment).atZone(java.time.ZoneId.of(zone))
+        val start = there.with(java.time.LocalTime.parse(clock.groupValues[1])).let { if (it < there) it.plusDays(1) else it }
+        val here = start.withZoneSameInstant(java.time.ZoneId.systemDefault())
+        return text.removeRange(clock.range) + " · %02d:%02d".format(here.hour, here.minute)
+    }
+
     /** Every schedule, main first (index 0), each LIVE only when the item
      *  is armed and it is itself armed. */
     val schedules: List<ReminderSchedule>
@@ -68,7 +83,8 @@ fun parseReminders(config: String?): List<ReminderItem> {
     val cfg = runCatching { JSONObject(config ?: "{}") }.getOrElse { JSONObject() }
     val arr = cfg.optJSONArray("reminders") ?: return emptyList()
     return (0 until arr.length()).mapNotNull { i ->
-        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        val raw = arr.optJSONObject(i) ?: return@mapNotNull null
+        val o = ReminderSet.here(cfg, raw)
         val text = o.optString("text").trim()
         if (text.isBlank()) return@mapNotNull null
         val spec = if (o.optBoolean("none", false)) null else (parseOneSpec(o) ?: return@mapNotNull null)
@@ -77,6 +93,7 @@ fun parseReminders(config: String?): List<ReminderItem> {
             mainArmed = o.optBoolean("mainArmed", true),
             extra = parseExtraSchedules(o),
             link = o.optString("link", ""),
+            zone = if (o === raw) "" else ReminderSet.zoneOf(cfg, raw),
         )
     }
 }
@@ -110,12 +127,15 @@ private fun parseOneSpec(o: JSONObject): AlarmSpec? {
     if (every > 0) {
         val unit = o.optString("unit", "")
         if (unit == "days" || unit == "weeks") {
-            val tp = o.optString("time", "08:00").split(":")
+            // an event's repeat read in another zone counts in its own (ReminderSet.here)
+            val there = o.optJSONObject("there")
+            val tp = (there ?: o).optString("time", "08:00").split(":")
             val h = tp.getOrNull(0)?.toIntOrNull() ?: 8
             val m = tp.getOrNull(1)?.toIntOrNull() ?: 0
             return AlarmSpec.IntervalDays(
                 days = every * (if (unit == "weeks") 7 else 1), hour = h, minute = m,
-                from = isoDayOrNull(o.optString("from", ""))?.toString(),
+                from = isoDayOrNull((there ?: o).optString("from", ""))?.toString(),
+                zone = there?.optString("zone"),
             )
         }
         return AlarmSpec.Interval(every)
@@ -156,6 +176,7 @@ fun configWithReminderArmed(config: String?, index: Int, armed: Boolean? = null)
         if (!isKeptReminder(o)) continue
         if (kept == index) {
             o.put("armed", armed ?: !o.optBoolean("armed", true))
+            ReminderSet.noteSwitched(cfg, o)
             return cfg.toString()
         }
         kept++
@@ -177,7 +198,19 @@ private const val DONE_REMINDERS_KEPT = 50
  * [entryUid] (the completion row) and [at]. Returns the new config and
  * the item's text, or null when [index] doesn't resolve.
  */
-fun configWithReminderDone(config: String?, index: Int, entryUid: String, at: Long = System.currentTimeMillis()): Pair<String, String>? {
+fun configWithReminderDone(config: String?, index: Int, entryUid: String, at: Long = System.currentTimeMillis()): Pair<String, String>? =
+    reminderTicked(config, index, entryUid, at)?.let { it.config to it.text }
+
+/** A tick on a reminder: the new [config], its [text], and the [ring] it answered (that row is answered; no row of its own). */
+class ReminderTick(val config: String, val text: String, val ring: String? = null)
+
+/**
+ * [configWithReminderDone], and WHAT A TICK MEANS ON AN EVENT'S OWN REMINDER WITH MORE TO COME (eucalendar's, put here
+ * as one reminder for all its times): one time is answered and the reminder stays. The ring that waits, when one does
+ * ([rings]: its unanswered ones, row to moment); else the next time, ahead of its hour. The done copy holds that
+ * time alone, so Restore brings it back.
+ */
+fun reminderTicked(config: String?, index: Int, entryUid: String, at: Long, rings: List<Pair<String, Long>> = emptyList()): ReminderTick? {
     val cfg = runCatching { JSONObject(config ?: "{}") }.getOrElse { return null }
     val arr = cfg.optJSONArray("reminders") ?: return null
     var kept = 0
@@ -185,11 +218,17 @@ fun configWithReminderDone(config: String?, index: Int, entryUid: String, at: Lo
         val o = arr.optJSONObject(i) ?: continue
         if (!isKeptReminder(o)) continue
         if (kept == index) {
-            arr.remove(i)
+            val ring = ReminderSet.ringTicked(cfg, o, rings, at)
+            val part = if (ring != null) ReminderSet.part(o, ring.second).put(FamilyCapture.KEY_BACK, 0L).put("tick", entryUid) else ReminderSet.tick(cfg, o, at)
+            val copy = part ?: JSONObject(o.toString()).apply {
+                // an event's: which coming moment this answered, so that no device puts it back
+                if (o.optString("link").isNotBlank()) put(FamilyCapture.KEY_BACK, parseReminders(config).getOrNull(index)?.schedules?.mapNotNull { it.spec.nextAt(at) }?.minOrNull() ?: 0L)
+            }
+            if (part == null) arr.remove(i)
             val done = cfg.optJSONArray(DONE_REMINDERS) ?: JSONArray().also { cfg.put(DONE_REMINDERS, it) }
-            done.put(JSONObject(o.toString()).put("doneAt", at).put("entryUid", entryUid))
+            done.put(copy.put("doneAt", at).put("entryUid", ring?.first ?: entryUid))
             while (done.length() > DONE_REMINDERS_KEPT) done.remove(0)
-            return cfg.toString() to o.optString("text")
+            return ReminderTick(cfg.toString(), o.optString("text"), ring?.first)
         }
         kept++
     }
@@ -203,15 +242,21 @@ fun configWithReminderRestored(config: String?, entryUid: String): String? {
     val done = cfg.optJSONArray(DONE_REMINDERS) ?: return null
     for (i in 0 until done.length()) {
         val o = done.optJSONObject(i) ?: continue
-        if (o.optString("entryUid") != entryUid) continue
+        if (o.optString("entryUid") != entryUid && o.optString("tick") != entryUid) continue
         done.remove(i)
-        val back = JSONObject(o.toString()).apply { remove("doneAt"); remove("entryUid") }
+        if (o.optBoolean(FamilyCapture.KEY_PART)) { ReminderSet.restore(cfg, o); return cfg.toString() }
+        val back = JSONObject(o.toString()).apply { remove("doneAt"); remove("entryUid"); remove(FamilyCapture.KEY_BACK) }
         val arr = cfg.optJSONArray("reminders") ?: JSONArray().also { cfg.put("reminders", it) }
         arr.put(back)
         return cfg.toString()
     }
     return null
 }
+
+/** The row [uid]'s done reminder is kept under: a tick that answered a ring is kept under the ring's row. */
+fun doneReminderRow(config: String?, uid: String): String =
+    runCatching { JSONObject(config ?: "{}").optJSONArray(DONE_REMINDERS) }.getOrNull()
+        ?.let { d -> (0 until d.length()).mapNotNull { d.optJSONObject(it) }.firstOrNull { it.optString("tick") == uid } }?.optString("entryUid") ?: uid
 
 /** The completion rows whose reminder is waiting to be restored. */
 fun doneReminderEntryUids(config: String?): Set<String> {
@@ -312,12 +357,32 @@ fun reminderMode(config: String?): String {
  * by the manager's next write. One helper, so the phone engine and the
  * desktop pane write the same document.
  */
-fun configWithReminders(config: String?, items: List<com.eumeter.ui.util.ReminderEditItem>): String {
+fun configWithReminders(config: String?, items: List<com.eumeter.ui.util.ReminderEditItem>, now: Long = System.currentTimeMillis()): String {
     val cfg = runCatching { JSONObject(config ?: "{}") }.getOrElse { JSONObject() }
-    cfg.put("reminders", com.eumeter.ui.util.remindersToJson(items))
+    val was = JSONObject(cfg.toString())
+    val out = com.eumeter.ui.util.remindersToJson(items)
+    if (cfg.has(FamilyCapture.KEY_EVENTS)) {
+        // An event's reminder read on another zone's clock and left alone keeps what is stored of it: only its switches are written.
+        val turned = (cfg.optJSONArray("reminders") ?: JSONArray()).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }
+            .mapNotNull { o -> ReminderSet.here(cfg, o).takeIf { it !== o }?.let { o to unswitched(it) } }.toMutableList()
+        for (i in 0 until out.length()) {
+            val t = turned.firstOrNull { it.second == unswitched(out.getJSONObject(i)) } ?: continue
+            turned.remove(t); val new = out.getJSONObject(i); val o = t.first
+            o.put("armed", new.optBoolean("armed", true)); if (new.has("mainArmed")) o.put("mainArmed", new.getBoolean("mainArmed"))
+            new.optJSONArray("also")?.let { a -> for (k in 0 until a.length()) o.optJSONArray("also")?.optJSONObject(k)?.put("armed", a.getJSONObject(k).optBoolean("armed", true)) }
+            out.put(i, o)
+        }
+    }
+    cfg.put("reminders", out)
+    ReminderSet.noteSaved(was, cfg, now)
     if (!cfg.has("reminderMode")) cfg.put("reminderMode", "manager")
     return cfg.toString()
 }
+
+/** A stored reminder as the editor would hold it, its switches aside. */
+private fun unswitched(o: JSONObject): com.eumeter.ui.util.ReminderEditItem? =
+    com.eumeter.ui.util.parseReminderEditItems(JSONObject().put("reminders", JSONArray().put(o)).toString()).firstOrNull()
+        ?.let { r -> r.copy(armed = true, mainArmed = true, also = r.also.map { it.copy(armed = true) }) }
 
 // ── A SINGLE REMINDER IS ONE THING (Jim, 2026-10-01: "why need a name and
 // reminder name, it's just one — maybe optional message only"). Its words

@@ -46,6 +46,9 @@ class ReminderEngine @Inject constructor(
 ) {
     private val mutex = Mutex()
 
+    /** How far back a ring nobody answered is looked for when a reminder is ticked. */
+    private val RINGS_BACK_MS = 400L * 24 * 3_600_000L
+
     // The instant each metric's signal was scheduled FOR — so a fire can ask
     // "which items were due at the scheduled moment" instead of guessing
     // from a possibly-late delivery time. Plain prefs: tiny, device-local,
@@ -183,7 +186,7 @@ class ReminderEngine @Inject constructor(
                     context,
                     metricId   = metric.id,
                     metricName = metric.name,
-                    itemText   = item.text,
+                    itemText   = item.wordsAt(occurrence),
                     fireUid    = fireUid,
                     // a late one (missed, fired now) says its day too
                     timeLabel  = if (com.eumeter.ui.time.localIsoDate(occurrence) == com.eumeter.ui.time.localIsoDate(now))
@@ -300,12 +303,21 @@ class ReminderEngine @Inject constructor(
         val at = System.currentTimeMillis()
         // Out of the set, kept aside under the completion row's uid, so
         // Undo and the history's Restore can bring it back as it was.
-        val (next, text) = com.eumeter.ui.time.configWithReminderDone(metric.config, index, entryUid, at)
-            ?: return@withLock
+        val words = parseReminders(metric.config).getOrNull(index)?.text
+        val waiting = metricRepository.getRawEntriesInRange(metricId, at - RINGS_BACK_MS, at)
+            .filter { it.valueInt == null && it.valueText == words && it.note?.startsWith("🔔") == true }.mapNotNull { r -> r.uid?.let { it to r.timestamp } }
+        val tick = com.eumeter.ui.time.reminderTicked(metric.config, index, entryUid, at, waiting) ?: return@withLock
+        val next = tick.config; val text = tick.text
         metricRepository.updateMetric(metric.copy(config = next))
         rescheduleOneLocked(metricId, next)
         val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
-        logMetricEntry(
+        // a ring of an event's reminder that waited: that one is answered, as from its notification
+        if (tick.ring != null) {
+            cancelReminderNotification(context, tick.ring!!)
+            metricRepository.getEntryByUid(tick.ring!!)?.let {
+                metricRepository.updateEntry(it.copy(valueInt = ((at - it.timestamp) / 1000L).coerceAtLeast(0L), note = com.eumeter.ui.reminder.reminderNoteSeen(it.note, fmt.format(java.util.Date(at)))))
+            }
+        } else logMetricEntry(
             metricId  = metricId,
             valueText = text,
             valueInt  = 0L,
@@ -315,9 +327,9 @@ class ReminderEngine @Inject constructor(
         )
         // "When a reminder is marked done" (routines, R3). Never waits, never throws.
         com.eumeter.app.data.routine.RoutineEvents.tell(
-            com.eumeter.app.data.routine.RoutineEvents.Event.ReminderDone(metricId, entryUid, at),
+            com.eumeter.app.data.routine.RoutineEvents.Event.ReminderDone(metricId, tick.ring ?: entryUid, at),
         )
-        // an event's reminder ticked off with times to come: only this one was answered
+        // an event's reminder: eucalendar is asked for the times that follow
         com.eumeter.app.family.FamilySets.followSoon(context, next)
     }
 
@@ -326,7 +338,7 @@ class ReminderEngine @Inject constructor(
         val metric = metricRepository.getMetricById(metricId) ?: return@withLock
         val next = com.eumeter.ui.time.configWithReminderRestored(metric.config, entryUid) ?: return@withLock
         metricRepository.updateMetric(metric.copy(config = next))
-        metricRepository.getEntryByUid(entryUid)?.let { row ->
+        metricRepository.getEntryByUid(com.eumeter.ui.time.doneReminderRow(metric.config, entryUid))?.let { row ->
             // A FIRING answered from the notification is a real event in the
             // record — it rang. Restoring the reminder un-answers it; only
             // the manager's own completion row (✓) is removed.

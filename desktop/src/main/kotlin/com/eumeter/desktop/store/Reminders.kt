@@ -163,7 +163,7 @@ class ReminderTicker(
                         // still nudge (both devices notifying is chosen).
                         if (existing == null || existing.isNull("valueInt")) {
                             onShown(metric.optLong("id"), fireUid)
-                            notify(item.text, "${metric.optString("name")} · ${fmt.format(Date(occurrence))}")
+                            notify(item.wordsAt(occurrence), "${metric.optString("name")} · ${fmt.format(Date(occurrence))}")
                         }
                         fired++
                         if (sched.spec is AlarmSpec.Once) {

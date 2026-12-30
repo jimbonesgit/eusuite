@@ -48,8 +48,6 @@ class ClockChangeReceiver : BroadcastReceiver() {
                 runCatching { alarmEngine.rescheduleAll() }.onFailure { AlarmLog.append(context, "clock: re-arming the alarms failed: $it") }
                 runCatching { reminderEngine.rescheduleAll() }
                 runCatching { routineEngine.rescheduleAll() }
-                // an event keeps its own moment: eucalendar says what that is on this clock
-                if (zone) com.eumeter.app.family.FamilySets.follow(context)
             } finally {
                 pending.finish()
             }

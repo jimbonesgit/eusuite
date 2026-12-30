@@ -218,7 +218,7 @@ class EumeterApplication : Application() {
             alarmEngine.restore()
             runCatching { timerEngine.restore() }
             runCatching { reminderEngine.rescheduleAll() }
-            // eucalendar's events that have a reminder, once a day (family/FamilySets)
+            // eucalendar's events that have a reminder: when eumeter starts, at most once a day (family/FamilySets)
             kotlinx.coroutines.delay(20_000L)
             com.eumeter.app.family.FamilySets.follow(this@EumeterApplication, daily = true)
         }

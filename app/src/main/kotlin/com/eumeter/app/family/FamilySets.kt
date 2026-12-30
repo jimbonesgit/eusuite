@@ -21,8 +21,8 @@ import org.json.JSONObject
  * §4): eucalendar's events that have a reminder. Three ways in, one writing:
  *  - eucalendar hands it through the family door ([FamilyCapture.OP_SET]), with no screen;
  *  - [CaptureActivity] asks the person when something new needs their yes;
- *  - eumeter asks eucalendar for it ([follow]) after one of those reminders rang or was done, after a journey, and
- *    once a day: a list of single times never runs out while the person does not open eucalendar. Over the door
+ *  - eumeter asks eucalendar for it ([follow]) after one of those reminders rang or was done, and when eumeter starts
+ *    (at most once a day): a list of single times never runs out while the person does not open eucalendar. Over the door
  *    eumeter already reads the days' events through; no permission, nothing started but eucalendar's own answer.
  */
 object FamilySets {

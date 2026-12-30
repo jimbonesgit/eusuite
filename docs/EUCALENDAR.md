@@ -103,26 +103,39 @@ manifest now asks for READ_CALENDAR alone), the permission ask on save, `DeskRem
   reminder hands it to eumeter, whose own engine reminds. eumeter asks the person which tile, once for all ("without
   asking" stands on in that question, since every save would ask again).
 - **One rule: every coming time of an event that has a reminder is in eumeter** (`core/Handover`, eu-common
-  `FamilyCapture.ReminderSet.change`). A repeat eumeter knows goes over as a repeat and never ends: every N days or
-  weeks for good (after a day taken out or changed, from the day after it, the ones before as single times), and every
-  month on a day up to the 28th. Any other goes over as its times of the coming 366 days, or the next one when that is
-  further away. There is no other limit.
+  `FamilyCapture.ReminderSet.change`). An event every N days or weeks goes over as a repeat and never ends (after a
+  day taken out or changed, from the day after it, the ones before as single times). Any other goes over as its times
+  of the coming 366 days, or the next one when that is further away. There is no other limit.
+- **What is known of an event's reminder is kept with it, in the tile (2026-12-30, after two readings found the rules
+  wrong).** The tile's config has `events` beside `reminders`: for each event how it stood, a mark of the reminder as
+  it was put there, the zone its times are written in, the last single time given, and whether the person removed or
+  switched it off. It is synced with the reminders, so the phone and the computer read the same facts and neither has
+  to ask the other. Each device keeps for itself only which events its own eucalendar handed (it may take back no
+  others) and "Not now". An older eumeter reads the reminders as before and carries `events` along untouched.
 - **When it is handed.** The whole set, after every save, at every start and each time the window is looked at again,
   with no question on the screen (op `capture-set`); only something new that has no tile yet brings the question. On
   the phone eumeter also asks eucalendar for the set by itself (op `reminders-wanted`, answered to eumeter alone, no
-  permission): after one of its reminders rang or was done, when the phone's zone changes, and once a day at its own
-  start. On the computer nothing asks, so there the times go on being topped up only when eucalendar is opened: a
-  list of single times ends after a year without it, a yearly event after its next time; the repeats go on.
-- **A time answered is answered for that time only.** Done on a ring, or a reminder ticked off, leaves the event's
-  other times (they are handed again when ticking took them along). A reminder that rang and is not done stays,
-  overdue, until it is done: it is never taken back.
-- **What the person changed or deleted in eumeter stays as they left it** until the event itself is changed. A changed
-  copy stands for its event while it has a time to come; a time switched off stays off. What the person made
-  themselves, and what eucalendar handed on their other device, is never touched. A calendar that could not be read
-  withdraws nothing.
-- **Travel.** A reminder in eumeter is a day and a clock time. When the phone's zone changes eumeter asks eucalendar
-  again, which gives the clock times of the new zone, so an event with a zone of its own keeps its exact moment. The
-  record's format did not change for this.
+  permission): after one of its reminders rang or was done, and when eumeter starts, at most once a day. On the
+  computer nothing asks, so there the times are topped up only when eucalendar is opened: a list of single times
+  ends after a year without it, a yearly event after its next time; the repeats go on.
+- **Done, a tick and Later are about one time.** Done on a ring answers that ring. A tick in eumeter's list answers
+  the ring that waits (one less than a day old, or nearer than the next time); with none waiting, the next time, which
+  then does not ring. The event's other times stay, on every device, and Undo brings that one time back. Later adds
+  one reminder at the later time beside the event's own, which goes on following its event; the
+  later time stays where it was put, and goes with the event's own when the event is deleted (of
+  an event with nothing else to come it is all there is: it stays, and rings that once). With nothing else to come
+  the whole reminder is done, as any other. One that rang and is not done stays, overdue: it is never taken back.
+- **What the person changed or removed in eumeter stays as they left it** until the event itself is changed. A changed
+  copy stands for its event while it has a time to come; what is switched off stays off. What the person made
+  themselves is never touched, and an event only the other device's eucalendar knows is left to it. A calendar that
+  could not be read withdraws nothing.
+- **Travel.** An event's times are written in the event's own zone and read as the moments they are, so a reminder
+  comes at the same moment wherever a device stands, a computer left on at home included, and nothing has to be asked
+  after a flight. The clock in its words is the event's; the notification says it on the device's own clock. A date
+  and an event with no zone keep their clock time everywhere, as before. A repeat keeps its clock time too: a reminder
+  set hours ahead of an event in the night the clocks change is an hour off that once. A moment that falls in the hour
+  a clock shows twice (the night it goes back, where the device stands) is reminded of the second time it shows.
+- **When eucalendar is uninstalled** its reminders stay in eumeter and ring; they are the person's to remove there.
 - **"eumeter reminds you."** is said on an event's page only when eumeter answered that it does. Otherwise the page
   says it does not and has the button **Remind me in eumeter**, which also brings back what was deleted, switched off
   or refused. After "Not now" nothing is asked again until a reminder is set or changed, or the button is pressed.

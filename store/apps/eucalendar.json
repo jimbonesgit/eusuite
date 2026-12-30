@@ -164,7 +164,7 @@
     "On the computer, choosing a file to open, bring in or attach opens eufiles' chooser where eufiles stands in GNOME Files' place. Before, it was the system's.",
     "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it.",
     "The day no longer asks \"Up after midnight?\". When your day ends is in Settings, as before.",
-    "With eumeter, an event with a reminder reminds you by itself: save it, and eumeter has the reminder; change or delete it, and the reminder follows. One that repeats goes on, and Done answers one time only. Where eumeter does not remind you, the event's page says so and has Remind me in eumeter.",
+    "With eumeter, an event with a reminder reminds you: save it, and eumeter has it; change or delete it, and the reminder follows. Done or Later is about one time only, and after a flight it still comes at the right moment. Where eumeter does not remind you, the event's page says so and has a button.",
     "With the phone on its side and the keyboard up, a box you type in keeps its buttons in sight beside the field: a new calendar's name, a calendar's own page. They were under the keyboard."
    ]
   },

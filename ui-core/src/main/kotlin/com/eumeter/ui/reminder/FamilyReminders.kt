@@ -198,7 +198,7 @@ private fun Loaded(door: FamilyReminders, page: FamilyClock.RemindersPage, line:
                         door.send(if (entry != null) RemindersAct(uid, "answer", entry = entry) else RemindersAct(uid, "done", index = which, text = item.text, entry = id))
                     },
                     onLater = { to ->
-                        val next = items.toMutableList().also { it[which] = item.remindedAt(to, System.currentTimeMillis()) }
+                        val next = items.remindedLater(which, to, System.currentTimeMillis())
                         moment = to
                         door.send(RemindersAct(uid, "set", base = stored(items), items = stored(next)))
                     },
@@ -364,6 +364,20 @@ internal fun ReminderEditItem.remindedAt(to: Long, now: Long): ReminderEditItem 
     val kept = also.filter { !passed(it.schedule) }
     // switched off as a whole: this one time rings, the rest stays as quiet as it was
     return if (armed) copy(also = kept + ReminderExtraTime(once)) else copy(armed = true, mainArmed = false, also = kept.map { it.copy(armed = false) } + ReminderExtraTime(once))
+}
+
+/**
+ * "Later" on the [which]-th reminder. AN EVENT'S REMINDER WITH MORE TO COME IS LEFT AS IT IS: the later time is a
+ * reminder of its own beside it, once, so the event's next times stay and it still follows its event.
+ */
+fun List<ReminderEditItem>.remindedLater(which: Int, to: Long, now: Long): List<ReminderEditItem> {
+    val item = this[which]; val later = item.remindedAt(to, now)
+    val event = com.eumeter.common.FamilyCapture.ReminderSet.isOf(com.eumeter.common.EuApps.EUCALENDAR.name, item.link)
+    val more = com.eumeter.ui.time.parseReminders(org.json.JSONObject().put("reminders", com.eumeter.ui.util.remindersToJson(listOf(item))).toString())
+        .firstOrNull()?.let { r -> r.schedules.any { it.spec.nextAt(now) != null } } == true
+    if (!event || !more) return toMutableList().also { it[which] = later }
+    val once = if (item.schedule.type == "once") later.schedule else later.also.last().schedule
+    return this + ReminderEditItem(text = item.text, schedule = once, link = item.link)
 }
 
 /** "Today 18:00 · in 2 h 5 min", "Tuesday 2026/12/22, 18:00", with no time while the clock is hidden. */

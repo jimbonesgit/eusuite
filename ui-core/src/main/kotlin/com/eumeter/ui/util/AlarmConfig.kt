@@ -144,7 +144,7 @@ fun parseReminderEditItems(config: String?): List<ReminderEditItem> {
     val cfg = try { JSONObject(config ?: "{}") } catch (_: Exception) { JSONObject() }
     val arr = cfg.optJSONArray("reminders") ?: return emptyList()
     return (0 until arr.length()).mapNotNull { i ->
-        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        val o = com.eumeter.common.FamilyCapture.ReminderSet.here(cfg, arr.optJSONObject(i) ?: return@mapNotNull null)
         val text = o.optString("text").trim()
         if (text.isBlank()) return@mapNotNull null
         // Route the spec fields through the alarms parser by wrapping the
