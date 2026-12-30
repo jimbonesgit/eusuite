@@ -588,6 +588,9 @@ fun HomeScreen(
     // get back to the same point" (Jim, 2026-11-06). As an ordinary app,
     // Back still leaves.
     val launcherModeHere = rememberLauncherMode()
+    // A tile for each newly installed app (Jim, 2026-12-27): looked for whenever the phone's list of apps has changed.
+    val appsHere = androidWidgetHost?.apps
+    LaunchedEffect(appsHere, launcherModeHere) { if (appsHere != null) viewModel.tilesForNewApps(appsHere, launcherModeHere) }
     BackHandler(enabled = true) {
         when {
             // The search's own handler above is registered EARLIER than this

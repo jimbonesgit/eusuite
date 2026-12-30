@@ -429,3 +429,11 @@ a command was read by its last word, and theirs is `start`; and on the phone an 
 again. `EuAppsWholeTest` holds the list against the store's pages, every phone app and every computer package, both ways.
 eutube has no door (`EuApps.App.door`): it is named, drawn and opened, and never asked for what it cannot do
 (`EuApps.WITH_DOOR`: routines, backups, carrying, tones). eushell has no window and is on no tile (`EuApps.NO_APP`).
+
+## 10. A tile for each newly installed app (27 Dec 2026)
+
+Jim: "should enable in eumeter if as home to automatically add a tile for newly installed apps". A switch in Settings,
+Home screen, off to begin with, this phone only. While eumeter is the home screen, an app that comes onto the phone
+gets a one-cell tile in the first free place of the home's last page, unless one stands somewhere already, and the
+undo chip says so (`HomeViewModel.tilesForNewApps`). New means Android's own first day of the app is after the last
+look, so an update is not new. It hears of an install as the app drawer does; no permission was added.

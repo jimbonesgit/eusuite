@@ -98,6 +98,10 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
     fun setShowUnlinkedApps(on: Boolean) { viewModelScope.launch { settings.setShowUnlinkedApps(on) } }
 
+    val newAppTiles: StateFlow<Boolean> = settings.newAppTiles
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    fun setNewAppTiles(on: Boolean) { viewModelScope.launch { settings.setNewAppTiles(on) } }
+
     /**
      * Choose (or clear, with null) the main record's background picture. It
      * becomes a file of the record (BackgroundFormat) and syncs; without a

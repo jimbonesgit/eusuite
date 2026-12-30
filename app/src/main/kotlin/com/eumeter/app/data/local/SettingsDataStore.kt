@@ -20,6 +20,10 @@ import javax.inject.Singleton
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "eumeter_settings")
 
+/** The apps that came onto the phone after [since], the earliest first: never by name. An update keeps an app's first day, so it is not new. */
+internal fun installedSince(installedAt: Map<String, Long>, since: Long): List<String> =
+    installedAt.filterValues { it > since }.entries.sortedBy { it.value }.map { it.key }
+
 @Singleton
 class SettingsDataStore @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -140,6 +144,22 @@ class SettingsDataStore @Inject constructor(
     private val showUnlinkedKey = booleanPreferencesKey("show_unlinked_apps")
     val showUnlinkedApps: Flow<Boolean> = context.dataStore.data.map { it[showUnlinkedKey] ?: true }
     suspend fun setShowUnlinkedApps(on: Boolean) { context.dataStore.edit { it[showUnlinkedKey] = on } }
+
+    // A TILE FOR EACH NEWLY INSTALLED APP (Jim, 2026-12-27), this phone only. One value is the switch and its memory:
+    // installs up to this moment have been dealt with; absent = off, as it is to begin with.
+    private val newAppTilesKey = longPreferencesKey("new_app_tiles_since")
+    val newAppTiles: Flow<Boolean> = context.dataStore.data.map { it[newAppTilesKey] != null }
+    suspend fun setNewAppTiles(on: Boolean) { context.dataStore.edit { if (on) it[newAppTilesKey] = System.currentTimeMillis() else it.remove(newAppTilesKey) } }
+    /** Of [installedAt] (app → when it came onto the phone), those that came since this was last asked, the earliest first. Each is given once, whichever of eumeter's windows asks. */
+    suspend fun takeNewApps(installedAt: Map<String, Long>): List<String> {
+        var new = emptyList<String>()
+        context.dataStore.edit { p ->
+            val since = p[newAppTilesKey] ?: return@edit
+            new = installedSince(installedAt, since)
+            if (new.isNotEmpty()) p[newAppTilesKey] = installedAt.values.max()
+        }
+        return new
+    }
 
     val homeBackgroundPath: Flow<String?> = context.dataStore.data
         .map { prefs -> prefs[homeBackgroundPathKey]?.takeIf { it.isNotBlank() } }

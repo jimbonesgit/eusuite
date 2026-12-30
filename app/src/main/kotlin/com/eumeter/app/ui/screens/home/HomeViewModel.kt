@@ -846,6 +846,47 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /**
+     * A TILE FOR EACH NEWLY INSTALLED APP (Jim, 2026-12-27; Settings, off to begin with): while eumeter is the home
+     * screen, an app that has come onto the phone gets a one-cell tile in the first free place of the home's last page,
+     * unless one stands somewhere already, and the undo chip says so. [apps]: the phone's apps, as the drawer lists them.
+     */
+    fun tilesForNewApps(apps: List<com.eumeter.app.ui.widgets.LaunchableApp>, isHome: Boolean) {
+        viewModelScope.launch {
+            if (!settingsDataStore.newAppTiles.first()) return@launch
+            val installedAt = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                apps.associate { a -> a.packageName to runCatching { appContext.packageManager.getPackageInfo(a.packageName, 0).firstInstallTime }.getOrDefault(0L) }
+            }
+            val new = settingsDataStore.takeNewApps(installedAt)
+            if (new.isEmpty() || !isHome) return@launch
+            val tops = panelRepository.observePanelsWithMetrics().first()
+            val tiled = tops.flatMap { it.allMetricIds() }.toSet().mapNotNull { id ->
+                metricRepository.getMetricById(id)?.takeIf { it.inputType == Metric.InputType.WIDGET }
+                    ?.let { com.eumeter.ui.widget.WidgetSpec.parse(it.config)?.phonePackage }
+            }.toSet()
+            val page = tops.filter { it.panel.roomId == null && it.panel.drawerUid == null && it.panel.parentPanelId == null }.maxOfOrNull { it.panel.gridPage } ?: 0
+            val names = apps.associate { it.packageName to it.label.ifBlank { it.packageName } }
+            val apart = new - tiled
+            val added = apart.map { pkg ->
+                val metricId = metricRepository.insertMetric(
+                    Metric(
+                        name = names.getValue(pkg), inputType = Metric.InputType.WIDGET,
+                        config = com.eumeter.ui.widget.WidgetSpec(com.eumeter.ui.widget.WidgetKind.APP, packageName = pkg).toConfig(),
+                        createdAt = System.currentTimeMillis(),
+                    ),
+                )
+                val (col, row) = firstFreeOn(com.eumeter.app.domain.usecase.Surface.HOME, page, 1, 1)
+                panelRepository.insertPanel(
+                    Panel(gridCol = col, gridRow = row, gridColSpan = 1, gridRowSpan = 1, gridPage = page, roomId = null, drawerUid = null),
+                    listOf(metricId),
+                )
+            }
+            if (added.isEmpty()) return@launch
+            val what = apart.singleOrNull()?.let { "${names[it]} is" } ?: "${apart.size} new apps are"
+            offerUndo(LayoutUndo("$what on the last page. Undo", emptyList(), System.currentTimeMillis(), added = added))
+        }
+    }
+
     /** "New drawer" (§17.2): an EMPTY compound panel on the surface you are
      *  looking at, to fill by dropping panels on it. The DrawerPanel flag
      *  keeps it a drawer until it holds two things of its own. */
@@ -3205,6 +3246,8 @@ class HomeViewModel @Inject constructor(
         val stamp: Long,
         /** The page each of [boxes] stood on — a page carry is undone too. */
         val pages: Map<Long, Int> = emptyMap(),
+        /** Tiles the change put there ([tilesForNewApps]): undone, they go. */
+        val added: List<Long> = emptyList(),
     )
 
     /** Where every panel on the touched pages stood: the cells and the pages. */
@@ -3238,8 +3281,10 @@ class HomeViewModel @Inject constructor(
         if (moved) offerLayoutUndo(label, before)
     }
 
-    private fun offerLayoutUndo(label: String, before: LayoutSpots) {
-        val undo = LayoutUndo(label, before.boxes, System.currentTimeMillis(), before.pages)
+    private fun offerLayoutUndo(label: String, before: LayoutSpots) =
+        offerUndo(LayoutUndo(label, before.boxes, System.currentTimeMillis(), before.pages))
+
+    private fun offerUndo(undo: LayoutUndo) {
         _layoutUndo.value = undo
         layoutUndoClear?.cancel()
         layoutUndoClear = viewModelScope.launch {
@@ -3253,6 +3298,10 @@ class HomeViewModel @Inject constructor(
         val undo = _layoutUndo.value ?: return
         _layoutUndo.value = null
         viewModelScope.launch {
+            if (undo.added.isNotEmpty()) panelRepository.observePanelsWithMetrics().first().filter { it.panel.id in undo.added }.forEach { t ->
+                panelRepository.deletePanel(t.panel)
+                t.metrics.forEach { metricRepository.setArchived(it.id, true) }   // as when an app's tile is taken off by hand
+            }
             undo.boxes.forEach { b ->
                 val p = panelRepository.getPanelById(b.id) ?: return@forEach
                 val page = undo.pages[b.id] ?: p.gridPage

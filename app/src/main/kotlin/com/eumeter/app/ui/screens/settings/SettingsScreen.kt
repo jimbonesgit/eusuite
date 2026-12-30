@@ -607,6 +607,7 @@ fun SettingsScreen(
                 EuSetting("Home key returns to a session's room", "rooms sessions"),
                 EuSetting("Swipe down on home opens notifications", "shade pull down euhome gesture"),
                 EuSetting("Show unlinked apps", "other devices apps"),
+                EuSetting("A tile for each newly installed app", "new app install automatic add tile"),
                 if (com.eumeter.app.data.launcher.Euhome.installed(homeCtx)) EuSetting("Notification dots on app tiles", "badge euhome") else null,
                 EuSetting("Sync the home layout across my devices", "arrangement follow layouts"),
             ),
@@ -682,6 +683,16 @@ fun SettingsScreen(
             onChange = { viewModel.setShowUnlinkedApps(it) },
             modifier = Modifier.padding(top = 4.dp),
             about = "Apps from your other devices that this phone can't open. Off hides them; edit mode still shows them.",
+        )
+        }
+        EuSettingAnchor("A tile for each newly installed app") {
+        val newAppTiles by viewModel.newAppTiles.collectAsStateWithLifecycle()
+        EuSwitchRow(
+            "A tile for each newly installed app",
+            newAppTiles,
+            onChange = { viewModel.setNewAppTiles(it) },
+            modifier = Modifier.padding(top = 4.dp),
+            about = "While eumeter is your home screen, an app you install gets a tile on the home's last page, with Undo.",
         )
         }
         EuSettingAnchor("Notification dots on app tiles") {
