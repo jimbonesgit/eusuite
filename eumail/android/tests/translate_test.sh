@@ -31,8 +31,20 @@ for j in "$STDLIB" "$(pick org.jetbrains.kotlin kotlin-script-runtime "$KV")" "$
 done
 [ -n "$STDLIB" ] || { echo "no Kotlin compiler in Gradle's cache ($CACHE); build eumail once first" >&2; exit 1; }
 OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
+# when another app's message is translated unasked: the very line of EumailTranslateLine.ask (an Android file), with stand-ins for what it reads
+READY="$(sed -n '/internal fun ask(/,/^    }/s/^ *val ready = //p' "$LAYER/kotlin/EumailTranslateLine.kt")"
+[ -n "$READY" ] || { echo "EumailTranslateLine.ask no longer says when it is ready" >&2; exit 1; }
+cat > "$OUT/AskReady.kt" <<EOF
+import $(sed -n 's/^package //p' "$LAYER/kotlin/EumailTranslateCore.kt").EumailTranslateCore
+class AskFound(val plan: Any?, val toFetch: Long)
+fun askReady(found: AskFound, mode: String, onMobile: Boolean): Boolean {
+    val app = Unit
+    fun metered(a: Unit) = onMobile
+    return $READY
+}
+EOF
 "$JAVA" -Xmx700m -cp "$CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -nowarn -cp "$STDLIB" -d "$OUT" \
-  "$LAYER/kotlin/EumailTranslateCore.kt" "$LAYER/kotlin/EumailZstd.kt" "$HERE/TranslateTest.kt"
+  "$LAYER/kotlin/EumailTranslateCore.kt" "$LAYER/kotlin/EumailZstd.kt" "$HERE/TranslateTest.kt" "$OUT/AskReady.kt"
 "$JAVA" -Xmx700m -Djava.io.tmpdir="$OUT" -cp "$OUT:$STDLIB" TranslateTestKt
 if command -v node >/dev/null; then
   for f in "$LAYER"/assets/eumail-translate/*.js; do node --check "$f" && echo "  ok    syntax: $(basename "$f")"; done

@@ -298,7 +298,7 @@ internal object EumailTranslateLine {
         val mode = mode(app)
         if (mode == EumailTranslateCore.OFF || text.isBlank()) return Answer("none")
         val found = find(app, EumailTranslateCore.asHtml(sample.ifBlank { text }), mode) ?: return Answer("none")
-        val ready = found.plan != null && (found.toFetch == 0L || (mode == EumailTranslateCore.AUTO && !metered(app)))
+        val ready = found.plan != null && mode == EumailTranslateCore.AUTO && (found.toFetch == 0L || !metered(app))
         if (!asked && !ready) return Answer("offer", found.from, found.to, toFetch = found.toFetch)
         val html = EumailTranslateCore.asHtml(text)
         val over = java.util.concurrent.CountDownLatch(1)

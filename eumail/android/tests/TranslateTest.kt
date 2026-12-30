@@ -46,6 +46,10 @@ fun json(records: List<Core.Record>) = "{\"data\":[" + records.joinToString(",")
 } + "]}"
 
 fun main() {
+    // another app's message (EumailTranslateLine.ask): "offer" never shows a translation nobody pressed for, files here or not
+    check("offer: only offered, also with the files here", !askReady(AskFound(Any(), 0L), Core.ASK, false) && !askReady(AskFound(Any(), 9L), Core.ASK, false))
+    check("translate: at once, but no files fetched on mobile data", askReady(AskFound(Any(), 0L), Core.AUTO, true) && askReady(AskFound(Any(), 9L), Core.AUTO, false) && !askReady(AskFound(Any(), 9L), Core.AUTO, true))
+    check("no way between the languages: never by itself", !askReady(AskFound(null, 0L), Core.AUTO, false))
     val tmp = File(System.getProperty("java.io.tmpdir"), "eumail-translate-test-" + System.nanoTime()).apply { mkdirs() }
     try { run(tmp) } finally { tmp.deleteRecursively() }
     println("\n$passed passed, $failed failed")
