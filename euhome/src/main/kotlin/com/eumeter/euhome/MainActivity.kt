@@ -1098,10 +1098,10 @@ class MainActivity : ComponentActivity() {
     private fun TrialPick(apps: List<Blocks.TrialApp>, current: String?, onPick: (Blocks.TrialApp) -> Unit, onDismiss: () -> Unit) {
         var find by rememberSaveable { mutableStateOf("") }
         val shown = remember(apps, find) { if (find.isBlank()) apps else apps.filter { it.name.contains(find.trim(), ignoreCase = true) } }
-        androidx.compose.material3.AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = onDismiss,
-            title = { Text("Test blocking on") },
-            text = {
+            title = "Test blocking on",
+            content = { _ ->
                 Column {
                     com.eumeter.look.EuSearchField(find, { find = it }, Modifier.fillMaxWidth(), placeholder = "Find an app")
                     Gap(8)
