@@ -3941,8 +3941,8 @@ eusync refused with nothing changed). Never tried with the real eusync running, 
 Jim, 2026-12-21: yes. Before this, `ssh` found no agent until eusafe had been opened by hand once.
 
 **What a person sees.** Nothing new to switch on: turning on "Let ssh and git use the SSH keys kept in eusafe"
-also puts eusafe among the programs started at login, and the row under it, "Start eusafe when you log in", says so
-and takes it off again. Started so, eusafe makes no window and is locked. The first `ssh` or `git` that asks for a
+also puts eusafe among the programs started at login (the row that said so there is since 2026-12-30 one switch for
+everyone, Settings › This computer: §14.62). Started so, eusafe makes no window and is locked. The first `ssh` or `git` that asks for a
 key brings its window up to be unlocked (as before, §14.21), and it goes out of the way again after.
 
 **How.** eu-desk `Autostart` (the freedesktop entry eusync already uses) writes `~/.config/autostart/eusafe.desktop`
@@ -8270,3 +8270,21 @@ used again, or when eusafe quits. Whoever may read eusafe's memory (§2) may fin
 
 Opening is about as quick as before, the two packages one after the other on a stand-in desktop while another walk ran beside them: the window after a lock, from the press to in sight, 133 ms before and 139 ms now (median of six); the panel's click to drawn 71 and 70 ms the first time,
 18 and 18 ms after; the panel after a search and a lock, to the keyboard, 48 to 70 ms before, 65 to 131 ms now. Locked and out of sight eusafe worked 10 ms in ten seconds. Quit works locked.
+
+### 14.62 eubrowser's button, starting with the computer, and the panel's ways to go, 2026-12-30
+
+Three things Jim asked for, all on the computer.
+
+**The button in eubrowser.** It had no picture because none was ever given to it. It has the tray's own two now: the mark, and the mark with its arc swung open while eusafe is unlocked (`SafeTray.picture`
+written out as shapes in `eubrowser/desktop/layer/eulock/*.svg`; `SafeTrayTest.eubrowsersButtonHasTheTraysPictures` holds them to it, `EUSAFE_BUTTON_WRITE=1` writes them anew). The state is what
+eusafe last answered to `status`, shown only where this browser is allowed; otherwise it is the plain mark. No verb was added, and no clock asks: it is asked as a window of eubrowser's comes to the front and
+as the pointer comes to the button. So an eusafe that locks while eubrowser stays in front (the lock key, say) shows unlocked there until one of those. A press while eusafe is locked or not running brings
+its small unlock panel up at once, on any page, and the list comes after the unlock where the page is a web page. Three panels nobody unlocked still rest it for ten minutes (`AskRest`), and the button says so.
+
+**Start with the computer** (Settings › This computer), off until switched on. One login entry for two who may want it: the person, whose word is an empty file `start-with-computer` beside this computer's record,
+and the SSH agent (§14.26). The agent switched off takes the entry only where the person never asked for it; the person's off is off, and the agent then answers once eusafe is opened.
+Started so, eusafe is in the tray, locked, with no window; where no tray shows, its window comes, locked (`SafeStay`).
+
+**The panel after an unlock** begins with the ways to go and no longer with names: Recently used, Favourites, All logins, One-time codes, the other kinds, Generate a password; only what the vault has,
+in home's order (`QuickFinder.ways`). One pressed is gone into; its arrow or Escape comes back. Typing looks through everything from anywhere. Going in arms the rows anew (0.6 s), so a double press copies nothing.
+Among the codes a press copies the code. A password made there is kept only by "Keep as a login". Quick find's own window is as it was.

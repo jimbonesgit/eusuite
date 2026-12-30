@@ -111,6 +111,9 @@ class DesktopPlatform(
     /** Where eusafe's tray icon is; set by the running program (SafeStay), null in the tests. */
     var tray: (() -> com.eumeter.desk.FamilyTray.State?)? = null
     override val closeWords: String? get() = SafeStay.words(tray?.invoke())
+    override val startsWithDevice: Boolean? get() = AtLogin.isOn()
+    override val canStartWithDevice: Boolean get() = AtLogin.launcher()?.let(AtLogin::exec) != null
+    override fun startWithDevice(on: Boolean): Boolean = AtLogin.person(on)
 
     override val fillName = "Filling in eubrowser"
     override val fillAbout = "eubrowser fills your usernames and passwords from eusafe, and offers to save new ones."
@@ -571,8 +574,8 @@ fun main(args: Array<String>) {
     SecretDoor.commandLine(args)?.let { kotlin.system.exitProcess(it) }
     // ONE EUSAFE FOR A HOME ([OneEusafe]): claimed before anything is read or made. Another has it: what this start was for
     // (its window, a link, quick find, the lock key, a login box in eubrowser) is that one's to do, and this one ends.
-    // (started with the computer for the SSH agent, docs/EUSAFE.md §14.26: ends as well where the agent was switched off
-    // since; the login entry goes with the switch, and one left behind by hand starts nothing)
+    // (started with the computer, for the person or the SSH agent, docs/EUSAFE.md §14.26: ends as well where neither wants it
+    // since; the login entry goes with the switches, and one left behind by hand starts nothing)
     val hidden = AtLogin.ARG in args
     if (hidden && !AtLogin.wanted(BridgeSettings.kept())) return
     Early.begin()
@@ -673,11 +676,11 @@ fun main(args: Array<String>) {
             com.eumeter.look.desk.TrayPop("eusafe", runCatching { SafeStay::class.java.getResource("/eusafe-icon.png")?.let { javax.imageio.ImageIO.read(it) } }.getOrNull(), 440,
                 com.eumeter.look.desk.PanelMemory.InFile(DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe").resolve("tray-panel")),
                 title = { if (model.asking) "eusafe asks" else if (model.keyHeld) "eusafe" else "Unlock eusafe" },
-                stays = { model.asking || unlocking }, escapes = { !model.asking },
+                stays = { model.asking || unlocking }, escapes = { !model.asking }, back = { !model.asking && quickKeys.back?.invoke() ?: false },
                 onKey = { model.touched(); com.eumeter.keys.ui.quitKey(model, it) || (!model.asking && model.screen is LockModel.Screen.Open && quickKeys.door?.invoke(it) ?: false) },
                 // (the window manager's close on a question is a no, as its ✕ was)
                 onRefused = refuse,
-                onHidden = { own = false; unlocking = false; quickKeys.door = null; if (!model.asking) model.attention = null; if (SafeTray.state(model.screen, model.keyHeld) == SafeState.LOCKED) findWanted = false
+                onHidden = { own = false; unlocking = false; quickKeys.door = null; quickKeys.back = null; if (!model.asking) model.attention = null; if (SafeTray.state(model.screen, model.keyHeld) == SafeState.LOCKED) findWanted = false
                     if (model.keys.typed && !model.keyHeld) typedLeft++ },
                 onMade = { w -> boxSteps(w) { boxFront = true; caret++ } },
                 frame = { inside -> OwnFamily { com.eumeter.keys.ui.EuLockTheme { ownText(model) { inside() } } } }) {
@@ -842,7 +845,7 @@ fun main(args: Array<String>) {
                     rest = rests, trusted = { b.trusted() && b.settings.terminal })
                 // what was kept about other programs turned out not to be eusafe's own (Bridge.trusted): the doors it had switched on are ended
                 // (or a switch could not be kept, and is off again: what is still on stays)
-                b.onReset = { if (!b.settings.sshAgent) { agent.stop(); runCatching { AtLogin.set(false) } }; if (!b.settings.terminal) door.stop() }
+                b.onReset = { if (!b.settings.sshAgent) { agent.stop(); runCatching { AtLogin.agent(false) } }; if (!b.settings.terminal) door.stop() }
                 platform.door = door
                 platform.askBefore = {
                     val program = BeforeUpdate.eubrowser()

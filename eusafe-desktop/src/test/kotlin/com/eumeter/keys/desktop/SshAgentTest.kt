@@ -420,11 +420,26 @@ class SshAgentTest {
         // what is kept on the computer decides whether a hidden start stays: read without starting anything
         val config = tmp.newFolder("cfg")
         assertFalse("nothing kept: nothing to stay for", AtLogin.wanted(BridgeSettings.kept(config)))
+        assertTrue("the person wants it: with no agent too", AtLogin.wanted(BridgeSettings.kept(config), wished = true))
         File(config, "bridge.json").writeText(BridgeSettings(enabled = true).toJson())
         assertFalse("filling in eubrowser alone does not start it at login (eubrowser starts it itself)", AtLogin.wanted(BridgeSettings.kept(config)))
         File(config, "bridge.json").writeText(BridgeSettings(sshAgent = true).toJson())
         assertTrue(AtLogin.wanted(BridgeSettings.kept(config))); assertTrue(BridgeSettings.kept(config).staysOn)
         File(config, "bridge.json").writeText("{ not json")
         assertFalse(AtLogin.wanted(BridgeSettings.kept(config)))
+    }
+
+    /** One entry for two who want it: neither the agent's going nor its coming touches what the person chose (Jim, 2026-12-30). */
+    @Test fun `the agent and the person do not switch each other's start off`() {
+        val dir = tmp.newFolder("start"); var entry = false; val put = { on: Boolean -> entry = on; true }
+        AtLogin.agent(true, dir, put); assertTrue("the agent alone", entry); AtLogin.agent(false, dir, put); assertFalse("goes with it", entry)
+        AtLogin.person(true, dir, put); assertTrue(entry && AtLogin.wished(dir))
+        AtLogin.agent(true, dir, put); AtLogin.agent(false, dir, put); assertTrue("the agent went, the person's stays", entry && AtLogin.wished(dir))
+        AtLogin.person(false, dir, put); assertFalse("the person's off is off", entry || AtLogin.wished(dir))
+        AtLogin.person(true, dir) { false }; assertFalse("could not be put on: not taken for a wish", AtLogin.wished(dir))
+        // the entry itself, in this test's own home: written, noted for the uninstalling (eu-desk Leaves), gone again
+        val f = com.eumeter.desk.Autostart.file("eusafe"); assertFalse(f.exists())
+        com.eumeter.desk.Autostart.set("eusafe", AtLogin.exec("/opt/eusafe/bin/eusafe"), true)
+        assertTrue(AtLogin.isOn()); assertTrue("Exec=/opt/eusafe/bin/eusafe --hidden" in f.readText()); assertTrue(AtLogin.set(false)); assertFalse(f.exists())
     }
 }

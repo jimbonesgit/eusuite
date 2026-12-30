@@ -115,7 +115,7 @@ if os.environ.get("EUT_ONE") != "heap":
     opens("eusafe", "locked panel")
     got = []
     for n in range(4):
-        unlock(); panel("eusafe"); typed("bank", enter=False, title=None); key(0xff1b); time.sleep(0.6); lock(); time.sleep(1)
+        unlock(); panel("eusafe"); typed("bank", enter=False, title=None); key(0xff1b); time.sleep(0.3); key(0xff1b); time.sleep(0.6); lock(); time.sleep(1)
         shell("global.eutLog = []; 1"); t = tap(*spot("eusafe")); until(lambda: mine() and front() == "Unlock eusafe", 10); time.sleep(0.5); got.append(next((round(e[0] - t) for e in shell("global.eutLog") if e[1] == "keyboard"), None)); key(0xff1b); time.sleep(0.6)
     print(f"FIGURE panel after a search and a lock, click to keyboard: {got}", flush=True)
     if os.environ.get("EUT_ONE") == "times": sys.exit(1 if bad else 0)
@@ -129,7 +129,8 @@ unlock(); entry(); shell("global.get_window_actors().map(a => a.meta_window).fil
 lock(); time.sleep(1); looked("an entry open, minimised, then locked", "minimised")
 check("it stays minimised", shell("global.get_window_actors().map(a => a.meta_window).filter(w => w.get_title() === 'eusafe').map(w => w.minimized)") == [True], windows())
 shell("global.get_window_actors().map(a => a.meta_window).filter(w => w.get_title() === 'eusafe').forEach(w => w.activate(global.get_current_time())); 1"); time.sleep(2); shot("3-from-minimised"); stands("up from the bar after a lock"); check("asking for the passphrase, one window", len(seen("eusafe")) == 1 and front() == "eusafe", windows()); away()
-unlock(); panel("eusafe"); typed("bank", enter=False, title=None); time.sleep(0.7); key(0xff1b); time.sleep(0.8); lock(); looked("a search in the panel, put away, then locked", "panel")
+unlock(); panel("eusafe"); typed("bank", enter=False, title=None); time.sleep(0.7); key(0xff1b); time.sleep(0.4); key(0xff1b); time.sleep(0.8); lock(); looked("a search in the panel, put away, then locked", "panel")   # (one Escape clears the words, the next puts it away)
+unlock(); panel("eusafe"); at = mine()[0]["at"]; tap(at[0] + 200, at[1] + 97); time.sleep(1); shot("4-panel-inside"); lock(); time.sleep(1); key(0xff1b); looked("gone into All logins in the panel, then locked", "panel-inside")
 unlock(); panel("eusafe"); typed("bank", enter=False, title=None); time.sleep(0.7); lock(); time.sleep(1); shot("4-panel-locked-up"); key(0xff1b); looked("a search in the panel as it locks", "panel-up")
 ask("eusafe", op="find"); time.sleep(1); until(mine, 10); time.sleep(1.2); typed(PASS, title=None); check("quick find follows the unlock", until(find, 20), windows()); time.sleep(1); typed("bank", enter=False, title=None); time.sleep(0.5); shot("5-find"); key(0xff1b); time.sleep(1); lock(); looked("quick find, put away, then locked", "find")
 unlock(); panel("eusafe"); typed("bank", enter=True, title=None); time.sleep(1); check("copied", clip() == "made-up-s3cret", clip()); lock(); check("the lock takes it off the clipboard", "s3cret" not in (clip() or ""), clip()); looked("a password copied, then locked", "copied")

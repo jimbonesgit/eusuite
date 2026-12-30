@@ -50,6 +50,7 @@ class SettingsSearchTest {
     @Test fun theComputerHasNoFingerprintAndNoProtectRow() {
         val labels = computer.values.flatten().map { it.label }
         assertTrue("Passphrase" in labels)
+        assertEquals(listOf("$GROUP_DEVICE/Start with the computer"), find(computer, "autostart")); assertTrue("the phone starts its apps itself", find(phone, "autostart").isEmpty())
         assertFalse("PIN or passphrase" in labels)
         assertFalse(labels.any { it.contains("fingerprint", ignoreCase = true) })
         assertFalse("Protect" in labels)

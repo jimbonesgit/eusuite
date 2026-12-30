@@ -9,14 +9,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,6 +77,27 @@ object QuickFinder {
     }
 
     /**
+     * THE WAYS TO GO, first in the panel at the tray (Jim, 2026-12-30: "better to have more navigation oriented view than right to all
+     * logins"): only what the vault has, in home's order ([Kinds.ALL]), never by alphabet. [recent]: what was opened here, the latest first.
+     */
+    fun ways(all: List<EntryHistory>, recent: List<String>): List<Place> {
+        val by = all.map { Kinds.groupOf(it.current) }.toSet()
+        fun kinds(login: Boolean) = Kinds.ALL.filter { it.id in by && (it.id == EntryVersion.KIND_LOGIN) == login }.map { Place.Kind(it.id, if (login) "All logins" else it.many) }
+        return listOfNotNull(Place.Recent.takeIf { all.any { it.uid in recent } }, Place.Favourites.takeIf { all.any { it.current.favourite } }) + kinds(true) +
+            listOfNotNull(Place.Codes.takeIf { all.any { Totp.parse(it.current.totp) != null } }) + kinds(false) +
+            listOfNotNull(Place.Kind(Kinds.OTHER, "From a newer eusafe").takeIf { Kinds.OTHER in by }, Place.Make)
+    }
+
+    /** What is in [place], the most recently used first ([all] is in that order). */
+    fun inside(all: List<EntryHistory>, place: Place, recent: List<String>): List<EntryHistory> = when (place) {
+        Place.Recent -> all.filter { it.uid in recent }.take(SHOWN)
+        Place.Favourites -> all.filter { it.current.favourite }
+        Place.Codes -> all.filter { Totp.parse(it.current.totp) != null }
+        is Place.Kind -> all.filter { Kinds.groupOf(it.current) == place.id }
+        Place.Make -> emptyList()
+    }
+
+    /**
      * THE SMALL WINDOW'S GIVING KEYS ARE ARMED LIKE A QUESTION'S ANSWERS (2026-12-25): it comes to the front by itself,
      * with the keyboard, when the key's command is run, and any program can run that command. An Enter (or a click, or
      * a copying key) within [LockModel.ASK_ARM_MS] of its coming up is the end of what the person was typing
@@ -84,35 +111,55 @@ object QuickFinder {
     /** The one-time code of now; null where the entry has no key. */
     fun codeOf(v: EntryVersion, epochSeconds: Long): String? = Totp.parse(v.totp)?.let { Totp.code(it, epochSeconds) }
 
-    /** What the keys do on a row, said under the list: only what that row has. */
-    fun keysOf(v: EntryVersion): String = listOfNotNull(
-        "Enter: ${if (v.password.isNotEmpty()) "password" else "its secret"}".takeIf { secretOf(v) != null },
+    /** What the keys do on a row, said under the list: only what that row has. [code]: among the one-time codes, where Enter copies that. */
+    fun keysOf(v: EntryVersion, code: Boolean = false): String = listOfNotNull(
+        if (code) "Enter: code" else "Enter: ${if (v.password.isNotEmpty()) "password" else "its secret"}".takeIf { secretOf(v) != null },
         "Ctrl+B: user name".takeIf { v.user.isNotBlank() },
         "Ctrl+T: code".takeIf { Totp.parse(v.totp) != null },
         "Ctrl+O: open in eusafe",
     ).joinToString("  ·  ")
 }
 
+/** Where the panel at the tray can go ([QuickFinder.ways]). */
+sealed class Place(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    data object Recent : Place("Recently used", Icons.Outlined.History)
+    data object Favourites : Place("Favourites", Icons.Outlined.StarBorder)
+    data object Codes : Place("One-time codes", Icons.Outlined.Timer)
+    data object Make : Place("Generate a password", Icons.Outlined.Password)
+    class Kind(val id: String, title: String) : Place(title, com.eumeter.keys.ui.kindIcon(id))
+}
+
 /**
  * The small window's page: a field with the caret in it, the rows, and the keys; on each row a button for the user
  * name, the password and the code it has. Copying puts the window away; the copy is cleared from the clipboard as every
  * copy of a secret is ([LockModel.copy]). The panel at the tray holds the same page ([modifier]: as high as it needs
- * there) with [foot] under it.
+ * there) with [foot] under it, and begins with the [ways] to go instead of the rows: one pressed is gone into, its arrow or
+ * Escape comes back, and what is typed is looked for in everything wherever one is.
  */
 @Composable
 fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Unit, openInMain: (String) -> Unit,
-                  modifier: Modifier = Modifier.fillMaxSize().padding(14.dp), listHeight: androidx.compose.ui.unit.Dp? = null, caret: Int = 0, foot: @Composable () -> Unit = {}) {
+                  modifier: Modifier = Modifier.fillMaxSize().padding(14.dp), listHeight: androidx.compose.ui.unit.Dp? = null, caret: Int = 0, ways: Boolean = false, foot: @Composable () -> Unit = {}) {
     var query by remember { mutableStateOf("") }
     var at by remember { mutableStateOf(0) }
+    var place by remember(shown) { mutableStateOf<Place?>(null) }
     val focus = remember { FocusRequester() }
     var shownAt by remember { mutableStateOf(System.nanoTime() / 1_000_000) }
     LaunchedEffect(shown) { query = ""; at = 0; shownAt = System.nanoTime() / 1_000_000; runCatching { focus.requestFocus() } }
     LaunchedEffect(caret) { runCatching { focus.requestFocus() } }
     fun armed() = QuickFinder.armed(shownAt, System.nanoTime() / 1_000_000)
     val all = remember(model.vault, model.record?.recent) { model.byUse(model.vault.kept) }
-    val hits = remember(all, query) { QuickFinder.hits(all, query) }
-    if (at >= hits.size) at = maxOf(0, hits.size - 1)
+    val recent = model.record?.recent.orEmpty()
+    val typing = query.isNotBlank()
+    val doors = remember(all, recent, typing, place) { if (ways && !typing && place == null) QuickFinder.ways(all, recent) else emptyList() }
+    val hits = remember(all, query, doors, place) { if (doors.isNotEmpty()) emptyList() else place?.takeIf { !typing }?.let { QuickFinder.inside(all, it, recent) } ?: QuickFinder.hits(all, query) }
+    val rows = doors.size + hits.size
+    if (at >= rows) at = maxOf(0, rows - 1)
     val cur = hits.getOrNull(at)
+    val codes = place == Place.Codes && !typing
+    // (into a place or out of it: the first row, and a second press of the one that went in gives nothing yet, as when the panel comes up)
+    fun go(p: Place?) { query = ""; at = 0; place = p; shownAt = System.nanoTime() / 1_000_000; runCatching { focus.requestFocus() } }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(at, rows) { list.layoutInfo.let { l -> val v = l.visibleItemsInfo.firstOrNull { it.index == at }; if (v == null || v.offset < 0 || v.offset + v.size > l.viewportEndOffset) runCatching { list.scrollToItem(at, if (v != null && v.offset < 0) 0 else -(l.viewportEndOffset * 2 / 3)) } } }
 
     fun copySecret(h: EntryHistory) {
         val s = QuickFinder.secretOf(h.current) ?: return
@@ -120,34 +167,55 @@ fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Un
     }
     fun copyName(h: EntryHistory) { model.used(h.uid); model.copy(h.current.user, sensitive = false, what = "Copied"); close() }
     fun copyCode(h: EntryHistory): Boolean = QuickFinder.codeOf(h.current, System.currentTimeMillis() / 1000)?.let { model.used(h.uid); model.copy(it, sensitive = true, what = "Copied"); close(); true } ?: false
-    androidx.compose.runtime.SideEffect { keys.door = door@{ ev ->
+    /** What a press of the row, or Enter, does. */
+    fun give(h: EntryHistory) { if (codes) copyCode(h) else if (QuickFinder.secretOf(h.current) != null) copySecret(h) else { openInMain(h.uid); close() } }
+    /** One step back: the words away, then out of the place. False: neither is there. (The panel's frame takes Escape before the page's keys: it asks this first.) */
+    fun back(): Boolean = when { !ways -> false; query.isNotEmpty() -> { query = ""; at = 0; true }; place != null -> { go(null); true }; else -> false }
+    androidx.compose.runtime.SideEffect { keys.back = ::back; keys.door = door@{ ev ->
         if (ev.type != KeyEventType.KeyDown) return@door false
         val ctrl = ev.isCtrlPressed || ev.isMetaPressed
         when {
-            ev.key == Key.Escape -> { close(); true }
-            ev.key == Key.DirectionDown -> { if (hits.isNotEmpty()) at = (at + 1) % hits.size; true }
-            ev.key == Key.DirectionUp -> { if (hits.isNotEmpty()) at = (at - 1 + hits.size) % hits.size; true }
+            ev.key == Key.Escape -> { if (!back()) close(); true }
+            ev.key == Key.DirectionDown && rows > 0 -> { at = (at + 1) % rows; true }
+            ev.key == Key.DirectionUp && rows > 0 -> { at = (at - 1 + rows) % rows; true }
+            doors.isNotEmpty() && (ev.key == Key.Enter || ev.key == Key.NumPadEnter) -> { go(doors[at]); true }
             cur == null -> false
             // (not yet armed: the giving keys are swallowed, QuickFinder.armed)
             !armed() && (ctrl && (ev.key == Key.O || ev.key == Key.B || ev.key == Key.T) || ev.key == Key.Enter || ev.key == Key.NumPadEnter) -> true
             ctrl && ev.key == Key.O -> { openInMain(cur.uid); close(); true }
             ctrl && ev.key == Key.B && cur.current.user.isNotBlank() -> { copyName(cur); true }
             ctrl && ev.key == Key.T -> copyCode(cur)
-            ev.key == Key.Enter || ev.key == Key.NumPadEnter -> { if (QuickFinder.secretOf(cur.current) != null) copySecret(cur) else { openInMain(cur.uid); close() }; true }
+            ev.key == Key.Enter || ev.key == Key.NumPadEnter -> { give(cur); true }
             else -> false
         }
     } }
     // (its keys end with it: left behind, they answered for the row marked last time, and held its entries after a lock)
-    androidx.compose.runtime.DisposableEffect(keys) { keys.stands = true; onDispose { keys.door = null; keys.stands = false } }
+    androidx.compose.runtime.DisposableEffect(keys) { keys.stands = true; onDispose { keys.door = null; keys.back = null; keys.stands = false } }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         com.eumeter.look.EuSearchField(query, { query = it; at = 0 }, Modifier.fillMaxWidth().focusRequester(focus), placeholder = "Find in eusafe")
-        Column((if (listHeight != null) Modifier.heightIn(max = listHeight) else Modifier.weight(1f)).fillMaxWidth().verticalScroll(rememberScrollState())) {
-            if (hits.isEmpty()) Hint(if (all.isEmpty()) "Nothing is kept in eusafe yet." else "Nothing kept matches that.")
-            hits.forEachIndexed { i, h ->
+        place?.takeIf { !typing }?.let { p ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onClick = { go(null) })
+                Text(p.title, style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        if (place == Place.Make && !typing) { MakeOne(model, close, openInMain, ::armed) }
+        else LazyColumn((if (listHeight != null) Modifier.heightIn(max = listHeight) else Modifier.weight(1f)).fillMaxWidth(), state = list) {
+            if (rows == 0) item { Hint(if (all.isEmpty()) "Nothing is kept in eusafe yet." else "Nothing kept matches that.") }
+            itemsIndexed(doors) { i, p ->
+                Row(Modifier.fillMaxWidth()
+                    .background(if (i == at) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background, EuShapes.Small)
+                    .clickable { go(p) }.padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(p.icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    Text(p.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Icon(Icons.AutoMirrored.Outlined.ArrowForwardIos, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
+                }
+            }
+            itemsIndexed(hits) { i, h ->
                 val c = h.current
                 Row(Modifier.fillMaxWidth()
                     .background(if (i == at) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background, EuShapes.Small)
-                    .clickable { at = i; if (armed()) { if (QuickFinder.secretOf(c) != null) copySecret(h) else { openInMain(h.uid); close() } } }
+                    .clickable { at = i; if (armed()) give(h) }
                     .padding(start = 10.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                   Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                     Text(c.title.ifBlank { "(no name)" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -161,23 +229,40 @@ fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Un
             }
         }
         SelectionContainer {
-            Text(cur?.let { QuickFinder.keysOf(it.current) + "  ·  Esc: close" } ?: "Esc: close", style = MaterialTheme.typography.bodySmall,
+            val esc = if (ways && (typing || place != null)) "Esc: back" else "Esc: close"
+            Text(cur?.let { QuickFinder.keysOf(it.current, codes) + "  ·  " + esc } ?: if (doors.isNotEmpty()) "Type to find anything  ·  $esc" else esc, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
         }
         foot()
     }
 }
 
+/** A password made on the spot. Copied, it is kept nowhere; kept, it is a login whose page comes up in eusafe's window. */
+@Composable
+private fun MakeOne(model: LockModel, close: () -> Unit, openInMain: (String) -> Unit, armed: () -> Boolean) {
+    var seed by remember { mutableStateOf(0) }
+    val value = remember { arrayOf("") }
+    com.eumeter.keys.ui.GeneratorBody(seed, Modifier.fillMaxWidth().padding(horizontal = 10.dp)) { value[0] = it }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { seed++ }) { Label("Another") }
+        TextButton(onClick = { if (armed()) model.launch { model.saveNow(null, com.eumeter.keys.core.EntryDraft(title = "New login", password = value[0]))?.let { openInMain(it); close() } } }, enabled = !model.readOnly) { Label("Keep as a login") }
+        FilledTonalButton(onClick = { if (armed()) { model.copy(value[0], sensitive = true, what = "Copied"); close() } }) { Label("Copy") }
+    }
+    Hint("Copied only, eusafe does not keep it.")
+}
+
 /** The quick window's keys: the page on screen sets the door, the window hands every key there first. */
 class QuickKeys {
     var door: ((KeyEvent) -> Boolean)? = null
+    /** One step back inside the page; false where there is none. */
+    var back: (() -> Boolean)? = null
     /**
      * The page is still there, seen or not. A HIDDEN window draws nothing, so its page goes only when it is shown again (measured
      * 2026-12-29): until then it holds the entries it listed. So at a lock a hidden window with it is let go.
      */
     var stands = false
     /** eusafe has locked: no key is answered, and [letGo] ends the window where the page stands in it unseen. */
-    fun locked(showing: Boolean, letGo: () -> Unit) { door = null; if (stands && !showing) { stands = false; letGo() } }
+    fun locked(showing: Boolean, letGo: () -> Unit) { door = null; back = null; if (stands && !showing) { stands = false; letGo() } }
 }
 
 /**

@@ -65,7 +65,7 @@
     },
     {
      "title": "Locked or unlocked, at a glance",
-     "text": "On the computer eusafe's icon sits in the tray and shows whether it is locked. A click on it opens a small panel to unlock, find a login and copy from it, or lock, without opening the window."
+     "text": "On the computer eusafe's icon sits in the tray and shows whether it is locked. A click on it opens a small panel to unlock, find a login and copy from it, go to your favourites, codes or cards, make a password, or lock, without opening the window."
     },
     {
      "title": "A tile to lock on the phone",
@@ -156,6 +156,10 @@
   {
    "title": "A key to lock and unlock",
    "text": "On the computer, one key combination of your choosing locks eusafe from any program, or brings up the unlock box. Off until you choose it."
+  },
+  {
+   "title": "Start with the computer",
+   "text": "eusafe waits in the tray from sign-in, locked and without a window. Off until you turn it on."
   },
   {
    "title": "How long a copied password stays",
@@ -302,6 +306,14 @@
   }
  ],
  "new": [
+  {
+   "date": "2026-12-30",
+   "items": [
+    "On the computer, \"Start with the computer\" in Settings: eusafe waits in the tray, locked, with no window and no question. Off until you turn it on.",
+    "The tray panel opens on the ways to go, in place of the whole list: the search with the cursor in it, then Recently used, Favourites, All logins, One-time codes, Cards, Notes and Generate a password, as your vault has them. A press goes in, Escape comes back; typing searches everything.",
+    "eubrowser's eusafe button shows the tray's own picture, locked or unlocked, and a press while eusafe is locked or closed brings up its unlock panel."
+   ]
+  },
   {
    "date": "2026-12-29",
    "items": [

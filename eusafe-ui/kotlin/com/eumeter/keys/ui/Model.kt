@@ -88,6 +88,12 @@ interface LockPlatform {
         set(_) {}
     /** A computer: what closing the window does there now (quits, or stays in the tray), in plain words; null where there is nothing to say. */
     val closeWords: String? get() = null
+    /** A computer: whether eusafe starts with it (in the tray, locked); null where the system starts its apps itself (the phone). */
+    val startsWithDevice: Boolean? get() = null
+    /** False where it cannot be switched on: this eusafe is not an installed one. */
+    val canStartWithDevice: Boolean get() = false
+    /** The person's own word on it; gives how it stands after. */
+    fun startWithDevice(on: Boolean): Boolean = false
     /** A computer: ends eusafe, locked or not, at once ([quitEusafe]); null where the system ends its apps itself (the phone). */
     val quitWay: (() -> Unit)? get() = null
 

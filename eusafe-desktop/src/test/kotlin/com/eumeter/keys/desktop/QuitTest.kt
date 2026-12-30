@@ -1,5 +1,6 @@
 package com.eumeter.keys.desktop
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -21,6 +22,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import com.eumeter.keys.core.VaultFolder
 import com.eumeter.keys.ui.LockModel
 import com.eumeter.keys.ui.LockPlatform
@@ -85,13 +87,15 @@ class QuitTest {
             composeSceneContext = object : ComposeSceneContext { override val platformContext: PlatformContext get() = ctx })
         val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(size.width, size.height)
         try {
-            scene.setContent { com.eumeter.keys.ui.EuLockTheme { content() } }
-            val page = PageOn(owners) { scene.render(surface.canvas.asComposeCanvas(), System.nanoTime()) }
+            scene.setContent { com.eumeter.keys.ui.EuLockTheme { androidx.compose.material3.Surface(androidx.compose.ui.Modifier.fillMaxSize(), color = androidx.compose.material3.MaterialTheme.colorScheme.background) { content() } } }
+            val page = PageOn(owners, { surface.makeImageSnapshot() }) { surface.canvas.clear(0); scene.render(surface.canvas.asComposeCanvas(), System.nanoTime()) }
             page.settle(); page.act()
         } finally { scene.close(); surface.close() }
     }
-    private inner class PageOn(private val owners: Set<SemanticsOwner>, private val draw: () -> Unit) {
+    private inner class PageOn(private val owners: Set<SemanticsOwner>, private val seen: () -> org.jetbrains.skia.Image, private val draw: () -> Unit) {
         suspend fun settle(ms: Long = 300) { val s = System.currentTimeMillis(); while (System.currentTimeMillis() - s < ms) { draw(); delay(8) } }
+        /** The page as it is drawn, into the folder SAFE_SHOTS names; nothing without one. */
+        fun shot(name: String) { System.getenv("SAFE_SHOTS")?.let { File(it, "$name.png").writeBytes(seen().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes) } }
         suspend fun until(what: String, ok: () -> Boolean) { val s = System.currentTimeMillis(); while (!ok()) { check(System.currentTimeMillis() - s < 10_000) { what }; settle(40) } }
         private fun nodes(): List<SemanticsNode> = owners.toList().flatMap { o -> val l = ArrayList<SemanticsNode>(); fun go(n: SemanticsNode) { l += n; n.children.forEach(::go) }; go(o.rootSemanticsNode); l }
         private fun textOf(n: SemanticsNode) = n.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString(" ") { it.text }
@@ -206,7 +210,7 @@ class QuitTest {
         runBlocking { model.saveNow(null, com.eumeter.keys.core.EntryDraft(title = "Bank", user = "jim", password = "s3cret-bank", totp = "JBSWY3DPEHPK3PXP")); model.saveNow(null, com.eumeter.keys.core.EntryDraft(title = "Library", user = "reader", password = "s3cret-lib")) }
         var closed = 0; var shown by androidx.compose.runtime.mutableStateOf(1); val open = AtomicInteger(); val locks = AtomicInteger()
         on({ SafePanel(model, shown, QuickKeys(), close = { closed++ }, openInMain = {}, open = { open.incrementAndGet() }, lock = { locks.incrementAndGet() }) }) {
-            assertTrue(words(), "Bank" in words() && "Library" in words()); type(0, "ban"); assertFalse(words(), "Library" in words()); assertFalse("no password in sight", "s3cret" in words())
+            assertFalse("the ways first, no names: " + words(), "Bank" in words() || "Library" in words()); assertTrue(words(), "All logins" in words() && "One-time codes" in words()); type(0, "ban"); assertFalse(words(), "Library" in words()); assertFalse("no password in sight", "s3cret" in words())
             shown++; settle(50); type(0, "ban"); pressIcon("Copy the password"); if (closed == 0) assertNull("a press as it comes up copies nothing", held())
             settle(LockModel.ASK_ARM_MS + 100); pressIcon("Copy the user name"); assertEquals("jim", held())
             pressIcon("Copy the one-time code"); assertTrue(held(), held()!!.matches(Regex("\\d{6}")))
@@ -214,6 +218,46 @@ class QuitTest {
             press("Open eusafe"); press("Lock"); assertEquals(1 to 1, open.get() to locks.get())
         }
         model.lock(); waitFor("the lock takes the copy off the clipboard") { held().isNullOrEmpty() }
+    }
+
+    /** The ways (Jim, 2026-12-30): one is gone into, its arrow and Escape come back, the keys walk them, and typing finds everything from inside too. */
+    @OptIn(InternalComposeUiApi::class)
+    @Test fun thePanelsWaysAreGoneIntoAndComeBack() {
+        opened(); val clip = java.awt.datatransfer.Clipboard("test"); platform.clipboard = { clip }
+        fun held() = runCatching { clip.getData(java.awt.datatransfer.DataFlavor.stringFlavor) as? String }.getOrNull()
+        runBlocking { model.saveNow(null, com.eumeter.keys.core.EntryDraft(title = "Bank", user = "jim", password = "s3cret-bank", totp = "JBSWY3DPEHPK3PXP")); model.saveNow(null, com.eumeter.keys.core.EntryDraft(title = "Library", user = "reader", password = "s3cret-lib")); model.saveNow(null, com.eumeter.keys.core.EntryDraft(kind = "card", title = "Blue card")) }
+        val keys = QuickKeys(); var closed = 0; var shown by androidx.compose.runtime.mutableStateOf(1); val opens = ArrayList<String>()
+        fun key(k: Key) = keys.door!!(KeyEvent(k, KeyEventType.KeyDown))
+        on({ SafePanel(model, shown, keys, close = { closed++ }, openInMain = { opens += it }, open = {}, lock = {}) }) {
+            fun lines(vararg on: String) = on.all { it in words() }
+            assertTrue(words(), lines("All logins", "One-time codes", "Payment cards", "Generate a password", "Lock", "Open eusafe")); shot("panel-ways"); assertFalse("a kind the vault does not have", "Wi-Fi" in words())
+            // the first is All logins (nothing was used yet): Enter goes in at once; Escape comes back, and only then closes
+            key(Key.Enter); settle(); assertTrue(words(), lines("Bank", "Library", "Esc: back")); shot("panel-logins"); assertFalse("Blue card" in words())
+            key(Key.Enter); settle(60); assertNull("the second press of a double one gives nothing", held()); assertEquals(0, closed)
+            key(Key.Escape); settle(); assertTrue(words(), "All logins" in words() && "Bank" !in words()); assertEquals(0, closed)
+            key(Key.DirectionDown); key(Key.Enter); settle(); assertTrue("the codes: " + words(), lines("Bank", "Enter: code") && "Library" !in words()); shot("panel-codes")
+            settle(LockModel.ASK_ARM_MS + 100); key(Key.Enter); assertTrue("" + held(), held()!!.matches(Regex("\\d{6}"))); assertEquals(1, closed)
+            // typed from inside one: everything is looked through; Escape lets go of it, then of the place
+            type(0, "blue"); assertTrue(words(), "Blue card" in words()); key(Key.Escape); settle(); assertTrue(words(), lines("One-time codes", "Bank")); pressIcon("Back"); settle(); assertTrue(words(), "All logins" in words())
+            // brought up again it begins at the beginning
+            key(Key.Enter); settle(); shown++; settle(); assertTrue(words(), "Generate a password" in words()); assertFalse(words(), "Library" in words())
+            press("Payment cards"); assertTrue(words(), "Blue card" in words()); key(Key.Escape); settle()
+            press("Generate a password"); settle(LockModel.ASK_ARM_MS + 100); assertTrue(words(), lines("20 characters", "Keep as a login")); shot("panel-make"); press("Copy"); assertEquals(20, held()!!.length); assertEquals(2, closed)
+            press("Keep as a login"); until("kept") { opens.size == 1 }; assertEquals(20, model.vault.entry(opens[0])!!.current.password.length)
+            key(Key.Escape); settle(); key(Key.Escape); assertEquals("and at the ways Escape closes", 4, closed)
+        }
+        model.lock(); waitFor("the lock takes the copy off the clipboard") { held().isNullOrEmpty() }
+    }
+
+    /** Settings › This computer has the one switch; an eusafe that is not an installed one (this test's) says so and does not offer it. */
+    @Test fun startingWithTheComputerIsOneRowInSettings() {
+        opened()
+        on({ com.eumeter.keys.ui.DeviceBody(model) }) {
+            assertTrue(words(), "Start with the computer" in words() && "Only an eusafe installed on this computer" in words()); shot("settings-not-installed")
+        }
+        val installed = object : LockPlatform by platform { override val startsWithDevice = false; override val canStartWithDevice = true; override fun startWithDevice(on: Boolean) = on }
+        val m = LockModel(installed, CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }; waitFor("read") { m.screen != LockModel.Screen.Loading }
+        on({ androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) { com.eumeter.keys.ui.DeviceBody(m) } }) { assertTrue(words(), "In the tray and locked, with no window." in words()); shot("settings-start") }
     }
 
     /** The search's keys end with the search: nothing answers, and nothing is held, once it is gone or eusafe is locked. */

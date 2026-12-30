@@ -194,6 +194,7 @@ fun SettingsScreen(
  */
 object SettingsWords {
     fun typedName(typedOnly: Boolean) = if (typedOnly) "Passphrase" else "PIN or passphrase"
+    fun startLabel(device: String) = "Start with the $device"
     fun removeLabel(device: String) = "Remove eusafe from this $device…"
 
     fun of(
@@ -205,6 +206,7 @@ object SettingsWords {
                 s(typedName(typedOnly), "password code change set how eusafe opens here unlock"),
                 if (!typedOnly) s(quickLabel, "fingerprint biometric unlock") else null,
                 s("Lock by itself after", "auto lock minutes idle time"),
+                if (typedOnly) s(startLabel(device), "autostart startup login log in background tray running boot") else null,
                 s("Clear copies after", "clipboard copy seconds password code"),
             ),
             GROUP_RECOVERY to listOfNotNull(
@@ -355,6 +357,15 @@ fun DeviceBody(model: LockModel, fingerOn: Boolean = false, words: () -> Unit = 
     }
     p.closeWords?.let { Hint(it) }
 
+    }
+    p.startsWithDevice?.let { first ->
+        val label = SettingsWords.startLabel(p.deviceWord)
+        Landing(label) {
+            var starts by remember { mutableStateOf(first) }
+            SwitchRow(label, starts, enabled = p.canStartWithDevice || starts,
+                detail = if (p.canStartWithDevice) "In the tray and locked, with no window. On a desktop with no tray its window opens instead."
+                    else "Only an eusafe installed on this ${p.deviceWord} can be started with it; this one was started another way.") { starts = p.startWithDevice(it) }
+        }
     }
     Landing("Clear copies after") {
     Section("Clear copies after")

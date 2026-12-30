@@ -87,6 +87,8 @@ class TrayPop(
     private val stays: () -> Boolean = { false },
     /** Escape closes it. */
     private val escapes: () -> Boolean = { true },
+    /** Escape goes back inside the content first; false: nothing to go back from, and it closes. */
+    private val back: () -> Boolean = { false },
     /** The content stands at the height it opens with (euweather: Details folded). */
     private val atRest: () -> Boolean = { true },
     /** Every key, before the content. */
@@ -367,7 +369,7 @@ class TrayPop(
     private val escape = java.awt.KeyEventDispatcher { e ->
         val w = window
         val mine = w != null && w.isVisible && (e.component === w || javax.swing.SwingUtilities.getWindowAncestor(e.component) === w)
-        if (mine && e.id == java.awt.event.KeyEvent.KEY_PRESSED && e.keyCode == java.awt.event.KeyEvent.VK_ESCAPE && !menuOpen.value && escapes()) { close(); true }
+        if (mine && e.id == java.awt.event.KeyEvent.KEY_PRESSED && e.keyCode == java.awt.event.KeyEvent.VK_ESCAPE && !menuOpen.value && escapes()) { if (!back()) close(); true }
         else false
     }
 
@@ -410,7 +412,7 @@ class TrayPop(
             }
         })
         onMade(this)
-        setContent(onPreviewKeyEvent = onKey, onKeyEvent = { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && escapes()) { close(); true } else false }) {
+        setContent(onPreviewKeyEvent = onKey, onKeyEvent = { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && escapes()) { if (!back()) close(); true } else false }) {
             val density = LocalDensity.current
             // (what it holds can change while it stands: its title with it)
             val named = this@TrayPop.title()

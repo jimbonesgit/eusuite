@@ -94,7 +94,8 @@ time.sleep(0.6); tap(*spot("eusafe")); until(mine, 10); time.sleep(1.5); typed("
 check("a wrong passphrase stays locked, the panel there", said() == "locked" and mine(), said())
 typed(PASS, title=None)
 check("the right one unlocks, and the panel stays and is the finding now", until(lambda: said() == "unlocked", 30) and until(lambda: mine() and mine()[0]["title"], 5), (said(), windows()))
-time.sleep(1.5); shot("3-unlocked"); check("no window of eusafe's", len(seen("eusafe")) == 1, windows())
+time.sleep(1.5); shot("3-unlocked"); at = mine()[0]["at"]; tap(at[0] + 200, at[1] + 97); time.sleep(1); shot("3-inside"); key(0xff1b); time.sleep(0.8); shot("3-back"); check("gone into a way, Escape comes back to the ways and the panel stays", mine(), windows())
+check("no window of eusafe's", len(seen("eusafe")) == 1, windows())
 
 # ── finding and copying ──
 typed("mail", enter=False, title=None); time.sleep(0.7); shot("4-found"); key(ord("t"), ctrl=True); time.sleep(1)

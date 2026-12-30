@@ -344,16 +344,32 @@ class SshAgent(
 }
 
 /**
- * EUSAFE STARTED WITH THE COMPUTER, for the SSH agent (docs/EUSAFE.md §14.26): an entry in `~/.config/autostart`
+ * EUSAFE STARTED WITH THE COMPUTER, for the person who wants it running (Settings › This computer, 2026-12-30) or for the SSH agent
+ * (docs/EUSAFE.md §14.26): one entry in `~/.config/autostart`
  * (eu-desk [com.eumeter.desk.Autostart], as eusync's own) that runs the installed program with [ARG]. Written when
- * the agent is switched on, taken away when it is switched off or the person says so. Started so, eusafe is in the
+ * the person switches it on or the agent is switched on; taken away when the person switches it off, or with the agent where the
+ * person never asked for it themselves ([wished]). Started so, eusafe is in the
  * tray with no window (never out of sight: with no tray its window comes up, SafeStay) and stays locked; the agent brings the window up for the unlock when a key is first asked for.
  */
 internal object AtLogin {
     const val ARG = "--hidden"
 
+    /** The person's own word, one empty file beside this computer's record: what keeps the entry when the agent goes. */
+    private fun wish(dir: File) = File(dir, "start-with-computer")
+    private val config: File get() = DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe")
+    fun wished(dir: File = config): Boolean = wish(dir).isFile
+
     /** Whether a start with [ARG] has anything to stay for. */
-    fun wanted(s: BridgeSettings): Boolean = s.sshAgent
+    fun wanted(s: BridgeSettings, wished: Boolean = wished()): Boolean = s.sshAgent || wished
+
+    /** The person's switch. Gives how it stands after. */
+    fun person(on: Boolean, dir: File = config, put: (Boolean) -> Boolean = ::set): Boolean {
+        if (put(on)) runCatching { if (on) com.eumeter.common.SafeFile.writeText(wish(dir), "", ownerOnly = true) else wish(dir).delete() }
+        return isOn()
+    }
+
+    /** The SSH agent was switched on or off: with it eusafe is there from the login on; without it, only where the person wants that. */
+    fun agent(on: Boolean, dir: File = config, put: (Boolean) -> Boolean = ::set) { if (on || !wished(dir)) put(on) }
 
     /** The installed program this eusafe was started from; null for one run another way (a build run by hand, a test): then no entry is written. */
     fun launcher(me: String = ProcessHandle.current().info().command().orElse(""), there: (String) -> Boolean = { File(it).canExecute() }): String? =
@@ -461,7 +477,6 @@ internal object Peers {
 @Composable
 fun SshSection(model: LockModel, bridge: Bridge, agent: SshAgent) {
     var name by remember { mutableStateOf("") }
-    var atLogin by remember { mutableStateOf(AtLogin.isOn()) }
     Section("SSH keys")
     SwitchRow("Let ssh and git use the SSH keys kept in eusafe", bridge.settings.sshAgent,
         detail = "eusafe signs for them; a key itself never leaves it. eusafe asks before a program first uses a key, and again after every lock.") { on ->
@@ -470,15 +485,11 @@ fun SshSection(model: LockModel, bridge: Bridge, agent: SshAgent) {
         if (!bridge.update { it.copy(sshAgent = on) }) return@SwitchRow      // (not made, and said: Bridge.NOT_KEPT)
         if (on) runCatching { agent.start() }.onFailure { model.fail("The SSH agent couldn't start: ${it.message ?: it.javaClass.simpleName}.") } else agent.stop()
         // with the switch, eusafe is there from the login on (§14.26); without it, it is not started for nothing
-        AtLogin.set(on); atLogin = AtLogin.isOn()
+        AtLogin.agent(on)
     }
     if (!bridge.settings.sshAgent) return
-    val installed = remember { AtLogin.launcher()?.let(AtLogin::exec) != null }
-    SwitchRow("Start eusafe when you log in", atLogin, enabled = installed || atLogin,
-        detail = if (installed) "In the tray and locked, so that ssh and git find it without you opening it first. Its window comes up to be unlocked when a key is first asked for. On a desktop with no tray its window opens instead."
-            else "Only an eusafe installed on this computer can be started at login; this one was started another way.") { on ->
-        AtLogin.set(on); atLogin = AtLogin.isOn()
-    }
+    Hint(if (AtLogin.isOn()) "eusafe starts with the computer, in the tray and locked, so ssh and git find it without you opening it first. Its panel comes up to be unlocked when a key is first asked for. The switch is in Settings \u203a This computer."
+        else "eusafe does not start with the computer, so ssh and git find it only once you have opened it. The switch is in Settings \u203a This computer.")
     Hint("Point ssh at eusafe once: put these two lines in ~/.ssh/config. (For one terminal only: eval \"\$(${FindShortcut.command().removeSuffix(" --find")} --ssh-env)\".)")
     SelectionContainer { Text("Host *\n    IdentityAgent ${agent.socketPath}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium) }
     val keys = remember(model.vault) { agent.keys(model.vault) }

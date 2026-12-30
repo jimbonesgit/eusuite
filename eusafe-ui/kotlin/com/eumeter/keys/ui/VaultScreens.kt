@@ -1503,42 +1503,48 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
 internal fun RevealToggle(shown: Boolean, onToggle: () -> Unit) =
     IconAction(if (shown) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (shown) "Hide" else "Show", onClick = onToggle)
 
+/** What is made and how it is made: one page, in the editor's dialog and in the computer's panel at the tray. A new [seed] makes another; [made] is told each one. */
 @Composable
-fun GeneratorDialog(onUse: (String) -> Unit, onDismiss: () -> Unit) {
+fun GeneratorBody(seed: Int, modifier: Modifier = Modifier, made: (String) -> Unit) {
     var words by remember { mutableStateOf(false) }
     var length by remember { mutableStateOf(20f) }
     var count by remember { mutableStateOf(6f) }
     var upper by remember { mutableStateOf(true) }
     var digits by remember { mutableStateOf(true) }
     var symbols by remember { mutableStateOf(true) }
-    var seed by remember { mutableStateOf(0) }
     val value = remember(words, length.toInt(), count.toInt(), upper, digits, symbols, seed) {
         if (words) Generator.passphrase(count.toInt()) else Generator.password(length.toInt(), upper, digits, symbols)
     }
+    androidx.compose.runtime.SideEffect { made(value) }
+    // (scrolls by itself: neither the dialog's text slot nor the panel does; on a short screen the sliders would be cut off)
+    Column(modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SelectionContainer { Text(value, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium) }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = !words, onClick = { words = false }, label = { Label("Characters") })
+            FilterChip(selected = words, onClick = { words = true }, label = { Label("Words") })
+        }
+        if (words) {
+            Text("${count.toInt()} words")
+            Slider(count, { count = it }, valueRange = 4f..12f, steps = 7)
+        } else {
+            Text("${length.toInt()} characters")
+            Slider(length, { length = it }, valueRange = 8f..64f, steps = 55)
+            Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(upper, { upper = it }); Text("Capitals") }
+            Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(digits, { digits = it }); Text("Digits") }
+            Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(symbols, { symbols = it }); Text("Symbols") }
+        }
+    }
+}
+
+@Composable
+fun GeneratorDialog(onUse: (String) -> Unit, onDismiss: () -> Unit) {
+    var seed by remember { mutableStateOf(0) }
+    val value = remember { arrayOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Generate") },
-        text = {
-            // The dialog's text slot doesn't scroll by itself; on a short screen the sliders would be cut off.
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SelectionContainer { Text(value, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium) }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = !words, onClick = { words = false }, label = { Label("Characters") })
-                    FilterChip(selected = words, onClick = { words = true }, label = { Label("Words") })
-                }
-                if (words) {
-                    Text("${count.toInt()} words")
-                    Slider(count, { count = it }, valueRange = 4f..12f, steps = 7)
-                } else {
-                    Text("${length.toInt()} characters")
-                    Slider(length, { length = it }, valueRange = 8f..64f, steps = 55)
-                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(upper, { upper = it }); Text("Capitals") }
-                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(digits, { digits = it }); Text("Digits") }
-                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(symbols, { symbols = it }); Text("Symbols") }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onUse(value) }) { Label("Use") } },
+        text = { GeneratorBody(seed) { value[0] = it } },
+        confirmButton = { TextButton(onClick = { onUse(value[0]) }) { Label("Use") } },
         dismissButton = {
             Row {
                 TextButton(onClick = { seed++ }) { Label("Another") }

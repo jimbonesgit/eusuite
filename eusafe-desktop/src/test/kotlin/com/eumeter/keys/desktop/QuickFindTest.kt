@@ -39,6 +39,19 @@ class QuickFindTest {
         assertEquals("only what the row has", "Ctrl+O: open in eusafe", QuickFinder.keysOf(note.current))
     }
 
+    /** The panel at the tray begins with the ways to go (Jim, 2026-12-30): what the vault has, in home's order. */
+    @Test fun theWaysAreWhatTheVaultHasInHomesOrder() {
+        val star = entry(EntryDraft(title = "Choir", user = "jim", password = "CHOIR")).let { h -> EntryHistory(h.uid, listOf(EntryVersion(Edits.next(null, h.uid, "dev", 90, 1_800_000_000_090, EntryDraft(title = "Choir", user = "jim", password = "CHOIR"), false, com.eumeter.keys.core.Marks(favourite = true)), "t"))) }
+        val card = entry(EntryDraft(kind = "card", title = "A card")); val more = listOf(card, star) + all
+        assertEquals(listOf("Recently used", "Favourites", "All logins", "One-time codes", "Wi-Fi", "Payment cards", "Other things kept safe", "Generate a password"), QuickFinder.ways(more, listOf(bank.uid)).map { it.title })
+        assertEquals("only what is there", listOf("All logins", "Generate a password"), QuickFinder.ways(listOf(mail), emptyList()).map { it.title })
+        assertEquals(listOf("Generate a password"), QuickFinder.ways(emptyList(), listOf("gone")).map { it.title })
+        fun inside(p: Place) = QuickFinder.inside(more, p, listOf(bank.uid, note.uid))
+        assertEquals(listOf(note, bank), inside(Place.Recent)); assertEquals(listOf(star), inside(Place.Favourites)); assertEquals(listOf(bank), inside(Place.Codes))
+        assertEquals(listOf(star, mail, bank), inside(QuickFinder.ways(more, emptyList()).first { it.title == "All logins" })); assertEquals(listOf(card), inside(Place.Kind("card", "")))
+        assertTrue(QuickFinder.keysOf(bank.current, code = true).startsWith("Enter: code"))
+    }
+
     /** A stand-in for the desktop's settings: what `gsettings` would hold. */
     private class Desk(var list: String = "@as []") {
         val item = HashMap<String, String>(); val ran = ArrayList<List<String>>()
