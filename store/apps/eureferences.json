@@ -271,7 +271,8 @@
     "A co-author's citation whose key your library uses for another work is left as they wrote it, and a line says so. Before, it could be written again as your work.",
     "A preprint that Zotero and a file both have, under one DOI and one title, is one work and no longer two.",
     "Pasted reference lists: an edition or a volume in brackets after a title, a thesis named in square brackets, and French, German and Japanese forms of these are read as what they are.",
-    "Smaller things: a style of your own saved again after the program ended in the middle is one style, not two; a half-written note whose work is gone for good says so as soon as it comes back; after Undo of “Put right” the questions are shown at the top again."
+    "Smaller things: a style of your own saved again after the program ended in the middle is one style, not two; a half-written note whose work is gone for good says so as soon as it comes back; after Undo of “Put right” the questions are shown at the top again.",
+  "On a phone, the first page no longer says that eusync did not answer when nobody asked for eusync."
    ]
   },
   {

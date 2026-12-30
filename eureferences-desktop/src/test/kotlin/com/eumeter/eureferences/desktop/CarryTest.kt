@@ -87,6 +87,15 @@ class CarryTest {
         c.carry(false); c.note(id, null, "Not carried"); c.carryLook(); assertEquals(n, File(cDir, "carry/log").listFiles()!!.sumOf { it.length() }); assertEquals(2, c.rows.size)
     }
 
+    @Test fun `the first page of a phone says nothing of an eusync that is not there or does not answer, and Bring in says why`() {
+        val why = "eusync did not answer. Open it once, then turn this on again."
+        val p = Store(File(tmp.root, "phone/library"), Phone(File(tmp.root, "phone/carry"), why), now, now, never)
+        Screen(p, 420, 900).use {
+            pump(); assertTrue("${words().map { it.first }}", has("Bring in your library")); assertFalse("nobody asked for eusync yet", has(why))
+            press("Bring in your library"); pump(); assertTrue("${words().map { it.first }}", has(why))
+        }
+    }
+
     @Test fun `a device no longer used is forgotten from the page, nothing of the library changes, and it is back when it is used again`() {
         val cDir = File(tmp.root, "computer"); val pDir = File(tmp.root, "phone/library"); val pCarry = File(tmp.root, "phone/carry")
         val c = Store(cDir, Desk(), now, now, never); val p = Store(pDir, Phone(pCarry), now, now, never)

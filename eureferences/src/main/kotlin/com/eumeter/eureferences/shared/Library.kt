@@ -873,7 +873,6 @@ private fun Empty(store: Store, open: (Page) -> Unit) {
             }
             else -> {
                 Quiet(if (phone) "Bring in a file from eureferences on your computer or from Zotero, with its folders, or paste a reference. A file is a copy made once: it does not follow what you change on the computer later. With eusync on this phone, the library on your computer is seen here instead, one library on both." else "Bring in your Zotero library with its collections, tags, notes and files, or a file from another program. Zotero itself is never changed.", Modifier.widthIn(max = 640.dp), centred = true)
-                if (phone && !store.carryCan.isNullOrEmpty()) SelectionContainer { Quiet(store.carryCan!!, Modifier.widthIn(max = 640.dp), centred = true) }
                 FilledTonalButton({ open(Page.BringIn) }) { EuLabel("Bring in your library") }
                 if (!phone) TextButton({ store.carry(true) }) { EuLabel("My library is on another device: see it here through eusync") }
             }
