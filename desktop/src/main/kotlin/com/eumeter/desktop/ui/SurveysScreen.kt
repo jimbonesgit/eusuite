@@ -508,10 +508,10 @@ private fun SurveyPlaceHeading(title: String, subtitle: String) {
 private fun ImportSurveyDialog(onDismiss: () -> Unit, onImport: (String) -> Boolean) {
     var text by remember { mutableStateOf("") }
     var rejected by remember { mutableStateOf(false) }
-    androidx.compose.material3.AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Import a survey") },
-        text = {
+        title = "Import a survey",
+        content = { _ ->
             Column(
                 Modifier
                     .heightIn(max = 420.dp)
@@ -550,10 +550,10 @@ private fun ImportSurveyDialog(onDismiss: () -> Unit, onImport: (String) -> Bool
 @Composable
 private fun ShareSurveyDialog(title: String, text: String, onDismiss: () -> Unit) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    androidx.compose.material3.AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Share “$title”") },
-        text = {
+        title = "Share “$title”",
+        content = { _ ->
             Column(
                 Modifier
                     .heightIn(max = 420.dp)

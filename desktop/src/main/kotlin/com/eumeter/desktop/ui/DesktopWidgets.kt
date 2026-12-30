@@ -739,10 +739,10 @@ fun DesktopWidgetDialogs(host: DesktopWidgetHost) {
         var picking by remember(uid) { mutableStateOf(host.linkAskPicking) }
         var typed by remember(uid) { mutableStateOf("") }
         val close = { host.linkAsk = null }
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = close,
-            title = { Text(if (picking) "Open “$name” with…" else "Link “$name” here?") },
-            text = {
+            title = if (picking) "Open “$name” with…" else "Link “$name” here?",
+            content = { _ ->
                 if (!picking) Text(
                     "“$name” doesn't open anything on this computer yet. Pick the program it should open here?",
                     style = MaterialTheme.typography.bodyMedium,
@@ -785,10 +785,10 @@ fun DesktopWidgetDialogs(host: DesktopWidgetHost) {
         )
     }
     host.drawer?.let {
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { host.drawer = null },
-            title = { Text("Programs") },
-            text = { ProgramList(onPick = { app -> host.drawer = null; DesktopWidgetHost.launch(app.exec) { host.problem = it } }, tall = true) },
+            title = "Programs",
+            content = { _ -> ProgramList(onPick = { app -> host.drawer = null; DesktopWidgetHost.launch(app.exec) { host.problem = it } }, tall = true) },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { host.drawer = null }) { Text("Close") } },
         )
@@ -889,10 +889,10 @@ fun DesktopNewWidgetDialog(onCreate: (name: String, spec: WidgetSpec) -> Unit, o
     var text by remember { mutableStateOf("") }
     var label by remember { mutableStateOf("") }
     var worldClock by remember { mutableStateOf(false) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(if (worldClock) "World clock" else kind?.title ?: "New widget") },
-        text = {
+        title = if (worldClock) "World clock" else kind?.title ?: "New widget",
+        content = { _ ->
             when {
                 worldClock -> com.eumeter.ui.widget.WorldClockPicker(onPick = { z -> onCreate(z.city, WidgetSpec(WidgetKind.CLOCK, zone = z.id)) })
                 kind == null -> Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {

@@ -125,10 +125,10 @@ fun CabinetsScreen(
     }
     renameItem?.let { item ->
         var name by remember(item.key) { mutableStateOf(rowOf(item)?.optString("name").orEmpty()) }
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { renameItem = null },
-            title = { Text("Rename cabinet") },
-            text = {
+            title = "Rename cabinet",
+            content = { _ ->
                 com.eumeter.look.EuOutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().onEnterKey {
                         CabinetOps.renameDrawer(store, uidOf(item), name); renameItem = null

@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -159,10 +158,10 @@ internal fun PanelSettingsDialog(
         onDisplayConfigChange(out.toString())
     }
 
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Tile settings", style = MaterialTheme.typography.titleMedium) },
-        text = {
+        title = "Tile settings", titleStyle = MaterialTheme.typography.titleMedium,
+        content = { _ ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -398,10 +397,10 @@ internal fun PanelSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (wheelOpen) {
-                        AlertDialog(
+                        com.eumeter.look.EuFieldBox(
                             onDismissRequest = { wheelOpen = false },
-                            title = { Text("Custom colour") },
-                            text = {
+                            title = "Custom colour",
+                            content = { _ ->
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     com.eumeter.ui.capture.HueWheel(
                                         onPick = { c ->
@@ -734,10 +733,10 @@ internal fun DrawerSettingsDialog(
     var confirmDelete by remember { mutableStateOf(false) }
     // A nested cabinet is still a cabinet (the phone says the same) — and its door a cabinet door.
     val kind = "cabinet"
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(if (drawer == null) "Cabinet door" else "This $kind") },
-        text = {
+        title = if (drawer == null) "Cabinet door" else "This $kind",
+        content = { _ ->
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (drawer == null) {
                     Text("This $kind door leads to a $kind that is no longer in the cabinet.")

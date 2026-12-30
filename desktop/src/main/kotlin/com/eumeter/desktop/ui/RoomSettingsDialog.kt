@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -257,10 +256,10 @@ internal fun RoomSettingsDialog(
         }
     }
 
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title            = { Text(if (room == null) "New room" else "Room settings") },
-        text             = {
+        title = if (room == null) "New room" else "Room settings",
+        content = { _ ->
             // THIS COLUMN MUST SCROLL (the phone's lesson: without it the
             // capture-scope chooser sat below the fold, unreachable).
             Column(

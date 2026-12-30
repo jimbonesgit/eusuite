@@ -58,6 +58,8 @@ dependencies {
 // graph without a phone. Test-only: nothing of euweather ships in the desktop app.
 kotlin.sourceSets["test"].kotlin.srcDir("../euweather/src/main/kotlin/com/eumeter/euweather/core")
 kotlin.sourceSets["test"].kotlin.srcDir("../euweather/src/preview/kotlin")
+// the stage of a box with a field in it, on a phone on its side with its keyboard up (eu-look LowBox; FAMILY_UI §7)
+kotlin.sourceSets["test"].kotlin.srcDir("../eu-look/test/kotlin")
 
 // Tests that drive the real screens (EditorLeaveHarnessTest and friends)
 // would otherwise write carets and folds into ~/.config/eumeter — the live

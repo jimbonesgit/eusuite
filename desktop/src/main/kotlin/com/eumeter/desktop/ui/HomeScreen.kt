@@ -1317,10 +1317,10 @@ fun LayoutGridScreen(
         // The row menu's dialogs.
         renameItem?.let { item ->
             var name by remember(item.key) { mutableStateOf(item.name) }
-            AlertDialog(
+            com.eumeter.look.EuFieldBox(
                 onDismissRequest = { renameItem = null },
-                title = { Text("Rename") },
-                text = {
+                title = "Rename",
+                content = { _ ->
                     com.eumeter.look.EuOutlinedTextField(
                         value = name, onValueChange = { name = it },
                         label = { Text("Name") }, singleLine = true,
@@ -2160,10 +2160,10 @@ fun LayoutGridScreen(
         )
         if (newCompound) {
             var name by remember { mutableStateOf("") }
-            androidx.compose.material3.AlertDialog(
+            com.eumeter.look.EuFieldBox(
                 onDismissRequest = { newCompound = false },
-                title = { Text("New drawer") },
-                text = {
+                title = "New drawer",
+                content = { _ ->
                     com.eumeter.look.EuOutlinedTextField(
                         value = name, onValueChange = { name = it },
                         label = { Text("Name") }, singleLine = true,
@@ -2190,10 +2190,10 @@ fun LayoutGridScreen(
         }
         if (newDrawer) {
             var name by remember { mutableStateOf("") }
-            androidx.compose.material3.AlertDialog(
+            com.eumeter.look.EuFieldBox(
                 onDismissRequest = { newDrawer = false },
-                title = { Text("New cabinet") },
-                text = {
+                title = "New cabinet",
+                content = { _ ->
                     com.eumeter.look.EuOutlinedTextField(
                         value = name, onValueChange = { name = it },
                         label = { Text("Name") }, singleLine = true,

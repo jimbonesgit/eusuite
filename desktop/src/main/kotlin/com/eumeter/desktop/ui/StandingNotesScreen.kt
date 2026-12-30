@@ -53,7 +53,6 @@ import com.eumeter.ui.note.NoteFormattingToolbar
 import com.eumeter.ui.note.LabelTooltip
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -2715,10 +2714,10 @@ private fun StandingEditor(
         // ── Add page dialog — the phone's ──────────────────────────────
         if (showAddPage) {
             var newPageName by remember { mutableStateOf("") }
-            AlertDialog(
+            com.eumeter.look.EuFieldBox(
                 onDismissRequest = { showAddPage = false },
-                title = { Text("New page") },
-                text = {
+                title = "New page",
+                content = { _ ->
                     OutlinedTextField(
                         value = newPageName,
                         onValueChange = { newPageName = it },

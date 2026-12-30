@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -129,10 +128,10 @@ internal fun BackfillDialog(
         latest == null || timestampMs > latest
     }
 
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Add past entry") },
-        text = {
+        title = "Add past entry",
+        content = { _ ->
             Column(
                 Modifier
                     .heightIn(max = 460.dp)

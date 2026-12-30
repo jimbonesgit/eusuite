@@ -249,10 +249,10 @@ fun EditCaptureDialog(
     // Delete asks first (the phone's "Discard this observation?"): an ordinary destructive ask, §7.
     var askDelete by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
+        title = title,
+        content = { _ ->
             // Scrolls: with a value, a note, tags and a six-column time wheel
             // this is taller than a short window can show, and a dialog that
             // clips its Save button is worse than one that scrolls.

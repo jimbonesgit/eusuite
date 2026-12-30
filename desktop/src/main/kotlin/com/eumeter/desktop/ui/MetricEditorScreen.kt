@@ -31,7 +31,6 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -2188,10 +2187,10 @@ internal fun ColourPickerRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (wheelOpen) {
-            AlertDialog(
+            com.eumeter.look.EuFieldBox(
                 onDismissRequest = { wheelOpen = false },
-                title = { Text("Custom colour") },
-                text = {
+                title = "Custom colour",
+                content = { _ ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         com.eumeter.ui.capture.HueWheel(
                             onPick = { c ->

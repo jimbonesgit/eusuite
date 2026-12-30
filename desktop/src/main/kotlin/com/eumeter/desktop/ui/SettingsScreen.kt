@@ -1029,10 +1029,10 @@ private fun VoiceImportDialog(
     val rows = remember(picked) { picked.map { VoiceRow(it) } }
     val chosen = rows.filter { it.include }
     val allTimed = chosen.all { it.at() != null }
-    androidx.compose.material3.AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Import voice notes") },
-        text = {
+        title = "Import voice notes",
+        content = { _ ->
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),

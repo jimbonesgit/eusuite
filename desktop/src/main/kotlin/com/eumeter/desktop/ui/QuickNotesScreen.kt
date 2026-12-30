@@ -401,12 +401,10 @@ private fun QuickNoteDialog(
             dismissButton = { TextButton(onClick = { lockPrompt = false }) { EuLabel("Cancel") } },
         )
     }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = {
-            Text(showAt(note.timestampMs, note.intOrNull("tzOffsetMin"), com.eumeter.common.EuDate.withTime()))
-        },
-        text = {
+        title = showAt(note.timestampMs, note.intOrNull("tzOffsetMin"), com.eumeter.common.EuDate.withTime()),
+        content = { _ ->
             Column {
             com.eumeter.ui.note.NoteFindBar(find, onClose = {})
             // A long note, or the tag picker expanded, must scroll rather

@@ -310,10 +310,10 @@ fun RoomsScreen(
         var name by remember(uid) { mutableStateOf(current) }
         val all = remember(uid) { com.eumeter.desktop.store.RoomOps.named(store) }
         val taken = remember(name) { com.eumeter.common.RoomNames.taken(name, uid, all.firstOrNull { it.uid == uid }?.parent, all, was = current) }
-        androidx.compose.material3.AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { renaming = null },
-            title = { Text("Rename room") },
-            text = {
+            title = "Rename room",
+            content = { _ ->
                 Column(
                     Modifier
                         .heightIn(max = 420.dp)
