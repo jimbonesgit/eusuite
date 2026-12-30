@@ -1184,8 +1184,8 @@ private fun FolderScreen(lib: FilesHost, prefs: UiPrefs, s: Screen.Folder, onBac
     if (backupSheet && local != null) BackupSheet(lib, local, onConnectRecord) { backupSheet = false }
     renaming?.let { e ->
         var name by remember(e) { mutableStateOf(e.name) }
-        AlertDialog(onDismissRequest = { renaming = null }, title = { Text("Rename") },
-            text = { com.eumeter.look.EuOutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
+        com.eumeter.look.EuFieldBox(onDismissRequest = { renaming = null }, title = "Rename",
+            content = { _ -> com.eumeter.look.EuOutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
             confirmButton = { TextButton(enabled = name.isNotBlank() && name != e.name, onClick = {
                 renaming = null
                 lib.rename(s.uid, e, name.trim())
@@ -1587,8 +1587,8 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
     }
     renaming?.let { f ->
         var n by remember(f) { mutableStateOf(f.name) }
-        AlertDialog(onDismissRequest = { renaming = null }, title = { Text("Name this folder") },
-            text = { com.eumeter.look.EuOutlinedTextField(value = n, onValueChange = { n = it }, singleLine = true) },
+        com.eumeter.look.EuFieldBox(onDismissRequest = { renaming = null }, title = "Name this folder",
+            content = { _ -> com.eumeter.look.EuOutlinedTextField(value = n, onValueChange = { n = it }, singleLine = true) },
             confirmButton = { TextButton(enabled = n.isNotBlank(), onClick = { renaming = null; lib.editFolder(f.uid) { it.copy(name = n.trim()) } }) { EuLabel("Save") } },
             dismissButton = { TextButton(onClick = { renaming = null }) { EuLabel("Cancel") } })
     }

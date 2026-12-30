@@ -50,16 +50,15 @@ internal fun VaultImportDialog(
     var name by remember(planned?.folderName) { mutableStateOf(planned?.folderName ?: "") }
     // 0 = into this drawer (only when standing in one), 1 = new cabinet, 2 = new room
     var choice by remember(inDrawer) { mutableStateOf(if (inDrawer != null) 0 else 1) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Import a folder of notes") },
-        text = {
+        title = "Import a folder of notes",
+        content = { _ ->
             // Scrolls: three blurbs, three choices and a name field outgrow a
             // small phone once the keyboard is up (AlertDialog's text slot
             // never scrolls itself).
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
             ) {
                 val p = planned
                 when {

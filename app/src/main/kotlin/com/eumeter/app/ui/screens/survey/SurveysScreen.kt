@@ -198,14 +198,14 @@ fun SurveysManageContent(
     // ── Import dialog ─────────────────────────────────────────────────────────
     if (showImportDialog) {
         var pasted by remember { mutableStateOf("") }
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = {
                 showImportDialog = false
                 viewModel.clearImportError()
             },
-            title = { Text("Import survey") },
-            text  = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+            title = "Import survey",
+            content = { _ ->
+                Column {
                     Text(
                         text  = "Paste a survey code shared from eumeter.",
                         style = MaterialTheme.typography.bodyMedium,

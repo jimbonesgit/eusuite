@@ -543,11 +543,11 @@ private fun AnnotationDialog(
 ) {
     var noteText by remember { mutableStateOf(TextFieldValue(initialNote, TextRange(initialNote.length))) }
     var tags     by remember { mutableStateOf(initialTags) }
-    androidx.compose.material3.AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title            = { Text(title) },
-        text             = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        title = title,
+        content = { _ ->
+            Column {
                 OutlinedTextField(
                     value         = noteText,
                     onValueChange = { noteText = it },

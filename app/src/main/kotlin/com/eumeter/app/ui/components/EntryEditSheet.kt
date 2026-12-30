@@ -117,15 +117,15 @@ fun EntryEditSheet(
         return e
     }
 
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title            = { Text("Edit: ${metric.name}") },
-        text             = {
+        title = "Edit: ${metric.name}",
+        content = { _ ->
             // The tallest dialog in the app — value, note, tags, the time
             // wheels, annotation — and it was clipped with no scroll on any
             // phone with a handful of tags. Same defect as the room-settings
             // incident, same one-line cure.
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column {
                 if (hasValueField) {
                     OutlinedTextField(
                         value         = valueText,

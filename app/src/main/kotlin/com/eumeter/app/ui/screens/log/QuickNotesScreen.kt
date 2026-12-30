@@ -412,22 +412,18 @@ private fun QuickNoteDialog(
     // An edit with changes in it is not thrown away by a stray tap outside or
     // Back: Save or Cancel say what happens to it (walkthrough 2026-11-21).
     val unsaved = editing && (text != note.text || tags != note.tags)
-    AlertDialog(
+    // (a tap outside and Back ask to leave, and the asking is refused while there are changes: the same as a box that
+    // cannot be left by them)
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = { if (!unsaved) onDismiss() },
-        properties       = androidx.compose.ui.window.DialogProperties(
-            dismissOnBackPress = !unsaved, dismissOnClickOutside = !unsaved,
-        ),
-        title            = {
-            Text(
-                com.eumeter.app.domain.showAtRecordedOffset(note.timestamp, note.tzOffsetMin, com.eumeter.common.EuDate.withTime(), com.eumeter.common.EuDate.PATTERN)
-                    .substringBeforeLast(' '),
-            )
-        },
-        text             = {
+        title            = com.eumeter.app.domain.showAtRecordedOffset(note.timestamp, note.tzOffsetMin, com.eumeter.common.EuDate.withTime(), com.eumeter.common.EuDate.PATTERN)
+            .substringBeforeLast(' '),
+        content          = { _ ->
             // A long note grew the field without limit and pushed the tag
-            // picker and Delete below the dialog's cap — scroll, and cap
-            // the field itself so the controls stay in reach.
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            // picker and Delete below the dialog's cap: the box scrolls
+            // (EuFieldBox), and the field itself is capped so the controls
+            // stay in reach.
+            Column {
                 if (editing) {
                     OutlinedTextField(
                         value         = text,

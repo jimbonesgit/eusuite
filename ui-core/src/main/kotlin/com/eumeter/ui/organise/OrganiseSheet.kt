@@ -36,7 +36,6 @@ import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -310,10 +309,10 @@ fun OrganiseSheet(
 
     naming?.let { move ->
         var name by remember { mutableStateOf("") }
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { naming = null },
-            title = { Text("New drawer") },
-            text = {
+            title = "New drawer",
+            content = { _ ->
                 com.eumeter.look.EuOutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, placeholder = { Text("Name") })
             },
             confirmButton = {
@@ -351,7 +350,8 @@ private fun TargetButton(
             }
             com.eumeter.look.EuMenuItem(text = { EuLabel("New drawer…") }, onClick = { open = false; onNewDrawer() })
         }
-    }
+    // (inside the button's own box: the family's box with a field leaves a mark of no size where it is called, and the
+    // row of buttons, which spaces what stands in it, would give that mark a gap)
     if (folded && open) {
         var query by remember { mutableStateOf("") }
         val q = query.trim()
@@ -372,10 +372,10 @@ private fun TargetButton(
                 .toSortedMap()
                 .map { (page, rows) -> FoldGroup("p:$page", "Page ${page + 1}", rows) }
         }
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { open = false },
-            title = { Text(label) },
-            text = {
+            title = label,
+            content = { _ ->
                 Column(Modifier.fillMaxWidth()) {
                     FoldSearchField(query, { query = it }, placeholder = "Find a drawer")
                     FoldRow("Loose on $surfaceName", onClick = { open = false; onTarget(OrgTarget.Loose) })
@@ -390,6 +390,7 @@ private fun TargetButton(
             confirmButton = {},
             dismissButton = { TextButton(onClick = { open = false }) { EuLabel("Cancel") } },
         )
+    }
     }
 }
 

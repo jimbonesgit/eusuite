@@ -51,7 +51,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1810,14 +1809,14 @@ fun PulseOverlay(
     // Accepts 3-, 6-, or 8-digit hex (with or without leading '#'). Commits via the
     // same code path as a successful hue-arc pick.
     if (showHexDialog) {
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = {
                 showHexDialog = false
                 hexInput = ""
                 hexError = false
             },
-            title = { Text("Enter hex colour") },
-            text  = {
+            title = "Enter hex colour",
+            content = { _ ->
                 Column {
                     OutlinedTextField(
                         value         = hexInput,

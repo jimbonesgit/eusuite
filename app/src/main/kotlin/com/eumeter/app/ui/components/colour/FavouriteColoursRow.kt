@@ -25,7 +25,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -305,10 +304,10 @@ private fun HexEntryDialog(
 ) {
     var text  by remember { mutableStateOf(initial.removePrefix("#")) }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Enter hex colour") },
-        text  = {
+        title = "Enter hex colour",
+        content = { _ ->
             Column {
                 OutlinedTextField(
                     value           = text,

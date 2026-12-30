@@ -20,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -561,11 +560,11 @@ fun RoutineEditorScreen(
     }
     editingTrigger?.let { (index, trigger) ->
         var t by remember(index, trigger) { mutableStateOf(trigger) }
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { editingTrigger = null },
-            title = { Text("Also when") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+            title = "Also when",
+            content = { _ ->
+                Column {
                     TriggerFields(t = t, onChange = { t = it }, names = names, choices = choices, familyOffers = familyOffers, host = host, allowHand = false, rooms = rooms)
                 }
             },
@@ -1023,10 +1022,10 @@ internal fun RoutinePickDialog(
     var query by remember { mutableStateOf("") }
     val q = query.trim()
     val shown = remember(rows, q) { rows.filter { foldMatches(q, it.routine.name) } }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
+        title = title,
+        content = { _ ->
             Column {
                 if (extraTop != null) {
                     FoldRow(extraTop, onClick = onExtraTop)
@@ -1069,10 +1068,10 @@ internal fun RoomPickDialog(
     var query by remember { mutableStateOf("") }
     val q = query.trim()
     val shown = remember(rooms, q) { rooms.filter { foldMatches(q, it.name) } }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
+        title = title,
+        content = { _ ->
             Column {
                 if (extraTop != null) {
                     FoldRow(extraTop, onClick = { onPick(null) })
@@ -1151,11 +1150,11 @@ private fun StepDialog(
         ask != null -> target != null || ask.surveyUid != null
         else -> false
     }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(if (record != null) "Record" else "Ask") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        title = if (record != null) "Record" else "Ask",
+        content = { _ ->
+            Column {
                 OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) {
                     EuLabel(
                         target?.name
@@ -1293,10 +1292,10 @@ internal fun MetricPickDialog(
         if (sv.isNotEmpty()) out += FoldGroup<Any>("surveys", "Surveys", sv)
         out.toList()
     }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
+        title = title,
+        content = { _ ->
             Column {
                 if (extraTop != null) {
                     FoldRow(extraTop, onClick = onExtraTop)
@@ -1342,10 +1341,10 @@ private fun FamilyTriggerPickDialog(
             if (shown.isEmpty()) null else FoldGroup(o.app, o.app, shown)
         }
     }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("When an app says so") },
-        text = {
+        title = "When an app says so",
+        content = { _ ->
             Column {
                 if (offers.sumOf { it.triggers.size } > 6) {
                     FoldSearchField(query, { query = it })
@@ -1374,10 +1373,10 @@ private fun ParamPickDialog(
     var query by remember { mutableStateOf("") }
     val q = query.trim()
     val shown = remember(param, q) { param.choices.filter { foldMatches(q, it.label) } }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(param.label) },
-        text = {
+        title = param.label,
+        content = { _ ->
             Column {
                 FoldRow(param.anyLabel, onClick = { onPick(null) })
                 HorizontalDivider()

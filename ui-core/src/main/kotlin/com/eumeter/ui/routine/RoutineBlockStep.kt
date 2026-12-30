@@ -7,11 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -126,11 +126,11 @@ internal fun BlockStepDialog(
         AppBlocks.Length.FOR -> s.minutes in 1..(AppBlocks.MAX_MS / 60_000L).toInt()
         AppBlocks.Length.UNTIL -> Routines.parseHhmm(s.until) != null
     }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Block apps") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        title = "Block apps",
+        content = { _ ->
+            Column {
                 // WHO DOES IT: only while something is missing (sleek until asked).
                 when {
                     blocking == null -> Note(
@@ -303,11 +303,11 @@ internal fun HideClockStepDialog(
     onDismiss: () -> Unit,
 ) {
     var s by remember(step) { mutableStateOf(step) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Hide the clock") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        title = "Hide the clock",
+        content = { _ ->
+            Column {
                 Note("No family app shows the time of day on $device meanwhile: eumeter, eutime, eumessages, euweather and the others show “–:–” or leave the time out; dates and lengths stay. On a phone a slim bar of their own (battery, signal) stands in for the status bar. Alarms and timers still ring, a running timer still counts, and a time you are setting still shows in its own field.")
                 Spacer(Modifier.height(8.dp))
                 HowLongFields(step.id, s.length, s.minutes, s.until, "A day at most.") { l, m, u -> s = s.copy(length = l, minutes = m, until = u) }
@@ -369,10 +369,10 @@ private fun AppPickDialog(
             FoldGroup("always", "Always open", essential.filter { foldMatches(q, it.label, it.pkg) }),
         )
     }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
+        title = title,
+        content = { _ ->
             Column {
                 // THE FAMILY'S SELECTION BAR: what is picked, and the two bulk acts.
                 EuSelectionBar(
@@ -447,10 +447,10 @@ private fun PeoplePickDialog(
             FoldGroup("people", "People", people.filter { foldMatches(q, it.name) }),
         )
     }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Who gets through") },
-        text = {
+        title = "Who gets through",
+        content = { _ ->
             Column {
                 EuSelectionBar(
                     count = keys.size,
@@ -535,10 +535,10 @@ fun RoutinePickDialog(
     var query by remember { mutableStateOf("") }
     val q = query.trim()
     val shown = remember(routines, q) { routines.filter { foldMatches(q, it.name) } }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("A routine") },
-        text = {
+        title = "A routine",
+        content = { _ ->
             Column {
                 Text(
                     "A tile that runs the routine now when tapped, and says when it last ran.",
@@ -554,7 +554,7 @@ fun RoutinePickDialog(
                     "No routines yet. Make one in Settings › Routines.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
                     shown.forEach { r ->
                         FoldRow(
                             r.name.ifBlank { "Untitled routine" } + if (r.enabled) "" else " (off)",

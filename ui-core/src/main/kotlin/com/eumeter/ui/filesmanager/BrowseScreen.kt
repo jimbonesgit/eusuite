@@ -1182,8 +1182,8 @@ private fun NameDialog(title: String, value: TextFieldValue, onValue: (TextField
                        hint: String = "Name", onOk: () -> Unit) {
     val f = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { f.requestFocus() } }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
-        text = { com.eumeter.look.EuOutlinedTextField(value = value, onValueChange = onValue, singleLine = true, placeholder = { Text(hint) },
+    com.eumeter.look.EuFieldBox(onDismissRequest = onDismiss, title = title,
+        content = { _ -> com.eumeter.look.EuOutlinedTextField(value = value, onValueChange = onValue, singleLine = true, placeholder = { Text(hint) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { if (ok) onOk() }),
             modifier = Modifier.focusRequester(f).onKeyEvent { e -> if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter) && ok) { onOk(); true } else false }) },
         confirmButton = { TextButton(enabled = ok, onClick = onOk) { EuLabel(verb) } },
@@ -1207,10 +1207,10 @@ private fun RenameManyDialog(items: List<Item>, others: List<String>, ignoreCase
     val problem = if (changing.isEmpty()) null else BatchRename.problem(old, new, others, ignoreCase)
     val f = remember { FocusRequester() }
     LaunchedEffect(numbering) { runCatching { f.requestFocus() } }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Rename " + counted(items.size, "item")) },
-        text = {
-            // the names can be many: the dialog's body scrolls
-            BarColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    com.eumeter.look.EuFieldBox(onDismissRequest = onDismiss, title = "Rename " + counted(items.size, "item"),
+        content = { _ ->
+            // the names can be many: they scroll with their bar, in a place of their own inside the box (which scrolls itself where it is low)
+            BarColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = !numbering, onClick = { numbering = false }, label = { EuLabel("Find and replace") })
                     FilterChip(selected = numbering, onClick = { numbering = true }, label = { EuLabel("Name and number") })

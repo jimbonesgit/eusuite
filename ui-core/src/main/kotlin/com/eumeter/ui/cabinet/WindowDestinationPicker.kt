@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -126,10 +125,10 @@ fun WindowDestinationDialog(
     val newNameState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     val newName = newNameState.value
     val making = newDrawerHint != null && onPickNewDrawer != null && newName.isNotBlank()
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
+        title = title,
+        content = { _ ->
             Column(
                 Modifier
                     .fillMaxWidth()

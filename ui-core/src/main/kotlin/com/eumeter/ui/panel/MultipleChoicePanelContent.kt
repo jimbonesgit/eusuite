@@ -362,10 +362,10 @@ fun MultipleChoicePanelContent(
     }
 
     if (showFreeTextDialog) {
-        androidx.compose.material3.AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { showFreeTextDialog = false },
-            title            = { Text("Enter value") },
-            text             = {
+            title = "Enter value",
+            content = { _ ->
                 val focusRequester = remember { FocusRequester() }
                 LaunchedEffect(Unit) { focusRequester.requestFocus() }
                 com.eumeter.look.EuOutlinedTextField(

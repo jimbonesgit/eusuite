@@ -429,8 +429,8 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                     val f = remember { FocusRequester() }
                     LaunchedEffect(Unit) { runCatching { f.requestFocus() } }
                     val ok = name.text.isNotBlank() && name.text.trim() != r.title
-                    AlertDialog(onDismissRequest = { asking = null }, title = { Text("Rename “${r.title}”") },
-                        text = { com.eumeter.look.EuOutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.focusRequester(f),
+                    com.eumeter.look.EuFieldBox(onDismissRequest = { asking = null }, title = "Rename “${r.title}”",
+                        content = { _ -> com.eumeter.look.EuOutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.focusRequester(f),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { if (ok) { asking = null; send(RecordAsk.RENAME, rs, name.text.trim()) } })) },
                         confirmButton = { TextButton(enabled = ok, onClick = { asking = null; send(RecordAsk.RENAME, rs, name.text.trim()) }) { EuLabel("Rename") } },

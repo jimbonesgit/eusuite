@@ -738,10 +738,10 @@ fun NoteEditorScreen(
         var newPageName by remember { mutableStateOf("") }
         val focusRequester = remember { FocusRequester() }
         LaunchedEffect(Unit) { focusRequester.requestFocus() }
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { showAddPageDialog = false },
-            title            = { Text("New page") },
-            text             = {
+            title = "New page",
+            content = { _ ->
                 OutlinedTextField(
                     value         = newPageName,
                     onValueChange = { newPageName = it },

@@ -187,10 +187,10 @@ fun StringPanelContent(
     }
 
     if (showInput) {
-        androidx.compose.material3.AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { showInput = false },
-            title  = { Text(metric.label()) },
-            text   = {
+            title = metric.label(),
+            content = { _ ->
                 com.eumeter.look.EuOutlinedTextField(
                     value         = inputText,
                     onValueChange = { inputText = it },

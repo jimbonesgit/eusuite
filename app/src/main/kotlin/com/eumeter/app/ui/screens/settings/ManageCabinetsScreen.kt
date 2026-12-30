@@ -102,10 +102,10 @@ fun ManageCabinetsScreen(onBack: () -> Unit, viewModel: ManageCabinetsViewModel 
     }
     renaming?.let { d ->
         var name by remember(d.uid) { mutableStateOf(d.name) }
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { renaming = null },
-            title = { Text("Rename cabinet") },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
+            title = "Rename cabinet",
+            content = { _ -> OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
             confirmButton = { TextButton(onClick = { viewModel.rename(d.uid, name); renaming = null }) { EuLabel("Rename") } },
             dismissButton = { TextButton(onClick = { renaming = null }) { EuLabel("Cancel") } },
         )

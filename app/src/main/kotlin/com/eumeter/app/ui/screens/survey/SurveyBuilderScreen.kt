@@ -30,7 +30,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -299,11 +298,11 @@ private fun QuestionEditorDialog(
         }
     }
 
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title            = { Text(if (existing == null) "Add question" else "Edit question") },
-        text             = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+        title = if (existing == null) "Add question" else "Edit question",
+        content = { _ ->
+            Column {
                 // Type picker
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SurveyQuestion.Type.entries.forEach { t ->

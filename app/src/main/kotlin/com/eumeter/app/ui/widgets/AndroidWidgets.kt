@@ -1632,10 +1632,10 @@ fun NewWidgetDialog(
                        else picked.value + (app.packageName to app)
     }
     val cs = MaterialTheme.colorScheme
-    androidx.compose.material3.AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(if (worldClock) "World clock" else kind?.title ?: "New widget") },
-        text = {
+        title = if (worldClock) "World clock" else kind?.title ?: "New widget",
+        content = { _ ->
             Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
                 when {
                     worldClock -> com.eumeter.ui.widget.WorldClockPicker(onPick = { z -> onCreate(z.city, WidgetSpec(WidgetKind.CLOCK, zone = z.id)) })

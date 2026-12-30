@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -140,10 +139,10 @@ private fun DurationInputDialog(
     var valueText by remember { mutableStateOf("") }
     var unit      by remember { mutableStateOf("min") }
     val secs: Long? = typedDurationSecs(valueText, unit)
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title            = { Text(title) },
-        text             = {
+        title = title,
+        content = { _ ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 com.eumeter.look.EuOutlinedTextField(
                     value           = valueText,

@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -86,12 +85,12 @@ internal fun OnlyIfDialog(
     onDismiss: () -> Unit,
 ) {
     var top by remember { mutableStateOf(Conditions.asGroup(condition)) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Only if") },
-        text = {
+        title = "Only if",
+        content = { _ ->
             // SCROLLS: a long condition never pushes the buttons off the screen.
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column {
                 GroupBody(group = top, nested = false, self = self, choices = choices, rooms = rooms, routines = routines, words = words, onChange = { top = it })
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -222,20 +221,18 @@ private fun LineDialog(
         is RoutineCondition.Metric -> l.metricUid.isNotBlank()
         else -> true
     }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = {
-            Text(when (l) {
-                is RoutineCondition.Days -> "Days of the week"
-                is RoutineCondition.Between -> "A time of day"
-                is RoutineCondition.Session -> "A room's session"
-                is RoutineCondition.Metric -> "A metric"
-                is RoutineCondition.Ran -> "A routine has run today"
-                else -> "Only if"
-            })
+        title = when (l) {
+            is RoutineCondition.Days -> "Days of the week"
+            is RoutineCondition.Between -> "A time of day"
+            is RoutineCondition.Session -> "A room's session"
+            is RoutineCondition.Metric -> "A metric"
+            is RoutineCondition.Ran -> "A routine has run today"
+            else -> "Only if"
         },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        content = { _ ->
+            Column {
                 when (l) {
                     is RoutineCondition.Days -> Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         DayOfWeek.values().forEach { day ->

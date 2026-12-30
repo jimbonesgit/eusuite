@@ -5235,10 +5235,10 @@ private fun DrawerNameDialog(
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf(initial) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
+        title = title,
+        content = { _ ->
             OutlinedTextField(
                 value = name, onValueChange = { name = it },
                 label = { Text("Name") }, singleLine = true,
@@ -5270,10 +5270,10 @@ private fun DrawerSettingsDialog(
     var name by remember(drawer?.uid) { mutableStateOf(drawer?.name ?: "") }
     var confirmDelete by remember { mutableStateOf(false) }
     val kind = "cabinet"
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(if (drawer == null) "Cabinet door" else "This $kind") },
-        text = {
+        title = if (drawer == null) "Cabinet door" else "This $kind",
+        content = { _ ->
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (drawer == null) {
                     Text("This $kind door leads to a $kind that is no longer in the cabinet.")
@@ -6010,10 +6010,10 @@ private fun RoomParamsDialog(
 ) {
     val prompts = remember(room.config) { HomeViewModel.roomPrompts(room) }
     val answers = remember(room.config) { mutableStateMapOf<String, String>() }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title            = { Text("${room.name}: new session") },
-        text             = {
+        title = "${room.name}: new session",
+        content = { _ ->
             // MUST SCROLL — same defect, same fix, as the room-settings
             // dialog below: one block per prompt, unbounded, and everything
             // past the dialog's cap was unreachable while the confirm
@@ -6021,7 +6021,6 @@ private fun RoomParamsDialog(
             // the prompts the user never saw.
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
                 prompts.forEach { prompt ->
                     val label   = prompt.substringBefore(":").trim()
@@ -6166,10 +6165,10 @@ private fun RoomSettingsDialog(
         return room.copy(name = name.trim().takeIf { nameTaken == null }.orEmpty().ifBlank { room.name },
             config = com.eumeter.common.HouseRules.into(cfg.toString(), houseRules))
     }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title            = { Text("Room settings") },
-        text             = {
+        title = "Room settings",
+        content = { _ ->
             // THIS COLUMN MUST SCROLL. It holds the name, the colour, tags,
             // the start survey, sharing, capture scope, the session rules and
             // archive/delete — far taller than a dialog on a phone. Without a
@@ -6181,7 +6180,6 @@ private fun RoomSettingsDialog(
             // to it.
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
                 OutlinedTextField(
                     value         = name,

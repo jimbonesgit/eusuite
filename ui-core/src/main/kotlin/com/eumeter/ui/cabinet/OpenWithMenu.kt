@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,10 +52,10 @@ fun OpenWithMenu(
 ) {
     var q by remember(fileName) { mutableStateOf("") }
     var always by remember(fileName) { mutableStateOf(false) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onClose,
-        title = { Text("Open “$fileName” with") },
-        text = {
+        title = "Open “$fileName” with",
+        content = { _ ->
             val c = kind
             val muted = MaterialTheme.colorScheme.onSurfaceVariant
             Column(Modifier.widthIn(min = 360.dp)) {

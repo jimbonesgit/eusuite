@@ -505,8 +505,8 @@ private fun RenameBookmark(b: Bookmark, onDone: (String?) -> Unit) {
     val f = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { f.requestFocus() } }
     val ok = name.text.isNotBlank() && name.text.trim() != b.label
-    androidx.compose.material3.AlertDialog(onDismissRequest = { onDone(null) }, title = { Text("Rename bookmark") },
-        text = { com.eumeter.look.EuOutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
+    com.eumeter.look.EuFieldBox(onDismissRequest = { onDone(null) }, title = "Rename bookmark",
+        content = { _ -> com.eumeter.look.EuOutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
             supportingText = { Text("The folder keeps its own name.") },
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (ok) onDone(name.text.trim()) }),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
