@@ -63,7 +63,7 @@ works. "Tried" is what has been checked so far.
 | eusafe paired with eubrowser | eubrowser, eusafe | Your logins filled and saved, as 1Password's browser extension does | One yes, at the first login box: step 2, point 3 | Here, with test entries |
 | eusafe as the phone's autofill | eusafe | Logins filled in other apps | Step 1, point 8 | Compiled, never run on a phone |
 | Your Zotero, read | eureferences, euoffice | Your library and live citations | Step 6; Zotero's "Allow other applications…" switch | One real library read, nothing written |
-| Kindle highlights | eubooks | Highlights placed in your own EPUBs, every book at once | Step 7: the switch "All books at once from Kindle in a browser" | Made-up exports and a stand-in of Amazon's notebook page only |
+| Kindle highlights | eubooks | Highlights placed in your own EPUBs, every book at once | Step 7, point 4 | Made-up exports and a stand-in of Amazon's notebook page only |
 | Films and series | eutube | Netflix, Disney+ and others in the one search | Step 10, last part; a free key | Made-up catalogue only |
 | The phone as the TV's remote | eutube | Play on TV, controls from the phone | Step 10 | Made-up TV and phone only |
 | Notification access | eumusic, eumessages | Every player in one place; every app's messages in the inbox | Android asks the first time; Settings › Apps › Special access › Notification access | eumessages: yes. eumusic: never run |
