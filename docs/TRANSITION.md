@@ -339,18 +339,15 @@ works; on its page, the download button). Zotero › Refresh should find three c
    and eubooks says so for each. Long PDFs are made ready one after another; the shelf says how many are left.
 2. With eusync set up: say **Yes** to "Keep your books on all your devices?" on the shelf, on the computer and on the phone.
    A large library takes several runs of eusync; Settings › **Your devices** shows what is still on its way.
-3. Books read on a Kindle e-reader, on the computer: **Bring your Kindle** (top right) › switch on **A Kindle e-reader** ›
-   **Show the steps**. Then connect it by USB with eubooks open: all its highlights come at once.
-4. Books read in the Kindle app, all at once:
-   1. eubooks › **Bring your Kindle** › switch on **Kindle in a web browser** › **Show the steps**. In the card "eubooks is
-      ready" press **More** and switch on **All books at once from Kindle in a browser**.
-   2. On the computer, press **Open the helper page** there and drag its link "eubooks: Kindle notes" to your
-      browser's bookmarks bar (Ctrl+Shift+B shows it). (On the phone: **Copy the helper**, then make a bookmark with it as the address.)
-   3. Open `read.amazon.com/notebook` in that browser, signed in, and click the bookmark. Leave the page open until
+3. Books read on a Kindle e-reader, on the computer: open **Bring your Kindle** (top right) and connect it by USB: all its
+   highlights come at once.
+4. Books read in the Kindle app, all at once, on the computer:
+   1. eubooks › **Bring your Kindle**. The first way, from the Kindle website, is open on the page.
+   2. Press **Open the helper page** and drag its button "eubooks: Kindle notes" to your browser's bookmarks bar
+      (Ctrl+Shift+B shows it).
+   3. Choose your Amazon, open Kindle's notebook page from there, sign in, and click the bookmark. Leave the page open until
       its small box says "saved" (about a second a book).
-   4. Put the file it saved, `kindle-notebook-<date>.html`, in `~/Documents/eubooks/From Kindle/` or drop it on
-      eubooks' window. With "Also look in Downloads" on (same place), it is found by itself. On the phone, share
-      the file to eubooks.
+   4. Back in eubooks press **Look in Downloads for it**, or drop the saved file on the window.
 
    The other way, one book at a time: in the Kindle app open the book › notebook icon › Export notebook › None ›
    share to **eubooks**. Use it when the helper cannot run (some phone browsers do not run bookmarks).
@@ -359,7 +356,7 @@ works; on its page, the download button). Zotero › Refresh should find three c
 - Books you own get their highlights placed in the text. The others are kept as a book of highlights only, and
   are placed the day a copy arrives.
 - A book opens where you left it, and the page follows your finger. When you were further on another device, it says so and you choose.
-- A PDF reads like any other book, in your type and size. Tap the middle of the page › **Aa** › **The PDF's own pages** shows it as printed.
+- A PDF reads like any other book, in your type and size. The menu at the top › **The original pages** opens it as printed, in your PDF reader.
 - A book removed in eubooks goes from all your devices. Its highlights stay.
 
 **Test:** one book with many highlights. Count them against Kindle's, and look at three in the text. Run the helper
