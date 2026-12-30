@@ -618,6 +618,9 @@ fun main(args: Array<String>) {
         var unlocking by remember { mutableStateOf(boxFirst) }
         var boxDrawn by remember { mutableStateOf(false) }
         var boxFront by remember { mutableStateOf(false) }
+        // THE CARET, ASKED FOR AGAIN each time the panel gets the keyboard: asked for as its page was drawn alone, it was now and then
+        // lost while the page changed under a panel just brought up, and a passphrase typed then went nowhere (seen 2026-12-30)
+        var caret by remember { mutableStateOf(0) }
         // (asked for again while the box is up: only brought forward, what is being typed in it stays)
         var unlockRaised by remember { mutableStateOf(0) }
         // asked for by another program (eubrowser, ssh, the terminal command), not by the person at the tray: where it has
@@ -666,31 +669,30 @@ fun main(args: Array<String>) {
                 onKey = { model.touched(); com.eumeter.keys.ui.quitKey(model, it) || (!model.asking && model.screen is LockModel.Screen.Open && quickKeys.door?.invoke(it) ?: false) },
                 // (the window manager's close on a question is a no, as its ✕ was)
                 onRefused = refuse,
-                onHidden = { own = false; unlocking = false; if (!model.asking) model.attention = null; if (SafeTray.state(model.screen, model.keyHeld) == SafeState.LOCKED) findWanted = false },
-                onMade = { w -> boxSteps(w) { boxFront = true } },
+                onHidden = { own = false; unlocking = false; quickKeys.door = null; if (!model.asking) model.attention = null; if (SafeTray.state(model.screen, model.keyHeld) == SafeState.LOCKED) findWanted = false },
+                onMade = { w -> boxSteps(w) { boxFront = true; caret++ } },
                 frame = { inside -> OwnFamily { com.eumeter.keys.ui.EuLockTheme { ownText(model) { inside() } } } }) {
                 val state = SafeTray.state(model.screen, model.keyHeld)
                 // (closed, nothing is kept drawn: no half-typed passphrase, no names)
                 if (isOpen) when {
                     model.asking -> androidx.compose.runtime.CompositionLocalProvider(com.eumeter.keys.ui.LocalQuitHere provides { com.eumeter.keys.ui.quitEusafe(model) }) { com.eumeter.keys.ui.Asks(model) }
                     state == SafeState.UNLOCKED && model.screen is LockModel.Screen.Open -> SafePanel(model, opened, quickKeys, close = ::close, openInMain = { uid -> model.wanted = "item:$uid"; toWindow() },
-                        open = { close(); toWindow() }, lock = { close(); model.lock() })
+                        open = { close(); toWindow() }, lock = { close(); model.lock() }, caret = caret)
                     else -> {
                         LaunchedEffect(Unit) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; boxDrawn = true; Steps.once("box drawn") }
-                        UnlockBox(model, opened, cancel = ::close, inWindow = { close(); toWindow() }, raised = unlockRaised)
+                        UnlockBox(model, opened, cancel = ::close, inWindow = { close(); toWindow() }, raised = unlockRaised, caret = caret)
                     }
                 }
+                if (isOpen && moved && !model.asking) TextButton(onClick = { backToTray(); caret++ }, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)) { Label(com.eumeter.look.desk.TrayPop.BACK) }
             }
         }
-        // The icon clicked (at its place on the screen), or its menu (no place). With no passphrase here, no vault or a damaged
-        // record there is nothing a small panel can do: the window's page for that comes, as from the menu.
+        // The icon clicked by the person (at its place on the screen), or its menu (no place): SafeTray.click.
         val trayPanel: (Pair<Int, Int>?) -> Unit = { at ->
-            val s = SafeTray.state(model.screen, model.keyHeld)
-            when {
-                model.asking -> { panel.show(at); askRaised++ }
-                s == SafeState.STARTING -> unlockWanted = true
-                s != SafeState.UNLOCKED && !SafeTray.asksInBox(s, model.hasTyped && !model.pinDead) -> toWindow()
-                else -> {
+            when (SafeTray.click(model.screen, model.keyHeld, model.asking, model.hasTyped && !model.pinDead)) {
+                SafeTray.Click.QUESTION -> { panel.show(at); askRaised++ }
+                SafeTray.Click.WAIT -> unlockWanted = true
+                SafeTray.Click.WINDOW -> { panel.close(); toWindow() }
+                SafeTray.Click.PANEL -> {
                     if (at != null) panel.toggle(at) else panel.show(null)
                     if (panel.isOpen) { own = true; model.front() }
                 }
@@ -721,7 +723,7 @@ fun main(args: Array<String>) {
             if (safeNow != SafeState.STARTING && !SafeTray.asksInBox(safeNow, canType)) {
                 val wasAsked = unlocking; unlocking = false
                 // (opened by the person, it stays and is the finding now)
-                if (panel.isOpen && !model.asking && (safeNow != SafeState.UNLOCKED || (wasAsked && !own))) panel.close()
+                if (panel.isOpen && !model.asking && (safeNow != SafeState.UNLOCKED || model.screen is LockModel.Screen.Quick || (wasAsked && !own))) panel.close()
             }
         }
         // THE BOX FIRST (2026-12-26, docs/EUSAFE.md §14.56; Jim: "should be very very snappy and immediate because it doesnt need
@@ -823,7 +825,7 @@ fun main(args: Array<String>) {
                 val agent = SshAgent(model, raise = askUp, raiseToUnlock = unlockUp, rest = rests, trusted = { b.trusted() && b.settings.sshAgent })
                 platform.ssh = agent
                 if (b.settings.sshAgent && who == null) runCatching { agent.start() }.onFailure { e -> model.fail("The SSH agent couldn't start (${e.message ?: e.javaClass.simpleName}). Quit eusafe and start it again.") }
-                // a secret for a command (§14.27): there only once switched on; every call is a question in this window
+                // a secret for a command (§14.27): there only once switched on; every call is a question
                 val door = SecretDoor(model, raise = askUp, raiseToUnlock = unlockUp,
                     switchOff = { b.update { it.copy(terminal = false) }; platform.door?.stop(); model.notice = "The terminal command is switched off. Settings switches it on again." },
                     rest = rests, trusted = { b.trusted() && b.settings.terminal })
@@ -862,7 +864,9 @@ fun main(args: Array<String>) {
         var trayState by remember { mutableStateOf<com.eumeter.desk.FamilyTray.State?>(null) }
         val staysNow = SafeStay.closeHides(trayState)
         val staysRef = androidx.compose.runtime.rememberUpdatedState(staysNow)
-        val panelOutside = { javax.swing.SwingUtilities.invokeLater { SafeStay.askedFor(model, showing = (visible && !minimized) || panel.isOpen); trayPanel(null) } }
+        // (asked for from outside, by the icon or a line of its menu: locked first where nothing showed, then the unlock as for any
+        // program that asks, gone once it is open. Never the person's own click ([own]), so the finding is never left open by it.)
+        val panelOutside = { javax.swing.SwingUtilities.invokeLater { if (!model.asking) { SafeStay.askedFor(model, showing = (visible && !minimized) || panel.isOpen); unlockUp() } } }
         val stay = remember {
             com.eumeter.desk.StayTray("eusafe", mark = { com.eumeter.desk.TrayMark.resource("/eusafe-icon.png", SafeStay::class.java) },
                 onOpen = { javax.swing.SwingUtilities.invokeLater { awayAfter = false; visible = true; raised++ } },
@@ -892,7 +896,7 @@ fun main(args: Array<String>) {
             val mark = withContext(Dispatchers.IO) { com.eumeter.desk.TrayMark.resource("/eusafe-icon.png", SafeStay::class.java) }
             SafeTray.follow(model, stay, mark,
                 onUnlock = { javax.swing.SwingUtilities.invokeLater { trayPanel(null) } },
-                onFind = { javax.swing.SwingUtilities.invokeLater { trayPanel(null) } }, onFindOutside = panelOutside,
+                onFind = { javax.swing.SwingUtilities.invokeLater { trayPanel(null) } }, onOutside = panelOutside,
                 onLock = { javax.swing.SwingUtilities.invokeLater { model.lock() } },
                 // (questions from other programs rest: said in the menu, AskRest)
                 rest = { rests.words() })
@@ -944,6 +948,12 @@ fun main(args: Array<String>) {
         }
         LaunchedEffect(model.screen, model.busy) { Steps.at("page ${model.screen::class.simpleName}" + if (model.busy) ", working" else "") }
         val findKeys = remember { QuickKeys() }
+        var findAgain by remember { mutableStateOf(0) }
+        // LOCKED, NO SEARCH IS LEFT BEHIND in a window that is out of sight, with the entries it had listed (QuickKeys.stands)
+        LaunchedEffect(safeNow, finding) {
+            if (!finding) findKeys.door = null
+            if (safeNow == SafeState.LOCKED) { quickKeys.locked(panel.isOpen, panel::dispose); findKeys.locked(finding) { findAgain++ } }
+        }
         if (made < REST) return@application
         Steps.once("windows")
         // A WINDOW NOBODY HAS ASKED FOR IS NOT MADE YET: each of these held its whole page, drawn or not, from the start on. They
@@ -951,7 +961,7 @@ fun main(args: Array<String>) {
         var windowsToo by remember { mutableStateOf(!boxFirst) }
         if (!windowsToo) LaunchedEffect(unlocking) { if (!unlocking) { kotlinx.coroutines.delay(3_000); windowsToo = true } }
         var findMade by remember { mutableStateOf(false) }; if (finding || windowsToo) findMade = true
-        if (findMade) Window(
+        if (findMade) androidx.compose.runtime.key(findAgain) { Window(
             onCloseRequest = { finding = false }, visible = finding, title = "eusafe quick find", undecorated = true, alwaysOnTop = true, resizable = false,
             icon = painterResource("eusafe-icon.png"),
             onPreviewKeyEvent = { model.touched(); com.eumeter.keys.ui.quitKey(model, it) || findKeys.door?.invoke(it) ?: false },
@@ -972,7 +982,7 @@ fun main(args: Array<String>) {
                     }
                 }
             }
-        }
+        } }
         // A QUESTION: the panel at the tray with the question and its answers and nothing else, in front, over the program that asked.
         LaunchedEffect(askRaised, model.asking) {
             if (model.asking) { model.askFront(); panel.show(null); panel.window?.let { comeForward(it, waits = true) } }
@@ -1072,7 +1082,7 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
     SwitchRow("Let eubrowser fill and save logins", s.enabled, enabled = who == null || s.enabled) { on -> change { if (on) it.switchedOn() else it.copy(enabled = false, putBack = false) } }
     who?.let { Hint(it) }
     if (s.enabled) {
-        if (s.clients.isEmpty()) Hint("One more step: go to eubrowser. It offers to connect, and this window asks you once.")
+        if (s.clients.isEmpty()) Hint("One more step: go to eubrowser. It offers to connect, and eusafe asks you once.")
         else Hint("Click a login box in eubrowser and pick the login. Signing in somewhere new offers to save it here. Logins come only while " +
             "eusafe is unlocked; with its window closed it stays ready in the tray, where its icon says whether it is locked and has Unlock, Lock now, Open and Quit. It locks by itself as set under This computer.")
         SwitchRow("Show suggestions under login boxes", s.inline) { on -> change { it.copy(inline = on) } }
@@ -1081,9 +1091,9 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
             detail = "Made here, adjusted right at the box, and kept from the moment it is filled or copied.") { on -> change { it.copy(suggest = on) } }
         SwitchRow("Fill identities and cards", s.forms,
             detail = "In an address or card field eubrowser's list offers your identities and cards by name; one is filled only when you pick it, " +
-                "a card only on an https page. This window asks before a card's security code goes out, and before a second card does. A new address or card is saved here only when you say so.") { on -> change { it.copy(forms = on) } }
+                "a card only on an https page. eusafe asks before a card's security code goes out, and before a second card does. A new address or card is saved here only when you say so.") { on -> change { it.copy(forms = on) } }
         SwitchRow("Make and use passkeys", s.passkeys,
-            detail = "Where a site offers a passkey, eubrowser offers to keep it here and to sign in with it. A passkey is made only when you say so in this window; " +
+            detail = "Where a site offers a passkey, eubrowser offers to keep it here and to sign in with it. A passkey is made only when you say so when eusafe asks; " +
                 "its key never leaves eusafe. A security key or another device can always be chosen instead.") { on -> change { it.copy(passkeys = on) } }
         s.clients.forEach { c ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1092,7 +1102,7 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
             }
         }
     } else {
-        Hint("Off: eubrowser gets nothing from eusafe. It may ask to be connected, and this window then asks you.")
+        Hint("Off: eubrowser gets nothing from eusafe. It may ask to be connected, and eusafe then asks you.")
     }
     // (whatever is switched on: until 2026-12-25 it stood here only while the filling was)
     TextButton(onClick = quit) { Label("Quit eusafe") }

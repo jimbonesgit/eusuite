@@ -101,12 +101,13 @@ object QuickFinder {
  */
 @Composable
 fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Unit, openInMain: (String) -> Unit,
-                  modifier: Modifier = Modifier.fillMaxSize().padding(14.dp), listHeight: androidx.compose.ui.unit.Dp? = null, foot: @Composable () -> Unit = {}) {
+                  modifier: Modifier = Modifier.fillMaxSize().padding(14.dp), listHeight: androidx.compose.ui.unit.Dp? = null, caret: Int = 0, foot: @Composable () -> Unit = {}) {
     var query by remember { mutableStateOf("") }
     var at by remember { mutableStateOf(0) }
     val focus = remember { FocusRequester() }
     var shownAt by remember { mutableStateOf(System.nanoTime() / 1_000_000) }
     LaunchedEffect(shown) { query = ""; at = 0; shownAt = System.nanoTime() / 1_000_000; runCatching { focus.requestFocus() } }
+    LaunchedEffect(caret) { runCatching { focus.requestFocus() } }
     fun armed() = QuickFinder.armed(shownAt, System.nanoTime() / 1_000_000)
     val all = remember(model.vault, model.record?.recent) { model.byUse(model.vault.kept) }
     val hits = remember(all, query) { QuickFinder.hits(all, query) }
@@ -136,6 +137,8 @@ fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Un
             else -> false
         }
     } }
+    // (its keys end with it: left behind, they answered for the row marked last time, and held its entries after a lock)
+    androidx.compose.runtime.DisposableEffect(keys) { keys.stands = true; onDispose { keys.door = null; keys.stands = false } }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         com.eumeter.look.EuSearchField(query, { query = it; at = 0 }, Modifier.fillMaxWidth().focusRequester(focus), placeholder = "Find in eusafe")
         Column((if (listHeight != null) Modifier.heightIn(max = listHeight) else Modifier.weight(1f)).fillMaxWidth().verticalScroll(rememberScrollState())) {
@@ -166,7 +169,16 @@ fun QuickFindPage(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Un
 }
 
 /** The quick window's keys: the page on screen sets the door, the window hands every key there first. */
-class QuickKeys { var door: ((KeyEvent) -> Boolean)? = null }
+class QuickKeys {
+    var door: ((KeyEvent) -> Boolean)? = null
+    /**
+     * The page is still there, seen or not. A HIDDEN window draws nothing, so its page goes only when it is shown again (measured
+     * 2026-12-29): until then it holds the entries it listed. So at a lock a hidden window with it is let go.
+     */
+    var stands = false
+    /** eusafe has locked: no key is answered, and [letGo] ends the window where the page stands in it unseen. */
+    fun locked(showing: Boolean, letGo: () -> Unit) { door = null; if (stands && !showing) { stands = false; letGo() } }
+}
 
 /**
  * THE SHORTCUT. A program cannot take a key from the whole desktop by itself under Wayland; the desktop gives a

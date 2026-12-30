@@ -216,12 +216,58 @@ class QuitTest {
         model.lock(); waitFor("the lock takes the copy off the clipboard") { held().isNullOrEmpty() }
     }
 
+    /** The search's keys end with the search: nothing answers, and nothing is held, once it is gone or eusafe is locked. */
+    @Test fun theSearchsKeysEndWithIt() {
+        opened(); runBlocking { model.saveNow(null, com.eumeter.keys.core.EntryDraft(title = "Bank", user = "jim", password = "s3cret-bank")) }
+        val keys = QuickKeys(); var there by androidx.compose.runtime.mutableStateOf(true)
+        on({ if (there) SafePanel(model, 1, keys, close = {}, openInMain = {}, open = {}, lock = {}) }) {
+            assertTrue("while it is there", keys.door != null); there = false; settle(100); assertNull("gone with it", keys.door)
+            there = true; settle(100); assertTrue("and there again", keys.door != null)
+            // locked with the page still there in a window that is out of sight, which draws nothing and so lets nothing go by itself
+            var ended = 0; lock(); keys.locked(showing = false) { ended++ }; assertNull("locked", keys.door); assertEquals("the hidden window is let go", 1, ended)
+            keys.locked(showing = false) { ended++ }; assertEquals("once", 1, ended)
+        }
+        val seen = QuickKeys().also { it.stands = true }; seen.locked(showing = true) { error("a window in sight draws the unlock itself") }
+    }
+
+    /**
+     * A question comes up in the panel where the search was, under the pointer: for the first moment NO button of it does anything,
+     * neither the refusing ones nor Quit; after it each does what it says.
+     */
+    @Test fun everyButtonOfAQuestionInThePanelWaitsAMoment() {
+        opened()
+        fun answer() = CompletableDeferred<Boolean>()
+        val panel: @Composable () -> Unit = { CompositionLocalProvider(com.eumeter.keys.ui.LocalQuitHere provides { com.eumeter.keys.ui.quitEusafe(model) }) { com.eumeter.keys.ui.Asks(model) } }
+        fun fill(a: CompletableDeferred<Boolean>, card: LockModel.CardAsk? = null) = LockModel.FillAsk("a made-up browser", "Bank", "jim", "https://bank.example.org", listOf("bank.example.org"),
+            elsewhere = false, plain = false, many = true, mayRemember = false, shared = null, answer = a, card = card)
+        val asks = listOf<Pair<List<String>, (CompletableDeferred<Boolean>) -> Unit>>(
+            listOf("Allow", "Don't allow") to { a -> model.pairAsk = LockModel.PairAsk("a made-up browser", a) },
+            listOf("Sign", "Don't sign") to { a -> model.sshAsk = LockModel.SshAsk("a key", "ed25519", "SHA256:made-up", "/usr/bin/ssh", "a login", false, a) },
+            listOf("Give it", "Don't give it", "Don't, and switch this off") to { a -> model.secretAsk = LockModel.SecretAsk("Bank", "Bank", "the password", "/usr/bin/bash (process 5)", a) },
+            listOf("Close", "Close, and switch this off") to { a -> model.secretAsk = LockModel.SecretAsk(null, "Bank", "the password", "/usr/bin/bash (process 5)", a) },
+            listOf("Sign in", "Not now") to { a -> model.passkeyAsk = LockModel.PasskeyAsk("a made-up browser", "bank.example.org", "Bank", "jim", null, prove = false, sign = true, answer = a, many = true) },
+            listOf("Fill", "Don't fill") to { a -> model.fillAsk = fill(a) },
+            listOf("Fill", "Don't fill", "Fill without the code") to { a -> model.fillAsk = fill(a, LockModel.CardAsk("ends 1234", true, null, false)) },
+            listOf("Don't fill") to { a -> model.fillAsk = fill(a, LockModel.CardAsk("ends 1234", false, null, true)) })
+        for ((labels, put) in asks) for (label in labels) {
+            val a = answer()
+            on({ panel() }) {
+                put(a); settle(60)
+                for (l in labels + "Quit eusafe") button(l).let { b -> assertTrue(l + " is not on:\n" + words(), b != null); b!!.config[SemanticsActions.OnClick].action!!.invoke() }
+                settle(60); assertFalse("$label: nothing is answered as it comes up", a.isCompleted); assertEquals("$label: nor is eusafe ended", 0, quits.get())
+                settle(LockModel.ASK_ARM_MS + 150); press(label); assertTrue("$label: a moment later it answers", a.isCompleted)
+            }
+        }
+        val a = answer()
+        on({ panel() }) { asks[0].second(a); settle(LockModel.ASK_ARM_MS + 200); press("Quit eusafe"); assertEquals("and Quit ends eusafe", 1, quits.get()); assertFalse("which answers nothing", a.isCompleted) }
+    }
+
     @Test fun theUnlockBoxAndAQuestionsOwnWindowHaveItToo() {
         opened(); lock()
         on({ UnlockBox(model, 1, cancel = {}, inWindow = {}) }) { quitsHere("the small unlock box") }
         val answer = CompletableDeferred<Boolean>()
         model.secretAsk = LockModel.SecretAsk("Bank", "Bank", "the password", "/usr/bin/bash (process 5)", answer)
-        on({ CompositionLocalProvider(com.eumeter.keys.ui.LocalQuitHere provides { com.eumeter.keys.ui.quitEusafe(model) }) { com.eumeter.keys.ui.Asks(model) } }) { quitsHere("a question in its own window") }
+        on({ CompositionLocalProvider(com.eumeter.keys.ui.LocalQuitHere provides { com.eumeter.keys.ui.quitEusafe(model) }) { com.eumeter.keys.ui.Asks(model) } }) { settle(LockModel.ASK_ARM_MS + 100); quitsHere("a question in its own window") }
         assertFalse("which answers nothing", answer.isCompleted)
         on({ com.eumeter.keys.ui.Asks(model) }) { assertNull("over eusafe's own page the page has it", button("Quit eusafe")) }
         // the program gives the question's window the way out

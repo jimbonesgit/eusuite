@@ -127,6 +127,6 @@ internal fun PasskeyAskDialog(model: LockModel, ask: LockModel.PasskeyAsk) {
             }
         },
         confirmButton = { if (!ask.prove) TextButton(enabled = armed, onClick = { if (model.askArmed()) answer(true) }) { Label(if (ask.sign) "Sign in" else "Make the passkey") } },
-        dismissButton = { TextButton(onClick = { answer(false) }) { Label("Not now") } },
+        dismissButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) answer(false) }) { Label("Not now") } },
     )
 }

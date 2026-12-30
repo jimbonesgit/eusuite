@@ -92,19 +92,23 @@ internal object SafeTray {
     const val FIND = "Find a login\u2026"
 
     /** The menu's lines above Open and Quit. */
-    fun lines(s: SafeState, onUnlock: () -> Unit, onLock: () -> Unit, rest: String? = null, onFind: () -> Unit = {}, onFindOutside: () -> Unit = onFind): List<FamilyTray.Item> = buildList {
+    fun lines(s: SafeState, onUnlock: () -> Unit, onLock: () -> Unit, rest: String? = null, onFind: () -> Unit = {}, onOutside: () -> Unit = {}): List<FamilyTray.Item> = buildList {
         words(s)?.let { add(FamilyTray.Item.Line(it)) }
         // (questions from other programs rest: said here, where the person looks, instead of a window they did not ask for; AskRest)
         rest?.let { add(FamilyTray.Item.Line(it)) }
-        if (s == SafeState.LOCKED) add(FamilyTray.Item.Action(UNLOCK, run = onUnlock))
-        if (s == SafeState.UNLOCKED) { add(FamilyTray.Item.Action(FIND, outside = onFindOutside, run = onFind)); add(FamilyTray.Item.Action(LOCK, run = onLock)) }
+        // LOCKED AND UNLOCKED, THE SAME NUMBER OF LINES (Find greyed while locked): a menu left open while the state changes is
+        // pressed by a line's number, and "Open eusafe" must not have become "Quit eusafe" by then (2026-12-29).
+        // Pressed by a program that is not the tray, both lines are an ask from outside ([onOutside]).
+        if (s == SafeState.LOCKED || s == SafeState.UNLOCKED) add(FamilyTray.Item.Action(FIND, enabled = s == SafeState.UNLOCKED, outside = onOutside, run = onFind))
+        if (s == SafeState.LOCKED) add(FamilyTray.Item.Action(UNLOCK, outside = onOutside, run = onUnlock))
+        if (s == SafeState.UNLOCKED) add(FamilyTray.Item.Action(LOCK, run = onLock))
     }
 
     /** Everything the icon says, handed over as one piece and in one order. */
-    fun show(tray: StayTray, mark: BufferedImage?, s: SafeState, onUnlock: () -> Unit, onLock: () -> Unit, rest: String? = null, onFind: () -> Unit = {}, onFindOutside: () -> Unit = onFind) {
+    fun show(tray: StayTray, mark: BufferedImage?, s: SafeState, onUnlock: () -> Unit, onLock: () -> Unit, rest: String? = null, onFind: () -> Unit = {}, onOutside: () -> Unit = {}) {
         mark?.let { tray.picture(pixmaps(it, s)) }
         tray.tooltip(tooltip(s))
-        tray.lines(lines(s, onUnlock, onLock, rest, onFind, onFindOutside))
+        tray.lines(lines(s, onUnlock, onLock, rest, onFind, onOutside))
     }
 
     /**
@@ -112,12 +116,12 @@ internal object SafeTray {
      * together before the next state is looked at, so the icon is never left on an older state than its words, nor
      * either on an older one than the vault. The first state puts the icon in the tray. Runs until cancelled.
      */
-    suspend fun follow(model: LockModel, tray: StayTray, mark: BufferedImage?, onUnlock: () -> Unit, onLock: () -> Unit, said: (SafeState) -> Unit = {}, rest: () -> String? = { null }, onFind: () -> Unit = {}, onFindOutside: () -> Unit = onFind) {
+    suspend fun follow(model: LockModel, tray: StayTray, mark: BufferedImage?, onUnlock: () -> Unit, onLock: () -> Unit, said: (SafeState) -> Unit = {}, rest: () -> String? = { null }, onFind: () -> Unit = {}, onOutside: () -> Unit = {}) {
         // (both pictures are drawn before the first state is shown, so no change of state waits for a drawing)
         mark?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { pixmaps(it, SafeState.LOCKED); pixmaps(it, SafeState.UNLOCKED) } } }
         androidx.compose.runtime.snapshotFlow { state(model.screen, model.keyHeld) to rest() }.collect { (s, resting) ->
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { show(tray, mark, s, onUnlock, onLock, resting, onFind, onFindOutside); tray.set(true) }
+                runCatching { show(tray, mark, s, onUnlock, onLock, resting, onFind, onOutside); tray.set(true) }
                     .onFailure { System.err.println("eusafe tray: ${it.javaClass.simpleName}: ${it.message}") }
             }
             said(s)
@@ -197,6 +201,23 @@ internal object SafeTray {
     }
     private val drawn = java.util.concurrent.ConcurrentHashMap<Triple<Int, Boolean, Boolean>, List<Pixmap>>()
 
+    /** What the person's own click on the icon, or its menu's Unlock… and Find a login…, brings. */
+    enum class Click { QUESTION, WAIT, WINDOW, PANEL }
+
+    /**
+     * With no passphrase here, no vault or a damaged record there is nothing a small panel can do, and while a new passphrase is being
+     * chosen ([LockModel.Screen.Quick]) there is nothing to unlock: eusafe's window has the page for each.
+     */
+    fun click(screen: LockModel.Screen, keyHeld: Boolean, asking: Boolean, canType: Boolean): Click {
+        val s = state(screen, keyHeld)
+        return when {
+            asking -> Click.QUESTION
+            s == SafeState.STARTING -> Click.WAIT
+            screen is LockModel.Screen.Quick || (s != SafeState.UNLOCKED && !asksInBox(s, canType)) -> Click.WINDOW
+            else -> Click.PANEL
+        }
+    }
+
     // ── asked to lock or unlock, by the key's command ─────────────────────────
 
     /** The family socket's word for it (`eusafe --toggle-lock`). It carries nothing and nothing in it is read. */
@@ -267,10 +288,10 @@ internal object SafeTray {
  * THE SMALL UNLOCK BOX: what the panel at the tray ([TrayPop], titled "Unlock eusafe" then) holds while eusafe is locked:
  * one field and nothing else of eusafe. What is typed goes to the model's own unlock ([LockModel.unlockTyped]): the same check, the same count of
  * wrong tries and the same waits as the window's locked page, said here in the same words. The field is empty every
- * time the box comes up; nothing is ever put into it but by the keyboard.
+ * time the box comes up; nothing is ever put into it but by the keyboard. A new [caret] asks for the caret again (the panel got the keyboard).
  */
 @Composable
-fun UnlockBox(model: LockModel, shown: Int, cancel: () -> Unit, inWindow: () -> Unit, raised: Int = 0) {
+fun UnlockBox(model: LockModel, shown: Int, cancel: () -> Unit, inWindow: () -> Unit, raised: Int = 0, caret: Int = 0) {
     var secret by remember(shown) { mutableStateOf("") }
     // (when it last came in front: each showing, and each time it was only brought forward again, which keeps what is typed)
     val frontAt = remember(shown, raised) { System.nanoTime() }
@@ -292,7 +313,7 @@ fun UnlockBox(model: LockModel, shown: Int, cancel: () -> Unit, inWindow: () -> 
         // why it is asked, when another program asked (eubrowser for a login box, ssh, the terminal command)
         model.attention?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) } }
         androidx.compose.runtime.SideEffect { Steps.once("box composed") }
-        SecretField(secret, { if (secret.isEmpty()) Steps.at("first letter in the box"); secret = it; if (model.notice != null) model.notice = null }, model.typedLabel, focus = true, again = shown to model.busy, onGo = go)
+        SecretField(secret, { if (secret.isEmpty()) Steps.at("first letter in the box"); secret = it; if (model.notice != null) model.notice = null }, model.typedLabel, focus = true, again = Triple(shown, caret, model.busy), onGo = go)
         if (tried) model.notice?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.fillMaxWidth()) } }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))

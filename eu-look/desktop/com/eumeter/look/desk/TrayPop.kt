@@ -262,7 +262,7 @@ class TrayPop(
         if (!w.isFocused) { w.toFront(); xid?.let { id -> xCalls.execute { runCatching { X11.activate(id) } } } }
     }.apply { isRepeats = false }
 
-    /** ⋮ › "Back under the tray icon": where it was dragged to is forgotten, and it stands under the icon again. */
+    /** [BACK]: where it was dragged to is forgotten, and it stands under the icon again. */
     fun backToTray() {
         memory.corner = null; moved = false
         val w = window ?: return
@@ -444,25 +444,27 @@ class TrayPop(
         (r.left / density).toInt() - MENU_SHADOW, (r.top / density).toInt() - MENU_SHADOW,
         kotlin.math.ceil(r.width / density).toInt() + 2 * MENU_SHADOW, kotlin.math.ceil(r.height / density).toInt() + 2 * MENU_SHADOW))
 
-    private companion object {
+    companion object {
+        /** The words for [backToTray], in every program's panel, offered while it is [moved]. */
+        const val BACK = "Back under the tray icon"
         /** Clicks closer than this to the last open or close are taken as the same click. */
-        const val STEADY_MS = 350L
+        private const val STEADY_MS = 350L
         /** The longest it stays see-through after showing, waiting to stand as it will. */
-        const val SETTLE_MOST = 600L
+        private const val SETTLE_MOST = 600L
         /** Closed this long, the window is let go (its memory with it). */
-        const val IDLE_MS = 5 * 60_000
+        private const val IDLE_MS = 5 * 60_000
         /** The height to open at before the content was ever measured (it stays see-through until it is). */
-        const val GUESS_H = 480
+        private const val GUESS_H = 480
         /** The ⋮ menu's coming in (Material's 120 ms, and a frame). */
-        const val MENU_IN_MS = 140
+        private const val MENU_IN_MS = 140
         /** Room around the ⋮ menu for its shadow. */
-        const val MENU_SHADOW = 8
+        private const val MENU_SHADOW = 8
         /** How much of its top must be on a screen for a place it was dragged to to count (the grip and the first lines). */
-        const val HEAD = 64
+        private const val HEAD = 64
         /** Pulled by the grip and not moved for this long: the pull is over. */
-        const val MOVE_STILL_MS = 350
+        private const val MOVE_STILL_MS = 350
         /** The same, before the window manager has moved it at all (a press that became no pull). */
-        const val MOVE_WAIT_MS = 1500
+        private const val MOVE_WAIT_MS = 1500
     }
 }
 

@@ -70,6 +70,8 @@ fun OwnTextHere(content: @Composable () -> Unit) {
  * words ([AlertDialog]): this is what it does. Null everywhere else: the page has its own ([QuitLine]).
  */
 val LocalQuitHere = staticCompositionLocalOf<(() -> Unit)?> { null }
+/** Whether that Quit may be pressed yet ([Asks]). */
+internal val LocalQuitLive = androidx.compose.runtime.compositionLocalOf<Boolean?> { null }
 
 /** eusafe's page draws the questions of other programs over itself; false where they stand elsewhere (the computer: the panel at the tray). */
 val LocalAsksOnPage = staticCompositionLocalOf { true }
@@ -101,7 +103,7 @@ fun AlertDialog(
             title?.let { androidx.compose.material3.ProvideTextStyle(type.titleLarge) { OwnTextHere(it) } }
             text?.let { androidx.compose.foundation.layout.Box(Modifier.heightIn(max = 560.dp)) { androidx.compose.material3.ProvideTextStyle(type.bodyMedium) { OwnTextHere(it) } } }
             androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End)) {
-                androidx.compose.material3.TextButton(onClick = quit) { Label("Quit eusafe") }
+                androidx.compose.material3.TextButton(onClick = quit, enabled = LocalQuitLive.current != false) { Label("Quit eusafe") }
                 dismissButton?.let { OwnTextHere(it) }
                 OwnTextHere(confirmButton)
             }

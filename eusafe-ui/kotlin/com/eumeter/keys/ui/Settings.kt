@@ -882,6 +882,13 @@ fun Asks(model: LockModel) {
     // drawn: answering the one on top uncovered the next already live, under the same click or Enter. Only the one
     // in front is drawn now ([frontAsk]); the next is drawn when it comes to the front, and is armed from then.
     val front = model.frontAsk
+    // (the panel's Quit waits as the answers do: a question comes up where the search or its rows were, under the pointer)
+    val quit = LocalQuitHere.current
+    if (quit != null && front != null && LocalQuitLive.current == null) {
+        val live = askArmed(model, front)
+        androidx.compose.runtime.CompositionLocalProvider(LocalQuitLive provides live, LocalQuitHere provides { if (model.askArmed()) quit() }) { Asks(model) }
+        return
+    }
     model.pairAsk?.takeIf { it === front }?.let { ask ->
         val armed = askArmed(model, ask)
         AlertDialog(
@@ -899,7 +906,7 @@ fun Asks(model: LockModel) {
                 }
             },
             confirmButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { model.pairAsk = null; ask.answer.complete(true) } }) { Label("Allow") } },
-            dismissButton = { TextButton(onClick = { model.pairAsk = null; ask.answer.complete(false) }) { Label("Don't allow") } },
+            dismissButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { model.pairAsk = null; ask.answer.complete(false) } }) { Label("Don't allow") } },
         )
     }
     model.beforeAsk?.takeIf { it === front }?.let { ask -> BeforeAskDialog(model, ask) }
@@ -913,7 +920,7 @@ fun Asks(model: LockModel) {
 val LockModel.frontAsk: Any? get() = beforeAsk ?: pairAsk ?: passkeyAsk ?: sshAsk ?: secretAsk ?: fillAsk
 
 /**
- * Whether the answers of [ask] that GIVE something may be pressed yet ([LockModel.askArmed]): not for a moment after
+ * Whether the answers of [ask] may be pressed yet, the refusing ones too ([LockModel.askArmed]): not for a moment after
  * the question first shows, nor after it is brought forward again. The buttons read this for their look; what they do
  * asks the model again at the press.
  */
@@ -1035,7 +1042,7 @@ internal fun FillAskDialog(model: LockModel, ask: LockModel.FillAsk) {
         },
         // (the answer that gives is in the confirm slot, which the keyboard reaches LAST: in the other slot it was the first stop of Tab)
         confirmButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { ask.remember = remember && ask.mayRemember; answer(true) } }) { Label("Fill") } },
-        dismissButton = { FilledTonalButton(onClick = { answer(false) }) { Label("Don't fill") } },
+        dismissButton = { FilledTonalButton(enabled = armed, onClick = { if (model.askArmed()) answer(false) }) { Label("Don't fill") } },
     )
 }
 
@@ -1073,8 +1080,8 @@ private fun CardAskDialog(model: LockModel, ask: LockModel.FillAsk, card: LockMo
         },
         dismissButton = {
             Row {
-                if (likely) TextButton(onClick = { answer(false) }) { Label("Don't fill") }
-                else FilledTonalButton(onClick = { answer(false) }) { Label("Don't fill") }
+                if (likely) TextButton(enabled = armed, onClick = { if (model.askArmed()) answer(false) }) { Label("Don't fill") }
+                else FilledTonalButton(enabled = armed, onClick = { if (model.askArmed()) answer(false) }) { Label("Don't fill") }
                 if (card.code) TextButton(enabled = armed, onClick = { if (model.askArmed()) answer(true, withoutCode = true) }) { Label("Fill without the code") }
             }
         },
@@ -1131,8 +1138,8 @@ fun SecretAskDialog(model: LockModel, ask: LockModel.SecretAsk) {
                     from()
                 }
             },
-            confirmButton = { TextButton(onClick = { model.secretAsk = null; ask.answer.complete(false) }) { Label("Close") } },
-            dismissButton = { TextButton(onClick = { ask.switchOff = true; model.secretAsk = null; ask.answer.complete(false) }) { Label("Close, and switch this off") } },
+            confirmButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { model.secretAsk = null; ask.answer.complete(false) } }) { Label("Close") } },
+            dismissButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { ask.switchOff = true; model.secretAsk = null; ask.answer.complete(false) } }) { Label("Close, and switch this off") } },
         )
         return
     }
@@ -1149,8 +1156,8 @@ fun SecretAskDialog(model: LockModel, ask: LockModel.SecretAsk) {
         confirmButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { model.secretAsk = null; ask.answer.complete(true) } }) { Label("Give it") } },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { ask.switchOff = true; model.secretAsk = null; ask.answer.complete(false) }) { Label("Don't, and switch this off") }
-                TextButton(onClick = { model.secretAsk = null; ask.answer.complete(false) }) { Label("Don't give it") }
+                TextButton(enabled = armed, onClick = { if (model.askArmed()) { ask.switchOff = true; model.secretAsk = null; ask.answer.complete(false) } }) { Label("Don't, and switch this off") }
+                TextButton(enabled = armed, onClick = { if (model.askArmed()) { model.secretAsk = null; ask.answer.complete(false) } }) { Label("Don't give it") }
             }
         },
     )
@@ -1183,7 +1190,7 @@ fun SshAskDialog(model: LockModel, ask: LockModel.SshAsk) {
             }
         },
         confirmButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { ask.untilLock = keep; model.sshAsk = null; ask.answer.complete(true) } }) { Label("Sign") } },
-        dismissButton = { TextButton(onClick = { model.sshAsk = null; ask.answer.complete(false) }) { Label("Don't sign") } },
+        dismissButton = { TextButton(enabled = armed, onClick = { if (model.askArmed()) { model.sshAsk = null; ask.answer.complete(false) } }) { Label("Don't sign") } },
     )
 }
 

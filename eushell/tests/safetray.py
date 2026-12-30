@@ -46,6 +46,11 @@ global.display.connect('notify::focus-window', () => say('keyboard', global.disp
 global.display.connect('window-created', (d, w) => { say('window', w); w.get_compositor_private()?.connect('first-frame', () => say('frame', w)); }); 1""".replace("\n", " "))
 
 
+def menu_press(line):
+    """The menu's line number [line] pressed over the bus, by a program that is not the desktop's tray."""
+    subprocess.run(["gdbus", "call", "--session", "--dest", sni("eusafe"), "--object-path", "/MenuBar", "--method", "com.canonical.dbusmenu.Event", str(line), "clicked", "<0>", "0"], capture_output=True); time.sleep(0.4)
+
+
 def opens(app, name):
     """Click to drawn and to the keyboard, eight times, the first apart (the window is made then)."""
     got = []
@@ -80,6 +85,11 @@ x, y = spot("eusafe"); w = (mine() or [{"at": [0, 0, 0, 0], "title": ""}])[0]
 check("a click on the icon: the small panel, under the icon, asking for the passphrase; not eusafe's window", w["title"] == "Unlock eusafe" and w["at"][0] <= x <= w["at"][0] + 440 and w["at"][1] < 60 and len(seen("eusafe")) == 1, (x, y, seen("eusafe")))
 tap(400, 700); check("clicked away from, it is gone", until(lambda: not mine(), 5)); time.sleep(1)
 tap(*spot("eusafe")); until(mine, 10); time.sleep(1); tap(*spot("eusafe")); time.sleep(1.5); check("a second click on the icon puts it away", not mine(), windows())
+# dragged away by its grip, it opens where it was put, and has the way back
+time.sleep(0.6); tap(*spot("eusafe")); until(mine, 10); time.sleep(1); at = mine()[0]["at"]; move(at[0] + 220, at[1] + 8)
+shell("global.eutMouse.notify_button(GLib.get_monotonic_time(), 1, 1); 1"); [move(at[0] + 220 - 60 * n, at[1] + 8 + 30 * n) for n in range(1, 9)]; shell("global.eutMouse.notify_button(GLib.get_monotonic_time(), 1, 0); 1"); time.sleep(1.5)
+there = (mine() or [{"at": at}])[0]["at"]; shot("2-dragged"); tap(there[0] + 100, there[1] + 251); time.sleep(1); shot("2-back")
+check("dragged away, \u201cBack under the tray icon\u201d puts it back", there[0] < at[0] - 200 and mine() and mine()[0]["at"][:2] == at[:2], (at, there, windows())); key(0xff1b); time.sleep(1)
 time.sleep(0.6); tap(*spot("eusafe")); until(mine, 10); time.sleep(1.5); typed("notthis", title=None); time.sleep(4); shot("2-wrong")
 check("a wrong passphrase stays locked, the panel there", said() == "locked" and mine(), said())
 typed(PASS, title=None)
@@ -93,13 +103,17 @@ opens("eusafe", "unlocked panel")
 tap(*spot("eusafe")); until(mine, 10); time.sleep(1.5); typed("bank", enter=True, title=None); time.sleep(1); check("Enter copies the password", clip() == "made-up-s3cret", clip())
 time.sleep(47); check("and it is off the clipboard after its time", "s3cret" not in (clip() or ""), clip())
 
+tap(*spot("eusafe")); until(mine, 10); time.sleep(1.5); typed("bank", enter=False, title=None); time.sleep(0.7); at = mine()[0]["at"]; shot("4-user"); tap(at[0] + 362, at[1] + 97); time.sleep(1)
+check("the user name's button copies it, and the panel is gone", clip() == "made.up@example.org" and not mine(), (clip(), windows()))
+
 # ── a program that is not the tray clicks the icon over the bus: locked first ──
 subprocess.run(["gdbus", "call", "--session", "--dest", sni("eusafe"), "--object-path", "/StatusNotifierItem", "--method", "org.kde.StatusNotifierItem.Activate", "800", "10"], capture_output=True)
 for n in range(6): shot(f"5-outside-at-once-{n}")   # (looked at: never a name)
 check("the icon clicked by another program over the bus, eusafe unlocked: locked first, no names on show", until(lambda: said() == "locked", 10) and until(lambda: mine() and mine()[0]["title"] == "Unlock eusafe", 5), (said(), windows())); time.sleep(1); shot("5-outside")
-typed(PASS, title=None); until(lambda: said() == "unlocked", 30); time.sleep(1.5)
-r = mine()[0]["at"]; q = shell("(() => { const w = global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === 'eusafe'); return w ? 1 : 0; })()")
-shot("6-before-lock")
+typed(PASS, title=None); check("unlocked for another program's click: the panel goes, and the finding is not left open", until(lambda: said() == "unlocked", 30) and until(lambda: not mine(), 5), (said(), windows())); time.sleep(1)
+for line in (2, 3): menu_press(line)      # (Find a login… and Lock now; the first locks before anything shows)
+check("the menu's Find a login… pressed by another program, eusafe unlocked: locked first", until(lambda: said() == "locked", 10) and until(lambda: mine() and mine()[0]["title"] == "Unlock eusafe", 5), (said(), windows())); shot("6-find-outside")
+typed(PASS, title=None); until(lambda: said() == "unlocked", 30) and until(lambda: not mine(), 5); time.sleep(1)
 
 # ── Open eusafe, from the menu; then a question with that window up: the panel, not the window ──
 key(0xff1b); time.sleep(0.8)
@@ -138,6 +152,7 @@ close("eusafe"); until(lambda: not seen("eusafe"), 10); time.sleep(1)
 ask("eusafe", op="toggle-lock"); until(lambda: said() == "locked", 10); time.sleep(1)
 g = subprocess.Popen([f"{OPT}/eusafe/bin/eusafe", "--get", "Made-up Bank"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 came = until(lambda: front() == "Unlock eusafe", 20); time.sleep(1); shot("9-asked-locked")
+for line in (2, 3): menu_press(line)      # (Unlock… pressed by another program while the unlock stands for the command: the panel still goes after it, below)
 check("a command asks while locked: the unlock in the panel, no window", came and mine() and len(seen("eusafe")) == 1, windows())
 if g.poll() is None or came: typed(PASS, title=None); until(lambda: said() == "unlocked", 30)
 if g.poll() is not None:

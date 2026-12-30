@@ -109,8 +109,8 @@ class SafeTrayTest {
         fun texts(s: SafeState) = SafeTray.lines(s, { unlocks++ }, { locks++ })
         texts(SafeState.LOCKED).let {
             assertEquals("eusafe is locked", (it[0] as FamilyTray.Item.Line).text)
-            assertEquals(1, it.filterIsInstance<FamilyTray.Item.Action>().size)
-            (it[1] as FamilyTray.Item.Action).let { a -> assertEquals("Unlock…", a.text); a.run() }
+            assertEquals(listOf("Unlock…"), it.filterIsInstance<FamilyTray.Item.Action>().filter { a -> a.enabled }.map { a -> a.text })
+            (it[2] as FamilyTray.Item.Action).run()
         }
         texts(SafeState.UNLOCKED).let {
             assertEquals("eusafe is unlocked", (it[0] as FamilyTray.Item.Line).text)
@@ -124,6 +124,46 @@ class SafeTrayTest {
         // the words are one state's: the tooltip never says another than the menu
         assertEquals("eusafe: locked", SafeTray.tooltip(SafeState.LOCKED)); assertEquals("eusafe: unlocked", SafeTray.tooltip(SafeState.UNLOCKED))
         for (s in SafeState.values()) for (w in listOfNotNull(SafeTray.words(s), SafeTray.tooltip(s))) { assertFalse('—' in w); assertFalse("nothing of what is kept: no figure in \"$w\"", w.any(Char::isDigit)) }
+    }
+
+    /** A menu left open while eusafe locks or unlocks: a line pressed by its number is still that line, or the other half of the same act. */
+    @Test fun lockedAndUnlockedHaveTheSameLineNumbers() {
+        for (rest in listOf(null, "eubrowser may ask again at 12:00")) {
+            fun lines(s: SafeState) = SafeTray.lines(s, {}, {}, rest).map { (it as? FamilyTray.Item.Action)?.text ?: "" }
+            assertEquals("Open and Quit stand under as many lines", lines(SafeState.LOCKED).size, lines(SafeState.UNLOCKED).size)
+            assertEquals(lines(SafeState.LOCKED).indexOf("Find a login…"), lines(SafeState.UNLOCKED).indexOf("Find a login…"))
+        }
+    }
+
+    /** Pressed by a program that is not the desktop's tray, no line that brings something up does what the person's press does. */
+    @Test fun everyLineThatBringsThePanelIsAnotherThingFromOutside() {
+        for (s in listOf(SafeState.LOCKED, SafeState.UNLOCKED)) {
+            var person = 0; var outside = 0
+            for (a in SafeTray.lines(s, { person++ }, {}, null, { person++ }, { outside++ }).filterIsInstance<FamilyTray.Item.Action>().filter { it.text != "Lock now" }) {
+                assertTrue("${a.text}, $s", a.outside != null); a.outside!!()
+            }
+            assertEquals("$s", 0, person); assertEquals("$s", if (s == SafeState.LOCKED) 2 else 1, outside)
+        }
+        // what it does is an ask like any program's, never the person's own click, which alone leaves the finding open
+        val main = java.io.File("src/main/kotlin/com/eumeter/keys/desktop/Main.kt").readText()
+        val outside = main.substringAfter("val panelOutside = ").substringBefore("\n")
+        assertTrue(outside, "unlockUp()" in outside && "askedFor(" in outside); assertFalse(outside, "trayPanel" in outside || Regex("\\bown\\b") in outside)
+        assertEquals("one place says that the person opened it", 1, Regex("\\bown = true").findAll(main).count())
+    }
+
+    /** With the 24 words just typed and a new passphrase being chosen there is nothing to unlock: the icon brings eusafe's window. */
+    @Test fun theIconBringsTheWindowWhileANewPassphraseIsChosen() {
+        val m = LockModel(platform("quick"), scope()).also { it.start() }
+        waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+        fun click() = SafeTray.click(m.screen, m.keyHeld, asking = false, canType = m.hasTyped)
+        assertEquals("no vault", SafeTray.Click.WINDOW, click())
+        m.begin(null); val p = (m.screen as LockModel.Screen.Start).phrase; m.establish(p, "", "")
+        waitFor("quick") { m.screen is LockModel.Screen.Quick && !m.busy }
+        for (had in listOf(true, false)) assertEquals("a passphrase kept from before: $had", SafeTray.Click.WINDOW, SafeTray.click(m.screen, m.keyHeld, asking = false, canType = had))
+        assertEquals("a question is a question", SafeTray.Click.QUESTION, SafeTray.click(m.screen, m.keyHeld, asking = true, canType = true))
+        m.enrolQuick(p, PASS.toCharArray()); waitFor("open") { m.screen == LockModel.Screen.Open && !m.busy }
+        assertEquals("open", SafeTray.Click.PANEL, click()); locked(m); assertEquals("locked", SafeTray.Click.PANEL, click())
+        assertEquals("locked with no passphrase here", SafeTray.Click.WINDOW, SafeTray.click(m.screen, m.keyHeld, asking = false, canType = false))
     }
 
     @Test fun theKeyDoesOneThingInEachState() {
@@ -271,7 +311,7 @@ class SafeTrayTest {
 
     /** eusafe's tray as the program wires it (SafeTray.follow), on a bus and under a watcher of the test's own. */
     private inner class Tray(val model: LockModel) {
-        val unlockAsked = AtomicInteger()
+        val unlockAsked = AtomicInteger(); val outsideAsked = AtomicInteger()
         val said = CopyOnWriteArrayList<SafeState>()
         private val addr = bus()
         private val watcher = FakeWatcher().also { w -> connect(addr).let { it.exportObject(FamilyTray.WATCHER_PATH, w); it.requestBusName(FamilyTray.WATCHER) } }
@@ -280,7 +320,7 @@ class SafeTrayTest {
         init {
             // (the window's own runtime tells what changed as it goes; a test has to)
             Thread({ while (applying) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); Thread.sleep(15) } }, "test-snapshots").apply { isDaemon = true }.start()
-            scope().launch { SafeTray.follow(model, stay, mark(), onUnlock = { unlockAsked.incrementAndGet() }, onLock = { model.lock() }, said = { said += it }) }
+            scope().launch { SafeTray.follow(model, stay, mark(), onUnlock = { unlockAsked.incrementAndGet() }, onLock = { model.lock() }, said = { said += it }, onOutside = { outsideAsked.incrementAndGet() }) }
             waitFor("in the tray") { stay.up && watcher.got.size == 1 }
         }
         private val menu get() = c.getRemoteObject(watcher.got[0], FamilyTray.MENU_PATH, DbusMenu::class.java)
@@ -297,7 +337,7 @@ class SafeTrayTest {
         fun tooltip(): String = c.getRemoteObject(watcher.got[0], FamilyTray.ITEM_PATH, Properties::class.java).GetAll(FamilyTray.SNI)["ToolTip"]!!.value.let { t ->
             if (t is Array<*>) t[3].toString() else (t as com.eumeter.desk.ToolTip).text }
         fun shows(s: SafeState, why: String) {
-            val want = when (s) { SafeState.LOCKED -> listOf("eusafe is locked", "Unlock…"); SafeState.UNLOCKED -> listOf("eusafe is unlocked", "Find a login…", "Lock now"); else -> error("") } + listOf("-", "Open eusafe", "Quit eusafe")
+            val want = when (s) { SafeState.LOCKED -> listOf("eusafe is locked", "Find a login…", "Unlock…"); SafeState.UNLOCKED -> listOf("eusafe is unlocked", "Find a login…", "Lock now"); else -> error("") } + listOf("-", "Open eusafe", "Quit eusafe")
             waitFor("$why: the menu says $s") { words() == want }
             assertFalse("$why: the state's line cannot be pressed", enabled(1))
             // one state, one source: the icon and the tooltip are that same state's
@@ -330,7 +370,8 @@ class SafeTrayTest {
         assertNull("nothing is written after it", runBlocking { m.saveNow(null, EntryDraft(title = "after the lock")) })
         // UNLOCK…: it asks, and that is all it can do. No passphrase was given, so nothing opened.
         t.click("Unlock…")
-        waitFor("the box was asked for") { t.unlockAsked.get() == 1 }
+        waitFor("the box was asked for") { t.outsideAsked.get() == 1 }
+        assertEquals("pressed by this test and not by the desktop's tray: not the person's own press", 0, t.unlockAsked.get())
         Thread.sleep(400)
         assertEquals("the tray's Unlock opens nothing by itself", LockModel.Screen.Locked, m.screen); assertFalse(m.keyHeld)
         t.shows(SafeState.LOCKED, "after Unlock… with nothing typed")

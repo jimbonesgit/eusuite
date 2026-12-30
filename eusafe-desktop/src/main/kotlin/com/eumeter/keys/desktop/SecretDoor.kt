@@ -307,7 +307,7 @@ internal object Askers {
 fun TerminalSection(model: LockModel, bridge: Bridge, door: SecretDoor) {
     Section("A secret for a command")
     SwitchRow("Let a command in the terminal ask eusafe for a secret", bridge.settings.terminal,
-        detail = "For a script that would otherwise keep a password in a file. This window asks every single time, naming the entry and what ran the command. There is no way to make it stop asking.") { on ->
+        detail = "For a script that would otherwise keep a password in a file. eusafe asks every single time, naming the entry and what ran the command. There is no way to make it stop asking.") { on ->
         // (a door that cannot ask who connects is not switched on, and the switch stays off: [Peer])
         if (on) Peer.cannot()?.let { model.fail(it); return@SwitchRow }
         if (!bridge.update { it.copy(terminal = on) }) return@SwitchRow      // (not made, and said: Bridge.NOT_KEPT)

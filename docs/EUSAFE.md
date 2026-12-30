@@ -8226,6 +8226,21 @@ is the unlock box. eusafe's window still comes where there is no vault, no passp
 A fault found on the way, in every app's tray menu: GNOME keeps what it is not told of a line, so where a menu grew by a line, one that took a separator's number stayed a separator and could not be
 pressed. Each line now says its kind (`FamilyTray`).
 
+**Read by somebody hostile, the same day: seven findings, mended.**
+
+1. Unlock… in the menu, pressed by another program, was taken for the person's: after an unlock for eubrowser the finding stayed open. A press from outside (the icon, Find a login…, Unlock…) is now
+   an ask like any program's: locked first where nothing showed, and the panel goes once unlocked. Only the person's own click leaves the finding open.
+2. The search's keys outlived it: an Enter in the moment after the next unlock could copy the row marked last time. They end with the panel. Measured on the way: a hidden window draws nothing, so its page,
+   with the entries it had listed, stayed until it was shown again. At a lock such a window is let go (`QuickKeys.locked`), quick find's too; the next click makes the panel anew.
+3. A question comes up where the search was, under the pointer. Every button of it, the refusing ones and Quit too, waits the 0.6 s the giving ones did.
+4. While a new passphrase is being chosen after the 24 words, the icon brings eusafe's window; the panel said "locked" (`SafeTray.click`).
+5. A panel dragged away has "Back under the tray icon" at its foot (`TrayPop.BACK`, euweather's words).
+6. The menu has the same lines locked and unlocked (Find a login… greyed while locked), so a line pressed by its number as eusafe locks is not another one.
+7. Settings says "eusafe asks", no longer "this window". A copy still closes the panel without a word: the notice eusafe has is drawn in its own window.
+
+Found while seeing them: the panel brought up for another program right after a login was copied from it with the mouse stood there without the caret about once in seven times, and a passphrase typed then went
+nowhere. The caret is asked for again each time the panel gets the keyboard; 30 of 30 after that, on the same loop.
+
 **Seen (2026-12-29)** on a stand-in GNOME desktop with no network, a made-up vault and eubrowser's real engine: `EUT_PLAY=safetray`, `closes` and `fillwalk` (`eushell/tests/run.sh`). The single click is
 eushell's; on a desktop where the tray gives eusafe no click, the menu's Find a login… opens the same panel. With eusafe's own window up and locked, a program's ask still comes in the panel, so
 both can stand; one passphrase opens both. Where the desktop is empty, a click on it is told to nobody, and the panel stays until Escape, a second click or another window (as euweather's).

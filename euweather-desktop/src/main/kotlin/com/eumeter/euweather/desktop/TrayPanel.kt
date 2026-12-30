@@ -225,7 +225,7 @@ private fun PanelBody(
                     }) {
                     com.eumeter.look.EuMenuItem(text = { EuLabel("Open euweather") }, onClick = { menuOpen.value = false; onOpen() })
                     com.eumeter.look.EuMenuItem(text = { EuLabel("Settings") }, onClick = { menuOpen.value = false; onSettings() })
-                    if (onBack != null) com.eumeter.look.EuMenuItem(text = { EuLabel("Back under the tray icon") }, onClick = { menuOpen.value = false; onBack() })
+                    if (onBack != null) com.eumeter.look.EuMenuItem(text = { EuLabel(TrayPop.BACK) }, onClick = { menuOpen.value = false; onBack() })
                     com.eumeter.look.EuMenuItem(text = { EuLabel("Quit euweather") }, onClick = { menuOpen.value = false; onQuit() })
                 }
             }

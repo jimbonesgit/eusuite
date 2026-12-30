@@ -18,8 +18,8 @@ import com.eumeter.keys.ui.LockModel
  * No password is shown here; copying is quick find's, cleared from the clipboard as every copy is.
  */
 @Composable
-internal fun SafePanel(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Unit, openInMain: (String) -> Unit, open: () -> Unit, lock: () -> Unit) =
-    QuickFindPage(model, shown, keys, close, openInMain, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), listHeight = 400.dp) {
+internal fun SafePanel(model: LockModel, shown: Int, keys: QuickKeys, close: () -> Unit, openInMain: (String) -> Unit, open: () -> Unit, lock: () -> Unit, caret: Int = 0) =
+    QuickFindPage(model, shown, keys, close, openInMain, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), listHeight = 400.dp, caret = caret) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = lock) { Label("Lock") }
             Spacer(Modifier.weight(1f))

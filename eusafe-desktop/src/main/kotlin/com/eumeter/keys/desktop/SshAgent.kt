@@ -464,7 +464,7 @@ fun SshSection(model: LockModel, bridge: Bridge, agent: SshAgent) {
     var atLogin by remember { mutableStateOf(AtLogin.isOn()) }
     Section("SSH keys")
     SwitchRow("Let ssh and git use the SSH keys kept in eusafe", bridge.settings.sshAgent,
-        detail = "eusafe signs for them; a key itself never leaves it. This window asks before a program first uses a key, and again after every lock.") { on ->
+        detail = "eusafe signs for them; a key itself never leaves it. eusafe asks before a program first uses a key, and again after every lock.") { on ->
         // (a door that cannot ask who connects is not switched on, and the switch stays off: [Peer])
         if (on) Peer.cannot()?.let { model.fail(it); return@SwitchRow }
         if (!bridge.update { it.copy(sshAgent = on) }) return@SwitchRow      // (not made, and said: Bridge.NOT_KEPT)
