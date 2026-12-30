@@ -191,7 +191,10 @@ class PdfPhone(ctx: Context) : PdfOpener {
             private val found = ArrayList<At>()
             /** The open parts of the page that say what their letters mean (null: one that says nothing), and the first letter of each. */
             private val spoken = ArrayList<Pair<String?, Int>>()
-            private val shown = ArrayList<Pair<FloatArray, PDImageXObject>>()
+            /** Each picture where it is drawn; null: one the library cannot read. */
+            private val shown = ArrayList<Triple<FloatArray, PDImageXObject?, COSBase>>()
+            /** The letters nobody sees: not drawn, or drawn before a picture as large as the page is laid over them. */
+            private var hidden = 0; private var covered = 0; private var whole = false
             private val directions = HashMap<PDPage, Int>()
             private val ink = PdfInk()
             private var field = false
@@ -209,12 +212,12 @@ class PdfPhone(ctx: Context) : PdfOpener {
             // within the pages asked for, which start at 1. The count stands at 0 until the library has walked a file
             // itself; saying "from page 0" made it read, and made it warn "Parameter must be 1-based" at every PDF
             // opened. So it walks one empty page here, once, and its count stands at 1 as it expects.
-            init { PDDocument().use { d -> d.addPage(PDPage()); writeText(d, java.io.StringWriter()) } }
+            init { addOperator(com.tom_roush.pdfbox.contentstream.operator.text.SetTextRenderingMode()); PDDocument().use { d -> d.addPage(PDPage()); writeText(d, java.io.StringWriter()) } }
 
             fun turned(p: PDPage) = (directions[p] ?: p.rotation) != p.rotation
 
             fun read(p: PDPage): PdfPage {
-                found.clear(); spoken.clear(); shown.clear(); ink.clear()
+                found.clear(); spoken.clear(); shown.clear(); ink.clear(); hidden = 0; covered = 0; whole = false
                 if (p.hasContents()) processPage(p)
                 // WHAT IS FILLED INTO A FORM, or typed over a page, lies beside its text in the file: it is read where it stands. (The boxes round it are no frames of the text)
                 field = true
@@ -231,14 +234,14 @@ class PdfPhone(ctx: Context) : PdfOpener {
                 val w = if (flat) box.width else box.height; val h = if (flat) box.height else box.width
                 /** A point of the page's own space, as the page is held. */
                 fun held(px: Float, py: Float): Pair<Float, Float> { val x = px - box.lowerLeftX; val y = py - box.lowerLeftY; return when (dir) { 90 -> y to x; 180 -> box.width - x to y; 270 -> box.height - y to box.width - x; else -> x to box.height - y } }
-                val images = shown.mapNotNull { (m, im) ->
+                val images = shown.mapNotNull { (m, im, cos) ->
                     val xs = listOf(0f to 0f, 1f to 0f, 0f to 1f, 1f to 1f).map { (u, v) ->
                         held(m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5])
                     }
                     val x0 = max(0f, xs.minOf { it.first }); val x1 = min(w, xs.maxOf { it.first }); val y0 = max(0f, xs.minOf { it.second }); val y1 = min(h, xs.maxOf { it.second })
-                    if (x1 - x0 < 3 || y1 - y0 < 3) null else PdfImage(x0, y0, x1 - x0, y1 - y0, System.identityHashCode(im.cosObject).toString()) { bytesOf(im) }
+                    if (x1 - x0 < 3 || y1 - y0 < 3) null else PdfImage(x0, y0, x1 - x0, y1 - y0, System.identityHashCode(cos).toString()) { im?.let { runCatching { bytesOf(it) }.getOrNull() } ?: part(doc.pages.indexOf(p), x0, y0, x1 - x0, y1 - y0, 1400) }
                 }
-                return PdfPage(w, h, found.filter { it.dir == dir }.map { it.g }, images, turned = dir != quarter(p), ink = ink.boxes.mapNotNull { b ->
+                return PdfPage(w, h, found.filter { it.dir == dir }.map { it.g }, images, turned = dir != quarter(p), unseen = whole && max(hidden, covered) * 10 > found.size * 9, ink = ink.boxes.mapNotNull { b ->
                     val (x0, y0) = held(b.x0, b.y0); val (x1, y1) = held(b.x1, b.y1); val x = min(x0, x1).coerceIn(0f, w); val y = min(y0, y1).coerceIn(0f, h)
                     PdfStroke(x, y, max(x0, x1).coerceIn(0f, w) - x, max(y0, y1).coerceIn(0f, h) - y, b.plain, b.fill).takeIf { max(it.w, it.h) > 2f } } +
                 // letters that stand another way than the page's (a graph's upright name) are drawn, not written
@@ -262,7 +265,7 @@ class PdfPhone(ctx: Context) : PdfOpener {
                 val face = faces.getOrPut(f) { faceOf(f) }
                 // (a control sign is no letter: the library makes one of a glyph called "C27". Its number in the font itself says which letter it is, as in TeX's)
                 val said = face.text(u); if (said.isNotEmpty() && said.all { it.isISOControl() } && !(said.length == 1 && com.eumeter.eubooks.core.PdfBook.known(said[0]) && t.characterCodes?.singleOrNull() == said[0].code)) return
-                came = true
+                came = true; if (graphicsState.textState.renderingMode == com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode.NEITHER) hidden++
                 val size = abs(t.yScale).let { if (it < 0.5f) t.fontSizeInPt else it }
                 face.saw(u, t.widthDirAdj / size)
                 fun body(c: Int) = (f as? com.tom_roush.pdfbox.pdmodel.font.PDVectorFont)?.getPath(c)?.let { p -> val b = android.graphics.RectF().also { p.computeBounds(it, true) }; val s = f.fontMatrix.scaleY; (b.top * s) to (b.bottom * s) }
@@ -278,9 +281,11 @@ class PdfPhone(ctx: Context) : PdfOpener {
                 if (operator.name == "Do" && !operands.isNullOrEmpty()) {
                     val name = operands[0] as? COSName
                     if (name != null && resources?.isImageXObject(name) == true) {
-                        (runCatching { resources.getXObject(name) }.getOrNull() as? PDImageXObject)?.let { im ->
+                        val im = runCatching { resources.getXObject(name) }.getOrNull() as? PDImageXObject
+                        (im?.cosObject ?: (resources.cosObject.getDictionaryObject(COSName.XOBJECT) as? COSDictionary)?.getDictionaryObject(name))?.let { cos ->
                             val m = graphicsState.currentTransformationMatrix
-                            if (shown.size < 2000) shown += floatArrayOf(m.scaleX, m.shearY, m.shearX, m.scaleY, m.translateX, m.translateY) to im
+                            if (shown.size < 2000) shown += Triple(floatArrayOf(m.scaleX, m.shearY, m.shearX, m.scaleY, m.translateX, m.translateY), im, cos)
+                            if (abs(m.scaleX * m.scaleY - m.shearX * m.shearY) > currentPage.cropBox.let { it.width * it.height } * 0.75f) { whole = true; covered = found.size }
                         }
                         return
                     }

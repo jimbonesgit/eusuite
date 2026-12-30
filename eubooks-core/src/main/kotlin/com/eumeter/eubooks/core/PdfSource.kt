@@ -118,12 +118,16 @@ private val LARGE = mapOf('P' to "\u2211", 'X' to "\u2211", 'Q' to "\u220F", 'Y'
 class PdfImage(val x: Float, val y: Float, val w: Float, val h: Float,
     /** The same picture drawn again (a logo on every page) has the same key. */
     val key: String,
+    /** It is stored in a way that cannot be read here: where the page is drawn, its place stays empty. */
+    val lost: Boolean = false,
     /** JPEG or PNG; null when it can't be read. */
     val bytes: () -> ByteArray?)
 
 class PdfPage(val width: Float, val height: Float, val glyphs: List<Glyph>, val images: List<PdfImage> = emptyList(),
     /** Its letters stand another way than the page is shown (a table printed sideways): [glyphs] are then no places on the page as it is drawn. */
     val turned: Boolean = false,
+    /** Its letters are not to be seen: a machine read them off the picture of the page, and they lie under it or are not drawn. */
+    val unseen: Boolean = false,
     /** What is drawn on it: rules, frames, the strokes of figures. */
     val ink: List<PdfStroke> = emptyList())
 

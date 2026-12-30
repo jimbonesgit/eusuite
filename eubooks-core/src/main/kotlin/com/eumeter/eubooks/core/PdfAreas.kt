@@ -18,6 +18,8 @@ internal object PdfAreas {
         var drawn = 1
         /** A table's level rules, from the top. */
         var rules: List<Float> = emptyList()
+        /** A picture that stands in it cannot be read; and there is nothing else in it. */
+        var lost = false; var bare = false
         fun holds(g: Glyph) = g.x + g.w / 2 in x..r && g.y - g.size * 0.3f in y..b
         fun holds(u: Run) = (u.x + u.r) / 2 in x..r && u.y - u.size * 0.3f in y..b
         fun touches(o: Area, pad: Float = 0f) = x < o.r + pad && o.x < r + pad && y < o.b + pad && o.y < b + pad

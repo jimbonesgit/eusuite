@@ -200,7 +200,7 @@ reader that showed a PDF's printed pages was built in two days, with a View menu
 "the whole point was being able to process a pdf to be usable as an epub, the navigation the text editing all of that.
 finding chapters, subsections, reformatting and making into a proper, readable ebook." So:
 
-- **The conversion is mended** (`PdfBook.kt`, `EpubWriter.MADE` 6 since 2026-12-30, so every made book is made again once). Contents from
+- **The conversion is mended** (`PdfBook.kt`, `EpubWriter.MADE` 7 since 2026-12-30, so every made book is made again once). Contents from
   the file's outline, else from its headings, with numbered sections under their chapters; a printed contents page as
   linked lines; paragraphs whole across lines, pages, figures and tables; a large first letter joined to its paragraph;
   capitals set apart read as words; footnotes and endnotes as notes; lists, quotations, captions; tables as tables, and
@@ -226,6 +226,18 @@ finding chapters, subsections, reformatting and making into a proper, readable e
   look, and so is a line drawn round them: no drawing and no frame, and the room inside its edge is no gap in the line.
 - **A letter the file does not name** (nothing says what the drawn shape means) makes its line a picture of itself, at its
   place: no line reads as whole that is not. An underscore drawn as a stroke is a letter of its word.
+- **"4. Overview" is a heading by its print** (`named`): larger than the text, bold or in the middle, room over it, and by
+  itself. Where 5 follows it at once in the same type, the two are a list's. Those in bold no larger than the text that begin
+  at 1 again and again, several to a page, are a manual's steps; a number out in the margin, in the text's own type, is a list's.
+- **Notes at the back that begin at 1 again for each chapter** stand under a line that names it: any heading smaller than the
+  notes' own with a first note under it is such a line, "Introduction" too, and does not end the notes.
+- **A chapter called nearly as its book** ("The Ferry" in "The Dotted Ferry") is one where the title stood on a page before it
+  and its text begins under it.
+- **What is missing is said, in two sentences and nowhere else.** At the front of a scan whose words a machine read: they may be
+  wrong, and the original pages show it as printed. (Told by the file: most pages are a picture as large as the page, with
+  letters that are not drawn or lie under it. Words printed on a picture are no scan.) And at the place of a picture that
+  could not be read, that it could not be: on the computer those kept as JPEG 2000, for which it has no reader. The phone
+  cuts them out of the page as Android draws it (not tried on a phone).
 - **An index** (a column whose lines mostly end with their pages) has one entry a paragraph; only numbers, and a line that
   broke off, go on. **A quotation set in smaller letters** without being set in is a quotation.
 - **A table's columns are the upright strips its rows leave free** (`grid`), or its upright rules; two cells that nearly
@@ -267,7 +279,7 @@ finding chapters, subsections, reformatting and making into a proper, readable e
 - **Tested on** seven made-up PDFs: five in `eubooks-desktop/src/test/resources/pdf/` (made by `gen.py` there: a novel
   with and without an outline, a handbook with sections, table, figure, list, quotation and index, a two-column paper,
   a French text) and two written by `PdfFixtures` (a typeset paper; a small-type table); `PdfMadeBookTest`,
-  `PdfOpensAsABookTest`; and 64 small ones drawn in `PdfTypesetTest`, one for each way of typesetting that once came out
+  `PdfOpensAsABookTest`; and 72 small ones drawn in `PdfTypesetTest`, one for each way of typesetting that once came out
   wrong. Looked at page by page (`MadeBookLookTest`) beside one long real scholarly book of Jim's
   choosing, which is in no test and no file here.
 - **Known to read badly still** (seen on some 120 PDFs, 2026-12-30):
@@ -281,7 +293,7 @@ finding chapters, subsections, reformatting and making into a proper, readable e
   - *Figures*: a photograph's or a plot's title a little apart from it stays a line of text; a figure whose plots stand
     far from each other is several pictures; words printed round a drawing that has no line of its own, or in a ring, are
     text. A page that is empty but for a stamp at its side is shown as a picture. Pictures kept as JPEG 2000 are missing
-    on the computer. Words with a tint that runs over the line's end part the sentence there.
+    on the computer, and the book says so at their place. Words with a tint that runs over the line's end part the sentence there.
   - *Notes*: where the PDF itself prints another number at the note than in the text, the link goes by the number; a
     note's own second paragraph is one with the first; notes at the side of the page are quotations in the text.
   - *Paragraphs*: where a book parts them by room and a page ends on a full line with a full stop, two may be read as one;
@@ -889,6 +901,15 @@ never thrown away because something changed meanwhile, the figures before stay u
 or a first look that fails ends itself and not every effect of the window. Any screen that reads `KindleIn` or
 `Store` state written off the screen's thread keeps to the same rule. `KindlePageTest`'s wait says, when it runs out,
 how often the rows and books changed and what every worker thread was doing.
+
+**A change from a worker thread that was never heard (2026-12-30).** `WalkThreeFixesTest`'s note that comes while the
+highlight's bar is open failed about one run in ten. It was no short wait: the note was in the store, its state had
+been raised, and the page never drew it, not even half a minute later. A plain `mutableStateOf` written off the
+window's thread can land in a set of changes Compose has already sent on, and then nobody is told. The app writes the
+same way (a file from another device is taken in on a worker), so it could happen there. The states of `Store`,
+`Board` and `KindleIn` that workers write are now `by Heard(…)` (`shared/Heard.kt`), which writes each in a snapshot of
+its own, and the telling is part of that. New state there that a worker writes uses it too. The rule above, lists
+built from plain values, stands beside it. `HeardTest`.
 
 **After the second hostile walk (2026-12-24; findings 14, 16 and two of 19).**
 - *Given as Kindle's, or given as a book* (`KindleIn.receive`, `forKindle`). A file comes either on "Bring your

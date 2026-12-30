@@ -21,6 +21,8 @@ import org.apache.pdfbox.pdmodel.font.PDType1Font
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
 import org.apache.pdfbox.pdmodel.interactive.form.PDAcroForm
 import org.apache.pdfbox.pdmodel.interactive.form.PDTextField
 import org.junit.Assert.assertEquals
@@ -443,4 +445,85 @@ class PdfTypesetTest {
     @Test fun `a hyphen for a line's end only, printed nowhere, is not in the word`() = made({ para(1); y -= 8
         val w = wide(roman, 10f, "It was a high-"); say(roman, 10f, 72f, y, "It was a high-"); say(roman, 10f, 72f + w, y, "\u00AD"); say(roman, 10f, 72f + w, y, "density lamp on the wall."); y -= 20; para(2) }) { b ->
         assertTrue(b.texts().joinToString("\n"), "It was a high-density lamp on the wall." in b.texts()) }
+
+    // ---- books with and without an outline: chapters, and the notes at the back
+
+    /** A book made of [write], once as it is and once with an outline of its chapters; [write] says where each begins. */
+    private fun volume(title: String, write: Volume.() -> Unit, check: (Book, Boolean) -> Unit) { for (outlined in listOf(false, true)) {
+        val f = tmp.newFile(); PDDocument().use { d -> d.documentInformation.title = title; d.documentInformation.author = "Ada Example"; val v = Volume(d); v.leaf { y = 420f; mid(title, 24f, bold); y -= 10; mid("Ada Example", 12f) }; v.write(); v.close()
+            if (outlined) d.documentCatalog.documentOutline = PDDocumentOutline().also { o -> for ((t, p) in v.marks) o.addLast(PDOutlineItem().also { i -> i.title = t; i.setDestination(p) }) }; d.save(f) }
+        val out = tmp.newFile(); BookFiles.convert(f, "lamps.pdf", out, DeskPdf); Epub.open(out).use { check(it, outlined) } } }
+    private inner class Volume(val d: PDDocument) { var on: Sheet? = null; var n = 0; val marks = ArrayList<Pair<String, PDPage>>()
+        fun close() { on?.close(); on = null }
+        fun leaf(w: Sheet.() -> Unit) { close(); on = Sheet(d, ++n).also { it.w() } }
+        /** Goes on under what stands there, or on the next page. */
+        fun more(room: Float = 80f, w: Sheet.() -> Unit) { val o = on; if (o == null || o.y < 60 + room) leaf(w) else o.w() }
+        fun chapter(name: String, w: Sheet.() -> Unit) = leaf { marks += name to page; w(); y -= 12 } }
+    private fun Sheet.mid(t: String, size: Float, f: PDFont = roman) = line(t, 234f - wide(f, size, t) / 2, size, f)
+    private fun Sheet.noted(k: Int, n: Int) { val a = prose(k, 9).removeSuffix("."); line("$a,"); val x = 72f + wide(roman, 10f, "$a,"); say(roman, 6f, x, y + 15.5f, "$n"); para(k + 50) }
+    private fun Book.heads() = toc.map { it.title }
+    private val names = listOf("Introduction", "The Lower Town", "Rope and Rain", "The Long Quay", "Afterwards")
+    private val slanted = PDType1Font(FontName.TIMES_ITALIC)
+
+    @Test fun `chapters headed by a number and a stop are chapters, and lists that count are lists`() {
+        val prints = listOf<Pair<String, Sheet.(String) -> Unit>>("bold" to { t -> line(t, size = 16f, f = bold) }, "large" to { t -> line(t, size = 17f) }, "in the middle" to { t -> mid(t, 17f) }, "as small as the text, in the middle" to { t -> mid(t, 10f) }, "slanted" to { t -> mid(t, 14f, slanted) },
+            "a bold line at once under it" to { t -> line(t, size = 16f, f = bold); y -= 6; line("Where it stands", size = 12f, f = bold) })
+        for ((how, print) in prints) volume("The Dotted Line", { var k = 0
+            for ((c, t) in names.withIndex()) { chapter("${c + 1}. $t") { print("${c + 1}. $t") }; for (p in 1..3) { more { para(++k); y -= 6 }; if (p == 2) more { for (i in 1..4) line("$i. " + prose(k * 9 + i, 5), 84f); y -= 8 } } }
+        }) { b, o -> val at = "$how, outline $o: ${b.heads()}"; assertEquals(at, names.mapIndexed { i, t -> "${i + 1}. $t" }, b.heads().filter { h -> names.any { it in h } })
+            assertEquals(at, 20, b.paras().count { it.kind == ParaKind.ITEM }); assertTrue(at, b.heads().none { "by way" in it }) }
+    }
+
+    @Test fun `a chapter's numbered name over two lines is one name`() = volume("The Dotted Line", { for ((c, t) in names.withIndex()) { chapter("${c + 1}. $t and what the keeper of the lamps said of it") { line("${c + 1}. $t and what the keeper", size = 16f, f = bold); line("of the lamps said of it", size = 16f, f = bold) }; more { para(c * 2 + 1); y -= 6; para(c * 2 + 2) } } }) { b, o ->
+        assertEquals("outline $o", names.mapIndexed { i, t -> "${i + 1}. $t and what the keeper of the lamps said of it" }, b.heads()) }
+
+    @Test fun `a manual's numbered steps are no chapters`() { for (f in listOf(roman, bold)) volume("A Manual of Lamps", { var k = 0
+        for (t in listOf("Lighting", "Cleaning", "Putting Out")) { chapter(t) { line(t, size = 16f, f = bold) }; more { para(++k) }
+            for ((i, s) in listOf("Open the glass", "Turn the wick up", "Hold the match to it", "Close the glass again").withIndex()) more { y -= 10; line("${i + 1}. $s", f = f); if (f === bold) para(++k, 25) } } }) { b, o ->
+        assertEquals("outline $o", listOf("Lighting", "Cleaning", "Putting Out"), b.heads()); assertEquals("outline $o", 12, b.paras().count { it.kind == ParaKind.ITEM }) } }
+
+    @Test fun `notes at the back that begin at 1 for each chapter are led to, whatever the chapter is called`() {
+        val subs = listOf<Pair<String, Sheet.(String) -> Unit>>("bold" to { t -> line(t, f = bold) }, "slanted" to { t -> line(t, f = slanted) }, "in the middle" to { t -> mid(t, 10f) }, "larger" to { t -> line(t, size = 12.5f, f = bold) })
+        for (counted in listOf(false, true)) for ((how, sub) in subs) volume("The Dotted Line", { var k = 0; val called = names.mapIndexed { i, t -> if (counted) "${i + 1}. $t" else t }
+            for (t in called) { chapter(t) { line(t, size = 16f, f = bold) }; for (n in 1..4) more { noted(++k, n); y -= 6 } }
+            chapter("Notes") { line("Notes", size = 16f, f = bold) }
+            for ((c, t) in called.withIndex()) { more { y -= 8; sub(t); y -= 4 }; for (n in 1..4) more(20f) { line("$n. See the harbour book, where lamp ${c + 1} of night $n is.", size = 8.5f) } }
+        }) { b, o -> val at = "$how, counted $counted, outline $o"; val led = b.paras().flatMap { p -> p.styles.filter { it.sup && it.href != null } }
+            assertEquals("$at: ${b.heads()}", 20, led.size); assertEquals(at, 20, led.map { it.href }.distinct().size)
+            // (each to its own chapter's: they are led to in the order they stand in)
+            val ids = b.chapters.flatMap { c -> c.blocks }.filterIsInstance<Para>().filter { "See the harbour book" in it.text }; assertEquals(at, 20, ids.size)
+            assertEquals(at, 1, b.heads().count { it == "Notes" }) } }
+
+    @Test fun `a raised number as large as a browser prints it is a note's`() = made(*Array<Sheet.() -> Unit>(5) { p -> { para(p * 2 + 1); y -= 6
+        if (p < 4) { val a = prose(p + 20, 9).removeSuffix("."); line("$a,"); val x = 72f + wide(roman, 10f, "$a,"); say(roman, 8.33f, x, y + 15.7f, "${p + 1}"); para(p + 60) }
+        else { line("Notes", size = 14f, f = bold); y -= 6; for (n in 1..4) line("$n. See the harbour book, where lamp $n is.") } } }) { b ->
+        assertEquals(listOf("1", "2", "3", "4"), b.paras().flatMap { p -> p.styles.filter { it.sup && it.href != null }.map { p.text.substring(it.start, it.end) } }) }
+
+    @Test fun `a chapter named with words of the book's title is in the contents`() { for ((title, first) in listOf("The Dotted Ferry" to "The Ferry", "The Harbour" to "The Harbour Master", "The Lamp" to "The Lamp"))
+        volume(title, { for ((c, t) in (listOf(first) + names.drop(1)).withIndex()) { chapter(t) { line(t, size = 16f, f = bold) }; more { para(c * 2 + 1); y -= 6; para(c * 2 + 2) } } }) { b, o -> assertEquals("outline $o", listOf(first) + names.drop(1), b.heads()) } }
+
+    // ---- what cannot be read is said, and nothing else is
+
+    private val byMachine = "This book is a scan, and its words were read by a machine. Some may be wrong, and pictures may be missing. The original pages shows it as printed."
+    private val unread = "A picture here could not be read."
+    private fun Sheet.whole() = s.drawImage(org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(d, java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_BYTE_GRAY).apply { for (x in 0..7) for (z in 0..7) setRGB(x, z, 0xFFFFFF) }), 0f, 0f, 468f, 648f)
+    private fun Sheet.jpeg2000(x: Float, at: Float, w: Float, h: Float) = s.drawImage(org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject(d, java.io.ByteArrayInputStream(ByteArray(64) { it.toByte() }), COSName.JPX_DECODE, 64, 64, 8, org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE), x, at, w, h)
+
+    @Test fun `a scan read by a machine says so once, and no other book does`() {
+        val words: Sheet.(Int) -> Unit = { p -> for (k in 1..3) { para(p * 3 + k); y -= 6 } }
+        for ((how, scan, page) in listOf<Triple<String, Boolean, Sheet.(Int) -> Unit>>(
+            Triple("its words not drawn", true) { p -> whole(); @Suppress("DEPRECATION") s.appendRawCommands("3 Tr\n"); words(p); @Suppress("DEPRECATION") s.appendRawCommands("0 Tr\n") },
+            Triple("its words under the picture", true) { p -> words(p); whole() },
+            Triple("words printed on a picture", false) { p -> whole(); words(p) },
+            Triple("no picture", false) { p -> words(p) }))
+            made(*Array<Sheet.() -> Unit>(4) { p -> { page(p) } }) { b -> assertEquals(how, if (scan) 1 else 0, b.texts().count { it == byMachine }); if (scan) assertEquals(how, byMachine, b.texts().first()); for (k in 1..12) assertTrue(how, prose(k, 50) in b.texts()) }
+    }
+
+    @Test fun `a picture that cannot be read is said at its place`() {
+        made({ para(1); y -= 110; jpeg2000(120f, y, 200f, 100f); y -= 30; para(2) }, { para(3) }) { b -> val t = b.texts(); assertEquals(t.joinToString("\n"), 1, t.count { it == unread }); assertEquals(0, b.pictures())
+            assertTrue(t.indexOf(prose(1, 50)) < t.indexOf(unread) && t.indexOf(unread) < t.indexOf(prose(2, 50))) }
+        // (what is drawn over it is there, and shown)
+        made({ para(1); y -= 110; jpeg2000(120f, y, 200f, 100f); for (k in 0..4) { s.moveTo(130f, y + 10); s.curveTo(150f + k * 5, y + 70, 200f, y + 10 + k * 4, 300f, y + 80); s.stroke() }; y -= 30; para(2) }) { b -> assertEquals(b.texts().joinToString("|") + b.pictures(), 1, b.texts().count { it == unread }); assertEquals("PICS", 1, b.pictures()) }
+        made({ para(1); y -= 110; s.drawImage(org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(d, java.awt.image.BufferedImage(80, 40, java.awt.image.BufferedImage.TYPE_INT_RGB)), 120f, y, 200f, 100f); y -= 30; para(2) }) { b -> assertEquals(0, b.texts().count { it == unread }); assertEquals(1, b.pictures()) }
+    }
 }
