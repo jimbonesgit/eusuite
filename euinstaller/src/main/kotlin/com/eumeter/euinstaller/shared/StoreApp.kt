@@ -242,13 +242,6 @@ private fun Updates(ui: StoreUi, host: StoreHost, scroll: ScrollState, first: Fo
         if (closing.isNotEmpty()) {
             Spacer(Modifier.height(8.dp)); EuSection("Ready, waiting for the app to be closed"); closing.forEach { i -> AppRow(i, ui, host) { onApp(i.app) } }
         }
-        val own = ui.own
-        if (own.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            EuSection("Your own builds", about = "${own.size} ${if (own.size == 1) "app" else "apps"} here came from a build of your own, as new as the public one. " +
-                "They take the next public build by themselves. Or take today's now, and nothing you keep in them changes.")
-            FilledTonalButton({ host.install(own.map { it.app }) }, Modifier.seen(tv), enabled = ui.mayInstall && own.any { !ui.busy(it.app) }) { EuLabel("Take the public builds") }
-        }
         val rest = ui.have.filter { it !in due && it !in closing }
         if (rest.isNotEmpty()) {
             Spacer(Modifier.height(8.dp)); EuSection("On ${host.device.here}"); rest.forEach { i -> AppRow(i, ui, host) { onApp(i.app) } }

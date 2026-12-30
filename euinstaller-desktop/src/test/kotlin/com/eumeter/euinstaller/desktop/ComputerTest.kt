@@ -56,9 +56,9 @@ class ComputerTest {
         assertEquals("built after it was put on", Kind.UPDATE, u.item("euview")!!.kind)
         assertEquals(Kind.GET, u.item("eustudio")!!.kind)
         assertEquals("a build of its own, newer than the list's", Kind.NEWER_HERE, u.item("eusafe")!!.kind)
-        assertTrue("a copy from the source can take the public build", u.item("eubrowser")!!.run { installed && canExchange && !canRemove })
+        assertTrue("a copy from the source is updated like any other", u.item("eubrowser")!!.run { installed && kind == Kind.UPDATE && !canRemove })
         assertNull("another kind of computer's", u.item("eucalendar")); assertNull("the shared Java is no app", u.item("euruntimeabc"))
-        put("pending/euview.deb", deb); c.look(); assertTrue(c.ui.value.item("euview")!!.whenClosed); assertEquals(0, c.ui.value.updates.size)
+        put("pending/euview.deb", deb); c.look(); assertTrue(c.ui.value.item("euview")!!.whenClosed); assertEquals("only the copy from the source is left to press", listOf("eubrowser"), c.ui.value.updates.map { it.app })
     }
 
     @Test fun aListThatIsNotSignedChangesNothing() {

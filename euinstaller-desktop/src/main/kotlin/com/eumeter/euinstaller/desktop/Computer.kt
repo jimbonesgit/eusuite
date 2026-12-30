@@ -176,7 +176,7 @@ class Computer(private val at: Places = Places()) {
         val still = if (pending && version != null && b.pkg != SELF) runCatching { at.running(b.pkg) }.getOrNull() else null
         // the family's number of the early build that is here, if it is one: a build of a lower number is never put over it (nor does the helper)
         val hereEarly = i?.sha256?.let { earlyNumber(b.pkg, it) }?.takeIf { b.early != null || i?.sha256 != b.sha256 }
-        val kind = if (own || (hereEarly != null && i?.sha256 != b.sha256 && ix.numberOf(b) < hereEarly)) Kind.NEWER_HERE else decide(b.sha256, b.built, i, ix.commitOf(b))
+        val kind = if (own) Kind.UPDATE else if ((hereEarly != null && i?.sha256 != b.sha256 && ix.numberOf(b) < hereEarly)) Kind.NEWER_HERE else decide(b.sha256, b.built, i, ix.commitOf(b))
         return Item(app = b.app, pkg = b.pkg, name = b.app, line = line ?: if (b.pkg == "eushell") EUSHELL_LINE else "", kind = kind,
             built = b.built, size = b.size, version = b.version, installed = version != null || own, installedVersion = version, installedAt = i?.lastUpdate ?: 0,
             canOpen = (version != null || own) && b.pkg != "eushell" && b.pkg != "euinstaller",
@@ -184,8 +184,8 @@ class Computer(private val at: Places = Places()) {
             running = if (!pending || version == null) "" else if (b.pkg == SELF) OWN_UPDATE else runningWords(b.app, still),
             canClose = pending && version != null && (b.pkg == SELF || still?.canQuit == true), closeWord = if (b.pkg == SELF) OWN_WORD else "Quit and update",
             early = b.early != null, onEarly = hereEarly != null,
-            note = if (own) "This copy was put on from the source, in your own folder. The public releases renew it once you take the public build; your profile stays." else "",
-            canExchange = kind == Kind.NEWER_HERE && !pending && hereEarly == null, canRemove = version != null && b.pkg !in LAYERS && b.pkg != "euinstaller")
+            note = if (own) "Your profile stays as it is when this updates." else "",
+            canRemove = version != null && b.pkg !in LAYERS && b.pkg != "euinstaller")
     }
 
     private fun ownCopy(pkg: String) = (pkg in LAYERS && File(at.home, ".local/bin/$pkg").exists()) ||
@@ -219,7 +219,7 @@ class Computer(private val at: Places = Places()) {
     fun install(apps: List<String>) {
         val items = apps.mapNotNull { ui.value.item(it) }.filter { it.pkg != null }.sortedBy { it.pkg == "euinstaller" }
         if (items.isEmpty() || ui.value.now != null) return
-        val own = items.filter { it.pkg in LAYERS && it.canExchange && it.installedVersion == null }.map { it.pkg!! }
+        val own = items.filter { it.pkg in LAYERS && it.installed && it.installedVersion == null }.map { it.pkg!! }
         ui.update { it.copy(now = items.first().app, queued = items.drop(1).map { i -> i.app }, doing = "Waiting for your password", progress = null, trouble = null, quiet = false, said = null) }
         val done = ask(listOf("get") + items.map { it.pkg!! }) { line ->
             DOWNLOADING.find(line)?.let { m ->

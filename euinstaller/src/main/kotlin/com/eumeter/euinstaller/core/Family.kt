@@ -213,16 +213,16 @@ enum class Kind { GET, UPDATE, UP_TO_DATE, NEWER_HERE, NEEDS_ANDROID }
  *     build made before that install and published after it: an app got at noon, a release built that morning and
  *     published in the evening);
  *   - a build made after this phone last installed the app is an update;
- *   - otherwise this phone's own build is the newer (a developer's phone), and nothing is offered over it.
- * And before any of that on a phone: a listed build with a LOWER version number than the one here is never an update,
+ *   - otherwise what is here is the newer, and nothing is offered over it.
+ * And before any of that on a phone the version numbers decide where they differ: a higher one is the update, and a listed build with a LOWER version number than the one here is never an update,
  * whatever its dates say ([olderThanHere]).
  */
 fun decide(b: PhoneBuild, i: Installed?, commit: String, sdk: Int): Kind = when {
     sdk < b.minSdk -> Kind.NEEDS_ANDROID
     i?.versionCode != null && b.versionCode < i.versionCode && i.sha256 != b.sha256 -> Kind.NEWER_HERE
-    // an early build with a higher number is the newer, also on a phone whose own copy was put on (over adb) after it was built:
-    // the times alone would call that copy the newer and the early build would never be offered (seen on the emulator, 2026-12-26)
-    b.early != null && i?.versionCode != null && b.versionCode > i.versionCode && !sameSource(i, commit) -> Kind.UPDATE
+    // A HIGHER NUMBER IS THE NEWER, however the copy here got on (Jim, 2026-12-30: everybody updates through euinstaller, and
+    // nobody has "own builds"): the times alone would call a copy put on over adb after the list's was built the newer
+    i?.versionCode != null && b.versionCode > i.versionCode && !sameSource(i, commit) -> Kind.UPDATE
     else -> decide(b.sha256, b.built, i, commit)
 }
 

@@ -78,7 +78,7 @@ class EarlyTest {
         val own = Installed("v", 9_000, sum('o'), versionCode = 10)   // (built 1_000: "older" by the times)
         val early = phone("a", 11, '1').copy(early = Early("https://example.invalid/early/", "abc1234", 11))
         assertEquals(Kind.UPDATE, decide(early, own, "abc1234", 35))
-        assertEquals("the public rule is as it was", Kind.NEWER_HERE, decide(early.copy(early = null), own, "abc1234", 35))
+        assertEquals("a public one just the same", Kind.UPDATE, decide(early.copy(early = null), own, "abc1234", 35))
         assertEquals("built here from the very same source", Kind.UP_TO_DATE, decide(early, own.copy(builtFrom = "abc1234", builtFromAt = 9_000), "abc1234", 35))
         assertEquals("a higher number here stays", Kind.NEWER_HERE, decide(early, own.copy(versionCode = 12), "abc1234", 35))
     }

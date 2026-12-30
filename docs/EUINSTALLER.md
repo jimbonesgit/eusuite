@@ -45,7 +45,7 @@ with updates"; "Navigation more like normal. Open the apps right from there shou
 should know what it knows already and then quick check for changes".
 
 - **Three places**: Apps (under headings, in the family's own order, with a search over everything on every page), Updates
-  (how many, what each brings, Update all, Check for updates, the device's own builds), Settings. Along the foot of a
+  (how many, what each brings, Update all, Check for updates, Lately), Settings. Along the foot of a
   phone, down the side of a wide screen or a TV. One button per app: Get, Update, Allow, Open, or Stop.
 - **An app's page by a link** (2026-12-25): `eu://euinstaller/app/<name>`, from eumeter's tile of an app that is not on
   the device (LAUNCHER_AND_ICONS.md §9). It shows the page and does nothing else: no link can fetch or install.
@@ -118,7 +118,12 @@ The family's version number moves with every release ("One number", below), not 
    app got at noon must still take the build made that morning and published that evening);
 4. the list's build is later than this device's install of the app: an update;
 5. otherwise the device's own build is the newer (a developer's): it reads "Up to date" and nothing is offered over it
-   unasked. Updates has "Your own builds" with "Take the public builds", which exchanges them.
+   unasked.
+
+**A higher number is the newer, whatever the times say** (Jim, 2026-12-30: "why are other users and me getting such
+different builds"): on a phone the numbers decide first, for public and early lists alike, and on the computer a copy of
+eubrowser, eumail, eutube or eushell put on from the source is an update like any other. "Your own builds" and "Take the public
+builds" are gone: everybody updates the one way, through euinstaller, Jim too. The install scripts are for developing.
 
 ## One number
 
@@ -143,7 +148,7 @@ build of the family, whoever offers it and whether or not anybody presses a butt
   (the phone does not refuse Jim's own install), and never higher than the next release (the public build goes over
   it). An older checkout does make a lower number: the phone then refuses it, and `install-phone.sh` says that is why.
   A number of the clock was not chosen for these builds: every own build would then be above the newest release, and
-  "Take the public builds" could never go back to it.
+  a release could never go over them.
 - **The list** carries each app's number as before (`versionCode`, read from the file by `make-index.py`).
 - **euinstaller** says no before Android has to (`core/Family.kt`): a listed build with a lower number than the one
   installed is never an update (`decide`), so the daily check does not even fetch it; and a download whose number is

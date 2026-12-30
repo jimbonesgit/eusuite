@@ -277,10 +277,6 @@ private fun Manage(i: Item, host: StoreHost, onTakeOff: () -> Unit) {
     val tv = host.device == Device.TV
     Spacer(Modifier.height(4.dp))
     EuSection("On ${host.device.here}")
-    if (i.canExchange) Column {
-        Quiet("This copy is your own build, as new as the public one. It takes the next public build by itself.")
-        FilledTonalButton({ host.install(listOf(i.app)) }, Modifier.seen(tv)) { EuLabel("Take the public build") }
-    }
     host.about?.let { EuNavRow("Storage, permissions, uninstall", { it(i.app) }, Modifier.seen(tv), about = "Android's own page about ${i.name}.") }
     if (host.remove != null && i.canRemove) EuNavRow("Take it off this computer", onTakeOff, about = "What you keep in it stays.")
 }

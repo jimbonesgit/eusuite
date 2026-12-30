@@ -176,6 +176,13 @@
  ],
  "new": [
   {
+   "date": "2026-12-30",
+   "items": [
+    "\"Your own builds\" and \"Take the public builds\" are gone. A newer version is simply an update, however the one you have got onto the device, and Update all takes it.",
+    "On the computer, eubrowser, eumail and eutube put on from the source are offered as updates too. Before, they were left out."
+   ]
+  },
+  {
    "date": "2026-12-26",
    "items": [
     "Settings has a new switch, Try early builds, off unless you switch it on. It offers you builds that are newer, less tested and may have faults, for people who help try them out. Each is marked as early.",

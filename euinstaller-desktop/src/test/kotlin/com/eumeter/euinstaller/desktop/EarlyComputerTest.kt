@@ -67,7 +67,7 @@ class EarlyComputerTest {
         val c = computer(works); c.check()
         assertEquals("Up to date, early build", state(c.ui.value.item("eufiles")!!))
         c.tryEarly(false); assertFalse(c.ui.value.early)
-        c.ui.value.item("eufiles")!!.let { assertEquals(Kind.NEWER_HERE, it.kind); assertTrue(it.onEarly); assertFalse("the older one is not offered", it.canExchange); assertFalse(it.early); assertEquals("Up to date, early build", state(it)) }
+        c.ui.value.item("eufiles")!!.let { assertEquals(Kind.NEWER_HERE, it.kind); assertTrue(it.onEarly); assertFalse(it.early); assertEquals("Up to date, early build", state(it)) }
         assertEquals(0, c.ui.value.updates.size)
         // the next public release passes it
         public = list(false, 2026122701, "2026-12-27T10:00:00Z", "the next".toByteArray()); c.check()

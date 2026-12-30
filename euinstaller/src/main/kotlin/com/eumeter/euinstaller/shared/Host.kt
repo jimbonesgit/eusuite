@@ -42,8 +42,6 @@ data class Item(
     val onEarly: Boolean = false,
     /** Another way this copy got here, worth saying on its page; empty in the ordinary case. */
     val note: String = "",
-    /** This device's own build can be exchanged for the public one ([StoreHost.install] does it). */
-    val canExchange: Boolean = false,
     /** euinstaller itself can take it off ([StoreHost.remove]). */
     val canRemove: Boolean = false,
 )
@@ -79,7 +77,6 @@ data class StoreUi(
 ) {
     val updates: List<Item> get() = items.filter { it.kind == Kind.UPDATE && !it.whenClosed }
     val have: List<Item> get() = items.filter { it.installed }
-    val own: List<Item> get() = items.filter { it.canExchange }
     fun item(app: String) = items.firstOrNull { it.app == app }
     fun busy(app: String) = now == app || app in queued
 }

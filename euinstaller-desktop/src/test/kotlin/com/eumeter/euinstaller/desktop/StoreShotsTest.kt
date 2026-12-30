@@ -71,7 +71,7 @@ class StoreShotsTest {
             @Composable override fun Settings() = host.Settings()
             @Composable override fun Back(enabled: Boolean, onBack: () -> Unit) = host.Back(enabled, onBack)
         }
-        val onTv = c.ui.value.run { copy(items = listOf("eutube", "euinstaller").mapNotNull { item(it) }.map { it.copy(canExchange = false, canOpen = it.app == "eutube") }) }
+        val onTv = c.ui.value.run { copy(items = listOf("eutube", "euinstaller").mapNotNull { item(it) }.map { it.copy(canOpen = it.app == "eutube") }) }
         val tv = ImageComposeScene(1920, 1080, Density(2f)) { EuFamily(true) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { StoreApp(onTv, tvHost, "eutube") } } }
         try {
             repeat(90) { tv.render(t * 1_000_000); Thread.sleep(8); t += 16 }

@@ -161,9 +161,7 @@ private fun storeUi(up: Updater.Ui, mayInstall: Boolean, lastCheck: Long, device
         Item(app = r.name, pkg = b.pkg, name = r.name, line = up.book?.pages?.get(r.name)?.line ?: r.what, kind = kind,
             built = b.built, size = b.size, version = b.versionName,
             installed = r.have != null, installedVersion = r.have?.versionName, installedAt = r.have?.lastUpdate ?: 0, canOpen = r.canOpen && r.have != null && r.name != "euinstaller",
-            waiting = b.pkg in up.waiting, note = r.asksNote, early = b.early != null, onEarly = r.onEarly,
-            // (a build of one's own with a HIGHER number cannot be exchanged for the public one: Android refuses to go back)
-            canExchange = kind == Kind.NEWER_HERE && (r.have?.versionCode ?: 0L) <= b.versionCode)
+            waiting = b.pkg in up.waiting, note = r.asksNote, early = b.early != null, onEarly = r.onEarly)
     }
     val known = here.map { it.app }.toSet()
     val elsewhere = if (device == Device.TV) emptyList() else up.book?.let { k -> k.order.mapNotNull { k.pages[it] } }.orEmpty()
