@@ -29,7 +29,19 @@ async function onScreen(tab) {
   return new Promise(done => {
     const mm = tab.linkedBrowser.messageManager;
     mm.addMessageListener("eu-test:box", function got(m) { mm.removeMessageListener("eu-test:box", got); done(m.data); });
-    mm.loadFrameScript("data:,sendAsyncMessage('eu-test:box', !!(content.document.querySelector('[id*=banner],[id*=cookie_box]') || {}).offsetHeight)", false);
+    mm.loadFrameScript("data:,sendAsyncMessage('eu-test:box', !!(content.document.querySelector('[id*=banner],[id*=cookie_box],[id*=gdpr_area]') || {}).offsetHeight)", false);
+  });
+}
+/** Whether the page moves when the wheel is turned over it. */
+async function scrolls(tab) {
+  return new Promise(done => {
+    const mm = tab.linkedBrowser.messageManager;
+    mm.addMessageListener("eu-test:scroll", function got(m) { mm.removeMessageListener("eu-test:scroll", got); done(m.data); });
+    mm.loadFrameScript("data:,(" + encodeURIComponent(`function () {
+      const w = content, u = w.windowUtils;
+      u.sendWheelEvent(200, 200, 0, 5, 0, w.WheelEvent.DOM_DELTA_LINE, 0, 0, 5, 0);
+      w.setTimeout(() => sendAsyncMessage("eu-test:scroll", w.scrollY > 0), 1200);
+    }`) + ")()", false);
   });
 }
 /** A picture of the window, for looking at by hand: only where EUBROWSER_COOKIES_SHOTS names a folder. */
@@ -85,6 +97,13 @@ async function run(win) {
   for (const n of ["hide-only"]) if (tabs[n]) {
     g.selectedTab = tabs[n]; await sleep(500);
     r.panel[n] = { said: refusedIn(tabs[n].linkedBrowser)?.name ?? null, shown: await onScreen(tabs[n]) };
+    await shot(win, (r.on ? "on-" : "off-") + n);
+  }
+  r.scrolls = {};
+  for (const n of pages.filter(n => n.startsWith("long-"))) {
+    g.selectedTab = tabs[n]; await sleep(500);
+    r.scrolls[n] = await scrolls(tabs[n]);
+    r.panel[n] = { shown: await onScreen(tabs[n]) };
     await shot(win, (r.on ? "on-" : "off-") + n);
   }
   if (priv) { priv.close(); await sleep(500); }

@@ -741,9 +741,15 @@ engine (bug 2058143), so this is the layer's: `desktop/layer/menu/EubrowserCooki
   of every rule is cut out when the rules are packed. A box it does not know, and one where refusing costs money, is
   left alone.
 - **The rules are DuckDuckGo's autoconsent** (MPL-2.0), a pinned copy in the repo: `EubrowserCookiesRules.sys.mjs`,
-  2103 rules (308 of them only hide), its head holding the licence and the commit. The large platforms are written after
+  2091 rules (339 of them only hide), its head holding the licence and the commit. The large platforms are written after
   the same source in `EubrowserCookiesPlatforms.sys.mjs`. Nothing is fetched while running: at a release somebody
   clones autoconsent and runs `desktop/cookies_rules.py <the clone>`.
+- **A rule whose "refuse" was the box's accept is not packed as it was** (2026-12-30: 46 of theirs pressed an accept where
+  the box has nothing else). `cookies_rules.py` reads what each press is called, and what the rule presses to accept;
+  34 now hide the box, 12 that name no box to hide were left out (alps.museum, azurpromilia.jp, cg-barra-cookies, faphouse,
+  heyzine, innogames-cookie-notice, kaggle, kenstechtips, naturalnews, nperf, soleil-sitevision-cookie-message, subaru-ca):
+  those boxes stay for the person. A button whose name says nothing cannot be judged so. `desktop/tests/cookies_rules_test.py` fails if one is packed again.
+- **The page under a hidden box scrolls**: a page that held its scrolling for the box gets it back, only after a box was hidden.
 - A press has the page's own rights and is not a trusted one.
 - One switch, "Leave cookie boxes to me" (Privacy; `eubrowser.cookies.refuse`). The site panel, left of the address, says "Cookie box
   refused" or that it was hidden.

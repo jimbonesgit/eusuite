@@ -33,6 +33,7 @@ OT = """<div id="onetrust-consent-sdk"><div id="onetrust-banner-sdk" style="posi
 %s</div></div><style id="onetrust-style"></style>"""
 OT_ACCEPT = """<button id="onetrust-accept-btn-handler" onclick="say('accept', event); gone('onetrust-consent-sdk')">Accept all</button>"""
 OT_REJECT = """<button id="onetrust-reject-all-handler" onclick="say('reject', event); gone('onetrust-consent-sdk')">Reject all</button>"""
+LONG = """<p style="height: 4000px">long</p><div id="gdpr_area" style="position:fixed;inset:0"><div class="gdpr_area_inner">cookies <button class="gdpr_btn_agree" onclick="say('accept', event)">OK</button></div></div>"""
 PAGES = {
     "plain": "",
     "onetrust": OT % (OT_ACCEPT + OT_REJECT),
@@ -73,6 +74,14 @@ s.querySelector('[data-testid=uc-deny-all-button]').onclick = function (e) { say
     "sourcepoint-pay": """<div id="sp_message_container_7"><iframe id="sp_message_iframe_7" src="http://spbox.localhost:PORT/index.html?message_id=7&amp;inner=sourcepoint-pay" width="400" height="200"></iframe></div>""",
     # a box with no refusal, known to a rule that can only hide it
     "hide-only": """<div id="cookie_box" style="position:fixed;bottom:0;padding:20px">We use cookies <a href="https://1fichier.com/cgu.html" onclick="return false">terms</a> <a class="cookie_box_close" onclick="say('accept', event)">OK</a></div>""",
+    # a box whose only button is its accept (its rule pressed that until 2026-12-30: now it hides the box)
+    "accept-only-press": """<div id="gdpr_area" style="position:fixed;bottom:0"><div class="gdpr_area_inner">cookies <button class="gdpr_btn_agree" onclick="say('accept', event)">OK</button></div></div>""",
+    # the same box on a long page that holds its scrolling while the box stands, in the three ways pages do it, and one that does it late
+    "long-overflow": "<style>body { overflow: hidden }</style>" + LONG,
+    "long-both": "<style>html, body { overflow: hidden !important; height: 100% }</style>" + LONG,
+    "long-pinned": "<body style='position: fixed; top: 0; width: 100%'>" + LONG,
+    "long-late": LONG + "<script>setTimeout(function () { document.body.style.overflow = 'hidden'; }, 900);</script>",
+    "long-nobox": "<style>body { overflow: hidden }</style><p style='height: 4000px'>long</p>",
     "unknown": """<div id="zorbleth-consent" style="position:fixed;bottom:0">cookies? <button id="zorbleth-yes" onclick="say('accept', event)">Accept all</button>
 <button id="zorbleth-no" onclick="say('reject', event)">Reject all</button></div>""",
 }
@@ -84,7 +93,8 @@ SP_BOX = """<div class="message-container"><button class="sp_choice_type_11" onc
 WANT = {"plain": None, "onetrust": "reject", "onetrust-late": "reject", "onetrust-acceptonly": None, "onetrust-close": "reject", "onetrust-closeplain": None,
         "onetrust-settings": "save-with-0-on", "trap": "no-window", "cookiebot": "reject", "didomi": "reject", "didomi-pay": None,
         "usercentrics": "reject", "usercentrics-closed": "reject", "cookielawinfo": "api-disable-all", "quantcast": "reject", "klaro": "reject",
-        "consentmanager": "reject", "sourcepoint": "reject", "sourcepoint-pay": None, "hide-only": None, "unknown": None}
+        "consentmanager": "reject", "sourcepoint": "reject", "sourcepoint-pay": None, "hide-only": None, "accept-only-press": None,
+        "long-overflow": None, "long-both": None, "long-pinned": None, "long-late": None, "long-nobox": None, "unknown": None}
 
 class StandIn(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -201,9 +211,11 @@ def main():
         names = sorted(set(r["names"]))
         check({"OneTrust", "Cookiebot", "didomi", "usercentrics-api", "quantcast", "Klaro", "consentmanager", "Sourcepoint", "cookie-law-info"} <= set(names), "the browser was told which box each was (%s)" % ", ".join(names))
         pan = r["panel"]
-        check(set(r["hid"]) == {"OneTrust", "1fichier"}, "the boxes that offer no refusal were hidden, and said to be hidden, not refused (%s)" % r["hid"])
+        check(set(r["hid"]) == {"OneTrust", "1fichier", "asahi-interactive"}, "the boxes that offer no refusal were hidden, and said to be hidden, not refused (%s)" % r["hid"])
         for n in ("onetrust-acceptonly", "hide-only", "onetrust"): check(pan[n]["shown"] is False, "%s: no box is left to be seen" % n)
         check(((pan["onetrust-acceptonly"].get("line") or {}).get("text")) == "Cookie box hidden: it offered no refusal", "and the site panel says that (%s)" % pan["onetrust-acceptonly"].get("line"))
+        for n in ("long-overflow", "long-both", "long-pinned", "long-late"): check(r["panel"][n]["shown"] is False and r["scrolls"][n] is True, "%s: the box is hidden and the page scrolls" % n)
+        check(r["scrolls"]["long-nobox"] is False, "a page with no box that does not scroll is left as it is")
         p1, p0 = r["panel"].get("onetrust") or {}, r["panel"].get("plain") or {}
         check(p1.get("said") == "OneTrust" and (p1.get("line") or {}).get("text") == "Cookie box refused" and (p1.get("line") or {}).get("hidden") is False and (p1.get("line") or {}).get("drawn") is True,
               "the site panel says so on that page (%s)" % p1)
@@ -214,10 +226,11 @@ def main():
         check(bool(plain) and len(plain[0]["took"]) == 8, "a page with no box is looked at eight times and then left")
 
         print("with the switch 'Leave cookie boxes to me' (the take-out):")
-        r2, seen2 = run(engine, work, port, "off", ["onetrust", "onetrust-acceptonly", "hide-only", "cookiebot", "didomi", "usercentrics", "sourcepoint"], more=[("eubrowser.cookies.refuse", "false")])
+        r2, seen2 = run(engine, work, port, "off", ["onetrust", "onetrust-acceptonly", "hide-only", "cookiebot", "didomi", "usercentrics", "sourcepoint", "long-overflow", "long-both", "long-pinned", "long-late"], more=[("eubrowser.cookies.refuse", "false")])
         check(r2["on"] is False, "the setting is off")
         check(seen2 == [] and r2["names"] == [], "nothing is pressed anywhere, the private window included (%s)" % [(s["page"], s["what"]) for s in seen2])
         check(r2["hid"] == [] and r2["panel"]["hide-only"]["shown"] is True and r2["panel"]["onetrust"]["shown"] is True, "and nothing is hidden: the boxes stand there (%s)" % r2["hid"])
+        check(not any(r2["scrolls"].values()), "and the long pages stay held, as their boxes want (%s)" % r2["scrolls"])
         check(((r2["panel"].get("onetrust") or {}).get("line") or {}).get("hidden") is not False, "and the site panel says nothing")
         print("PASS" if not failures else "FAILED: %d" % len(failures))
         sys.exit(1 if failures else 0)

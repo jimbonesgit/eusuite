@@ -6,8 +6,8 @@
  * (`textHas`). It is given a page's window by the page actor (EubrowserCookiesChild.sys.mjs) and has no other way in.
  *
  * WHAT MUST HOLD
- * - It can only refuse: a rule has no "accept" part here (the packer cuts it out), and nothing in this file looks for
- *   one.
+ * - It can only refuse: a rule has no "accept" part here (the packer cuts it out, and a "refuse" that would press the
+ *   box's accept with it), and nothing in this file looks for one.
  * - A press is the page's kind of press: made inside a sandbox that has the PAGE's rights and nothing more, so the
  *   click event is not a trusted one and opens nothing a script of the page's could not open. The same sandbox runs
  *   the few snippets a rule may name (`eval`): only snippets that ship with the rules, by name, never text from the
@@ -149,6 +149,24 @@ export class Run {
   hide(selector, method) {
     if (typeof selector !== "string" || !selector || /[{}]/.test(selector)) return false;
     return this.sheet(selector + " { " + (method === "opacity" ? "opacity: 0" : "display: none") + " !important; z-index: -1 !important; pointer-events: none !important; }");
+  }
+
+  /** The box is hidden, not answered: its page never lets go of the scrolling it held for the box, so it is given back.
+   *  Only where the page is longer than the window and is held (overflow hidden, or the body pinned in place). */
+  unlock() {
+    try {
+      const root = this.doc.documentElement, body = this.doc.body;
+      if (!body || Math.max(root.scrollHeight, body.scrollHeight) <= this.win.innerHeight) return false;
+      const [r, b] = [root, body].map(e => this.win.getComputedStyle(e).overflowY), held = v => /hidden|clip/.test(v);
+      const pinned = this.win.getComputedStyle(body).position === "fixed";
+      // the window scrolls by the root's overflow, or by the body's where the root says nothing; else the body scrolls by itself
+      const stuck = r === "visible" ? held(b) : held(r) ? !/auto|scroll/.test(b) : held(b) && body.scrollHeight > body.clientHeight;
+      if (!pinned && !stuck) return false;
+      const u = this.win.windowUtils, css = "html, body { overflow-y: visible !important; }" + (pinned ? " body { position: static !important; }" : "")
+        + (held(r) && held(b) ? " body { height: auto !important; max-height: none !important; }" : "");   // else the body would scroll inside a page that does not
+      u.loadSheetUsingURIString("data:text/css;charset=utf-8," + encodeURIComponent(css), u.USER_SHEET);
+      return true;
+    } catch (e) { return false; }
   }
 
   // ── one step, a list of them ──

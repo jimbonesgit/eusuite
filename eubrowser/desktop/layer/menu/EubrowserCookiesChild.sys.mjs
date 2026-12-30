@@ -58,6 +58,8 @@ export class EubrowserCookiesChild extends JSWindowActorChild {
         const done = await run.refuse(box);
         const hidden = !run.pressed && (!!box.hides || !run.ran);   // nothing was answered: the box is only out of sight
         if (done && run.alive()) this.sendAsyncMessage("EubrowserCookies:Refused", { name: String(box.name).slice(0, 80), hidden });
+        // a page may hold its scrolling a moment after its box is drawn
+        if (done && hidden && top) for (let i = 0; i < 4 && run.alive() && !run.unlock(); i++) await run.sleep(500);
         return;
       }
     } finally {
