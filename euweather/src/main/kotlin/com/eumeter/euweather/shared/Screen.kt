@@ -133,6 +133,13 @@ private const val MANNERS_MS = 60_000L
 /** The phone's position is read again on coming back only after this long: weather does not move with a street. */
 private const val LOCATE_MS = 10 * 60_000L
 
+/** Another town, not another street: some 25 km or more between the two. */
+internal fun farFrom(a: Place, b: Place): Boolean {
+    val dLat = a.lat - b.lat
+    val dLon = ((a.lon - b.lon + 540) % 360 - 180) * kotlin.math.cos(Math.toRadians((a.lat + b.lat) / 2))
+    return dLat * dLat + dLon * dLon > 0.225 * 0.225   // (a degree is about 111 km)
+}
+
 private enum class Overlay { NONE, PLACES, MORE, PAST, SOURCE, ACCURACY, SEARCH, MAP }
 
 /** Asked for as a page (the desktop tray's "Settings"): the gear's page, More, opens. */
@@ -501,8 +508,13 @@ fun App(
     LaunchedEffect(resumed) {
         if (!store.hereFollows || !host.locationAllowed() || System.currentTimeMillis() - located < LOCATE_MS) return@LaunchedEffect
         located = System.currentTimeMillis()
-        val had = store.places.any { it.here }
-        host.locate(onFound = { lat, lon -> store.moveHere(roundCoord(lat), roundCoord(lon)); if (!had) goTo = "here" }, onFail = {})
+        val old = store.places.firstOrNull { it.here }
+        // Moved since it was last read (a traveller): the page turns to where they are now (Jim, 2026-12-30: "when traveling
+        // want to see local first thing"), unless a page was asked for or another view is open.
+        host.locate(onFound = { lat, lon ->
+            val now = store.moveHere(roundCoord(lat), roundCoord(lon))
+            if (old == null || (farFrom(old, now) && wanted == null && overlay == Overlay.NONE)) goTo = "here"
+        }, onFail = {})
     }
     // A first place chosen, or another home, can be what makes the background refresh wanted.
     LaunchedEffect(store.selected?.key, store.home?.page) { host.arm() }
@@ -618,7 +630,7 @@ fun App(
                 val f = st?.forecast
                 val status = when {
                     page == 0 -> "The past of any places, asked any way"
-                    adding -> if (host.canLocate) "Search by name, or use the phone's location" else "Search by name"
+                    adding -> if (host.canLocate) "Search by name, or use the ${host.device}'s location" else "Search by name"
                     finding -> "Look up any place; nothing is saved"
                     st == null -> ""
                     st.busy -> "Updating…"

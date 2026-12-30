@@ -256,8 +256,9 @@ internal fun locate(ctx: Context, onFound: (Double, Double) -> Unit, onFail: (St
     val lm = ctx.getSystemService(LocationManager::class.java) ?: return onFail("This phone has no location service.")
     val providers = runCatching { lm.getProviders(true) }.getOrDefault(emptyList())
     val last: Location? = providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }
-    // Weather doesn't move with a street: a fix from the last two hours will do.
-    if (last != null && System.currentTimeMillis() - last.time < 2 * 3_600_000L) return onFound(last.latitude, last.longitude)
+    // Weather doesn't move with a street, but a traveller does: a fix of the last quarter of an hour will do, an older one
+    // is only what is left when nothing answers (it was two hours until 2026-12-30: a train's ride away).
+    if (last != null && System.currentTimeMillis() - last.time < 15 * 60_000L) return onFound(last.latitude, last.longitude)
     // Each source in turn: one that is on but silent (the network one indoors with no Wi-Fi nearby, or on an emulator)
     // must not be the end of it while another could still answer.
     val order = listOf(LocationManager.NETWORK_PROVIDER, "fused", LocationManager.GPS_PROVIDER).filter { it in providers }

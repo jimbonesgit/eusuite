@@ -172,11 +172,11 @@ internal fun AddPlacePage(store: Store, onAdded: (Place) -> Unit, modifier: Modi
 
     Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
         PlaceSearch(find, onPick = { p -> store.add(p); find.clear(); onAdded(p) }, tag = { if (store.savedAt(it) != null) "saved" else null })
-        // Only where the device can say where it is (the phone); the desktop adds places by name or from the map's spots.
+        // Only where the device can say where it is (the phone, and a computer with a location service).
         if (host.canLocate) Row(Modifier.padding(start = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Pill(if (store.places.any { it.here }) "Update “Here”" else "Use my location", onClick = { note = null; locate() }, glyph = Glyph.HERE, filled = store.places.isEmpty())
         }
-        if (host.canLocate && store.places.none { it.here }) Note("Once allowed, “Here” is the first page and follows the phone: its position is read when euweather is opened, rounded to about a kilometre before anything is asked for it.")
+        if (host.canLocate && store.places.none { it.here }) Note("Once allowed, “Here” is the first page and follows the ${host.device}: its position is read when euweather is opened, rounded to about a kilometre before anything is asked for it.")
         // Why the location or the search gave nothing — with the way on, and in the colour of something that went wrong.
         note?.let { SelectionContainer { Text(it, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error) } }
         if (host.hasMap) Note("A spot without a name can be held on the map (Map, in Explore's bar or a place's Radar) and saved from there.")
@@ -266,6 +266,16 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {},
         }
         if (places.size > 1) Note("Drag a place by its grip to change the order of the pages." + if (places.any { it.here }) " “Here” stays first." else "")
         if (places.size > 1 && home != null) Note("Home is ${if (home.here) "Here" else home.name}: $homeFor are about it, whichever page is being looked at. Another place's ⋮ › Make home changes that.")
+        // Without a "Here" euweather opens on a saved place, wherever the person is: the way to it stands where the places are.
+        if (host.canLocate && places.none { it.here }) {
+            var said by remember { mutableStateOf<String?>(null) }
+            val locate = host.rememberLocate(
+                onFound = { lat, lon -> onPick(store.moveHere(roundCoord(lat), roundCoord(lon), asked = true)); onDone() },
+                onFail = { said = it },
+            )
+            EuNavRow("Use my location", onClick = { said = null; locate() }, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), about = "euweather then opens on where you are, and follows you")
+            said?.let { SelectionContainer { Text(it, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error) } }
+        }
         EuNavRow("Add a place", onClick = onAdd, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), about = "Also the page after your last place: swipe on past it")
         Spacer(Modifier.height(24.dp))
     }
@@ -273,7 +283,7 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {},
     removing?.let { p ->
         EuConfirm(
             title = "Remove “${p.name}”?",
-            text = if (p.here) "“Here” stops following the phone until the location is asked for again. What is kept for this spot goes with it."
+            text = if (p.here) "“Here” stops following the ${host.device} until the location is asked for again. What is kept for this spot goes with it."
             else "The forecasts and the climate kept for it go with it. It can be added again by name.",
             confirm = "Remove", destructive = true,
             onConfirm = { store.remove(p); removing = null },
@@ -530,7 +540,10 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
                                 "euweather sends it two things: the coordinates of the place shown, rounded to two decimals; and, when you look a " +
                                 "place up by name, the letters typed so far: places are offered while you type, so the name goes after each pause " +
                                 "in the typing (from three letters; never a single one) and when Search is pressed. " +
-                                (if (host.canLocate) "Your location is read only once you have tapped Use my location and allowed it; from then on it is read when euweather " +
+                                (if (host.canLocate && !host.background) "Where this ${host.device} is, is read only once you have pressed Use my location: then when euweather is opened, and about " +
+                                    "hourly while the tray shows “Here”. It is asked of the ${host.device}'s own location service, which may ask the service it is set up with by the Wi-Fi " +
+                                    "networks around; euweather itself sends only the rounded coordinates above. What you ask to be told is worked out on this ${host.device}, and euweather fetches only while it runs. "
+                                else if (host.canLocate) "Your location is read only once you have tapped Use my location and allowed it; from then on it is read when euweather " +
                                     "is opened, so that “Here” is where the phone is. What you ask to be told is worked out on this " +
                                     "phone; with nothing to tell and no widget placed, euweather fetches only while it is open. "
                                 else "This ${host.device}'s location is never read: places are found by name. What you ask to be told is worked out on this " +

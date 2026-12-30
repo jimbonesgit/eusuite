@@ -97,7 +97,14 @@ object TrayRun {
     /** Keeps [tray] showing home's weather until cancelled. */
     suspend fun run(tray: DeskTray, store: Store, host: DeskHost) {
         var lastTry = 0L
+        var lastWhere = 0L
         while (true) {
+            // The tray is about Here: where the computer is now is read before the figures are, no oftener than they are renewed.
+            if (store.home?.here == true && store.hereFollows && host.locationAllowed() && System.currentTimeMillis() - lastWhere >= RENEW_MS) {
+                lastWhere = System.currentTimeMillis()
+                (withContext(Dispatchers.IO) { WhereHere().read() } as? WhereHere.Found)
+                    ?.let { store.moveHere(com.eumeter.euweather.core.roundCoord(it.lat), com.eumeter.euweather.core.roundCoord(it.lon)) }
+            }
             val p = store.home
             val src = store.source
             var f = p?.let { withContext(Dispatchers.IO) { store.cached(it, src) } }

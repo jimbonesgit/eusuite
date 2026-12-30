@@ -173,6 +173,11 @@ is not, what radar cannot see, what thirty days cannot tell).
   allowed, it is read when the app is opened or come back to (at most every
   ten minutes) so that "Here" is where the phone is — rounded like every
   coordinate before anything is asked for it. Never in the background.
+  Found in another town (some 25 km on), the page turns to Here; a last
+  position older than a quarter of an hour is used only when none newer can
+  be had (Jim, 2026-12-30). The computer does the same since that day, from
+  GeoClue on the system's bus (`WhereHere`), once "Use my location" was
+  pressed; its tray, when home is Here, reads it again about hourly.
 - **Peeking costs nothing:** a page asks the network only while it is the
   one settled on; a neighbour seen mid-swipe shows what is kept.
 - **Fetching:** the same code on the phone and the desktop (shared/), so the
@@ -207,8 +212,8 @@ is not, what radar cannot see, what thirty days cannot tell).
   (the Map page's real map; + `assets/map/index.html`), `Background` (hourly job,
   notifications), `Widget`, `FamilyOffers`, `App`.
 - `../euweather-desktop/` — the desktop program: a window, `DeskHost`
-  (Escape = Back, the save dialog, notifications while open; no location,
-  no map — its Map page is the radar round a place, no widgets), `DeskStore` (`~/.local/share/euweather/`: the
+  (Escape = Back, the save dialog, notifications while open; location
+  from the system's own service, `WhereHere`; no map — its Map page is the radar round a place, no widgets), `DeskStore` (`~/.local/share/euweather/`: the
   phone's file names, settings in `euweather.properties` beside them, the
   carry folder eusync desktop picks up), `DeskUse` (`use` on the family
   socket behind the phone's two switches), backup/restore for eusafe. Its

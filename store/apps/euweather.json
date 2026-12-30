@@ -250,6 +250,15 @@
  ],
  "new": [
   {
+   "date": "2026-12-30",
+   "items": [
+    "The computer can show the weather where you are: Use my location, in Places. It is then the first page and follows you. It is asked of the computer's own location service, only once you have pressed it.",
+    "Come back to euweather in another town and it turns to where you are now. On the phone, a position from up to two hours ago was taken for the present one; now a quarter of an hour at most, when a newer one can be had.",
+    "Without Here among your places, Places offers Use my location. It stood only under Add a place.",
+    "On the computer, Start with the computer stands open in Settings, Units and appearance. It was inside the fold of the tray icon."
+   ]
+  },
+  {
    "date": "2026-12-26",
    "items": [
     "On the computer, when the app is started again or a file is opened with it while its window is open, the window comes forward and the keys work at once. Before, nothing you typed was heard until you clicked in it.",
