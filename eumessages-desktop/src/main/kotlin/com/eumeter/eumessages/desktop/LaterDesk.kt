@@ -20,7 +20,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -94,9 +93,9 @@ internal fun TimeAsk(title: String, close: () -> Unit, chosen: (hour: Int, minut
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     fun set() { time?.let { (h, m) -> close(); chosen(h, m) } }
-    AlertDialog(
-        onDismissRequest = close, title = { Text(title) },
-        text = {
+    com.eumeter.look.EuFieldBox(
+        onDismissRequest = close, title = title,
+        content = { _ ->
             Column {
                 EuOutlinedTextField(typed, { typed = it }, singleLine = true, placeholder = { Text("A time, as in 8:30 or 19:00") },
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { e -> if (e.key == Key.Enter) { if (e.type == KeyEventType.KeyDown) set(); true } else false })
@@ -132,10 +131,10 @@ internal fun LaterDialog(store: Store, c: Conv, close: () -> Unit) {
         if (inEumeter && at > 0) Thread({ DeskEumeter.add(c, note, at)?.let { chips.say(it) } }, "eumessages-eumeter").apply { isDaemon = true }.start()
     }
     if (asking) { TimeAsk(LaterWords.TITLE, { asking = false }) { h, m -> set(Moments.next(h, m)) }; return }
-    AlertDialog(
-        onDismissRequest = close, title = { Text(LaterWords.TITLE) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+    com.eumeter.look.EuFieldBox(
+        onDismissRequest = close, title = LaterWords.TITLE,
+        content = { _ ->
+            Column {
                 if (c.remindAt > 0) Text("Set for ${momentLabel(c.remindAt)}.", Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                 EuOutlinedTextField(note, { note = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = { Text(LaterWords.NOTE_HINT) })
                 if (eumeterHere) Row(Modifier.fillMaxWidth().clip(EuShapes.Small).clickable { inEumeter = !inEumeter }.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -218,10 +217,10 @@ internal fun GroupDialog(store: Store, c: Conv, close: () -> Unit) {
     val spaces = loaded(store, initial = emptyList()) { store.spaces() }
     var name by remember { mutableStateOf("") }
     fun put(space: String) { close(); store.setSpace(c.id, space) }
-    AlertDialog(
-        onDismissRequest = close, title = { Text("Group under") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+    com.eumeter.look.EuFieldBox(
+        onDismissRequest = close, title = "Group under",
+        content = { _ ->
+            Column {
                 for (sp in spaces) Text(sp, Modifier.fillMaxWidth().clickable { put(sp) }.padding(vertical = 10.dp), style = MaterialTheme.typography.bodyLarge, fontWeight = if (sp == c.space) FontWeight.Bold else FontWeight.Normal)
                 com.eumeter.look.EuOutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), placeholder = { Text("A new group's name") })
             }

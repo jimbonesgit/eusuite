@@ -21,6 +21,8 @@ kotlin {
     // MAIL AS EUMESSAGES SHOWS IT (docs/EUMAIL.md §9): the phone's plain rules and shared screens, one copy
     // (MailView: the choices, eumail's shapes, the mix; MailParts: a thread's row, Settings › Mail's pieces)
     sourceSets["main"].kotlin.srcDir("../eumessages/src/main/kotlin/com/eumeter/eumessages/shared")
+    // the stage of a box with a field in it, on a phone on its side with its keyboard up (eu-look LowBox; FAMILY_UI §7)
+    sourceSets["test"].kotlin.srcDir("../eu-look/test/kotlin")
 }
 
 // THE GRID IS EUMETER'S OWN (docs/EUMESSAGES_CLIENTS.md §7b): the same files the phone's build.gradle.kts compiles,

@@ -1212,9 +1212,9 @@ internal fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: (
         )
         "number" -> {
             var text by remember { mutableStateOf(c.addr) }
-            AlertDialog(
-                onDismissRequest = { dialog = "" }, title = { Text("Number for ${c.title}") },
-                text = {
+            com.eumeter.look.EuFieldBox(
+                onDismissRequest = { dialog = "" }, title = "Number for ${c.title}",
+                content = { _ ->
                     Column {
                         Text("With country code, as in +44 7700 900123. With it, eumessages can open this chat itself when you write to them, and shows the same person's conversations in other programs.", style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(10.dp))

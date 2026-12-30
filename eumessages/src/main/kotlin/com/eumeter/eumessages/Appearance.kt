@@ -258,11 +258,11 @@ fun LaterDialog(store: Store, c: Conv, close: () -> Unit) {
                 .putExtra("link", threadLink(c).format()))
         }
     }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = close,
-        title = { Text("Answer later") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        title = "Answer later",
+        content = { _ ->
+            Column {
                 if (c.remindAt > 0) Text("Set for ${momentLabel(context, c.remindAt)}.", Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                 OutlinedTextField(note, { note = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = { Text("A word to yourself (optional)") })
                 if (eumeterHere) Row(Modifier.fillMaxWidth().clickable { inEumeter = !inEumeter }.padding(top = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

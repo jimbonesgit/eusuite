@@ -1213,11 +1213,11 @@ private fun GroupDialog(store: Store, c: Conv, close: () -> Unit) {
     val spaces = loaded(store, initial = emptyList()) { store.spaces() }
     var name by rememberSaveable(c.id) { mutableStateOf("") }
     fun put(space: String) { close(); scope.launch(Dispatchers.IO) { store.setSpace(c.id, space) } }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = close,
-        title = { Text("Group under") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        title = "Group under",
+        content = { _ ->
+            Column {
                 for (sp in spaces) Row(Modifier.fillMaxWidth().clickable { put(sp) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(sp, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (sp == c.space) FontWeight.Bold else FontWeight.Normal)
                 }
