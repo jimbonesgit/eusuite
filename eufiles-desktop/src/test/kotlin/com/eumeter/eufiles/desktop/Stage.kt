@@ -117,6 +117,8 @@ internal class Stage(val scene: ComposeScene, private val seen: Seen, size: IntS
         val field = nodes().firstOrNull { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.SetText) != null } ?: throw AssertionError("no field: ${words()}")
         field.config[androidx.compose.ui.semantics.SemanticsActions.SetText].action!!.invoke(androidx.compose.ui.text.AnnotatedString(text)); settle(200)
     }
+    /** Does a field have the keys, so that what is typed now goes into it? */
+    fun typing(): Boolean = nodes().any { it.config.getOrNull(SemanticsProperties.EditableText) != null && it.config.getOrNull(SemanticsProperties.Focused) == true }
     /** What is picked in the field that has the cursor: from where to where. */
     fun selection(): Pair<Int, Int>? = nodes().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TextSelectionRange) }?.let { it.min to it.max }
     /** How many of [r]'s pixels are not the colour of its middle: more than a few means something is drawn round it (a circle's line). */

@@ -15,6 +15,8 @@ kotlin {
     jvmToolchain(17)
     // what the family look has only on a computer: the window's own bar, tabs shared between the apps (eu-look/desktop)
     sourceSets["main"].kotlin.srcDir("../eu-look/desktop")
+    // the stage of a box with a field in it, on a phone on its side with its keyboard up (eu-look LowBox; FAMILY_UI §7)
+    sourceSets["test"].kotlin.srcDir("../eu-look/test/kotlin")
 }
 
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
