@@ -37,6 +37,7 @@ object CodePage {
             val pool = Executors.newFixedThreadPool(3)
             while (server === s) {
                 val c = runCatching { s.accept() }.getOrNull() ?: break
+                if (server !== s) { runCatching { c.close() }; break }        // (Java may let one more in as it closes)
                 pool.execute { runCatching { c.use { answer(it, standing()) } } }
             }
             pool.shutdown()

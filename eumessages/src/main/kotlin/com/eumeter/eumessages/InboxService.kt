@@ -136,15 +136,14 @@ class InboxService : NotificationListenerService() {
         // down, never delivered again by eumessages (the app rings for itself).
         if (takeCall(sbn, store)) return
         // the dedupe rule: an app whose conversations eumessages now carries itself (OwnRoutes.supersedes)
-        // …except a linked Signal's: its notifications are still read, for what the link has not brought (signal/SignalRule).
+        // …except a linked Signal's: its notifications are still read, and stand in for the link where it does not get there (signal/SignalRule).
         // And a notification from Signal means something is waiting on the link too: fetched now, not in 15 minutes.
         val linkedSignal = sbn.packageName == SIGNAL && com.eumeter.eumessages.signal.SignalLink.linked(this)
         if (!linkedSignal && OwnRoutes.supersedes(this, sbn.packageName)) return
-        if (linkedSignal) com.eumeter.eumessages.signal.SignalLink.nudge(this)
         val label = appLabel(sbn.packageName)
-        val whole = runCatching { parse(sbn, label) }.getOrNull()
-        val parsed = if (linkedSignal && whole != null) com.eumeter.eumessages.signal.SignalLink.fromNotification(this, whole) else whole
+        val parsed = runCatching { parse(sbn, label) }.getOrNull()
         if (parsed == null) {
+            if (linkedSignal) com.eumeter.eumessages.signal.SignalLink.nudge(this)
             if (runCatching { hidesContent(sbn, label) }.getOrDefault(false)) io.execute { store.noteHidden(sbn.packageName, sbn.postTime) }
             // looked like a message and was not taken as one: how it described itself is kept for the person to see
             runCatching { passedOver(sbn, label) }.getOrNull()?.let { why -> val what = describe(sbn); io.execute { runCatching { store.noteSkipped(sbn.packageName, why, what) } } }
@@ -158,9 +157,10 @@ class InboxService : NotificationListenerService() {
             return
         }
         // What this posting says about the messages the last posting of the same notification listed.
-        val now = (whole ?: parsed).messages.map { Rules.Sig(it.time, it.sender, it.text, it.out) }
-        val change = if (parsed.styled) posted.put(sbn.key, now)?.let { Rules.compare(it, now) }?.takeIf { !it.nothing } else null
-        if (parsed.messages.isEmpty() && change == null) return         // the link brought all of it
+        val now = parsed.messages.map { Rules.Sig(it.time, it.sender, it.text, it.out) }
+        val before = if (parsed.styled) posted.put(sbn.key, now) else null
+        // (of a linked Signal, only the link says what was taken back or edited)
+        val change = if (linkedSignal) null else before?.let { Rules.compare(it, now) }?.takeIf { !it.nothing }
         pendingRead.remove(sbn.key)?.let { main.removeCallbacks(it) }
         val n = sbn.notification
         bySbn[sbn.key] = sbn.packageName to parsed.key
@@ -185,27 +185,30 @@ class InboxService : NotificationListenerService() {
                     val kept = keepBitmap(store, sbn.packageName, parsed.key, last, bigPicture, Landing.nth(alike, i))
                     if (kept != null) withPictures = withPictures.copy(messages = withPictures.messages.map { if (it === last) it.copy(media = kept) else it })
                 }
-                val landed = if (linkedSignal) com.eumeter.eumessages.signal.SignalLink.takeIn(this, withPictures, change) else store.ingest(sbn.packageName, withPictures, change)
-                if (reply != null) store.noteAnswers(sbn.packageName)       // "Reply here" on the app's place
-                if (landed.fresh > 0) lastNews[liveKey(sbn.packageName, parsed.key)] = postedAt
-                keepFace(store, landed.conv, face, sbn.packageName, parsed.key)
-                keepSenderFaces(store, landed.conv, senderFaces)
-                learnNumber(store, landed.conv, parsed)
-                if (landed.fresh > 0) Notifier.publish(this, store, landed.conv)
-                // a one-time code just arrived: offered to the computer's login fill, when eusync's Nearby carries codes (Codes)
-                if (landed.fresh > 0) Codes.offer(this, landed.conv, label, withPictures)
-                // (eumeter's bell and "only in the bell" are euhome's since 2026-11-20, every switch in eumeter.)
-                if (store.deliver && Notifier.allowed(this)) {
-                    // Straight through, or held for the next round: a conversation the person marked "always through" is never held.
-                    if (landed.fresh > 0) {
-                        if (Later.holding(store) && store.conv(landed.conv)?.notify != 2) { Later.hold(store, sbn.packageName + parsed.key); Later.arm(this) }
-                        else Notifier.post(this, store, landed.conv, quiet = quiet)
+                val shownAs = { landed: Landed ->
+                    if (reply != null) store.noteAnswers(sbn.packageName)       // "Reply here" on the app's place
+                    if (landed.fresh > 0) lastNews[liveKey(sbn.packageName, parsed.key)] = postedAt
+                    keepFace(store, landed.conv, face, sbn.packageName, parsed.key)
+                    keepSenderFaces(store, landed.conv, senderFaces)
+                    learnNumber(store, landed.conv, parsed)
+                    if (landed.fresh > 0) Notifier.publish(this, store, landed.conv)
+                    // a one-time code just arrived: offered to the computer's login fill, when eusync's Nearby carries codes (Codes)
+                    if (landed.fresh > 0) Codes.offer(this, landed.conv, label, withPictures)
+                    // (eumeter's bell and "only in the bell" are euhome's since 2026-11-20, every switch in eumeter.)
+                    if (store.deliver && Notifier.allowed(this)) {
+                        // Straight through, or held for the next round: a conversation the person marked "always through" is never held.
+                        if (landed.fresh > 0) {
+                            if (Later.holding(store) && store.conv(landed.conv)?.notify != 2) { Later.hold(store, sbn.packageName + parsed.key); Later.arm(this) }
+                            else Notifier.post(this, store, landed.conv, quiet = quiet)
+                        }
+                        // Taken down only after it has stood a few seconds (Android notes a listener that clears
+                        // notifications the instant they change), and after its pictures were read in — they can
+                        // be read only while it is up. Its reply and open doors stay in hand.
+                        if (store.takeOver) takeDown(sbn)
                     }
-                    // Taken down only after it has stood a few seconds (Android notes a listener that clears
-                    // notifications the instant they change), and after its pictures were read in — they can
-                    // be read only while it is up. Its reply and open doors stay in hand.
-                    if (store.takeOver) takeDown(sbn)
                 }
+                if (linkedSignal) com.eumeter.eumessages.signal.SignalLink.heard(this, withPictures, shownAs)
+                else shownAs(store.ingest(sbn.packageName, withPictures, change))
             }
             store.bump()
         }
@@ -390,6 +393,11 @@ class InboxService : NotificationListenerService() {
         /** The file a message's picture is kept under. [nth] = which of several alike (photos sent together in one second): 0 keeps the name pictures always had. */
         internal fun pictureName(pkg: String, key: String, time: Long, sender: String, nth: Int = 0) =
             java.security.MessageDigest.getInstance("SHA-1").digest(("$pkg|$key|$time|$sender" + if (nth > 0) "|$nth" else "").toByteArray()).joinToString("") { "%02x".format(it) }
+
+        /** What [pkg]'s notifications that are up list, by conversation. */
+        fun listed(pkg: String): List<Parsed> = posted.entries.mapNotNull { (sbn, sigs) ->
+            bySbn[sbn]?.takeIf { it.first == pkg }?.let { (_, key) -> Parsed(key, "", group = false, styled = true, messages = sigs.map { Incoming(it.sender, it.text, it.time, it.out) }) }
+        }
 
         private const val MAX_PICTURE = 12L * 1024 * 1024
         private const val TAKE_AFTER = 6000L

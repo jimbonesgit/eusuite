@@ -1,8 +1,5 @@
 package com.eumeter.eumessages.signal
 
-import com.eumeter.eumessages.Incoming
-import com.eumeter.eumessages.Parsed
-import com.eumeter.eumessages.Store
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,50 +66,6 @@ class SignalWordsTest {
         assertTrue(SignalWords.turnedAway(AppExpiredException()))
         assertFalse(SignalWords.turnedAway(ChatServiceException()))
         assertFalse(SignalWords.turnedAway(java.util.concurrent.TimeoutException()))
-    }
-
-    // ── two routes, one message ─────────────────────────────────────────────
-
-    private fun text(t: String, time: Long, out: Boolean = false) = Incoming(if (out) "" else "Ada", t, time, out)
-    private fun parsed(group: Boolean, vararg m: Incoming) = Parsed("shortcut-7", if (group) "Climbing" else "Ada", group = group, styled = true, messages = m.toList())
-
-    @Test fun aNotificationIsPassedOverOnlyForWhatIsHereAlready() {
-        for (group in listOf(false, true)) {
-            val p = parsed(group, text("hello", 1), text("a sticker", 2), text("yes", 3, out = true))
-            // the link is refused, down or could not open them: whatever the conversation is called, all of it is taken
-            assertEquals(p, SignalRule.fromNotification(p) { false })
-            assertEquals(listOf(2L), SignalRule.fromNotification(p) { it.time != 2L }.messages.map { it.time })
-            assertTrue(SignalRule.fromNotification(p) { true }.messages.isEmpty())
-        }
-    }
-
-    private fun held(key: String, text: String, group: Boolean = false, row: Long = 1, sender: String = "Ada") = Store.Held(row, row, key, group, sender, text, null)
-
-    @Test fun twoPeopleWritingInOneInstantAreTwoMessages() {
-        val none = { _: String -> null as String? }
-        fun twin(h: Store.Held, key: String, text: String, group: Boolean = false, paired: (String) -> String? = none) = SignalRule.twin(listOf(h), key, group, "Ada", text, paired)
-        // the same words in a conversation the other route made: one message, whichever came first
-        assertEquals(1L, twin(held("sc-1", "hello"), "aci:ada", "↩ “tea?”\nhello")?.row); assertEquals(1L, twin(held("aci:ada", "hello"), "sc-1", "hello")?.row)
-        assertEquals(1L, twin(held("aci:ada", SignalRule.UNSHOWN), "sc-1", "Sticker")?.row)
-        // other words, a group for a person, or a conversation known to be another's: not this one
-        assertNull(twin(held("sc-1", "hello"), "aci:bo", "good night")); assertNull(twin(held("grp:x", "hello", group = true), "sc-1", "hello"))
-        assertNull(twin(held("sc-1", "hello"), "aci:bo", "hello") { "aci:ada" }); assertNull(twin(held("aci:ada", "hello"), "aci:bo", "hello"))
-        // in its own conversation it is the message, whatever the notification calls it
-        assertEquals(1L, twin(held("aci:ada", "[picture]"), "aci:ada", "Photo")?.row)
-    }
-
-    @Test fun aReactionIsNotAnotherOne() {
-        fun twin(there: String, said: String, by: String, group: Boolean = true) = SignalRule.twin(listOf(held("grp:x", there, group)), "grp:x", group, by, said) { null }
-        assertEquals(1L, twin("Reacted ❤️ to “hello”", "Reacted ❤️ to “hello”", "Ada")?.row)
-        assertNull(twin("Reacted ❤️ to “hello”", "Reacted ❤️ to “hello”", "Bo")); assertNull(twin("Reacted ❤️ to “hello”", "Reacted ❤️ to “good night”", "Ada"))
-        assertNull(twin("Reacted ❤️ to “hello”", "Removed ❤️ from “hello”", "Ada"))
-    }
-
-    @Test fun theLinesWordsAreTheBestOfTheTwo() {
-        assertEquals("hello", SignalRule.words("hello", null))
-        assertEquals("hello", SignalRule.words("hello", SignalRule.UNSHOWN))      // sent again, and opened this time
-        assertEquals("Sticker", SignalRule.words(SignalRule.UNSHOWN, "Sticker"))  // the notification said more
-        assertEquals(SignalRule.UNSHOWN, SignalRule.words(SignalRule.UNSHOWN, null))
     }
 
     // ── to each of a group ──────────────────────────────────────────────────

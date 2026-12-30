@@ -1,9 +1,7 @@
 package com.eumeter.eumessages.signal
 
 import android.content.Context
-import com.eumeter.eumessages.Parsed
 import com.eumeter.eumessages.R
-import com.eumeter.eumessages.SIGNAL
 import com.eumeter.eumessages.Store
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -38,8 +36,8 @@ internal object SignalPictures {
     fun isPicture(a: SignalProtos.Attachment): Boolean =
         a.contentType?.startsWith("image/") == true && a.key?.size == 64 && a.digest != null && a.size in 1..MOST && (a.cdnKey != null || a.cdnId != 0L)
 
-    /** Fetches [a] and lands [p] again with it: the same message, now with its picture (Store.ingest). */
-    fun fetch(context: Context, store: Store, p: Parsed, a: SignalProtos.Attachment) = io.execute {
+    /** Fetches [a] for the message in [row]. */
+    fun fetch(context: Context, store: Store, row: Long, a: SignalProtos.Attachment) = io.execute {
         val name = "signal-" + a.digest!!.take(12).joinToString("") { "%02x".format(it) } + ".jpg"
         val file = File(store.mediaDir, name)
         for (wait in longArrayOf(0, 5_000, 30_000)) {
@@ -48,7 +46,7 @@ internal object SignalPictures {
                 val open = open(download(context, a), a.key!!, a.digest, a.size.toInt())
                 val tmp = File(store.mediaDir, "$name.tmp"); tmp.writeBytes(open); tmp.renameTo(file)
             }.getOrDefault(false)
-            if (ok) { store.ingest(SIGNAL, p.copy(messages = p.messages.map { it.copy(media = name) })); return@execute }
+            if (ok) { store.picture(row, name); return@execute }
         }
     }
 

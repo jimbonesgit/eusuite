@@ -1,9 +1,6 @@
 package com.eumeter.eumessages.signal
 
 import com.eumeter.eumessages.Store
-import com.eumeter.common.Reactions
-import com.eumeter.eumessages.Incoming
-import com.eumeter.eumessages.Parsed
 
 /**
  * WHAT WENT WRONG, IN A SENTENCE (docs/USABILITY_2026-11-21.md U22, F1): the
@@ -104,52 +101,37 @@ object SignalWords {
 }
 
 /**
- * TWO ROUTES, ONE MESSAGE, while Signal is linked. Signal on the same phone
- * goes on showing its notifications, and the link receives the same messages;
- * either may fail to bring one (the link refused or down, a message it cannot
- * open; a muted chat, no Signal on this phone). So neither is trusted to have
- * brought it: a message is known by the time it was SENT, which both carry.
+ * THE LINK IS THE RECORD, while Signal is linked. Signal on the same phone
+ * goes on showing its notifications, and either may fail to bring a message
+ * (the link refused or down; a muted chat, no Signal on this phone). Nothing
+ * is ever compared to tell whether a notification's message and one of the
+ * link's are the same: not words, not times, not names.
  *
- * - A notification's message is passed over only when that message is HERE
- *   already; otherwise it is taken, at once, as from any other app.
- *   Nothing here asks whether the link is up: only whether it brought it.
- * - The link lands its message in the row a notification made, if there is
- *   one, rather than beside it.
- * - What came but cannot be shown stands as one plain line ([UNSHOWN]) until
- *   the other route, or a second sending, brings its words.
+ * - The link's conversations are known by the account or the group's id, its
+ *   messages by their writer's account and sent time. Nothing else joins or
+ *   names one.
+ * - What a notification lists is noted beside them (Store.hear), and the link
+ *   connects afresh. Once the server says that all it had is delivered
+ *   ([Round]), what was noted before that connection began is over: the link
+ *   has brought the message, or a plain line in its place ([UNSHOWN]).
+ * - Does the link not get there, the notes stand as provisional rows in a
+ *   conversation of the notification's own, to be read and answered there,
+ *   until it does (Store.reveal, Store.settle).
+ * - Conversations made from notifications before linking stay, beside.
  */
 object SignalRule {
 
     /** What stands for a message that came and cannot be shown here (it could not be opened, or is a kind only Signal shows). */
     const val UNSHOWN = "[Open Signal to see this message]"
 
-    /** What of a Signal notification is taken in while linked: the messages that are not here yet (it may be none). */
-    fun fromNotification(p: Parsed, here: (Incoming) -> Boolean): Parsed = p.copy(messages = p.messages.filterNot(here))
-
-    /**
-     * Which of [held] (what is here of that instant) is the message saying [text], by [sender], in the conversation [key]:
-     * the one in that conversation; else one in a conversation the other route made, while nothing says that is another's
-     * ([paired]: the link's conversation a notification's is known to be) and its words agree. Two people may write in one
-     * instant, so the time alone never joins two conversations.
-     */
-    fun twin(held: List<Store.Held>, key: String, group: Boolean, sender: String, text: String, paired: (String) -> String?): Store.Held? {
-        val reaction = Reactions.detect(text)
-        fun linked(k: String) = k.startsWith(SignalLink.ACI) || k.startsWith(SignalLink.GROUP)
-        fun agrees(h: Store.Held): Boolean = if (reaction == null) h.text == UNSHOWN || text == UNSHOWN || h.text in text || text in h.text
-            else Reactions.detect(h.text)?.let { r -> r.removed == reaction.removed && (!group || h.sender == sender) && quotes(r.quote, reaction.quote) } == true
-        return held.firstOrNull { it.key == key && (reaction == null || agrees(it)) } ?: held.firstOrNull { h ->
-            val (link, theirs) = if (linked(key)) key to h.key else h.key to key
-            linked(link) && !linked(theirs) && h.group == group && paired(theirs).let { it == null || it == link } && agrees(h)
-        }
+    /** One connection of the link's, from before it began to the server's word that nothing more is queued. */
+    class Round(private val store: Store) {
+        private val mark = store.mark()
+        /** False once something it brought could not be written down: it will come again, so nothing is over yet. */
+        @Volatile var sound = true
+        /** All that was queued is in: the conversations that changed; null = not all of it could be kept, nothing is over. */
+        fun complete(now: Long = System.currentTimeMillis()): Set<Long>? = if (sound) store.settle(mark, now) else null
     }
-    /** Two quotings of one message: either may be cut short, or missing. */
-    private fun quotes(a: String?, b: String?): Boolean {
-        val x = a.orEmpty().trim().trimEnd('…', '.'); val y = b.orEmpty().trim().trimEnd('…', '.')
-        return x.startsWith(y) || y.startsWith(x)
-    }
-
-    /** The words a message keeps when the link lands it on a row that is [held] already: the link's own, unless it can show none. */
-    fun words(link: String, held: String?): String = if (link == UNSHOWN && held != null) held else link
 
     /** Whether [who] may take back other people's messages in [g]: only one of its admins, and only in a group that is known. */
     fun mayTakeBack(g: SignalGroups.State?, who: String): Boolean = g?.members?.any { it.aci == who && it.admin } == true

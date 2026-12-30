@@ -165,8 +165,8 @@ the row undated.
 notifications are no longer taken in** (`OwnRoutes.supersedes`):
 - while eumessages holds the SMS role: the former SMS app's notifications
   (it gets no texts then anyway);
-- while a Signal account is linked, what the link has brought of Signal's
-  notifications, message by message (§S, "Two routes, one message");
+- while a Signal account is linked, Signal's notifications only stand in
+  for the link where it does not get there (§S, "The link is the record");
 - always: eumail's notifications.
 
 **Several alike in one posting are several messages (2026-12-17).** The
@@ -179,8 +179,9 @@ Conversations already taken from notifications before stay as they were
 (nothing recorded is discarded). Client conversations are keyed by the
 service's own ids (`sms:<last nine digits>`, `aci:<uuid>`, `grp:<group id>`),
 so they never collide with notification-keyed ones. A Signal chat known
-from notifications becomes the linked one with the first message that
-comes both ways: it is matched by the message's sent time, never by a name.
+from notifications before linking stays beside the linked one. The two are
+never joined: a notification does not say whose account it is about, and a
+guess can be wrong (two rows for one person are bearable, a wrong person is not).
 
 **Read state.** For conversations eumessages carries itself, reading here
 IS reading: SMS writes read/seen into the phone's message store; Signal
@@ -276,21 +277,29 @@ apps are unaffected (they don't contain libsignal).
   foreground service: battery). Notifications from eumessages follow the
   existing "eumessages delivers the notifications" switch.
 
-**Two routes, one message (2026-12-30; `SignalRule`, `SignalLink.place`,
-`fromNotification`).** Signal on the same phone goes on notifying, and
-either route may fail to bring a message. Both carry its sent time, and by
-that it is known (`SignalRule.twin`: in its own conversation by the time
-alone; between two conversations its words must agree as well, as two
-people can write in one instant). A notification's message is passed over only when it is
-here already; the link lands its own in the row a notification made. No
-state of the link is asked, so a link that is refused or down loses
-nothing a notification says. What came and cannot be shown (a sticker, a
-poll, a contact, a message that would not open) is one plain line, "[Open
-Signal to see this message]", until the other route or a second sending
-brings its words. The sender of a message that would not open is asked for
-it again, once, with libsignal's own DecryptionErrorMessage. One whose
-sender cannot be told is counted on the settings page. The conversation's
-id in Signal's notifications is remembered beside the link's.
+**The link is the record (2026-12-30; `SignalRule`, `Store.land`, `hear`,
+`reveal`, `settle`).** A message of the link's is known by its
+conversation's id, its writer's account and its sent time (table `linked`),
+and nothing else. Signal on the same phone goes on notifying; what its
+notifications list is noted apart (table `heard`), and the link connects
+afresh, since Signal's server says once a connection that nothing more is
+queued. At that word everything noted before the connection began is over:
+the link has brought the message, or a plain line in its place, "[Open
+Signal to see this message]" (a sticker, a poll, a contact, a message that
+would not open). Does the connection fail, or not get there within a minute,
+the notes become provisional rows in a conversation of the notification's
+own, readable and answerable there, until a later connection does. No word,
+time, name or reaction is compared to tell whether two things are the same.
+- Provisional rows stay for good where the server's word does not cover them:
+  something of that instant came that could not be laid to anyone; the
+  notification is older than 25 days (the server may have let its copy go);
+  the account was linked anew or unlinked meanwhile. While something the link
+  brought could not be written down, nothing is over.
+- What a notification listed once is not taken again, so a message deleted
+  here does not come back. Rows on screen go once the person has left them.
+- The sender of a message that would not open is asked for it again, once,
+  with libsignal's own DecryptionErrorMessage. One whose sender cannot be
+  told is counted on the settings page.
 
 **Groups (2026-12-28, T27; `SignalGroups.kt`).** A group message carries
 only the group's key. From it eumessages asks Signal's storage server for
@@ -299,9 +308,8 @@ names nobody, and opens its name, picture, members (with their profile
 keys, so names follow), disappearing time and "only admins write". Asked
 when a group is first seen, when a message carries a higher revision, and
 once a day; a refusal is tried again after five minutes.
-- A group known before from notifications becomes the linked one when it
-  alone has that name (`Store.nameGroup`), or with the first message that
-  comes both ways, so there is no second one beside it.
+- A group known before from notifications stays beside the linked one, as a
+  person's conversation does.
 - Writing, reactions, quoted answers, edits and taking back go to each
   member by itself (not with sender keys: Signal's own fallback, more
   requests but the same message), then to the person's own devices. A
