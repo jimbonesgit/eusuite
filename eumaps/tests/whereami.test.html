@@ -180,6 +180,18 @@
       const bk2 = off(bk, 300, 0);
       o.w.__eumapsFix({ lat: bk2.lat, lon: bk2.lon, accuracy: 10, at: Date.now() });
       eq([Math.round(metres(o.dot(), bk2)), Math.round(metres(o.centre(), bk)) < 15], [0, true], 'after that the dot alone moves');
+      // eumeter's routines and the timetable of the city you are in hear only where you ARE, never where the phone last knew you
+      {
+        const told = [], cities = [], rome = { lat: 41.9028, lon: 12.4964 };
+        o.A.prefs.routinePlaces = true;
+        o.w.EumapsAndroid.position = (lat, lon) => told.push([lat, lon]);
+        o.A.shelf.here = async (p) => { cities.push([p.lat, p.lon]); };
+        const give = (p, age) => { o.A.cityHereAt = 0; o.w.__eumapsFix({ ...p, accuracy: 5, at: Date.now() - age }); };
+        give(rome, 5 * 60 * MIN);
+        eq([Math.round(metres(o.dot(), rome)), told, cities], [0, [], []], 'a place five hours old is the dot, and is told to nobody as where you are');
+        give(bk2, 2000);
+        eq([told, cities], [[[bk2.lat, bk2.lon]], [[bk2.lat, bk2.lon]]], 'the fix of now is told, once');
+      }
       // opened by the app with location allowed and on (#…here=1): the phone is asked before anything else, and the map is made on the place
       o = await open({ geo: both(9000), phone: () => ({ ...BANGKOK, accuracy: 60, at: Date.now() - 20000 }), view: LIMA, hash: '#start=cold&here=1' });
       r = await firstDot(o, 4000);

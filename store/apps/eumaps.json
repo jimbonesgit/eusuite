@@ -144,7 +144,7 @@
   }
  ],
  "needs": {
-  "internet": "Yes: map pictures, places, ways and timetables come from OpenStreetMap's public servers and city timetables. It asks before it first sends a search online. What you search for and roughly where is sent to those servers, with no name or account.",
+  "internet": "Yes: map pictures, places, ways and timetables come from OpenStreetMap's public servers and city timetables. It asks before it first sends a search online. What you search for and roughly where is sent to those servers, with no name or account. Resting the map, close in, on an area it has not held before also asks for that area, with nothing searched.",
   "permissions": [
    {
     "name": "Location",
@@ -217,7 +217,7 @@
    "date": "2026-12-29",
    "items": [
     "Typing lists the places already on your phone at once, by name, kind or cuisine. Only the search key asks OpenStreetMap.",
-    "Your place shows at once from what the phone already knows, then gets more exact.",
+    "Your place shows at once from what the phone already knows, then gets more exact. A place the phone knew earlier is never told to eumeter's routines as where you are now.",
     "In a city you never opened before, the places load by themselves, so Open now and the other filters work there.",
     "Search this area is offered only when you have searched for something."
    ]

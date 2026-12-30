@@ -4041,8 +4041,10 @@ function takeFix(fix, sure = false) {
   // (When the dot first stood, from the page being opened, and how old that position was: read by the tests and by a walk on a phone; in memory only.)
   if (app.firstFixMs == null) { app.firstFixMs = Math.round(performance.now()); app.firstFix = { lat: fix.lat, lon: fix.lon, ageS: Math.round((Date.now() - fix.at) / 1000) }; }
   app.me = fix;
-  tellFamilyPosition(app.me, app.prefs); // arriving at / leaving saved places, for eumeter's routines (family.js)
-  cityHere();
+  if (Date.now() - fix.at <= FRESH_MS) { // where you were (the phone's last known place, hours old) is the dot, never told as where you are
+    tellFamilyPosition(app.me, app.prefs); // arriving at / leaving saved places, for eumeter's routines (family.js)
+    cityHere();
+  }
   app.map?.getSource(ME_SRC)?.setData(meFeatures());
   if (app.nav) navStep();
   if (app.arrive) arrived();
