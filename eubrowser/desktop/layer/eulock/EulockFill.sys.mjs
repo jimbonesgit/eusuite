@@ -108,16 +108,17 @@ export const Agent = {
     const must = this.trusted();
     if (must) {
       const who = listener(path);
-      if (who === null) return Promise.resolve({ ok: false, error: "unreachable" });
+      if (who === null) { noteOpen(request, { ok: false, error: "unreachable" }); return Promise.resolve({ ok: false, error: "unreachable" }); }
       if (!must.includes(who.exe) || !who.named) {
         if (!this.strangerSaid) { this.strangerSaid = true; console.error("eusafe: the program answering at eusafe's place is not eusafe (" + who.exe + (who.here ? "" : ", in a sandbox of its own") + "). Nothing was sent to it."); }
+        noteOpen(request, { ok: false, error: "stranger" });
         return Promise.resolve({ ok: false, error: "stranger" });
       }
     }
     const token = Services.prefs.getStringPref(PREF_TOKEN, "");
     // (it answered: started, and once quit it may be started again at once, [launch])
     return askSocket(path, Object.assign({ token, door: DOOR }, request), timeoutMs)
-      .then(r => { if (r.error !== "unreachable" && r.error !== "timeout") this.launchedAt = 0; return r; });
+      .then(r => { if (r.error !== "unreachable" && r.error !== "timeout") this.launchedAt = 0; noteOpen(request, r); return r; });
   },
 
   /** The programs that may listen at eusafe's place; null: none can be named on this computer, and nothing is checked. */
@@ -691,6 +692,22 @@ async function goOnOnceOpen(win, opts, then = () => openMenu(win, opts)) {
   then(s);
 }
 
+/**
+ * THE BUTTON (OR CTRL+\) WHILE EUSAFE IS LOCKED OR NOT RUNNING BRINGS UP ITS UNLOCK AT ONCE, whatever page is in front
+ * (Jim, 2026-12-30); what was pressed for goes on once it is open. True: it is on its way, and said.
+ */
+async function bringUp(win, opts, status, current, say) {
+  const tab = win.gBrowser.selectedBrowser, url = tab.currentURI.spec, web = /^https?:/.test(url);
+  const goOn = words => { say(words); goOnOnceOpen(win, opts, () => { if (web && win.gBrowser.selectedBrowser === tab) openMenu(win, opts); }); return true; };
+  const after = web ? " The logins for " + (hostOf(url) || "this page") + " come up here once it is unlocked." : "";
+  if (status.error === "unreachable") return Agent.installed() && Agent.launch() && goOn("eusafe is opening." + after);
+  if (!status.ok || !status.enabled || !status.paired || !status.locked || mismatch(status)) return false;
+  const r = await Agent.ask({ op: "logins", url: web ? url : "" });
+  if (!current()) return true;
+  // ("resting": eusafe was asked for its unlock box several times and it was not used, so it brings none up for a while)
+  return !!r.locked && goOn(r.resting ? "eusafe is locked. Unlock it from its icon in the tray." + after : "eusafe is locked: unlock it in its panel." + after);
+}
+
 /** ↓ in a login box with its list open goes into the list, ↑ ↓ walk it, Enter picks, Esc closes: never a key the page sees. */
 function onKeys(win, e) {
   if (!["ArrowDown", "ArrowUp", "Escape"].includes(e.key) || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
@@ -709,6 +726,31 @@ function onKeys(win, e) {
   e.stopPropagation();
 }
 
+// ── The button's picture: locked or unlocked ──────────────────────────────
+//
+// Jim, 2026-12-30: "i dont see any image. if possible to have that button show the locked/unlocked like tray". The two
+// pictures ARE the tray's (eusafe-desktop SafeTray.picture, written out as shapes; SafeTrayTest holds them to it). What
+// is shown is what eusafe last answered: "unlocked" only once it said so to this browser, which it allowed; not
+// running, not connected or not known is the mark as it is. Nothing new is asked of eusafe for it: the same "status",
+// as a window comes to the front and as the pointer comes to the button, and whatever else is asked anyway.
+
+/** true: unlocked; false: locked; null: not known. */
+let openNow = null;
+function noteOpen(request, r) {
+  const was = openNow;
+  if (r.error === "unreachable" || r.error === "stranger") openNow = null;
+  else if (request.op === "status" && r.ok) openNow = r.enabled && r.paired ? r.locked === false : null;
+  else if (r.ok && r.locked === true) openNow = false;
+  if (openNow !== was) for (const win of Services.wm.getEnumerator("navigator:browser")) paint(win.document.getElementById(WIDGET));
+}
+function paint(node) {
+  if (!node) return;
+  node.setAttribute("eusafe", openNow === true ? "unlocked" : "locked");
+  node.setAttribute("tooltiptext", (openNow === null ? "" : openNow ? "eusafe: unlocked. " : "eusafe: locked. ") + "Fill a login from eusafe (Ctrl+\\)");
+}
+/** Ask how eusafe stands, for the picture alone: only an eusafe that was connected here. */
+function look() { if (isOn() && Services.prefs.getStringPref(PREF_TOKEN, "")) Agent.ask({ op: "status" }, 3000); }
+
 function applyOnOff() {
   const on = isOn();
   const CUI = cui();
@@ -721,6 +763,7 @@ function applyOnOff() {
       label: "eusafe",
       tooltiptext: "Fill a login from eusafe (Ctrl+\\)",
       defaultArea: CUI.AREA_NAVBAR,
+      onCreated: node => { paint(node); node.addEventListener("mouseenter", look); },
       onCommand: e => openMenu(e.target.documentGlobal || e.target.ownerGlobal, { anchor: e.target }),
     });
   } else if (!on && exists) {
@@ -736,7 +779,7 @@ function onWindow(win) {
   win.document.insertBefore(style, win.document.documentElement);
   applyOnOff();
   win.addEventListener("keydown", e => { try { onKeys(win, e); } catch (err) { console.error("eusafe: key", err); } }, true);
-  win.addEventListener("activate", () => { onActivated(win).catch(() => {}); });
+  win.addEventListener("activate", () => { look(); onActivated(win).catch(() => {}); });
   noteOffer();
 }
 
@@ -835,6 +878,12 @@ export async function openMenu(win, opts) {
     else panel.openPopup(win.gURLBar?.textbox || doc.documentElement, "bottomleft topleft");
   };
 
+  // asked for by hand, eusafe locked or not running: its unlock first, whatever the page
+  if (!opts.screen && !opts.actor) {
+    const s = await Agent.ask({ op: "status" }, 3000);
+    noteStatus(s);
+    if (!current() || await bringUp(win, opts, s, current, words => { render(el(doc, "p", "eulock-note", words)); show(); })) return;
+  }
   // asked for by hand with an address or card field in focus: the identities or cards, where there is something to say
   if (!opts.screen && !opts.actor && formsOn()) {
     const f = await findFormFrame(win);
@@ -1921,5 +1970,7 @@ const STYLE = `
 #eubrowser-eulock-panel .eulock-small .eulock-user { flex: 1 1 0; min-width: 0; }
 #eubrowser-eulock-panel .eulock-small .eulock-search { margin: 2px 4px 2px; padding: 2px 6px; font-size: .92em; border: 0; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); background: transparent; color: inherit; outline: none; }
 #eubrowser-eulock-panel .eulock-small .eulock-note { margin: 2px 8px; }
+#eubrowser-eulock-button { list-style-image: image-set(url("resource://eubrowser-eulock/eusafe-locked-16.svg") 1x, url("resource://eubrowser-eulock/eusafe-locked-32.svg") 2x); }
+#eubrowser-eulock-button[eusafe="unlocked"] { list-style-image: image-set(url("resource://eubrowser-eulock/eusafe-unlocked-16.svg") 1x, url("resource://eubrowser-eulock/eusafe-unlocked-32.svg") 2x); }
 .eulock-bar-tick { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: 8px; }
 `;

@@ -266,6 +266,18 @@ function barButtons(bar) {
   return [...new Set([...all(bar.buttonContainer), ...all(bar)])];
 }
 
+/** The button as the window draws it: how many of its pixels stand out from its corner; with EULOCK_SHOTS=<folder> a picture of the toolbar too. */
+async function drawn(win, node, name) {
+  await sleep(300);
+  const r = node.getBoundingClientRect(), dir = Services.env.get("EULOCK_SHOTS");
+  const draw = async (rect, scale) => { const bmp = await win.browsingContext.currentWindowGlobal.drawSnapshot(rect, scale, "black"), c = new win.OffscreenCanvas(bmp.width, bmp.height), g = c.getContext("2d"); g.drawImage(bmp, 0, 0); return [c, g]; };
+  if (dir) { const [c] = await draw(new win.DOMRect(Math.max(0, r.x - 200), 0, 400, r.bottom + 10), 3); await IOUtils.write(PathUtils.join(dir, name + ".png"), new Uint8Array(await (await c.convertToBlob({ type: "image/png" })).arrayBuffer())); }
+  const [c, g] = await draw(new win.DOMRect(r.x, r.y, r.width, r.height), 1), d = g.getImageData(0, 0, c.width, c.height).data;
+  const at = 4 * (Math.floor(c.width / 2) + 3 * c.width);
+  let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - d[at]) + Math.abs(d[i + 1] - d[at + 1]) + Math.abs(d[i + 2] - d[at + 2]) > 120) n++;
+  return n;
+}
+
 /** Nothing connected yet, eusafe on this computer: the offer, the bar, and the list that goes on by itself (docs/EUSAFE.md §14.15). */
 async function offered(win, browser, url, out) {
   const doc = win.document, stub = Services.env.get("EULOCK_SELFTEST_STUB");
@@ -372,6 +384,32 @@ async function offered(win, browser, url, out) {
   await world({ down: false });
   await waitFor("the list after the start", () => open() && texts()[0]?.startsWith("Test site"));
   out.afterStart = texts();
+  // THE BUTTON (Jim, 2026-12-30): its picture, and what a press brings while eusafe is locked or not running
+  const button = doc.getElementById("eubrowser-eulock-button"), btn = (out.button = {});
+  const says = () => panel()?.textContent || "";
+  const lamp = () => button.getAttribute("eusafe") + "|" + button.getAttribute("tooltiptext");
+  const comes = async () => { panel()?.hidePopup(); await sleep(200); win.dispatchEvent(new win.Event("activate")); };   // the person comes to the window
+  btn.image = win.getComputedStyle(button).listStyleImage; btn.unlocked = lamp();
+  btn.drawn = {}; btn.drawn.unlocked = await drawn(win, button, "unlocked");
+  await world({ locked: true }); await comes();
+  await waitFor("the picture, locked", () => lamp().startsWith("locked|eusafe: locked")); btn.locked = lamp(); btn.drawn.locked = await drawn(win, button, "locked");
+  await fresh();
+  const web = win.gBrowser.selectedTab, blank = win.gBrowser.addTab("about:blank", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+  button.click();
+  await waitFor("the unlock asked for", () => open() && /unlock it/.test(says())); btn.askedOnPage = says();
+  panel().hidePopup(); await world({ locked: false });
+  await waitFor("the list after the button's unlock", () => open() && texts()[0]?.startsWith("Test site")); btn.after = texts();
+  await waitFor("the picture, unlocked", () => lamp().startsWith("unlocked|")); 
+  await world({ locked: true }); win.gBrowser.selectedTab = blank; await comes();
+  button.click();
+  await waitFor("asked for with no page in front", () => open() && /unlock it/.test(says())); btn.askedOnBlank = says();
+  panel().hidePopup(); await world({ locked: false });
+  await waitFor("unlocked, on the blank page", () => lamp().startsWith("unlocked|")); await sleep(500); btn.blankAfter = open();
+  await world({ down: true }); await IOUtils.remove(stub + ".started"); Agent.launchedAt = 0; await comes();
+  button.click();
+  await waitFor("started by the press", () => IOUtils.exists(stub + ".started")); await sleep(300); btn.started = (await IOUtils.readUTF8(stub + ".started")).trim(); btn.opening = says(); btn.down = lamp();
+  await world({ down: false });
+  win.gBrowser.selectedTab = web;
   return out;
 }
 

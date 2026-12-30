@@ -861,6 +861,12 @@ def main():
         check(r.get("downRow") == ["Open eusafe to fill"] and r.get("started") == "--fill" and r.get("afterStart") == ["Test siteme"], "not running: one line starts it, and the list comes once it is open (%s, %r)" % (r.get("afterStart"), r.get("started")))
         check(r.get("down") and r.get("up") and r.get("escaped"), "down goes into the list and along it, up back, Esc closes it")
         check(sum(1 for q in seen if q.get("op") == "pair") == 1, "eusafe was asked to connect once")
+        b = r.get("button") or {}; d = b.get("drawn") or {}
+        check("eusafe-unlocked-16.svg" in (b.get("image") or "") and 20 < d.get("unlocked", 0) < 200 and 20 < d.get("locked", 0) < 200 and d["unlocked"] != d["locked"], "the button has its picture, another one locked than unlocked (%s)" % d)
+        check((b.get("unlocked") or "").startswith("unlocked|eusafe: unlocked") and (b.get("locked") or "").startswith("locked|eusafe: locked"), "which says how eusafe stands (%s, %s)" % (b.get("unlocked"), b.get("locked")))
+        check("127.0.0.1" in (b.get("askedOnPage") or "") and b.get("after") == ["Test siteme"], "the button pressed while locked: eusafe's unlock at once, and then the list (%s, %s)" % (b.get("askedOnPage"), b.get("after")))
+        check(bool(b.get("askedOnBlank")) and b.get("blankAfter") is False and any(q.get("op") == "logins" and q.get("url") == "" for q in seen), "with no web page in front too, and nothing more comes then (%s)" % b.get("askedOnBlank"))
+        check(b.get("started") == "--fill" and "opening" in (b.get("opening") or "") and (b.get("down") or "").startswith("locked|Fill a login"), "not running: the press starts it (%s, %s, %s)" % (b.get("started"), b.get("opening"), b.get("down")))
         r, seen = run(engine, work, False, token="", offer="bar")
         if "error" in r: print(r["error"])
         check(r.get("bar") == ["Connect", "Not now", "Don't ask again"], "switched on in eusafe first: eubrowser says so as the person comes to it (%s)" % r.get("bar"))

@@ -94,7 +94,7 @@ lay_layer() { # lay_layer <engine folder> [count]
   lay "$LAYER/eubrowser.cfg"  "$to/eubrowser.cfg" $c
   # eusafe filling: the module eubrowser.cfg loads, beside the engine (page
   # processes may read only from there). Inert until its switch is on.
-  for f in "$LAYER"/eulock/*.sys.mjs; do lay "$f" "$to/eubrowser-eulock/$(basename "$f")" $c; done
+  for f in "$LAYER"/eulock/*.sys.mjs "$LAYER"/eulock/*.svg; do lay "$f" "$to/eubrowser-eulock/$(basename "$f")" $c; done
   # eumessages sending: the same way (inert until its switch is on).
   for f in "$LAYER"/eumessages/*.sys.mjs; do lay "$f" "$to/eubrowser-eumessages/$(basename "$f")" $c; done
   # eubrowser's own actions in the app menu and Tools (eubrowser options…,

@@ -233,6 +233,22 @@ class SafeTrayTest {
      * at a bar's sizes on a dark and a light panel, enlarged, and in a bar beside the family's other tray icons.
      * Written into the build folder; docs/marks/eusafe-tray-states.png is a copy.
      */
+    /**
+     * EUBROWSER'S BUTTON SHOWS THE TRAY'S OWN TWO PICTURES (Jim, 2026-12-30): each file of its layer is [SafeTray.picture] at that
+     * size, pixel for pixel, as shapes the toolbar gives its own tone. EUSAFE_BUTTON_WRITE=1 writes them anew.
+     */
+    @Test fun eubrowsersButtonHasTheTraysPictures() {
+        val m = mark(); val dir = File("../eubrowser/desktop/layer/eulock")
+        for (s in listOf(SafeState.LOCKED, SafeState.UNLOCKED)) for (size in listOf(16, 32)) {
+            val p = SafeTray.picture(m, s, size, true); val d = StringBuilder()
+            for (y in 0 until size) { var x = 0; while (x < size) { if (p.getRGB(x, y) ushr 24 == 0) { x++; continue }; val x0 = x; while (x < size && p.getRGB(x, y) ushr 24 != 0) x++; d.append("M$x0 ${y}h${x - x0}v1h-${x - x0}z") } }
+            val svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 $size $size\"><path shape-rendering=\"crispEdges\" fill=\"context-fill\" fill-opacity=\"context-fill-opacity\" d=\"$d\"/></svg>\n"
+            val f = File(dir, "eusafe-${s.name.lowercase()}-$size.svg")
+            if (System.getenv("EUSAFE_BUTTON_WRITE") != null) f.writeText(svg)
+            assertEquals(f.name, svg, f.readText())
+        }
+    }
+
     @Test fun theStatesSheet() {
         val m = mark()
         val out = File("build/eu-play").apply { mkdirs() }
