@@ -39,7 +39,6 @@ import com.eumeter.euclock.core.Outgoing
 import com.eumeter.look.EuTooltipBox
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -837,12 +836,12 @@ fun MetricPickDialog(
     // eumeter's form is open: look again until the person is back with what they made (a seam call, nothing more)
     LaunchedEffect(making) { while (making) { delay(1500); clocks.metrics()?.let { metrics = it; failed = false } } }
     val c = MaterialTheme.colorScheme
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(number?.let { "Record into ${it.name} as" } ?: title) },
-        text = {
+        title = number?.let { "Record into ${it.name} as" } ?: title,
+        content = { _ ->
             val n = number
-            if (n != null) Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (n != null) Column {
                 val secs = sampleSecs ?: 754L
                 Text("${n.name} takes numbers. " + (if (sampleSecs != null) "This run of " else "A run of ") + TimeText.length(secs * 1000) + " is recorded as:",
                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
@@ -903,10 +902,10 @@ fun MetricPickDialog(
 @Composable
 fun NameDialog(title: String, name: String, confirm: String, about: String? = null, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var n by rememberSaveable { mutableStateOf(name) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
+        title = title,
+        content = { _ ->
             Column {
                 com.eumeter.look.EuOutlinedTextField(n, { n = it }, label = { Text("Name") }, placeholder = { Text("Reading") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 about?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp)) }
@@ -922,11 +921,11 @@ fun NameDialog(title: String, name: String, confirm: String, about: String? = nu
 internal fun LabelDialog(name: String, tags: List<String>, known: List<String>, nameShown: Boolean = true, tagsAbout: String? = null, onSave: (String, List<String>) -> Unit, onDismiss: () -> Unit) {
     var n by remember { mutableStateOf(name) }
     var t by remember { mutableStateOf(Tags.join(tags).replace(";", ",")) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(if (nameShown) "Name and tags" else "Tags") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        title = if (nameShown) "Name and tags" else "Tags",
+        content = { _ ->
+            Column {
                 if (nameShown) {
                     com.eumeter.look.EuOutlinedTextField(n, { n = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
@@ -1071,11 +1070,11 @@ internal fun RunEditDialog(run: RunRow, known: List<String>, reaches: String?, o
     var started by rememberSaveable(run.id) { mutableStateOf(run.started) }
     var tags by rememberSaveable(run.id) { mutableStateOf(run.tags.joinToString(", ")) }
     val secs = TimeText.parseLength(length)
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Change this run") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        title = "Change this run",
+        content = { _ ->
+            Column {
                 com.eumeter.look.EuOutlinedTextField(length, { length = it }, singleLine = true, label = { Text("How long") }, modifier = Modifier.fillMaxWidth(),
                     supportingText = { Text(secs?.let { TimeText.set(it * 1000) } ?: "Minutes, or m:ss, or h:mm:ss") })
                 Spacer(Modifier.height(4.dp))

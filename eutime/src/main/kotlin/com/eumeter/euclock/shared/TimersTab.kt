@@ -23,7 +23,6 @@ import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -322,11 +321,11 @@ private fun NewTimerDialog(
     var name by rememberSaveable { mutableStateOf(prefill.second) }
     var editing by remember { mutableStateOf(false) }
     val secs = TimeText.parseLength(text)
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("New timer") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        title = "New timer",
+        content = { _ ->
+            Column {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (p in presets) FilterChip(selected = secs == p, onClick = { text = TimeText.watch(p * 1000, tenths = false) },
                         label = { EuLabel(presetWords(p)) })

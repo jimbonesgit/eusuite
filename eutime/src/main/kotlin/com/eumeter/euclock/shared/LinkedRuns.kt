@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -199,11 +198,11 @@ private fun RowEditDialog(row: FamilyClock.EntryRow, type: String, unit: String,
     var note by rememberSaveable(row.uid) { mutableStateOf(row.note) }
     val duration = type == FamilyClock.TYPE_DURATION
     val next = LinkedRows.parsed(row, type, value)?.copy(at = at, tags = Tags.parse(tags), note = note.trim())
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Change this entry") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        title = "Change this entry",
+        content = { _ ->
+            Column {
                 com.eumeter.look.EuOutlinedTextField(value, { value = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     label = { Text(if (duration) "How long" else if (unit.isBlank()) "Number" else Tie.unitWords(unit).replaceFirstChar { it.uppercase() }) },
                     supportingText = { Text(when {

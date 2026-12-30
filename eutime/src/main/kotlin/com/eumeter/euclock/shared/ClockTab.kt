@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -126,10 +125,10 @@ private fun ZonePicker(onPick: (String) -> Unit, onDismiss: () -> Unit) {
     var q by remember { mutableStateOf("") }
     val all = remember { Zones.all() }
     val shown = remember(q) { Zones.search(all, q).take(80) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Add a time zone") },
-        text = {
+        title = "Add a time zone",
+        content = { _ ->
             Column {
                 com.eumeter.look.EuOutlinedTextField(q, { q = it }, singleLine = true, label = { Text("City or zone") }, modifier = Modifier.fillMaxWidth())
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
