@@ -164,7 +164,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
     /** The keys that choose words were said once in this sitting. */
     var wordKeys = false
     /** Bumped when highlights change, so open pages redraw. */
-    var notesVersion by mutableStateOf(0)
+    var notesVersion by Heard(0)
         private set
 
     /**
@@ -193,7 +193,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
     var kindleSite by mutableStateOf(settings.getProperty("kindleSite").orEmpty())
         private set
     /** Bumped when a book comes into the library, so the shelf reads it again. */
-    var libraryVersion by mutableStateOf(0)
+    var libraryVersion by Heard(0)
         private set
 
     fun chooseKindleWays(w: Set<String>) { kindleWays = w; set("kindleWays", w.joinToString(",")) }
@@ -362,7 +362,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
     private val waiting = LinkedHashMap<String, File>()
     private var worker: Thread? = null
     /** How many books are being made ready (for one plain line over the shelf). */
-    var preparing by mutableStateOf(0)
+    var preparing by Heard(0)
         private set
 
     private fun wait(f: File, id: String) = synchronized(waiting) {
@@ -426,7 +426,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
         libraryVersion++
     } }
     /** The files that lie in the library and were replaced by another of the same book: each with the id of that one. */
-    private var replaced by mutableStateOf<List<Pair<File, String>>>(emptyList())
+    private var replaced by Heard<List<Pair<File, String>>>(emptyList())
     fun older(book: String): List<File> = replaced.filter { it.second == book }.map { it.first }
     /** An older file of a book, off this device alone: it was replaced already. */
     fun removeOlder(f: File): Boolean = host.discard(f).also { if (it) libraryVersion++ }
@@ -512,7 +512,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
         (dir.listFiles { f -> f.name.endsWith(".jsonl") }.orEmpty().toList() + if (own) listOf(File(dir, "$deviceId.jsonl")) else emptyList()).distinct()
     private fun stampOf(dir: File) = dir.listFiles { f -> f.name.endsWith(".jsonl") }.orEmpty().sortedBy { it.name }.joinToString(";") { "${it.name}|${it.length()}|${it.lastModified()}" }
     /** Bumped when something is said of a book, so the shelf and an open page follow. */
-    var stateVersion by mutableStateOf(0)
+    var stateVersion by Heard(0)
         private set
 
     private fun allStates(): Map<String, Map<String, BookState.Row>> = states ?: BookState.current(
@@ -637,7 +637,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
     var carrying by mutableStateOf(host.carrying)
         private set
     /** How the books stand between the devices, after the last [settle]; null while nothing is carried. */
-    var between by mutableStateOf<BookCarry.Standing?>(null)
+    var between by Heard<BookCarry.Standing?>(null)
         private set
     /** The question is asked once; the switch stays in Settings. */
     var carryAnswered by mutableStateOf(settings.getProperty("carryAnswered") == "true")
@@ -668,7 +668,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
     /** The folder that had books is not there. */
     private fun gone() = !host.libraryDir.isDirectory && synchronized(lock) { !index.isEmpty }
     /** The library's folder is away, or is empty, or is another one than the books stood in: said on the shelf and in Settings, and nothing is concluded from it. */
-    var away by mutableStateOf(false)
+    var away by Heard(false)
         private set
     /** A book on its way here that the person doesn't want: taken off all devices' lists. */
     fun dropComing(id: String) { runCatching { carry().gone(id) }; settle() }
@@ -904,7 +904,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
             put(b, Draft(b, Annotation.fromJson(o.getJSONObject("row")), o.getString("text"), list("over"), o.optBoolean("fresh"), list("joins"))) } }
     }
     /** Bumped when a note begins or stops being half typed, for the shelf's word of it. */
-    var draftsVersion by mutableStateOf(0)
+    var draftsVersion by Heard(0)
         private set
     /** What stands typed in the note's box of [Draft.book]. Kept in memory at once; on the disk by [keepDrafts]. */
     fun typing(d: Draft) = synchronized(drafts) { val new = d.book !in drafts; drafts[d.book] = d; new }.let { if (it) draftsVersion++ }
@@ -948,7 +948,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
         if (prints.putIfAbsent(b.id, p) == null) keeper.append(printsFile, listOf(JSONObject().put("id", b.id).put("print", TextPrint.write(p)).toString())) }
 
     /** Two files that may be one book and eubooks is not sure: the person is asked. The one that is gone, the one that is here. */
-    var asks by mutableStateOf<List<Pair<Shelved, Shelved>>>(emptyList())
+    var asks by Heard<List<Pair<Shelved, Shelved>>>(emptyList())
         private set
     fun answerSame(gone: Shelved, now: Shelved, yes: Boolean) { say(now.id, BookState.IS + gone.id, if (yes) "yes" else "no"); asks = asks.filter { it.first.id != gone.id || (!yes && it.second.id != now.id) }; notesVersion++ }
     /** The earlier files [book] is tied to, by name: to see it, and to say that it is not so. */

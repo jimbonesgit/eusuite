@@ -42,18 +42,18 @@ class Board {
     fun offer(u: Undoable) { undo = u }
     fun done() { undo = null }
     /** Why nothing can be written just now (core Keeper), or null. */
-    var trouble by mutableStateOf<String?>(null)
+    var trouble by Heard<String?>(null)
         internal set
     /** The person has put the word of it away; it is said again only when it comes again. */
-    var troubleSeen by mutableStateOf(false)
+    var troubleSeen by Heard(false)
         internal set
     /** It could be written again, and everything held is kept: said for a moment. */
-    var mended by mutableStateOf(false)
+    var mended by Heard(false)
         internal set
     /** A word on something done while the page that asked for it was gone; said for a while. */
-    var word by mutableStateOf<String?>(null)
+    var word by Heard<String?>(null)
     /** What is being done to many at once ("Removing 5,000…"); null when nothing is. */
-    var busy by mutableStateOf<String?>(null)
+    var busy by Heard<String?>(null)
     /** How high over the window's foot the chip stands: over a reader's bar, never on its buttons. */
     var foot by mutableStateOf(14)
     /** The window was asked to close while something could not be written down yet. */

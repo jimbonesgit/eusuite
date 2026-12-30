@@ -37,31 +37,31 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
     private val lock = Mutex()
 
     /** Every Kindle book that came, as it stands. */
-    var statuses by mutableStateOf<List<KindleTransfer.Status>>(emptyList())
+    var statuses by Heard<List<KindleTransfer.Status>>(emptyList())
         private set
     /** What the last arrivals did, a sentence each, newest first. */
-    var said by mutableStateOf<List<String>>(emptyList())
+    var said by Heard<List<String>>(emptyList())
         private set
     /** How many pieces of work wait for the one that is being done. */
-    var waitingTurn by mutableStateOf(0)
+    var waitingTurn by Heard(0)
         private set
     /** Something is being taken in or placed. */
-    var busy by mutableStateOf(false)
+    var busy by Heard(false)
         private set
     /** Books are left to look through for waiting highlights' words: the next [refresh] goes on. */
-    var more by mutableStateOf(false)
+    var more by Heard(false)
         private set
     /** "Bring your Kindle" is open: the places Kindle's files land in are looked at by themselves ([look]). */
     var watching by mutableStateOf(false)
     /** Bumped whenever Kindle notes came in (a file given, found, pasted): the page then shows what came. */
-    var arrived by mutableStateOf(0)
+    var arrived by Heard(0)
         private set
     /**
      * What came just now, in one sentence, for the top of "What came from Kindle": how many books and highlights, how
      * many books went onto the shelf, how many files could not be read. The page's figures and lists say the rest, so
      * no line is said twice. Empty once the person has left that page ([seenJust]).
      */
-    var just by mutableStateOf("")
+    var just by Heard("")
         private set
     fun seenJust() { just = "" }
     /** Books that need the person: a copy to confirm. */
@@ -245,7 +245,7 @@ class KindleIn(private val store: Store, private val host: BooksHost) {
 
     private val notReadFile get() = File(host.dataDir, "kindle/not-read.txt")
     /** Files the person gave that held nothing eubooks could take, with why: the newest first, a sentence each. ("Could not be read" on the page; nothing to do with books not yet read.) */
-    var unread by mutableStateOf(runCatching { notReadFile.readLines().filter { it.isNotBlank() } }.getOrDefault(emptyList()))
+    var unread by Heard(runCatching { notReadFile.readLines().filter { it.isNotBlank() } }.getOrDefault(emptyList()))
         private set
     private fun notRead(lines: List<String>) {
         if (lines.isEmpty()) return
