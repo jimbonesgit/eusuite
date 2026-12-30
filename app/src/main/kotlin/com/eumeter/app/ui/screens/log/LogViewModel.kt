@@ -172,6 +172,11 @@ class LogViewModel @Inject constructor(
     val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Each survey's title, for the line that says which survey's answers are shown. */
+    val surveyTitles: StateFlow<Map<Long, String>> = surveyRepository.observeAllSurveys()
+        .map { all -> all.associate { it.id to it.title } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     fun addTag(name: String) {
         viewModelScope.launch { tagRepository.insert(name) }
     }
@@ -408,6 +413,31 @@ class LogViewModel @Inject constructor(
         _viewMode.value = LogViewMode.TIMELINE
         wantFullEntries()
     }
+
+    /** Opened from Manage on one tag or one survey: once, so coming Back from an entry keeps the log as it was left. */
+    fun openOn(tag: String?, surveyId: Long?) {
+        if (openedOn) return
+        openedOn = true
+        if (tag != null) focusTag(tag) else if (surveyId != null) focusSurvey(surveyId)
+    }
+    private var openedOn = false
+
+    /** From Manage tags: every entry that carries [tag], of archived metrics too (what the tag holds). */
+    private fun focusTag(tag: String) {
+        _filter.value = LogFilter(tags = setOf(tag), metricScope = MetricScope.All)
+        _viewMode.value = LogViewMode.TIMELINE
+        wantFullEntries()
+    }
+
+    /** From Manage surveys: the answers given to this one survey. */
+    private fun focusSurvey(surveyId: Long) {
+        _filter.value = LogFilter(kinds = setOf(LogEntryKind.SURVEY), surveyIdNarrow = surveyId)
+        _viewMode.value = LogViewMode.TIMELINE
+        wantFullEntries()
+    }
+
+    /** The × of the tag or survey the log was opened on: the whole log again. */
+    fun clearFocus() { _filter.value = LogFilter() }
 
     /** Browse card tap: focus the timeline on one data type. */
     fun browseTo(kind: LogEntryKind) {

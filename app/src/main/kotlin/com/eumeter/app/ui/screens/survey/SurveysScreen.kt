@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
@@ -59,6 +60,7 @@ fun SurveysScreen(
     onCreateSurvey: () -> Unit,
     onEditSurvey: (Long) -> Unit,
     onTakeSurvey: (Long) -> Unit,
+    onSeeSurvey: (Long) -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -72,6 +74,7 @@ fun SurveysScreen(
             onCreateSurvey = onCreateSurvey,
             onEditSurvey   = onEditSurvey,
             onTakeSurvey   = onTakeSurvey,
+            onSeeSurvey    = onSeeSurvey,
         )
     }
 }
@@ -80,13 +83,15 @@ fun SurveysScreen(
  * The survey manager itself — prominent, labelled "New survey" / "Import"
  * buttons (never bare header icons that can vanish against the background),
  * plus the survey list with take/edit/delete. Shared between the standalone
- * screen and the Manage hub's Surveys tab.
+ * screen and the Manage hub's Surveys tab. A tap on a survey shows the answers given to it ([onSeeSurvey]: the log,
+ * on that survey); the pencil edits it (a tap used to, and there was no way to see what Delete would take).
  */
 @Composable
 fun SurveysManageContent(
     onCreateSurvey: () -> Unit,
     onEditSurvey: (Long) -> Unit,
     onTakeSurvey: (Long) -> Unit,
+    onSeeSurvey: (Long) -> Unit = {},
     viewModel: SurveysViewModel = hiltViewModel(),
 ) {
     val surveys     by viewModel.surveys.collectAsStateWithLifecycle()
@@ -171,7 +176,8 @@ fun SurveysManageContent(
                 items(surveys, key = { it.id }) { survey ->
                     SurveyRow(
                         survey   = survey,
-                        onClick  = { onEditSurvey(survey.id) },
+                        onClick  = { onSeeSurvey(survey.id) },
+                        onEdit   = { onEditSurvey(survey.id) },
                         onTake   = { onTakeSurvey(survey.id) },
                         onDelete = { pendingDelete = survey },
                         onShare  = {
@@ -270,6 +276,7 @@ fun SurveysManageContent(
 private fun SurveyRow(
     survey: Survey,
     onClick: () -> Unit,
+    onEdit: () -> Unit,
     onTake: () -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit = {},
@@ -302,6 +309,9 @@ private fun SurveyRow(
                     contentDescription = "Share as file",
                     tint               = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Outlined.Edit, contentDescription = "Edit survey", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = onTake) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = "Take survey")

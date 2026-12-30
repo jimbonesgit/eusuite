@@ -3,6 +3,7 @@ package com.eumeter.desktop.ui
 import com.eumeter.look.EuLabel
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,7 +50,8 @@ import com.eumeter.desktop.store.DesktopStore
  * (app/ui/screens/settings/ManageTagsScreen.kt).
  *
  * Same prominent labelled "New tag" button, same inline add row, same
- * rename-in-place list, same delete confirmation with the same wording.
+ * rename-in-place list, same delete confirmation with the same wording,
+ * same tap on a tag: the log on the entries that carry it ([onSeeTag]).
  * Only two things differ, and only because they must: the phone reads its
  * list from a ViewModel and this reads it from the store, and this adds a
  * scrollbar because a desktop list needs one.
@@ -58,7 +60,7 @@ import com.eumeter.desktop.store.DesktopStore
  * here — a tag manager that behaves differently per device is the bug.
  */
 @Composable
-fun TagsScreen(store: DesktopStore) {
+fun TagsScreen(store: DesktopStore, onSeeTag: (String) -> Unit = {}) {
     // Recomposes with the store: every mutation below bumps its revision.
     val revision by store.revision.collectAsState()
     val tags = remember(revision) { store.tags() }
@@ -131,6 +133,7 @@ fun TagsScreen(store: DesktopStore) {
                     items(tags, key = { it }) { tag ->
                         TagListItem(
                             tag = tag,
+                            onSee = { onSeeTag(tag) },
                             onRename = { newName -> store.renameTag(tag, newName) },
                             onDelete = { pendingDelete = tag },
                         )
@@ -170,6 +173,7 @@ fun TagsScreen(store: DesktopStore) {
 @Composable
 private fun TagListItem(
     tag: String,
+    onSee: () -> Unit,
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -186,6 +190,7 @@ private fun TagListItem(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(enabled = !editing, onClick = onSee)
             .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
     ) {
         if (editing) {

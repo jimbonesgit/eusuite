@@ -100,10 +100,11 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
 
         composable(
             route     = Screen.Log.route,
-            arguments = listOf(navArgument("metricId") {
-                type         = NavType.LongType
-                defaultValue = -1L
-            }),
+            arguments = listOf(
+                navArgument("metricId") { type = NavType.LongType; defaultValue = -1L },
+                navArgument("tag") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("surveyId") { type = NavType.LongType; defaultValue = -1L },
+            ),
         ) { backStack ->
             LogScreen(
                 onBack               = { navController.popBackStack() },
@@ -117,6 +118,8 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                     navController.navigate(Screen.NoteEditor.routeVersion(metricId, entryId))
                 },
                 initialMetricId      = backStack.arguments?.getLong("metricId")?.takeIf { it > 0L },
+                initialTag           = backStack.arguments?.getString("tag")?.takeIf { it.isNotBlank() },
+                initialSurveyId      = backStack.arguments?.getLong("surveyId")?.takeIf { it > 0L },
                 onSearchEverything   = { searchEverything() },
             )
         }
@@ -135,6 +138,10 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onCreateSurvey      = { navController.navigate(Screen.SurveyBuilder.baseRoute) },
                 onEditSurvey        = { id -> navController.navigate(Screen.SurveyBuilder.route(id)) },
                 onTakeSurvey        = { id -> navController.navigate(Screen.SurveyTake.route(id)) },
+                // a tap in Manage shows what belongs to the thing tapped (Jim, 2026-12-28)
+                onSeeSurvey         = { id -> navController.navigate(Screen.Log.routeForSurvey(id)) },
+                onSeeTag            = { tag -> navController.navigate(Screen.Log.routeForTag(tag)) },
+                onSeeRoom           = { id -> navController.navigate(Screen.RoomDetail.route(id)) },
                 initialSection      = backStack.arguments?.getString("tab") ?: "metrics",
             )
         }
@@ -275,7 +282,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
             )
         }
         composable(Screen.ManageTags.route) {
-            ManageTagsScreen(onBack = { navController.popBackStack() })
+            ManageTagsScreen(onBack = { navController.popBackStack() }, onSeeTag = { tag -> navController.navigate(Screen.Log.routeForTag(tag)) })
         }
         composable(Screen.ManageCabinets.route) {
             com.eumeter.app.ui.screens.settings.ManageCabinetsScreen(onBack = { navController.popBackStack() })
@@ -365,6 +372,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onCreateSurvey = { navController.navigate(Screen.SurveyBuilder.baseRoute) },
                 onEditSurvey   = { id -> navController.navigate(Screen.SurveyBuilder.route(id)) },
                 onTakeSurvey   = { id -> navController.navigate(Screen.SurveyTake.route(id)) },
+                onSeeSurvey    = { id -> navController.navigate(Screen.Log.routeForSurvey(id)) },
             )
         }
 

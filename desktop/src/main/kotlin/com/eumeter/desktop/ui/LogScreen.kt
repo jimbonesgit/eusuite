@@ -75,6 +75,8 @@ fun LogScreen(
     store: DesktopStore,
     /** Arrive narrowed to one metric — the data view's "Timeline" button. */
     initialMetricUid: String? = null,
+    /** Arrive on the entries that carry one tag — a tag tapped in Tags. */
+    initialTag: String? = null,
     onConsumedInitial: () -> Unit = {},
 ) {
     val revision by store.revision.collectAsState()
@@ -94,6 +96,12 @@ fun LogScreen(
                 metricScope = if (archived) MetricScope.Archived else MetricScope.Active,
             )
         }
+        onConsumedInitial()
+    }
+    androidx.compose.runtime.LaunchedEffect(initialTag) {
+        val tag = initialTag ?: return@LaunchedEffect
+        filter = LogFilter(tags = setOf(tag), metricScope = MetricScope.All)
+        mode = LogViewMode.TIMELINE
         onConsumedInitial()
     }
     var gridUnit by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(GridPeriodUnit.DAY) }
@@ -555,7 +563,7 @@ private fun TimelineView(
             listOfNotNull(
                 filter.kinds.takeIf { it.size != LogEntryKind.entries.size }
                     ?.let { "${it.size} stream" + if (it.size == 1) "" else "s" },
-                filter.tags.takeIf { it.isNotEmpty() }?.let { "${it.size} tag" + if (it.size == 1) "" else "s" },
+                filter.tags.takeIf { it.isNotEmpty() }?.let { "tag " + it.joinToString(", ") },
                 if (filter.showSystemEntries) "system entries" else null,
                 filter.metricScope.takeIf { it != MetricScope.Active }?.let { "$it metrics" },
                 filter.metricIdNarrow.takeIf { it.isNotEmpty() }?.let { "1 metric" },

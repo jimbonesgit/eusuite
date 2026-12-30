@@ -122,6 +122,10 @@ fun ManageScreen(
     onCreateSurvey: () -> Unit = {},
     onEditSurvey: (Long) -> Unit = {},
     onTakeSurvey: (Long) -> Unit = {},
+    /** A tap on a survey, a tag or a room: what belongs to it (its answers, the entries that carry it, the room's data). */
+    onSeeSurvey: (Long) -> Unit = {},
+    onSeeTag: (String) -> Unit = {},
+    onSeeRoom: (Long) -> Unit = {},
     initialSection: String = "metrics",
     viewModel: ManageViewModel = hiltViewModel(),
 ) {
@@ -168,15 +172,16 @@ fun ManageScreen(
                     onCreateSurvey = onCreateSurvey,
                     onEditSurvey   = onEditSurvey,
                     onTakeSurvey   = onTakeSurvey,
+                    onSeeSurvey    = onSeeSurvey,
                 )
                 return@Column
             }
             "rooms" -> {
-                RoomsManageContent()
+                RoomsManageContent(onSeeRoom = onSeeRoom)
                 return@Column
             }
             "tags" -> {
-                TagsManageContent()
+                TagsManageContent(onSeeTag = onSeeTag)
                 return@Column
             }
         }

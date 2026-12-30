@@ -147,6 +147,10 @@ fun LogScreen(
     onOpenNoteVersion: (metricId: Long, entryId: Long) -> Unit = { _, _ -> },
     /** When set (jump-from-home), the log opens pre-filtered to this metric. */
     initialMetricId: Long? = null,
+    /** When set (Manage tags), the log opens on the entries that carry this tag. */
+    initialTag: String? = null,
+    /** When set (Manage surveys), the log opens on the answers given to this survey. */
+    initialSurveyId: Long? = null,
     /** Home's search, opened from here (null = no search button). */
     onSearchEverything: (() -> Unit)? = null,
     viewModel: LogViewModel = hiltViewModel(),
@@ -154,8 +158,12 @@ fun LogScreen(
     LaunchedEffect(initialMetricId) {
         if (initialMetricId != null) viewModel.focusMetric(initialMetricId)
     }
+    LaunchedEffect(initialTag, initialSurveyId) {
+        viewModel.openOn(initialTag, initialSurveyId)
+    }
     val uiState           by viewModel.uiState.collectAsStateWithLifecycle()
     val availableTagNames by viewModel.availableTagNames.collectAsStateWithLifecycle()
+    val surveyTitles      by viewModel.surveyTitles.collectAsStateWithLifecycle()
     val timeFormat = com.eumeter.app.ui.util.DateFormatting.timeFormat()
     // Saveable, like the sheet's fields: a turn of the phone kept nothing typed.
     var showBackfillSheet by rememberSaveable { mutableStateOf(false) }
@@ -249,6 +257,17 @@ fun LogScreen(
                     endMs     = state.filter.to,
                     onSet     = { s, e -> viewModel.setDateRange(s, e) },
                     onClear   = { viewModel.clearDateRange() },
+                )
+
+                // ── Opened on one tag or one survey (Manage): said, with a × back to the whole log ──
+                val focusLabel = state.filter.tags.takeIf { it.isNotEmpty() }?.let { "Tagged " + it.joinToString(", ") }
+                    ?: state.filter.surveyIdNarrow?.let { id -> "Answers to " + (surveyTitles[id] ?: "this survey") }
+                if (focusLabel != null) FilterChip(
+                    selected     = true,
+                    onClick      = { viewModel.clearFocus() },
+                    label        = { Text(focusLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    trailingIcon = { Icon(Icons.Outlined.Close, contentDescription = "Show the whole log", modifier = Modifier.size(18.dp)) },
+                    modifier     = Modifier.padding(top = 8.dp),
                 )
 
                 // ── Filter row: entry kinds (multi-select) ─────────────────

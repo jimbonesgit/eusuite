@@ -13,9 +13,13 @@ sealed class Screen(val route: String) {
 
     // ── Secondary (corner icon) ───────────────────────────────────────────────
     /** Optional [metricId] pre-filters the log to that metric's entries. */
-    data object Log      : Screen("log?metricId={metricId}") {
+    data object Log      : Screen("log?metricId={metricId}&tag={tag}&surveyId={surveyId}") {
         val baseRoute = "log"
         fun route(metricId: Long) = "log?metricId=$metricId"
+        /** The log on the entries that carry [tag] (Manage tags). */
+        fun routeForTag(tag: String) = "log?tag=${android.net.Uri.encode(tag)}"
+        /** The log on the answers given to one survey (Manage surveys). */
+        fun routeForSurvey(surveyId: Long) = "log?surveyId=$surveyId"
     }
 
     /** The manage hub: Metrics / Surveys / Tags sections; `tab` picks the landing section. */

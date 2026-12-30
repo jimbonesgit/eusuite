@@ -491,6 +491,8 @@ fun MainScaffold(
     var openDataUid by remember { mutableStateOf<String?>(null) }
     // The data view's "Timeline": the Log, narrowed to that metric.
     var logMetricUid by remember { mutableStateOf<String?>(null) }
+    // A tag tapped in Tags: the Log, on the entries that carry it.
+    var logTag by remember { mutableStateOf<String?>(null) }
     var railExpanded by remember { mutableStateOf(Prefs.railExpanded()) }
 
     // ── WORKSPACE TABS (Jim: REAL tabs — "new tab" lands on Home, open
@@ -2035,7 +2037,8 @@ IconButton(
                         Tab.LOG -> LogScreen(
                             contentStore,
                             initialMetricUid = logMetricUid,
-                            onConsumedInitial = { logMetricUid = null },
+                            initialTag = logTag,
+                            onConsumedInitial = { logMetricUid = null; logTag = null },
                         )
                         Tab.QUICK_NOTES -> QuickNotesScreen(contentStore)
                         Tab.STANDING -> StandingNotesScreen(
@@ -2145,7 +2148,7 @@ IconButton(
                         // room's: a room folder has no tag registry of its
                         // own, and offering to edit one there would write
                         // tags into a record that cannot hold them.
-                        Tab.TAGS -> TagsScreen(store)
+                        Tab.TAGS -> TagsScreen(store, onSeeTag = { tag -> logTag = tag; goTo(Tab.LOG) })
                         // A simple goal is changed in the metric's own editor: the Metrics tab opens it.
                         Tab.GOALS -> GoalsScreen(contentStore, onOpenMetric = { uid -> pendingDeep = "editor:$uid"; goTo(Tab.METRICS) })
                         Tab.ROOMS -> RoomsScreen(store, openRoom?.store?.folder?.absolutePath) { dir, name -> openRoomDir(dir, name) }

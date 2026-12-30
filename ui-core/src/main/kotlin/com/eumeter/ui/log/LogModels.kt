@@ -47,6 +47,8 @@ data class LogFilter(
     val roomIdNarrow: Long? = null,
     /** Narrow to one visit. Null = not narrowed to a session. */
     val sessionIdNarrow: Long? = null,
+    /** Only the answers given to this one survey. Null = not narrowed to a survey. */
+    val surveyIdNarrow: Long? = null,
 )
 
 // ── Captures ────────────────────────────────────────────────────────────────

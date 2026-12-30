@@ -261,7 +261,9 @@ private fun SurveyHub(
           items(surveys) { survey ->
             val uid = adapter.rowOf(survey)?.optString("uid").orEmpty()
             val taken = if (uid.isBlank()) 0 else responseCount(uid)
+            // a tap shows the answers given to it, as on the phone
             Surface(
+                onClick = { onResponses(uid) },
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = MaterialTheme.shapes.small,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),

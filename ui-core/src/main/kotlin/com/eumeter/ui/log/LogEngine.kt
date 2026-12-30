@@ -148,6 +148,8 @@ private fun LogSource.allEntries(
      *  reaches inside rooms: one metric's full history, one room's record, or
      *  one visit. Room entries are hidden from the GENERAL timeline only. */
     metricNarrowed: Boolean,
+    /** The one survey the view is narrowed to: its sittings are shown wherever they were taken. */
+    surveyNarrow: Long? = null,
 ): List<LogEntry> {
     val metricsById = metrics.associateBy { it.id }
     return buildList {
@@ -158,7 +160,7 @@ private fun LogSource.allEntries(
         sessions.forEach { add(LogEntry.SessionLogEntry(it)) }
         surveyResponses.forEach {
             // A room's start-survey sittings live with that room's sessions.
-            if (it.surveyId in roomStartSurveyIds) return@forEach
+            if (it.surveyId in roomStartSurveyIds && it.surveyId != surveyNarrow) return@forEach
             add(LogEntry.SurveyLogEntry(it))
         }
 
@@ -239,6 +241,7 @@ fun buildLogState(
         // already been removed from, and come back empty.
         metricNarrowed = filter.metricIdNarrow.isNotEmpty() ||
             filter.roomIdNarrow != null || filter.sessionIdNarrow != null,
+        surveyNarrow = filter.surveyIdNarrow,
     )
     val metricsById = source.metrics.associateBy { it.id }
 
@@ -275,6 +278,9 @@ fun buildLogState(
         filter.sessionIdNarrow?.let { session ->
             if (entry.sessionIdOrNull() != session) return@filter false
         }
+        filter.surveyIdNarrow?.let { survey ->
+            if ((entry as? LogEntry.SurveyLogEntry)?.response?.surveyId != survey) return@filter false
+        }
 
         if (query.isNotEmpty() && !entry.searchText().contains(query, ignoreCase = true)) {
             return@filter false
@@ -290,7 +296,7 @@ fun buildLogState(
     // COUNTED FROM THE GENERAL TIMELINE, whatever the timeline was last narrowed to (2026-12-13): [all] lets a
     // room's own entries in while a metric, room or visit is opened, so "Notes 12" read 15 after a room had been
     // looked into and went back to 12 later. A category's count is what its own tap opens: the general timeline.
-    val narrowed = filter.metricIdNarrow.isNotEmpty() || filter.roomIdNarrow != null || filter.sessionIdNarrow != null
+    val narrowed = filter.metricIdNarrow.isNotEmpty() || filter.roomIdNarrow != null || filter.sessionIdNarrow != null || filter.surveyIdNarrow != null
     val general = if (!narrowed) all else source.allEntries(
         roomOwnedMetricIds = roomOwnedMetricIds, showSystemEntries = filter.showSystemEntries, metricNarrowed = false,
     )

@@ -3,6 +3,7 @@ package com.eumeter.app.ui.screens.settings
 import com.eumeter.look.EuTopBar
 import com.eumeter.look.EuLabel
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,7 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Standalone destination (Settings → Tags). The Manage hub embeds [TagsManageContent] directly. */
 @Composable
-fun ManageTagsScreen(onBack: () -> Unit) {
+fun ManageTagsScreen(onBack: () -> Unit, onSeeTag: (String) -> Unit = {}) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -58,7 +59,7 @@ fun ManageTagsScreen(onBack: () -> Unit) {
             .navigationBarsPadding(),
     ) {
         EuTopBar("Manage tags", onBack = onBack)
-        TagsManageContent()
+        TagsManageContent(onSeeTag = onSeeTag)
     }
 }
 
@@ -66,10 +67,10 @@ fun ManageTagsScreen(onBack: () -> Unit) {
  * The tag manager itself — a prominent, labelled "New tag" button (never a
  * bare header icon that can vanish against the background), the inline add
  * row, and the rename/delete list. Shared between the standalone screen and
- * the Manage hub's Tags tab.
+ * the Manage hub's Tags tab. A tap on a tag shows the entries that carry it ([onSeeTag]: the log, on that tag).
  */
 @Composable
-fun TagsManageContent(viewModel: ManageTagsViewModel = hiltViewModel()) {
+fun TagsManageContent(onSeeTag: (String) -> Unit = {}, viewModel: ManageTagsViewModel = hiltViewModel()) {
     val tags by viewModel.tags.collectAsStateWithLifecycle()
 
     var showAddRow    by remember { mutableStateOf(false) }
@@ -135,6 +136,7 @@ fun TagsManageContent(viewModel: ManageTagsViewModel = hiltViewModel()) {
                 items(tags, key = { it }) { tag ->
                     TagListItem(
                         tag      = tag,
+                        onSee    = { onSeeTag(tag) },
                         onRename = { newName -> viewModel.renameTag(tag, newName) },
                         onDelete = { pendingDelete = tag },
                     )
@@ -164,6 +166,7 @@ fun TagsManageContent(viewModel: ManageTagsViewModel = hiltViewModel()) {
 @Composable
 private fun TagListItem(
     tag     : String,
+    onSee   : () -> Unit,
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -180,6 +183,7 @@ private fun TagListItem(
         verticalAlignment = Alignment.CenterVertically,
         modifier          = Modifier
             .fillMaxWidth()
+            .clickable(enabled = !editing, onClick = onSee)
             .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
     ) {
         if (editing) {

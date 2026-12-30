@@ -3,6 +3,7 @@ package com.eumeter.app.ui.screens.manage
 import com.eumeter.look.EuLabel
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -310,9 +311,11 @@ class RoomsManageViewModel @Inject constructor(
     }
 }
 
-/** Manage → Rooms: every room (archived included), with the full action set. */
+/** Manage → Rooms: every room (archived included), with the full action set. A tap on a room shows what is in it ([onSeeRoom]: the room's data). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun RoomsManageContent(
+    onSeeRoom: (Long) -> Unit = {},
     viewModel: RoomsManageViewModel = hiltViewModel(),
 ) {
     val rooms by viewModel.rooms.collectAsStateWithLifecycle()
@@ -424,8 +427,10 @@ fun RoomsManageContent(
             }.getOrDefault(false)
             val link = linked.firstOrNull { it.roomUid == room.uid }
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                // the name on a line of its own, the buttons under it: beside them it had no width left on a phone, and
+                // there was nothing to read or tap (seen 2026-12-29)
+                Column(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().clickable { onSeeRoom(room.id) }.padding(vertical = 8.dp)) {
                         Text(
                             text  = room.name,
                             style = MaterialTheme.typography.bodyLarge,
@@ -480,6 +485,7 @@ fun RoomsManageContent(
                             )
                         }
                     }
+                    androidx.compose.foundation.layout.FlowRow {
                     TextButton(onClick = {
                         viewModel.exportRoomText(room) { text ->
                             pendingShareText = text
@@ -511,6 +517,7 @@ fun RoomsManageContent(
                     }
                     TextButton(onClick = { confirmDelete = !confirmDelete }) {
                         Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
                     }
                 }
                 if (confirmDelete) {

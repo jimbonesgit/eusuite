@@ -155,6 +155,24 @@ class LogEngineTest {
         )
     }
 
+    /** Manage surveys, a tap on one: only the answers given to that survey, nothing else of the log. */
+    @Test fun `a survey narrow shows that survey's answers alone`() {
+        val source = LogSource(
+            notes = listOf(note(1, now, "a note")),
+            surveyResponses = listOf(
+                LogSurveyResponse(id = 1, uid = "r1", surveyId = 7, surveyTitle = "Sleep", timestamp = now),
+                LogSurveyResponse(id = 2, uid = "r2", surveyId = 8, surveyTitle = "Mood", timestamp = now),
+                LogSurveyResponse(id = 3, uid = "r3", surveyId = 7, surveyTitle = "Sleep", timestamp = now - hour),
+            ),
+        )
+        val shown = buildLogState(source, filter = LogFilter(surveyIdNarrow = 7L), now = now).days.flatMap { it.entries }
+        assertEquals(listOf(1L, 3L), shown.map { (it as LogEntry.SurveyLogEntry).response.id })
+        assertEquals(4, buildLogState(source, filter = LogFilter(), now = now).days.flatMap { it.entries }.size)
+        // a survey that starts a room's visits: its answers are kept out of the general log, and are here all the same
+        val starts = buildLogState(source.copy(roomStartSurveyIds = setOf(7L)), filter = LogFilter(surveyIdNarrow = 7L), now = now)
+        assertEquals(2, starts.days.flatMap { it.entries }.size)
+    }
+
     @Test fun `metric scope separates active from archived`() {
         val source = LogSource(
             metrics = listOf(metric(1, "Live"), metric(2, "Old", archived = true)),
