@@ -244,10 +244,10 @@ private fun KeepLink(players: Players, shared: Pair<String, String?>?, onClose: 
     val apps = remember(found) { found?.let { players.opensWith(it.link) }.orEmpty() }
     var app by rememberSaveable(found?.link) { mutableStateOf(apps.firstOrNull().orEmpty()) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    AlertDialog(
-        onDismissRequest = onClose, title = { Text("Keep in eumusic") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+    com.eumeter.look.EuFieldBox(
+        onDismissRequest = onClose, title = "Keep in eumusic",
+        content = { _ ->
+            Column {
                 com.eumeter.look.EuOutlinedTextField(text, { text = it }, label = { Text("Link") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text(found?.let { f -> f.kind.title + (if (app.isNotBlank()) " in ${players.nameOf(app)}" else "") } ?: "In Spotify, YouTube or any app: Share on a playlist or album, then Keep in eumusic, or copy its link to here.",
                     style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(vertical = 8.dp))
@@ -476,10 +476,10 @@ private fun AddPlayer(players: Players, onClose: () -> Unit, onPick: (String) ->
     var offers by remember { mutableStateOf<List<Players.Offer>?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) { offers = withContext(Dispatchers.IO) { players.offers() } }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onClose,
-        title = { Text("Add a player") },
-        text = {
+        title = "Add a player",
+        content = { _ ->
             Column {
                 FoldSearchField(query, { query = it }, placeholder = "Find an app")
                 val found = offers
