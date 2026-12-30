@@ -2769,13 +2769,11 @@ private fun HomeScreen(
         val leavesPersonal = remember(picked) {
             picked?.let { isRoomPersonal(it) } ?: false
         }
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { showShare = false },
-            title = { Text(if (picked == null) "Share a room" else "Share “${picked}”?") },
-            text = {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+            title = if (picked == null) "Share a room" else "Share “${picked}”?",
+            content = { _ ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (picked == null) {
                         if (candidates.isEmpty()) {
@@ -3075,12 +3073,11 @@ private fun HomeScreen(
     if (showIdentity) {
         var userDraft by remember { mutableStateOf(defaultYourName) }
         var deviceDraft by remember { mutableStateOf(deviceNameValue) }
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { showIdentity = false },
-            title = { Text("Names & identity") },
-            text = {
+            title = "Names & identity",
+            content = { _ ->
                 Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                     Hint(
@@ -4097,10 +4094,10 @@ private fun JoinDialog(
     var text by remember { mutableStateOf(initialText) }
     var yourName by remember { mutableStateOf(defaultYourName) }
     var saveAsDefault by remember { mutableStateOf(true) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Join a shared room") },
-        text = {
+        title = "Join a shared room",
+        content = { _ ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     "Paste the invite the host sent you: a eusync code, a Drive " +
@@ -4228,12 +4225,11 @@ private fun WebDavSetupDialog(
     var url by remember { mutableStateOf(initialUrl) }
     var user by remember { mutableStateOf(initialUser) }
     var secret by remember { mutableStateOf(initialSecret) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
+        title = title,
+        content = { _ ->
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(

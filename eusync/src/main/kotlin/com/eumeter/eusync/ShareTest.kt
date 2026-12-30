@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -233,11 +232,11 @@ internal fun ShareTestDialog(
     onDismiss: () -> Unit,
 ) {
     var email by remember { mutableStateOf("") }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Drive sharing test") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        title = "Drive sharing test",
+        content = { _ ->
+            Column {
                 Text(
                     "Two phones, one tap each. The host phone makes the test files and " +
                         "shares them; the joiner phone picks two of them in Google's chooser " +

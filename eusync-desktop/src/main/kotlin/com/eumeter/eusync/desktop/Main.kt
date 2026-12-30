@@ -2738,12 +2738,10 @@ private fun EusyncWindow(manager: SyncManager) {
         }
         val recordOnDrive = DeskPrefs.rooms()
             .any { it.kind == "main" && it.recipe == "gdrive" }
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { showHost = false },
-            title = {
-                Text(if (picked == null) "Share a room" else "Share \u201C${picked}\u201D?")
-            },
-            text = {
+            title = if (picked == null) "Share a room" else "Share \u201C${picked}\u201D?",
+            content = { _ ->
                 Column(
                     modifier = Modifier
                         .heightIn(max = 420.dp2p())
@@ -2907,10 +2905,10 @@ private fun EusyncWindow(manager: SyncManager) {
         var draft by remember(room.key) {
             mutableStateOf(room.displayName.ifBlank { DeskPrefs.defaultUserName ?: "" })
         }
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { nameFor = null },
-            title = { Text("You in “${room.name}”") },
-            text = {
+            title = "You in “${room.name}”",
+            content = { _ ->
                 Column(
                     modifier = Modifier
                         .heightIn(max = 420.dp2p())
@@ -2949,10 +2947,10 @@ private fun EusyncWindow(manager: SyncManager) {
                 room.endpoint.optString("user"), room.endpoint.optString("secret"),
             )
         } else InviteCodec.encodeDrive(room.name, room.endpoint.optString("folderId"))
-        AlertDialog(
+        com.eumeter.look.EuFieldBox(
             onDismissRequest = { inviteFor = null },
-            title = { Text("Invite: ${room.name}") },
-            text = {
+            title = "Invite: ${room.name}",
+            content = { _ ->
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Image(qrImage(code, 480), "Invite QR", Modifier.size(220.dp2p()))
@@ -3990,10 +3988,10 @@ private fun ConnectDriveDialog(
         }
     }
 
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(if (baked) "Connect Google Drive" else "This build can't open Google Drive yet") },
-        text = {
+        title = if (baked) "Connect Google Drive" else "This build can't open Google Drive yet",
+        content = { _ ->
             Column(
                     modifier = Modifier
                         .heightIn(max = 420.dp2p())
@@ -4106,12 +4104,12 @@ private fun DriveFolderBrowser(
         }
     }
 
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text(stack.last().second) },
-        text = {
+        title = stack.last().second,
+        content = { _ ->
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(4.dp2p()),
             ) {
                 Text(
@@ -4167,10 +4165,10 @@ private fun WebDavFormDialog(
     var url by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Your server") },
-        text = {
+        title = "Your server",
+        content = { _ ->
             Column(
                     modifier = Modifier
                         .heightIn(max = 420.dp2p())
@@ -4230,17 +4228,17 @@ fun pickDirNative(): String? = com.eumeter.desk.FilePick.folder("Choose your eum
 internal fun Int.dp2p() = androidx.compose.ui.unit.Dp(this.toFloat())
 
 @Composable
-private fun JoinDialog(
+internal fun JoinDialog(
     defaultYourName: String,
     onDismiss: () -> Unit,
     onJoin: (invite: String, yourName: String) -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
     var yourName by remember { mutableStateOf(defaultYourName) }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Join a shared room") },
-        text = {
+        title = "Join a shared room",
+        content = { _ ->
             Column(
                     modifier = Modifier
                         .heightIn(max = 420.dp2p())
@@ -4287,10 +4285,10 @@ private fun HostDialog(
     var url by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
-    AlertDialog(
+    com.eumeter.look.EuFieldBox(
         onDismissRequest = onDismiss,
-        title = { Text("Host a room on a server") },
-        text = {
+        title = "Host a room on a server",
+        content = { _ ->
             Column(
                     modifier = Modifier
                         .heightIn(max = 420.dp2p())
