@@ -105,7 +105,10 @@ class PortalChooser(
             when {
                 chosen == null -> passOn("OpenFile", handle, appId, parentWindow, title, options)
                 chosen.isEmpty() -> Answer(UInt32(1), emptyMap())
-                else -> Answer(UInt32(0), mapOf("uris" to Variant(chosen.map(::uriOf), "as")))
+                // "writable": a sandboxed program (a Flatpak) may write to what it was given, and so save it. GNOME's and
+                // GTK's choosers always say it: true, unless the person picks "read-only" in them, a choice eufiles' chooser
+                // does not have; the ask has no word for it. (Left out, xdg-desktop-portal 1.21.1 lets it write as well.)
+                else -> Answer(UInt32(0), mapOf("uris" to Variant(chosen.map(::uriOf), "as"), "writable" to Variant(true)))
             }
         }
 

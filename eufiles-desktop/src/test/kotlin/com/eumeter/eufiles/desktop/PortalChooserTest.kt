@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
@@ -73,11 +74,14 @@ class PortalChooserTest {
         PortalChooser(addr, choose, listOf("org.eu.test.gone", fallback)).also { opened += AutoCloseable { it.stop() }; assertTrue(it.start()) }
 
     /** The desktop's own chooser program, stood in for: says what it was asked, answers with a made-up place. */
-    private fun standInGtk(addr: String, asked: MutableList<String>, name: String = "org.eu.test.gtk") {
+    private fun standInGtk(addr: String, asked: MutableList<String>, name: String = "org.eu.test.gtk", file: File? = null, writable: Boolean? = null) {
         val c = connect(addr)
         c.exportObject(PortalChooser.PATH, object : ImplFileChooser {
             override fun getObjectPath() = PortalChooser.PATH
-            private fun answer(what: String, title: String) = Answer(UInt32(0), mapOf("uris" to Variant(listOf("file:///made-up/by-gtk/$what"), "as"))).also { asked += "$what: $title" }
+            private fun answer(what: String, title: String): Answer {
+                asked += "$what: $title"
+                return Answer(UInt32(0), mapOf<String, Variant<*>>("uris" to Variant(listOf(if (file != null) "file://${file.toURI().rawPath}" else "file:///made-up/by-gtk/$what"), "as")) + (if (writable != null) mapOf("writable" to Variant(writable)) else emptyMap()))
+            }
             override fun OpenFile(handle: DBusPath, appId: String, parentWindow: String, title: String, options: Map<String, Variant<*>>) = answer("OpenFile", title)
             override fun SaveFile(handle: DBusPath, appId: String, parentWindow: String, title: String, options: Map<String, Variant<*>>) = answer("SaveFile", title)
             override fun SaveFiles(handle: DBusPath, appId: String, parentWindow: String, title: String, options: Map<String, Variant<*>>) = answer("SaveFiles", title)
@@ -102,6 +106,9 @@ class PortalChooserTest {
     private fun role(config: File, desktop: String? = "ubuntu:GNOME", launcher: () -> String? = { "/opt/eufiles/bin/eufiles" }) = ChooserRole(File(config, "eufiles"), config, File(tmp, "data"), launcher,
         env = { mapOf("XDG_CURRENT_DESKTOP" to desktop, "XDG_DATA_DIRS" to File(tmp, "share").path, "XDG_CONFIG_DIRS" to File(tmp, "xdg").path)[it] }, etc = File(tmp, "etc"), share = File(tmp, "share"))
 
+    /** The service's own runtime folder, where the desktop's document store hands files to sandboxed programs. */
+    private val runtime = File(tmp, "run").apply { mkdirs() }
+
     private class Service(val process: Process, val out: File) {
         /** Which program it chose for each part of the desktop. */
         fun chose(): Map<String, String> = Regex("""Using (\S+)\.portal for org\.freedesktop\.impl\.portal\.(\w+)""").findAll(out.readText()).groupBy({ it.groupValues[2] }, { it.groupValues[1] }).mapValues { it.value.distinct().joinToString("+") }
@@ -112,7 +119,7 @@ class PortalChooserTest {
         val out = File(tmp, "xdp${started.size}.out")
         val p = ProcessBuilder(xdp.path, "-v").apply {
             environment() += mapOf("DBUS_SESSION_BUS_ADDRESS" to addr, "XDG_CURRENT_DESKTOP" to "ubuntu:GNOME", "XDG_DATA_DIRS" to File(tmp, "share").path, "XDG_CONFIG_HOME" to config.path,
-                "XDG_CONFIG_DIRS" to File(tmp, "xdg").path, "XDG_DATA_HOME" to File(tmp, "data").path, "GSETTINGS_SCHEMA_DIR" to "/usr/share/glib-2.0/schemas", "GSETTINGS_BACKEND" to "memory")
+                "XDG_CONFIG_DIRS" to File(tmp, "xdg").path, "XDG_DATA_HOME" to File(tmp, "data").path, "GSETTINGS_SCHEMA_DIR" to "/usr/share/glib-2.0/schemas", "GSETTINGS_BACKEND" to "memory", "XDG_RUNTIME_DIR" to runtime.path)
             environment().remove("DISPLAY"); environment().remove("WAYLAND_DISPLAY")
         }.redirectErrorStream(true).redirectOutput(out).start().also { started += it }
         val names = connect(addr).getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
@@ -157,6 +164,84 @@ class PortalChooserTest {
         assertEquals(listOf("file:///made-up/by-gtk/OpenFile"), chosen(ask(addr, "Attach again"))); assertEquals(listOf("OpenFile: Attach again"), asked.toList())
     }
 
+    /** The desktop's own document store, on the private bus and in the test's folders: what stands between a sandboxed program and a file. */
+    private fun documents(addr: String) {
+        val names = connect(addr).getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
+        for ((program, name) in listOf("xdg-permission-store" to "org.freedesktop.impl.portal.PermissionStore", "xdg-document-portal" to "org.freedesktop.portal.Documents")) {
+            val exe = File("/usr/libexec/$program"); assumeTrue("no $program here", exe.canExecute())
+            val out = File(tmp, "$program.out")
+            started += ProcessBuilder(exe.path).apply {
+                environment() += mapOf("DBUS_SESSION_BUS_ADDRESS" to addr, "XDG_RUNTIME_DIR" to runtime.path, "XDG_DATA_HOME" to File(tmp, "data").path)
+            }.redirectErrorStream(true).redirectOutput(out).start()
+            runCatching { until("$program is on the private bus", 10_000) { names.NameHasOwner(name) || "fuse init failed" in out.readText() } }.onFailure { throw AssertionError("${it.message}; it said\n" + out.readText()) }
+            // no document store where it may not mount its folder (from a terminal inside a snap, VS Code's for one: AppArmor says no to fusermount3)
+            assumeFalse("the document store may not mount its folder from here", "fuse init failed" in out.readText())
+        }
+    }
+
+    /**
+     * A program in a sandbox as Flatpak makes one (bubblewrap, a `/.flatpak-info` that names the program, its own view of
+     * the document store and nothing else of the test's folders): asks for a file, then adds a line to it.
+     * What it says: where the file is for it, then "saved" or why not.
+     */
+    private fun sandboxed(addr: String, title: String): List<String> {
+        val app = "org.eu.test.Editor"
+        val info = File(tmp, "flatpak-info").apply { writeText("[Application]\nname=$app\nruntime=runtime/org.eu.test.Platform/x86_64/1\n\n[Instance]\ninstance-id=4711\n") }
+        val program = File(tmp, "editor.py").apply { writeText("""
+            |import sys
+            |from urllib.parse import unquote, urlparse
+            |from gi.repository import Gio, GLib
+            |F = Gio.DBusConnectionFlags
+            |bus = Gio.DBusConnection.new_for_address_sync(sys.argv[1], F.AUTHENTICATION_CLIENT | F.MESSAGE_BUS_CONNECTION, None, None)
+            |loop = GLib.MainLoop(); got = []
+            |bus.signal_subscribe(None, 'org.freedesktop.portal.Request', 'Response', None, None, 0, lambda *a: (got.append(a[5].unpack()), loop.quit()))
+            |bus.call_sync('org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop', 'org.freedesktop.portal.FileChooser', 'OpenFile',
+            |              GLib.Variant('(ssa{sv})', ('', sys.argv[2], {})), None, 0, 20000, None)
+            |GLib.timeout_add_seconds(30, loop.quit)
+            |if not got: loop.run()
+            |if not got: sys.exit('no answer')
+            |path = unquote(urlparse(got[0][1]['uris'][0]).path)
+            |print(path); print(open(path).readline().strip())
+            |try:
+            |    with open(path, 'a') as f: f.write('a line by the sandboxed program\n')
+            |    print('saved')
+            |except OSError as e: print('not saved:', type(e).__name__)
+            |""".trimMargin()) }
+        // what bubblewrap says of the sandbox it made, kept where Flatpak keeps it: the service looks the program up there
+        val instance = File(runtime, ".flatpak/4711/bwrapinfo.json").apply { parentFile.mkdirs() }
+        val out = File(tmp, "editor.out")
+        val p = ProcessBuilder("sh", "-c", "exec bwrap --info-fd 9 \"\$@\" 9>'${instance.path}'", "sh", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--symlink", "usr/bin", "/bin", "--ro-bind", "/etc", "/etc",
+            "--proc", "/proc", "--dev", "/dev", "--ro-bind", info.path, "/.flatpak-info", "--ro-bind", program.path, "/app/editor.py", "--ro-bind", File(tmp, "bus").path, "/run/bus",
+            "--bind", File(runtime, "doc/by-app/$app").path, "/run/flatpak/doc", "--bind", File(runtime, "doc/by-app/$app").path, File(runtime, "doc").path,
+            "--die-with-parent", "--unshare-pid", "--clearenv", "--setenv", "PATH", "/usr/bin", "python3", "/app/editor.py", "unix:path=/run/bus", title)
+            .redirectErrorStream(true).redirectOutput(out).start().also { started += it }
+        assertTrue("the sandboxed program never ended", p.waitFor(60, TimeUnit.SECONDS))
+        assertEquals(out.readText(), 0, p.exitValue())
+        return out.readLines()
+    }
+
+    /** A Flatpak editor that opened a document through eufiles' chooser must be able to save it (asked by the audit of 2026-12-29). */
+    @Test fun `a sandboxed program can save the file eufiles' chooser gave it`() {
+        assumeTrue("no bwrap here", File("/usr/bin/bwrap").canExecute())
+        assumeTrue("no python3 with GLib here", runCatching { ProcessBuilder("python3", "-c", "from gi.repository import Gio").start().waitFor() == 0 }.getOrDefault(false))
+        val config = File(tmp, "config"); val addr = bus(); share(withEufiles = true); assertTrue(role(config).turn(true).isNotEmpty())
+        documents(addr); val s = service(addr, config)
+        val letter = File(tmp, "home/My letter.txt").apply { parentFile.mkdirs(); writeText("Dear made-up friend\n") }
+        var own = true
+        chooser(addr) { _, _ -> if (own) listOf(letter) else null }
+
+        val said = sandboxed(addr, "Open a letter")
+        assertEquals("the file as the sandbox sees it, not where it is: $said\n${s.out.readText().takeLast(900)}", "My letter.txt" to false, File(said[0]).name to (said[0] == letter.path))
+        assertEquals(listOf("Dear made-up friend", "saved"), said.drop(1))
+        assertEquals("Dear made-up friend\na line by the sandboxed program\n", letter.readText())
+
+        // the desktop's own chooser with "read-only" picked in it: the same service gives that file to read only, so the word is what decides
+        val other = File(tmp, "home/Another.txt").apply { writeText("Only to read\n") }
+        own = false; standInGtk(addr, CopyOnWriteArrayList(), file = other, writable = false)
+        assertEquals(listOf("Only to read", "not saved: PermissionError"), sandboxed(addr, "Open another").drop(1))
+        assertEquals("Only to read\n", other.readText())
+    }
+
     @Test fun `a folder and where to save go on to the desktop's own chooser, and so does a file when eufiles' chooser cannot start`() {
         val addr = bus()
         val asked = CopyOnWriteArrayList<String>(); val eufilesAsked = CopyOnWriteArrayList<String>()
@@ -171,7 +256,8 @@ class PortalChooserTest {
         assertEquals(listOf("file:///made-up/by-gtk/SaveFiles"), uris(eufiles.SaveFiles(h, "", "", "Save all", emptyMap())))
         assertEquals(emptyList<String>(), eufilesAsked.toList())
         // a file: eufiles' own
-        assertEquals(listOf("file:///made-up/a.txt"), uris(eufiles.OpenFile(h, "", "", "Open", emptyMap())))
+        val given = eufiles.OpenFile(h, "", "", "Open", emptyMap())
+        assertEquals(listOf("file:///made-up/a.txt"), uris(given)); assertEquals(true, given.results["writable"]?.value)
         // closed without a choice: 1, and the desktop's own chooser is not put up after it
         chosen = emptyList()
         val closed = eufiles.OpenFile(h, "", "", "Open", emptyMap()); assertEquals(1, closed.response.toInt()); assertEquals(emptyList<String>(), uris(closed))
