@@ -44,6 +44,7 @@ prefs  eutube_phone_asked                       that the notification question w
 prefs  eutube_carrier                           the TV's side of pairing: its switch, its key, the phones paired
 key    tv.me                                    (in eutube_carrier)
 key    tv.remotes                               (in eutube_carrier)
+prefs  eutube_errors                            the last 30 playback errors, to read and copy (nothing of a video or an account in them)
 prefs  eutube_films                             films and series: the key entered, the country, the services ticked
 prefs  eutube_subtitle_place                    where the subtitles stand
 file   eutube_tv_home_rows                      the TV home's rows (in app_prefs)

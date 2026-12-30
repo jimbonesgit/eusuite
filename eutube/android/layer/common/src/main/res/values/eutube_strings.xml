@@ -60,4 +60,16 @@
     <string name="eutube_films_not_answering">The catalogue did not answer.</string>
     <string name="eutube_films_only_app">%1$s opened, but it does not take a title from outside. Search for it there.</string>
     <string name="eutube_films_no_app">%1$s is not installed on this device.</string>
+
+    <!-- PLAYBACK ERRORS KEPT TO BE READ (com.eumeter.eutube.errors): Settings > About on a TV, the phone's settings. -->
+    <string name="eutube_errors_title" translatable="false">Playback errors</string>
+    <string name="eutube_errors_note" translatable="false">The last 30 times a video would not play, the newest first. Nothing in them says which video, which account or which address, so they are safe to copy and show.</string>
+    <string name="eutube_errors_none" translatable="false">No playback error is kept.</string>
+    <string name="eutube_errors_with" translatable="false">This list</string>
+    <string name="eutube_errors_copy" translatable="false">Copy all</string>
+    <string name="eutube_errors_copied" translatable="false">Copied</string>
+    <string name="eutube_errors_clear" translatable="false">Clear the list</string>
+    <string name="eutube_errors_cleared" translatable="false">Cleared</string>
+    <string name="eutube_errors_retry" translatable="false">Playback error, trying again. It is kept in Settings, About, Playback errors.</string>
+    <string name="eutube_errors_subs_off" translatable="false">Subtitles were switched off after an error in loading them. The subtitles button switches them on again.</string>
 </resources>

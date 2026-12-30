@@ -142,6 +142,17 @@ layer's part:
   layer and the last release's file at the end of every `build.sh`. A new store of the layer's goes on the list in
   the same change, or the build fails and says which.
 
+## Playback errors kept to be read (2026-12-27)
+
+`layer/common/…/com/eumeter/eutube/errors/`: `PlaybackErrors` (plain Java: what an error is written as, what is taken
+out of it, the list of 30), `ErrorStore` (the store `eutube_errors`, and what the players call), `ErrorLine` (the one
+line in the TV player), `ErrorsPage` (the page in the TV's About). Five edits in SmartTube's
+`ErrorFixerController`, each one added line: an engine error is kept and said before their mending runs; a video
+whose formats could not be loaded likewise; `disableSubtitles()` says that subtitles went; `onPlay()` takes the line
+away; `onFinish()` too. One line more in our own About edit opens the page. The phone: a row in `PhoneSettingsActivity`
+and two calls in `PhonePlayback`. Their toasts and their mending are not changed (a `must` holds their message in
+place). docs/EUTUBE.md, "Playback errors can be read".
+
 ## No self-update
 
 How SmartTube updates itself: `AppUpdatePresenter` (common) hands the

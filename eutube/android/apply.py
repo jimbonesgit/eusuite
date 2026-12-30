@@ -240,7 +240,8 @@ def main(src):
     edit(about, "about: plain name", 'getContext().getString(R.string.app_name) + " MOD",', "getContext().getString(R.string.app_name),")
     edit(about, "about: the credit in place of the update entries",
          "        appendAutoUpdateSwitch(settingsPresenter);\n\n        appendUpdateCheckButton(settingsPresenter);\n",
-         "        appendUpstreamCredit(settingsPresenter); // eutube\n")
+         "        appendUpstreamCredit(settingsPresenter); // eutube\n"
+         "        com.eumeter.eutube.errors.ErrorsPage.append(getContext(), settingsPresenter); // eutube: the last playback errors, to read and copy\n")
     edit(about, "about: the credit itself",
          "    private void appendInstallBridge(AppDialogPresenter settingsPresenter) {",
          "    // eutube: built on SmartTube. This credit, the link and the licence text must stay (eutube/CLAUDE.md).\n"
@@ -622,6 +623,36 @@ def main(src):
     edit("common/src/main/java/com/liskovsoft/smartyoutubetv2/common/misc/GDriveBackupManager.java", "a backup restored from Drive leaves our stores",
          "                    for (String dataDir : mDataDirs) {\n                        FileHelpers.delete(dataDir);\n                    }\n",
          "                    for (String dataDir : mDataDirs) {\n                        com.eumeter.eutube.keep.OursStay.clear(new File(dataDir)); // eutube: all but ours\n                    }\n", count=2)
+    # ── A PLAYBACK ERROR CAN BE READ ──────────────────────────────────────────────────────────
+    # Jim, 2026-12-27, from his projector: "error messages too quick to catch". SmartTube says a playback error in a
+    # toast that the next one cancels, and tries again by itself. Here each one is also kept (the last 30, with nothing
+    # in them that says which video, whose account or which address: layer/common/…/errors/PlaybackErrors.java), one
+    # line stands in the player while it tries again and goes when playing resumes, and when SmartTube switches
+    # subtitles off because of an error it says so. The list is read in Settings > About (TV) and in the phone's
+    # settings. SmartTube's own messages and its mending are left as they are.
+    fixer = "common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java"
+    edit(fixer, "a playback error is kept and said while it tries again",
+         "        if (applySabrErrorAction(error)) {\n            return;\n        }\n\n        applyEngineErrorAction(type, rendererIndex, error);\n",
+         "        com.eumeter.eutube.errors.ErrorStore.engine(getContext(), getActivity(), type, rendererIndex, error); // eutube\n\n"
+         "        if (applySabrErrorAction(error)) {\n            return;\n        }\n\n        applyEngineErrorAction(type, rendererIndex, error);\n")
+    edit(fixer, "a video that could not be loaded is kept too",
+         "        String message = error.getMessage();\n        String className = error.getClass().getSimpleName();\n",
+         "        com.eumeter.eutube.errors.ErrorStore.format(getContext(), getActivity(), error); // eutube\n\n"
+         "        String message = error.getMessage();\n        String className = error.getClass().getSimpleName();\n")
+    edit(fixer, "subtitles switched off because of an error: said",
+         "    private void disableSubtitles() {\n",
+         "    private void disableSubtitles() {\n"
+         "        com.eumeter.eutube.errors.ErrorStore.subtitlesOff(getContext(), getActivity()); // eutube: so the person knows why they went\n")
+    edit(fixer, "the line goes when playing resumes",
+         "        mBufferingDetector.onStopBuffering();\n        mSabrErrorFixAttempts = 0;\n",
+         "        mBufferingDetector.onStopBuffering();\n        mSabrErrorFixAttempts = 0;\n"
+         "        com.eumeter.eutube.errors.ErrorLine.gone(getActivity()); // eutube: a change is said, a state is not left standing\n")
+    edit(fixer, "the line goes with the player",
+         "    public void onFinish() {\n        mBufferingDetector.reset();\n",
+         "    public void onFinish() {\n        mBufferingDetector.reset();\n"
+         "        com.eumeter.eutube.errors.ErrorLine.closed(getActivity()); // eutube\n")
+    must(fixer, "their own message is still shown", "            MessageHelpers.showLongMessage(getContext(), errorMessage);\n")
+
     # ── THE COUNTRY IS WHERE THE DEVICE IS, NOT WHAT IT SPEAKS ─────────────────────────────────
     # Jim, 2026-12-20: "nothing should ever default to united states". SmartTube tells YouTube the
     # country of the device's LANGUAGE; a phone in Berlin that speaks English (United States) was given

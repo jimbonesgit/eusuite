@@ -987,3 +987,33 @@ authorization header and the TV PoToken a run made, kept for the next run); the 
 
 **Not proven:** that a video plays. No emulator walk can show it (it would ask YouTube), and no device of Jim's was
 touched. It is proven when he plays one on the projector.
+
+## Playback errors can be read (2026-12-27)
+
+Jim, from the projector: "error messages too quick to catch". SmartTube says a playback error in a toast, each new one
+cancelling the one before, and mends by itself (another client, the engine restarted, subtitles switched off). Nothing
+of it could be read afterwards. Now:
+
+- **The last 30 are kept** on the device (`shared_prefs/eutube_errors.xml`, in `keeps.list`): the time, the kind
+  (source, renderer, unexpected; video, sound, subtitles), the error and what caused it, and where in the program. The
+  same error again right after itself is counted, not written again.
+- **Nothing in them says which video, whose account or which address.** Before an error is kept, web addresses are
+  reduced to YouTube's own site name ("address at googlevideo.com"; any other site is only "a site"), named values (tokens, signatures, ids, cookies, sign-in
+  headers) lose their value, mail and network addresses go, and so does every run of eleven signs or more that is not
+  plainly words (a video's id is eleven). `PlaybackErrors.scrub`, tested with planted values (`PlaybackErrorsTest`). So the list is
+  safe to copy and show.
+- **A page, "Playback errors"**: on a TV in Settings, About (one long text that scrolls, with Copy all and Clear the
+  list); on a phone in Settings, Kept on this phone (the text can be selected; Copy all, Clear the list).
+- **One line in the TV player while it tries again**: "Playback error, trying again. It is kept in Settings, About,
+  Playback errors." It goes when playing resumes, when the player closes, and by itself after 20 seconds: a change is
+  said, no state is left standing.
+- **When SmartTube switches subtitles off** because of an error or a stall in loading them, a line says so for 20
+  seconds ("Subtitles were switched off after an error in loading them. The subtitles button switches them on again.")
+  and the list keeps it. Before, captions simply went.
+- SmartTube's own messages and its mending are as they were. The phone's own player shows its error where it always
+  did and now keeps it in the same list.
+
+Seen on the emulator with the network closed (`eutube/android/tests/errors_walk.sh`, 2026-12-30): a 403 from a stand-in
+server in the phone's player, a made-up video that cannot load in the TV's, both pages, Copy all and Clear the list; the
+note on subtitles only with its own entry called by a debugger. After a minute with nothing playing and no key pressed,
+SmartTube's own dimming lies over the line too; any key takes it away. Not seen: a real error from YouTube, or a TV.

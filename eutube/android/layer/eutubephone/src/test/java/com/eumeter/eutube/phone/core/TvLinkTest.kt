@@ -49,11 +49,12 @@ private class StandInTv(val key: PhoneKey = PhoneKey.make("tv")) {
     val pairing = serve { s ->
         assertEquals("atvremote", TvWire.next(s.inputStream).inside(10)!!.text(1)); s.say(ok(TvWire.PAIR_REQUEST_ACK) { text(1, "tv") })
         assertEquals(6, TvWire.next(s.inputStream).inside(20)!!.inside(1)!!.number(2)); s.say(ok(TvWire.PAIR_OPTIONS) { number(3, 1) })
-        assertNotNull(TvWire.next(s.inputStream).inside(30)); s.say(ok(TvWire.PAIR_CONFIGURATION_ACK))
-        // The code a TV shows: the digest's own first sign pair, then four signs of its choosing.
+        assertNotNull(TvWire.next(s.inputStream).inside(30))
+        // The code a TV shows: the digest's own first sign pair, then four signs of its choosing. It is up before the phone is told to ask for it.
         val phoneKey = phone(s).publicKey as RSAPublicKey
         val digest = TvWire.digest("1A2B", phoneKey, key.pair.public as RSAPublicKey)
         code = "%02X".format(digest[0]) + "1A2B"
+        s.say(ok(TvWire.PAIR_CONFIGURATION_ACK))
         val secret = TvWire.next(s.inputStream).inside(40)!!
         assertNotNull(secret); assertTrue(secret.has(1))
         paired += phone(s); s.say(ok(TvWire.PAIR_SECRET_ACK) { bytes(1, digest) })

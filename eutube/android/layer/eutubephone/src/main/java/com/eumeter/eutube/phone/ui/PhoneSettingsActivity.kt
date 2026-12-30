@@ -170,6 +170,7 @@ class PhoneSettingsActivity : Activity() {
         kept += Row(getString(R.string.eutubephone_set_cookies), getString(R.string.eutubephone_set_cookies_note), words = "page web clear") {
             ask(1, getString(R.string.eutubephone_set_cookies_ask)) { try { android.webkit.CookieManager.getInstance().removeAllCookies(null) } catch (e: Exception) { } }
         }
+        kept += Row(getString(Shared.eutube_errors_title), getString(Shared.eutube_errors_note), words = "playback errors failed 403 log copy") { showErrors() }
         out += Group(getString(R.string.eutubephone_group_kept), kept)
 
         // About: the credit, as in the TV face's About.
@@ -180,6 +181,21 @@ class PhoneSettingsActivity : Activity() {
         }
         out += Group(getString(R.string.eutubephone_group_about), about)
         return out
+    }
+
+    /** The last playback errors (com.eumeter.eutube.errors): one text that scrolls and can be selected, copied whole or cleared. */
+    private fun showErrors() {
+        val page = com.eumeter.eutube.errors.ErrorStore.page(this)
+        val words = android.widget.TextView(this).apply {
+            text = if (page.isEmpty()) getString(Shared.eutube_errors_none) else getString(Shared.eutube_errors_note) + "\n\n" + page
+            setTextIsSelectable(true); textSize = 13f; setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(Shared.eutube_errors_title).setView(android.widget.ScrollView(this).apply { addView(words) })
+            .setPositiveButton(R.string.eutubephone_films_done, null)
+        if (page.isNotEmpty()) dialog
+            .setNeutralButton(Shared.eutube_errors_copy) { _, _ -> com.eumeter.eutube.errors.ErrorsPage.copy(this, page) }
+            .setNegativeButton(Shared.eutube_errors_clear) { _, _ -> com.eumeter.eutube.errors.ErrorStore.forget(this) }
+        dialog.show()
     }
 
     /** One of the app's own texts by name (the credit lives with SmartTube's texts, in another module). */

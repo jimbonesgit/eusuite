@@ -93,7 +93,7 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
         asking = SmartTubeData.ask(
             YouTubeServiceManager.instance().mediaItemService.getFormatInfoObserve(videoId),
             { info -> start(info) },
-            { error -> listener.failed(SmartTubeData.say(error)) },
+            { error -> com.eumeter.eutube.errors.ErrorStore.note(app, "The video could not be loaded (phone player)", error); listener.failed(SmartTubeData.say(error)) },
             { })
         // The video's details, as their SuggestionsController asks them for every video opened: what plays next, whose it is.
         askingDetails = SmartTubeData.ask(
@@ -278,6 +278,7 @@ class PhonePlayback(context: Context, private val surface: SurfaceView, private 
         override fun onPlayEnd() = listener.ended()
         override fun onBuffering() = listener.buffering()
         override fun onEngineError(type: Int, rendererIndex: Int, error: Throwable?) {
+            com.eumeter.eutube.errors.ErrorStore.note(app, com.eumeter.eutube.errors.ErrorStore.kind(type, rendererIndex) + ", phone player", error)   // kept to be read: Settings, Kept on this phone
             val said = SmartTubeData.say(error)
             if ((type == PlayerEventListener.ERROR_TYPE_RENDERER && rendererIndex == PlayerEventListener.RENDERER_INDEX_VIDEO) || StepDown.isDecoder(said)) {
                 if (stepDown(said)) return
