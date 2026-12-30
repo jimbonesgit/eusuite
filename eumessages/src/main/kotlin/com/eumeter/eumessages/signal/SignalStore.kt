@@ -103,10 +103,6 @@ class SignalStore private constructor(context: Context) : SQLiteOpenHelper(conte
 
     fun get(k: String): ByteArray? = readableDatabase.rawQuery("SELECT v FROM kv WHERE k=?", arrayOf(k)).use { if (it.moveToFirst()) it.getBlob(0) else null }
     fun put(k: String, v: ByteArray) { writableDatabase.insertWithOnConflict("kv", null, ContentValues().apply { put("k", k); put("v", v) }, SQLiteDatabase.CONFLICT_REPLACE) }
-    /** The names of the groups held under [prefix] (SignalLink.group). */
-    fun groupTitles(prefix: String): List<String> = readableDatabase.rawQuery("SELECT v FROM kv WHERE k LIKE ?", arrayOf("$prefix%")).use { c ->
-        buildList { while (c.moveToNext()) runCatching { JSONObject(String(c.getBlob(0), Charsets.UTF_8)).getString("title") }.getOrNull()?.let { add(it) } }
-    }
     fun counter(k: String, start: Int): Int = get(k)?.let { String(it).toIntOrNull() } ?: start
     fun setCounter(k: String, v: Int) = put(k, v.toString().toByteArray())
 

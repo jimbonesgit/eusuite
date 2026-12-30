@@ -2,6 +2,10 @@ package com.eumeter.eumessages.signal
 
 import org.json.JSONArray
 import org.json.JSONObject
+import org.signal.libsignal.protocol.message.PlaintextContent
+import org.signal.libsignal.protocol.message.DecryptionErrorMessage
+import org.signal.libsignal.metadata.protocol.UnidentifiedSenderMessageContent
+import org.signal.libsignal.metadata.ProtocolException
 import org.signal.libsignal.metadata.SealedSessionCipher
 import org.signal.libsignal.metadata.certificate.CertificateValidator
 import org.signal.libsignal.protocol.IdentityKey
@@ -181,6 +185,26 @@ object SignalCore {
         }
     }
 
+    /**
+     * A message that could not be opened: whose it was, the group it went to, and the library's own request to its sender
+     * to send it again ([ask]; it holds the message's time and nothing of its words, and goes unsealed). Null = its sender
+     * isn't known.
+     */
+    class Unopened(val from: String, val groupId: ByteArray?, val ask: ByteArray)
+
+    /** It was nothing for a reader (a typing sign, a receipt): its sender marked it so. */
+    fun nothingToRead(e: Exception): Boolean = e is ProtocolException && e.contentHint == UnidentifiedSenderMessageContent.CONTENT_HINT_IMPLICIT
+
+    fun unopened(e: Exception, env: SignalProtos.Envelope): Unopened? {
+        fun ask(body: ByteArray, type: Int, device: Int) = PlaintextContent(DecryptionErrorMessage.forOriginalMessage(body, type, env.timestamp, device)).serialize()
+        if (e is ProtocolException) {
+            val inner = e.unidentifiedSenderMessageContent.orElse(null) ?: return null
+            return Unopened(e.sender, e.groupId.orElse(null), ask(inner.content, inner.type, e.senderDevice))
+        }
+        val from = env.sourceServiceId ?: return null
+        return Unopened(from, null, ask(env.content ?: return null, if (env.type == SignalProtos.EnvelopeType.PREKEY_BUNDLE) CiphertextMessage.PREKEY_TYPE else CiphertextMessage.WHISPER_TYPE, env.sourceDevice))
+    }
+
     // ── sending ─────────────────────────────────────────────────────────────
 
     /** GET /v2/keys/<serviceId>/(every device) → one bundle per device. */
@@ -213,17 +237,17 @@ object SignalCore {
      * PUT /v1/messages/<to>: [content] sealed for each of [devices] (over
      * sessions already held), as the server takes it.
      */
-    fun messagesJson(store: SignalProtocolStore, self: SignalProtocolAddress, to: String, devices: List<Int>, content: ByteArray, timestamp: Long): JSONObject {
+    fun messagesJson(store: SignalProtocolStore, self: SignalProtocolAddress, to: String, devices: List<Int>, content: ByteArray, timestamp: Long, plain: ByteArray? = null): JSONObject {
         val padded = SignalProtos.pad(content)
         val list = JSONArray()
         for (d in devices.distinct().sorted()) {
             val cipher = SessionCipher(store, self, SignalProtocolAddress(to, d))
-            val m = cipher.encrypt(padded)
+            val m = if (plain == null) cipher.encrypt(padded) else null
             list.put(JSONObject()
-                .put("type", if (m.type == CiphertextMessage.PREKEY_TYPE) SignalProtos.EnvelopeType.PREKEY_BUNDLE else SignalProtos.EnvelopeType.CIPHERTEXT)
+                .put("type", if (m == null) SignalProtos.EnvelopeType.PLAINTEXT_CONTENT else if (m.type == CiphertextMessage.PREKEY_TYPE) SignalProtos.EnvelopeType.PREKEY_BUNDLE else SignalProtos.EnvelopeType.CIPHERTEXT)
                 .put("destinationDeviceId", d)
                 .put("destinationRegistrationId", cipher.remoteRegistrationId)
-                .put("content", enc(m.serialize())))
+                .put("content", enc(m?.serialize() ?: plain!!)))
         }
         return JSONObject().put("messages", list).put("timestamp", timestamp).put("online", false).put("urgent", true)
     }

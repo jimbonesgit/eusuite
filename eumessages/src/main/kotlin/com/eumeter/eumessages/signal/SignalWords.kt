@@ -1,5 +1,7 @@
 package com.eumeter.eumessages.signal
 
+import com.eumeter.eumessages.Store
+import com.eumeter.common.Reactions
 import com.eumeter.eumessages.Incoming
 import com.eumeter.eumessages.Parsed
 
@@ -102,36 +104,76 @@ object SignalWords {
 }
 
 /**
- * ONE MESSAGE, ONE ROUTE, while Signal is linked (U22). Signal on the same
- * phone keeps showing its notifications, and the link receives the same
- * messages — but the two routes file them under different conversations
- * (the link by Signal's own ids, `aci:…` / `grp:…`; a notification by the
- * shortcut id Signal gives it, with no ACI in it), so the Store's "same
- * conversation, time, sender, text" check can never match them up. The
- * safe rule is therefore by KIND, each kind through the one route that
- * carries it whole:
+ * TWO ROUTES, ONE MESSAGE, while Signal is linked. Signal on the same phone
+ * goes on showing its notifications, and the link receives the same messages;
+ * either may fail to bring one (the link refused or down, a message it cannot
+ * open; a muted chat, no Signal on this phone). So neither is trusted to have
+ * brought it: a message is known by the time it was SENT, which both carry.
  *
- * - ONE-TO-ONE, everything: the link. It carries the text, the pictures
- *   themselves (SignalPictures), and what is said of a message later
- *   (edits, taking back, reactions), and it can be answered at any time.
- *   Its notification is passed over, or each would show twice.
- * - GROUPS: the link too, from the moment it knows the group (its name and
- *   members, SignalGroups); the notification of a group of that name is then
- *   passed over. Until then (Signal couldn't be asked just now) the
- *   notification carries it, or, where none reaches eumessages, the link
- *   lands it under a plain placeholder.
+ * - A notification's message is passed over only when that message is HERE
+ *   already; otherwise it is taken, at once, as from any other app.
+ *   Nothing here asks whether the link is up: only whether it brought it.
+ * - The link lands its message in the row a notification made, if there is
+ *   one, rather than beside it.
+ * - What came but cannot be shown stands as one plain line ([UNSHOWN]) until
+ *   the other route, or a second sending, brings its words.
  */
 object SignalRule {
 
-    /** What of a Signal notification is taken in while linked; null = nothing (the link carries all of it). [carried] = the link knows a group of this name. */
-    fun fromNotification(p: Parsed, carried: (String) -> Boolean): Parsed? = p.takeIf { it.group && !carried(it.title) }
+    /** What stands for a message that came and cannot be shown here (it could not be opened, or is a kind only Signal shows). */
+    const val UNSHOWN = "[Open Signal to see this message]"
+
+    /** What of a Signal notification is taken in while linked: the messages that are not here yet (it may be none). */
+    fun fromNotification(p: Parsed, here: (Incoming) -> Boolean): Parsed = p.copy(messages = p.messages.filterNot(here))
 
     /**
-     * Does the link land a message of a group it does NOT know? Only when the
-     * notification route is not there to: eumessages has no notification access, Signal is
-     * switched off as a source, or no Signal notification has been seen on
-     * this device since linking (Signal lives on another phone).
+     * Which of [held] (what is here of that instant) is the message saying [text], by [sender], in the conversation [key]:
+     * the one in that conversation; else one in a conversation the other route made, while nothing says that is another's
+     * ([paired]: the link's conversation a notification's is known to be) and its words agree. Two people may write in one
+     * instant, so the time alone never joins two conversations.
      */
-    fun linkLandsGroups(notificationAccess: Boolean, signalIncluded: Boolean, signalNotifiesHere: Boolean): Boolean =
-        !(notificationAccess && signalIncluded && signalNotifiesHere)
+    fun twin(held: List<Store.Held>, key: String, group: Boolean, sender: String, text: String, paired: (String) -> String?): Store.Held? {
+        val reaction = Reactions.detect(text)
+        fun linked(k: String) = k.startsWith(SignalLink.ACI) || k.startsWith(SignalLink.GROUP)
+        fun agrees(h: Store.Held): Boolean = if (reaction == null) h.text == UNSHOWN || text == UNSHOWN || h.text in text || text in h.text
+            else Reactions.detect(h.text)?.let { r -> r.removed == reaction.removed && (!group || h.sender == sender) && quotes(r.quote, reaction.quote) } == true
+        return held.firstOrNull { it.key == key && (reaction == null || agrees(it)) } ?: held.firstOrNull { h ->
+            val (link, theirs) = if (linked(key)) key to h.key else h.key to key
+            linked(link) && !linked(theirs) && h.group == group && paired(theirs).let { it == null || it == link } && agrees(h)
+        }
+    }
+    /** Two quotings of one message: either may be cut short, or missing. */
+    private fun quotes(a: String?, b: String?): Boolean {
+        val x = a.orEmpty().trim().trimEnd('…', '.'); val y = b.orEmpty().trim().trimEnd('…', '.')
+        return x.startsWith(y) || y.startsWith(x)
+    }
+
+    /** The words a message keeps when the link lands it on a row that is [held] already: the link's own, unless it can show none. */
+    fun words(link: String, held: String?): String = if (link == UNSHOWN && held != null) held else link
+
+    /** Whether [who] may take back other people's messages in [g]: only one of its admins, and only in a group that is known. */
+    fun mayTakeBack(g: SignalGroups.State?, who: String): Boolean = g?.members?.any { it.aci == who && it.admin } == true
+
+    /** The messages a receipt speaks of that were written to one person: one reader of a group says nothing of the others. */
+    fun receiptsOfOne(stamps: List<Long>, groupOf: (Long) -> String?): List<Long> = stamps.filter { groupOf(it) == null }
+
+    /** What became of a message handed to one person. GONE = they have no Signal account any more: nothing to send, nothing missed. */
+    enum class Went { YES, NO, GONE }
+    class Sent(val reached: List<String>, val missed: List<String>)
+
+    /** [to] for each of [people], once more for whom it failed; at the first sign that the line is down it stops, the rest missed. */
+    fun toEach(people: List<String>, to: (String) -> Went): Sent {
+        var left = people; val reached = ArrayList<String>()
+        repeat(2) {
+            val again = ArrayList<String>()
+            for ((i, p) in left.withIndex()) {
+                val went = try { to(p) } catch (e: Exception) { if (lineDown(e)) return Sent(reached, again + left.drop(i)); Went.NO }
+                when (went) { Went.YES -> reached += p; Went.NO -> again += p; Went.GONE -> Unit }
+            }
+            left = again
+        }
+        return Sent(reached, left)
+    }
+    private fun lineDown(e: Throwable) = SignalWords.kind(e) in setOf(
+        SignalWords.Kind.OFFLINE, SignalWords.Kind.TIMEOUT, SignalWords.Kind.NOT_A_DEVICE, SignalWords.Kind.ELSEWHERE, SignalWords.Kind.TOO_OLD, SignalWords.Kind.WAIT, SignalWords.Kind.SIGN_IN_PAGE)
 }

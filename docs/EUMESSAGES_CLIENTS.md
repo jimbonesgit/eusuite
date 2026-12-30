@@ -165,7 +165,8 @@ the row undated.
 notifications are no longer taken in** (`OwnRoutes.supersedes`):
 - while eumessages holds the SMS role: the former SMS app's notifications
   (it gets no texts then anyway);
-- while a Signal account is linked: Signal's notifications;
+- while a Signal account is linked, what the link has brought of Signal's
+  notifications, message by message (§S, "Two routes, one message");
 - always: eumail's notifications.
 
 **Several alike in one posting are several messages (2026-12-17).** The
@@ -177,10 +178,9 @@ A message WhatsApp's own page wrote down first is matched by `WaPage` (§W).
 Conversations already taken from notifications before stay as they were
 (nothing recorded is discarded). Client conversations are keyed by the
 service's own ids (`sms:<last nine digits>`, `aci:<uuid>`, `grp:<group id>`),
-so they never collide with notification-keyed ones. *Known gap:* an old
-notification-sourced Signal chat and the new client chat with the same
-person are two threads until merged by hand (Signal's notification gives
-no ACI to match on; matching by display name was judged too loose).
+so they never collide with notification-keyed ones. A Signal chat known
+from notifications becomes the linked one with the first message that
+comes both ways: it is matched by the message's sent time, never by a name.
 
 **Read state.** For conversations eumessages carries itself, reading here
 IS reading: SMS writes read/seen into the phone's message store; Signal
@@ -276,6 +276,22 @@ apps are unaffected (they don't contain libsignal).
   foreground service: battery). Notifications from eumessages follow the
   existing "eumessages delivers the notifications" switch.
 
+**Two routes, one message (2026-12-30; `SignalRule`, `SignalLink.place`,
+`fromNotification`).** Signal on the same phone goes on notifying, and
+either route may fail to bring a message. Both carry its sent time, and by
+that it is known (`SignalRule.twin`: in its own conversation by the time
+alone; between two conversations its words must agree as well, as two
+people can write in one instant). A notification's message is passed over only when it is
+here already; the link lands its own in the row a notification made. No
+state of the link is asked, so a link that is refused or down loses
+nothing a notification says. What came and cannot be shown (a sticker, a
+poll, a contact, a message that would not open) is one plain line, "[Open
+Signal to see this message]", until the other route or a second sending
+brings its words. The sender of a message that would not open is asked for
+it again, once, with libsignal's own DecryptionErrorMessage. One whose
+sender cannot be told is counted on the settings page. The conversation's
+id in Signal's notifications is remembered beside the link's.
+
 **Groups (2026-12-28, T27; `SignalGroups.kt`).** A group message carries
 only the group's key. From it eumessages asks Signal's storage server for
 the sealed group, showing a zkgroup credential that proves membership and
@@ -283,18 +299,21 @@ names nobody, and opens its name, picture, members (with their profile
 keys, so names follow), disappearing time and "only admins write". Asked
 when a group is first seen, when a message carries a higher revision, and
 once a day; a refusal is tried again after five minutes.
-- One route: a group the link knows is the link's, and Signal's
-  notification of a group of that name is passed over. A group known
-  before from notifications becomes the linked one when it alone has that
-  name (`Store.nameGroup`), so there is no second one beside it. Until
-  Signal has answered, the notification carries it as before.
+- A group known before from notifications becomes the linked one when it
+  alone has that name (`Store.nameGroup`), or with the first message that
+  comes both ways, so there is no second one beside it.
 - Writing, reactions, quoted answers, edits and taking back go to each
   member by itself (not with sender keys: Signal's own fallback, more
   requests but the same message), then to the person's own devices. A
-  member it did not reach is tried once more and then named in a notice.
+  member it did not reach is tried once more and then named in a notice;
+  one with no Signal account any more (the server's 404) is passed by, and
+  a line that is down stops the send at once (`SignalRule.toEach`).
+- A message taken back by an admin is marked only when the group is known
+  and that member is one of its admins.
 - Who wrote what is kept (`signal.db` author table): reactions, quotes,
   receipts and read marks name a message by its writer.
-- Mentions show the name. Arrived / Read is said once anyone's Signal says it.
+- Mentions show the name. Arrived / Read is not said in a group: one
+  reader's word is not everybody's.
 - Members: in the conversation's menu.
 - Not sealed-sender: Signal's server sees that this device writes to these
   people, as it already does for chats of two here.

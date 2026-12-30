@@ -88,6 +88,17 @@ class SignalProtosTest {
         assertEquals(5000, d.attachments.single().size)
     }
 
+    @Test fun whatOnlySignalShowsIsKnownFromWhatIsNothingToRead() {
+        fun d(n: Int) = SignalProtos.dataMessage(ProtoWriter().long(7, 5).msg(n, ProtoWriter().long(1, 1)).toBytes()).unshown
+        // a contact, a sticker, one seen once, a payment, a gift, a poll, and whatever comes next
+        for (n in listOf(9, 11, 14, 20, 22, 24, 40)) assertTrue("$n", d(n))
+        // a group's change, a reaction, a call's state, a vote, a pin
+        for (n in listOf(15, 16, 19, 25, 26, 27, 28)) assertTrue("$n", !d(n))
+        assertTrue(!SignalProtos.dataMessage(SignalProtos.dataMessageBytes("hello", 5)).unshown)
+        // a new timer or key comes as an empty message with a flag
+        assertTrue(!SignalProtos.dataMessage(ProtoWriter().long(4, 2).long(5, 60).long(7, 5).toBytes()).unshown)
+    }
+
     @Test fun oneEmojiIsAReactionAndWordsAreNot() {
         for (ok in listOf("👍", "❤️", " 🙏 ", "👩‍🚀", "🇨🇭")) assertEquals(ok.trim(), SignalWords.emoji(ok))
         for (no in listOf("", "ok", "a👍", "5")) assertNull(SignalWords.emoji(no))

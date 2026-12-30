@@ -105,8 +105,8 @@ fun SignalSettings(store: Store) {
     EuSection("Signal", null)
     SelectionContainer {
         Text(
-            if (linked) "Linked: eumessages is one of your Signal devices. One-to-one messages arrive here and go from here directly. Groups still come from Signal's notifications."
-            else "Signal's messages reach eumessages through its notifications. Linked as one of your Signal devices (as Signal Desktop is), one-to-one messages arrive and go from here directly, at any time. Not everything comes through the link:",
+            if (linked) "Linked: eumessages is one of your Signal devices. Messages arrive here and go from here directly, in your groups too."
+            else "Signal's messages reach eumessages through its notifications. Linked as one of your Signal devices (as Signal Desktop is), messages arrive and go from here directly, at any time, in your groups too. Not everything comes through the link:",
             style = MaterialTheme.typography.bodySmall, color = muted,
         )
     }
@@ -221,18 +221,17 @@ private fun SignalCarries(notificationAccess: Boolean) {
             line("Read: reading a conversation here marks it read on your other Signal devices and, if your Signal sends read receipts, tells the sender. Reading there marks it read here.")
             line("Reactions, quoted answers, edits and messages taken back, both ways: tap a message for React, Answer, Edit and Take back (your own, for a day after sending, as in Signal). What someone edits or takes back stays readable here and is marked.")
             line("Pictures you are sent, and those you send from Signal itself.")
-            line("Whether your message arrived and was read, when the other side's Signal tells.")
+            line("Whether your message to one person arrived and was read, when their Signal tells. In a group nothing is said of it.")
             line("People's Signal profile names.")
             line("Groups, under their own names and pictures, with their members (in the conversation's menu). A group shows here from its first message after the link. What you write goes to each member by itself, so in a large group it takes a moment.")
             head("Not through the link")
             line("Making a group, or changing its name, picture or members: that is done in Signal.")
-            line(
-                if (notificationAccess) "While Signal can't be asked about a group, its messages come from Signal's notifications, and can be answered here only while that notification is up."
-                else "While Signal can't be asked about a group, it stands here as “${SignalLink.GROUP_UNNAMED}”, and can't be answered.",
-            )
+            line("Stickers, polls, contacts and other things only Signal shows: the conversation says “${SignalRule.UNSHOWN}”. So it does for a message that couldn't be opened here, and its sender's Signal is asked to send that one again.")
+            if (notificationAccess) line("Signal's notifications on this phone are still read. What the link did not bring, they do.")
+            line("While Signal can't be asked about a group, it can't be answered from here, and may stand as “${SignalLink.GROUP_UNNAMED}”.")
             line("Voice messages, videos and files: the conversation says that one arrived, and its name. None can be sent from here, nor can a picture.")
             line("Disappearing messages do not disappear here. eumessages keeps them.")
-            line("Calls, stories, and everything from before the link. A person you already have here from notifications gets a second, linked conversation; the old one stays as it is. (A group goes on in the one you have.)")
+            line("Calls, stories, and everything from before the link. A conversation you already have here from notifications goes on as the linked one.")
             line("A warning when someone's safety number changes. Signal shows it; eumessages doesn't.")
             head("When messages arrive")
             line("While eumessages is open: at once.")

@@ -274,6 +274,13 @@
  ],
 "new": [
   {
+   "date": "2026-12-30",
+   "items": [
+    "With Signal linked, a message the link cannot open or show no longer goes missing: Signal's notification brings it, or one line says to open Signal. A chat you already had from notifications goes on as the linked one. Not yet tried with a real account.",
+    "With eumail set to offer translations, a message in another language is only offered in yours, and translated when you press."
+   ]
+  },
+  {
    "date": "2026-12-29",
    "items": [
     "On the computer, choosing a file to open, bring in or attach opens eufiles' chooser where eufiles stands in GNOME Files' place. Before, it was the system's.",

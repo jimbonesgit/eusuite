@@ -136,15 +136,14 @@ class InboxService : NotificationListenerService() {
         // down, never delivered again by eumessages (the app rings for itself).
         if (takeCall(sbn, store)) return
         // the dedupe rule: an app whose conversations eumessages now carries itself (OwnRoutes.supersedes)
-        // …except a linked Signal's: its notifications are still read, for what the link cannot carry whole (groups),
-        // while one-to-one is left to the link — one message, one route (signal/SignalRule, U22).
+        // …except a linked Signal's: its notifications are still read, for what the link has not brought (signal/SignalRule).
         // And a notification from Signal means something is waiting on the link too: fetched now, not in 15 minutes.
         val linkedSignal = sbn.packageName == SIGNAL && com.eumeter.eumessages.signal.SignalLink.linked(this)
         if (!linkedSignal && OwnRoutes.supersedes(this, sbn.packageName)) return
         if (linkedSignal) com.eumeter.eumessages.signal.SignalLink.nudge(this)
         val label = appLabel(sbn.packageName)
         val whole = runCatching { parse(sbn, label) }.getOrNull()
-        val parsed = if (linkedSignal && whole != null) com.eumeter.eumessages.signal.SignalRule.fromNotification(whole) { com.eumeter.eumessages.signal.SignalLink.carriesGroup(this, it) } ?: return else whole
+        val parsed = if (linkedSignal && whole != null) com.eumeter.eumessages.signal.SignalLink.fromNotification(this, whole) else whole
         if (parsed == null) {
             if (runCatching { hidesContent(sbn, label) }.getOrDefault(false)) io.execute { store.noteHidden(sbn.packageName, sbn.postTime) }
             // looked like a message and was not taken as one: how it described itself is kept for the person to see
@@ -158,15 +157,16 @@ class InboxService : NotificationListenerService() {
             io.execute { runCatching { store.noteSkipped(sbn.packageName, Rules.offReason(parsed.kind), what) } }
             return
         }
+        // What this posting says about the messages the last posting of the same notification listed.
+        val now = (whole ?: parsed).messages.map { Rules.Sig(it.time, it.sender, it.text, it.out) }
+        val change = if (parsed.styled) posted.put(sbn.key, now)?.let { Rules.compare(it, now) }?.takeIf { !it.nothing } else null
+        if (parsed.messages.isEmpty() && change == null) return         // the link brought all of it
         pendingRead.remove(sbn.key)?.let { main.removeCallbacks(it) }
         val n = sbn.notification
         bySbn[sbn.key] = sbn.packageName to parsed.key
         shown[sbn.key] = parsed.messages.count { !it.out } to parsed.styled
         val postedAt = System.currentTimeMillis()
         lastPost[liveKey(sbn.packageName, parsed.key)] = postedAt
-        // What this posting says about the messages the last posting of the same notification listed.
-        val now = parsed.messages.map { Rules.Sig(it.time, it.sender, it.text, it.out) }
-        val change = if (parsed.styled) posted.put(sbn.key, now)?.let { Rules.compare(it, now) }?.takeIf { !it.nothing } else null
         // a picture the notification shows as its big picture, when no message carried one of its own
         val bigPicture = if (parsed.messages.none { it.media != null }) runCatching { bigPicture(n) }.getOrNull() else null
         val reply = replyAction(n)
@@ -185,7 +185,7 @@ class InboxService : NotificationListenerService() {
                     val kept = keepBitmap(store, sbn.packageName, parsed.key, last, bigPicture, Landing.nth(alike, i))
                     if (kept != null) withPictures = withPictures.copy(messages = withPictures.messages.map { if (it === last) it.copy(media = kept) else it })
                 }
-                val landed = store.ingest(sbn.packageName, withPictures, change)
+                val landed = if (linkedSignal) com.eumeter.eumessages.signal.SignalLink.takeIn(this, withPictures, change) else store.ingest(sbn.packageName, withPictures, change)
                 if (reply != null) store.noteAnswers(sbn.packageName)       // "Reply here" on the app's place
                 if (landed.fresh > 0) lastNews[liveKey(sbn.packageName, parsed.key)] = postedAt
                 keepFace(store, landed.conv, face, sbn.packageName, parsed.key)

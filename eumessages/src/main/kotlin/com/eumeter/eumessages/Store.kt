@@ -531,18 +531,60 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
      * all it holds, rather than a second one beside it.
      */
     @Synchronized
-    fun nameGroup(pkg: String, key: String, title: String) {
-        if (title.isBlank()) return
+    fun nameGroup(pkg: String, key: String, title: String): String? {
+        if (title.isBlank()) return null
         val db = writableDatabase
         val held = convByKey(pkg, key)
         if (held != null) {
-            if (held.title == title) return
-            db.execSQL("UPDATE conv SET title=? WHERE id=?", arrayOf(title, held.id))
-        } else {
-            val same = db.rawQuery("SELECT id FROM conv WHERE pkg=? AND grp=1 AND title=? AND key NOT LIKE 'grp:%'", arrayOf(pkg, title)).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
-            db.execSQL("UPDATE conv SET key=? WHERE id=?", arrayOf(key, same.singleOrNull() ?: return))
+            if (held.title != title) { db.execSQL("UPDATE conv SET title=? WHERE id=?", arrayOf(title, held.id)); bump() }
+            return null
         }
+        val same = db.rawQuery("SELECT id, key FROM conv WHERE pkg=? AND grp=1 AND title=? AND key NOT LIKE 'grp:%'", arrayOf(pkg, title)).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) } }.singleOrNull() ?: return null
+        db.execSQL("UPDATE conv SET key=? WHERE id=?", arrayOf(key, same.first))
         bump()
+        return same.second
+    }
+
+    // ── one message by two routes (a linked Signal and its notifications: SignalRule) ──
+
+    data class Held(val row: Long, val conv: Long, val key: String, val group: Boolean, val sender: String, val text: String, val media: String?)
+
+    private fun held(where: String, vararg args: String): List<Held> = readableDatabase.rawQuery(
+        "SELECT m.id, m.conv, c.key, c.grp, m.sender, m.text, m.media FROM conv c JOIN msg m ON m.conv=c.id WHERE $where ORDER BY m.id", args,
+    ).use { buildList { while (it.moveToNext()) add(Held(it.getLong(0), it.getLong(1), it.getString(2), it.getInt(3) != 0, it.getString(4), it.getString(5), it.getString(6))) } }
+
+    /** What was sent (or last reworded) at [stamp], in all of [pkg]'s conversations: nearly always one message, but two people can write in the same instant (SignalRule.twin). */
+    fun heldAt(pkg: String, stamp: Long, out: Boolean): List<Held> = (if (out) "1" else "0").let { o ->
+        held("c.pkg=? AND m.time=? AND m.out=? AND m.react IS NULL AND m.call IS NULL", pkg, "$stamp", o) +
+            held("c.pkg=? AND m.time>? AND m.time!=? AND m.revs IS NOT NULL AND m.out=? AND (',' || m.revs || ',') LIKE ?", pkg, "${stamp - 3 * 86_400_000L}", "$stamp", o, "%,$stamp,%")
+    }
+
+    /** Other people's [emoji] within ten minutes of [at]: a notification gives a reaction the time it came, not the time it was sent. */
+    fun reactionsNear(pkg: String, emoji: String, at: Long): List<Held> =
+        held("c.pkg=? AND m.react=? AND m.out=0 AND m.time BETWEEN ? AND ?", pkg, emoji, "${at - 600_000}", "${at + 600_000}")
+
+    /** The row takes what the better route says of the message: whose it is, its words, its time. */
+    @Synchronized
+    fun completed(h: Held, sender: String, text: String, time: Long) {
+        val db = writableDatabase
+        if (h.sender == sender && h.text == text && db.rawQuery("SELECT 1 FROM msg WHERE id=? AND time=?", arrayOf("${h.row}", "$time")).use { it.moveToFirst() }) return
+        db.execSQL("UPDATE conv SET last_text=?, last_sender=? WHERE id=? AND last_text=? AND last_time=(SELECT time FROM msg WHERE id=?)", arrayOf(text, sender, h.conv, h.text, h.row))
+        db.execSQL("UPDATE msg SET sender=?, text=?, time=? WHERE id=?", arrayOf(sender, text, time, h.row))
+        touched(h.conv); bump()
+    }
+
+    /** A conversation known from notifications is the one the other route calls [key]: it becomes that one, with all it holds. */
+    @Synchronized
+    fun rekey(conv: Long, key: String) { writableDatabase.execSQL("UPDATE conv SET key=? WHERE id=?", arrayOf(key, conv)); touched(conv); bump() }
+
+    /** A row that stands for a message told elsewhere (its copy in its own conversation, or no message after all) goes; a conversation it leaves empty goes with it. */
+    @Synchronized
+    fun letGo(h: Held) {
+        val db = writableDatabase
+        db.execSQL("UPDATE conv SET unread=MAX(0, unread-1) WHERE id=? AND EXISTS(SELECT 1 FROM msg WHERE id=? AND out=0)", arrayOf(h.conv, h.row))
+        deleteMsg(h.row)
+        if (db.rawQuery("SELECT 1 FROM conv WHERE id=? AND draft='' AND pinned=0 AND notify=0 AND NOT EXISTS(SELECT 1 FROM msg WHERE conv=conv.id)", arrayOf("${h.conv}")).use { it.moveToFirst() }) deleteConv(h.conv)
+        else { touched(h.conv); bump() }
     }
 
     /** The message sent at [stamp], for the words a reaction's line quotes. */

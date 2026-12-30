@@ -14,6 +14,7 @@ import com.eumeter.eumessages.Incoming
 import com.eumeter.eumessages.Later
 import com.eumeter.eumessages.Notifier
 import com.eumeter.eumessages.Parsed
+import com.eumeter.common.Reactions
 import com.eumeter.eumessages.SIGNAL
 import com.eumeter.eumessages.Store
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,15 +63,17 @@ import java.util.concurrent.TimeUnit
  * GROUPS (2026-12-28, SignalGroups), under the group's own name and picture.
  * NOT YET: sending pictures or files, voice messages and video.
  *
- * A group the link does not know yet comes from Signal's own notifications:
- * [SignalRule] says which route each kind
- * of message takes, so nothing shows twice. The settings page lists all of
+ * Signal's own notifications go on being read beside the link: [SignalRule]
+ * says how the two bring one message once, and none is lost when either
+ * fails. The settings page lists all of
  * this for the person BEFORE they link (SignalSettings, U22) — when this
  * list changes, that one changes with it.
  */
 object SignalLink {
 
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "eumessages-signal").apply { isDaemon = true } }
+    /** Names and pictures of people and groups are asked for here, so nothing a person sends or is sent waits behind them. */
+    private val names = Executors.newSingleThreadExecutor { r -> Thread(r, "eumessages-signal-names").apply { isDaemon = true } }
     private val _state = MutableStateFlow("")
     /** What the link is doing, in words, for Settings. */
     val state: StateFlow<String> = _state
@@ -277,7 +280,6 @@ object SignalLink {
 
     private const val KEYS_OWED = "keysOwed"
     private const val UNOPENED = "unopened"
-    private const val SAW_NOTIFICATION = "sawNotification"
 
     /** How many messages came through the link and could not be opened here since linking (they are in Signal itself). */
     fun unopened(context: Context): Int = runCatching { SignalStore.get(context.applicationContext).counter(UNOPENED, 0) }.getOrDefault(0)
@@ -287,24 +289,19 @@ object SignalLink {
     /**
      * Signal on this phone just showed a notification (InboxService tells,
      * while linked): whatever it is about is waiting on the link too, so it
-     * is fetched now rather than at the next 15-minute round. Also the
-     * evidence [SignalRule.linkLandsGroups] goes by: Signal's notifications
-     * do reach eumessages on this device.
+     * is fetched now rather than at the next 15-minute round.
      */
     fun nudge(context: Context) {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
         if (now - lastNudge < 20_000) return
         lastNudge = now
-        io.execute {
-            runCatching { SignalStore.get(app).let { if (it.counter(SAW_NOTIFICATION, 0) != 1) it.setCounter(SAW_NOTIFICATION, 1) } }
-            connect(app, quietly = true)
-        }
+        io.execute { connect(app, quietly = true) }
     }
 
     private fun request(context: Context, method: String, path: String, body: JSONObject? = null): ChatConnection.Response {
         if (chat == null) connect(context)
-        val c = chat ?: error("not connected")
+        val c = chat ?: throw java.io.IOException("not connected")
         return c.send(ChatConnection.Request(method, path, if (body != null) mapOf("Content-Type" to "application/json") else emptyMap(), body?.toString()?.toByteArray() ?: ByteArray(0), 30_000)).get(40, TimeUnit.SECONDS)
     }
 
@@ -333,16 +330,22 @@ object SignalLink {
             return
         }
         val opened = try { SignalCore.open(sstore, acct.aci, acct.number, acct.deviceId, SignalCore.trust(), env) ?: return } catch (e: Exception) {
-            // libsignal says this message can never be opened (no session for it, damaged, sent twice): asking the
-            // server for it again changes nothing, and unacknowledged it would come back at every connection for
-            // ever. Counted (the settings page says how many, and that Signal has them) and let go. Anything else
-            // (the store could not write) is thrown on: not acknowledged, delivered again.
+            // libsignal says this message can never be opened (no session for it, damaged): asking the server for it
+            // again changes nothing, and unacknowledged it would come back at every connection for ever. It is let go,
+            // but never without a word (unopened). Anything else (the store could not write) is thrown on: not
+            // acknowledged, delivered again.
             if (e.javaClass.name.startsWith("org.signal.libsignal").not()) throw e
-            if (!e.javaClass.simpleName.contains("Duplicate")) { sstore.setCounter(UNOPENED, sstore.counter(UNOPENED, 0) + 1); runCatching { Store.get(context).bump() } }
+            // sent twice, or one's own coming back: nothing is missing. A story is not a message.
+            if (e.javaClass.simpleName.let { "Duplicate" in it || "SelfSend" in it } || env.story) return
+            unopened(context, sstore, acct.aci, e, env)
             return
         }
         val c = opened.content
         val store = Store.get(context)
+        // sent again after it could not be opened: its line is filled below, or goes when it was nothing to read (a reaction)
+        val from = opened.groupId?.let { GROUP + SignalCore.enc(it) } ?: (ACI + opened.senderAci)
+        fun line() = store.heldAt(SIGNAL, env.timestamp, out = false).firstOrNull { it.key == from && it.text == SignalRule.UNSHOWN }
+        val waiting = if (c.data?.unshown == true) null else line()
         // a group's sender announces the key its group messages are sealed with: kept, so those can be opened
         c.senderKeyDistribution?.let { k ->
             runCatching { GroupSessionBuilder(sstore).process(SignalProtocolAddress(opened.senderAci, opened.senderDevice), SenderKeyDistributionMessage(k)) }
@@ -352,11 +355,63 @@ object SignalLink {
             land(context, store, sstore, opened.senderAci, d, out = false)
         }
         c.sync?.sent?.let { s -> s.message?.let { d -> land(context, store, sstore, s.destinationServiceId ?: if (d.groupMasterKey != null) acct.aci else return@let, d, out = true) } }
-        c.edit?.let { (target, d) -> reworded(store, sstore, opened.senderAci, target, d, out = false) }
-        c.sync?.sent?.let { s -> s.edit?.let { (target, d) -> reworded(store, sstore, s.destinationServiceId ?: if (d.groupMasterKey != null) acct.aci else return@let, target, d, out = true) } }
-        c.receipt?.let { r -> for ((key, times) in r.timestamps.groupBy { sstore.groupOf(acct.aci, it) ?: (ACI + opened.senderAci) }) store.receipt(SIGNAL, key, times, read = r.type != SignalProtos.ReceiptType.DELIVERY, at = env.serverTimestamp) }
+        c.edit?.let { (target, d) -> reworded(context, store, sstore, opened.senderAci, target, d, out = false) }
+        c.sync?.sent?.let { s -> s.edit?.let { (target, d) -> reworded(context, store, sstore, s.destinationServiceId ?: if (d.groupMasterKey != null) acct.aci else return@let, target, d, out = true) } }
+        // (in a group nothing is said of who has read it: "Read" there would be one person's word for everybody)
+        c.receipt?.let { r -> store.receipt(SIGNAL, ACI + opened.senderAci, SignalRule.receiptsOfOne(r.timestamps) { sstore.groupOf(acct.aci, it) }, read = r.type != SignalProtos.ReceiptType.DELIVERY, at = env.serverTimestamp) }
         // read on another of the person's devices: read here too
         c.sync?.read?.mapNotNull { m -> m.senderAci?.let { sstore.groupOf(it, m.timestamp) ?: (ACI + it) } }?.distinct()?.forEach { store.markRead(SIGNAL, it) }
+        if (waiting != null) line()?.takeIf { it.row == waiting.row }?.let(store::letGo)
+    }
+
+    private val askedAgain = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /**
+     * A message that could not be opened. Where its sender is known it stands in their conversation as one plain line,
+     * unless Signal's notification has already brought its words, and the sender's Signal is asked to send it again,
+     * once, as Signal's own apps ask. Where nobody can be named, the settings page counts it.
+     */
+    private fun unopened(context: Context, sstore: SignalStore, me: String, e: Exception, env: SignalProtos.Envelope) {
+        if (SignalCore.nothingToRead(e)) return
+        val u = runCatching { SignalCore.unopened(e, env) }.getOrNull()
+        if (u == null || u.from == me) { sstore.setCounter(UNOPENED, sstore.counter(UNOPENED, 0) + 1); runCatching { Store.get(context).bump() }; return }
+        if (askedAgain.add("${u.from} ${env.timestamp}")) io.execute { runCatching { deliver(context, u.from, ByteArray(0), System.currentTimeMillis(), plain = u.ask) } }
+        place(context, Store.get(context), sstore, u.groupId?.let { GROUP + SignalCore.enc(it) } ?: (ACI + u.from), u.from, env.timestamp, SignalRule.UNSHOWN, out = false)
+    }
+
+    // ── the two routes (SignalRule) ─────────────────────────────────────────
+
+    private val routes = Any()
+    private const val ALIAS = "alias:"
+    private const val SOMEONE = "Signal contact"
+
+    /** Signal's notifications name a conversation by an id of this phone's; which of the link's it is, once a message came both ways. */
+    private fun ours(sstore: SignalStore, theirs: String): String? = sstore.get(ALIAS + theirs)?.let { String(it) }
+    private fun sameAs(sstore: SignalStore, theirs: String, ours: String) {
+        if (theirs.startsWith("t:") || owns(SIGNAL, theirs) || !owns(SIGNAL, ours)) return
+        if (ours(sstore, theirs) != ours) sstore.put(ALIAS + theirs, ours.toByteArray())
+    }
+
+    /** What of [p] is not here yet, in the conversation it belongs to. A line that waited for its words takes them. */
+    fun fromNotification(context: Context, p: Parsed): Parsed = synchronized(routes) {
+        val store = Store.get(context); val sstore = SignalStore.get(context)
+        var key = ours(sstore, p.key) ?: p.key
+        val left = SignalRule.fromNotification(p) here@{ m ->
+            val r = Reactions.detect(m.text)
+            val h = SignalRule.twin((if (r != null) store.reactionsNear(SIGNAL, r.emoji, m.time) else emptyList()) + store.heldAt(SIGNAL, m.time, m.out), key, p.group, m.sender, m.text) { ours(sstore, it) } ?: return@here false
+            sameAs(sstore, p.key, h.key); if (owns(SIGNAL, h.key)) key = h.key
+            if (store.conv(h.conv)?.title == GROUP_UNNAMED) store.nameGroup(SIGNAL, h.key, p.title)
+            if (h.text == SignalRule.UNSHOWN) store.completed(h, h.sender.takeUnless { it == SOMEONE } ?: m.sender, m.text, m.time)
+            // (a picture that a notification only now shows, for a row a notification made, still goes in)
+            !(m.media != null && h.media == null && h.text == m.text && h.sender == m.sender)
+        }
+        val c = store.convByKey(SIGNAL, key)
+        left.copy(key = key, title = c?.title?.takeUnless { it.isBlank() || it == SOMEONE } ?: p.title, group = c?.group ?: p.group)
+    }
+
+    /** Takes in what [fromNotification] left, looking once more: the link may have brought it in the meantime. */
+    fun takeIn(context: Context, p: Parsed, change: com.eumeter.eumessages.Rules.Change?): com.eumeter.eumessages.Landed = synchronized(routes) {
+        Store.get(context).ingest(SIGNAL, fromNotification(context, p), change)
     }
 
     // ── groups ──────────────────────────────────────────────────────────────
@@ -372,9 +427,6 @@ object SignalLink {
     /** The group behind a conversation, as last heard. */
     fun group(context: Context, key: String): SignalGroups.State? = groups[key]
         ?: SignalStore.get(context).get(GROUP_KV + key)?.let { b -> runCatching { SignalGroups.stateOf(String(b, Charsets.UTF_8)) }.getOrNull() }?.also { groups[key] = it }
-
-    /** Does the link know a group of this name (so its notification says nothing new)? */
-    fun carriesGroup(context: Context, title: String): Boolean = runCatching { SignalStore.get(context).groupTitles(GROUP_KV).any { it == title } }.getOrDefault(false)
 
     /** The members by name, the person first and named "You"; whose name Signal hasn't given yet is said so. */
     fun members(context: Context, key: String): List<String> {
@@ -410,11 +462,10 @@ object SignalLink {
             keep(context, key, g)
             if (g.revision < revision) asked[key] = now else asked.remove(key)
             for ((aci, k) in keys) if (sstore.person(aci).first == null) sstore.setProfileKey(aci, k)
-            // names one at a time, so messages waiting to be taken in are not held up behind a large group's
-            for (m in g.members) if (m.aci != acct.aci && sstore.person(m.aci).second.isBlank()) io.execute { learnName(context, m.aci) }
+            for (m in g.members) if (m.aci != acct.aci && sstore.person(m.aci).second.isBlank()) names.execute { learnName(context, m.aci) }
             val store = Store.get(context)
-            store.nameGroup(SIGNAL, key, g.title)
-            if (g.avatar.isNotEmpty() && g.avatar != held?.avatar) io.execute { groupPicture(context, key, g) }
+            store.nameGroup(SIGNAL, key, g.title)?.let { sameAs(sstore, it, key) }
+            if (g.avatar.isNotEmpty() && g.avatar != held?.avatar) names.execute { groupPicture(context, key, g) }
             g
         } catch (e: Exception) {
             asked[key] = now
@@ -440,18 +491,22 @@ object SignalLink {
     fun askNames(context: Context, key: String, done: () -> Unit) {
         val app = context.applicationContext
         val sstore = SignalStore.get(app)
-        for (m in group(app, key)?.members.orEmpty()) if (sstore.person(m.aci).second.isBlank() && m.aci != sstore.account()?.aci) io.execute { learnName(app, m.aci); done() }
+        for (m in group(app, key)?.members.orEmpty()) if (sstore.person(m.aci).second.isBlank() && m.aci != sstore.account()?.aci) names.execute { learnName(app, m.aci); done() }
     }
 
     /** Words changed by their sender after they arrived: the message takes them and keeps the ones it came with. */
-    private fun reworded(store: Store, sstore: SignalStore, other: String, target: Long, d: SignalProtos.DataMessage, out: Boolean) {
+    private fun reworded(context: Context, store: Store, sstore: SignalStore, other: String, target: Long, d: SignalProtos.DataMessage, out: Boolean) {
         val key = d.groupMasterKey?.let(SignalGroups::key) ?: (ACI + other)
-        val conv = store.convByKey(SIGNAL, key)?.id ?: return
         // in a group, only one's own words can be changed: whose the message was is known by its writer
         if (d.groupMasterKey != null && sstore.writer(key, target)?.let { it != other } == true) return
         val words = words(d, sstore)
+        if (words.isBlank()) return
+        // (the new words, if a notification brought them as a message of their own, are this one's)
+        val twin = store.heldAt(SIGNAL, d.timestamp, out).firstOrNull { it.key == key && it.text == words }
+        val conv = store.convByKey(SIGNAL, key)?.id
+        if (conv != null && store.reword(conv, target, out, words, d.timestamp)) twin?.takeIf { t -> store.heldAt(SIGNAL, target, out).none { it.row == t.row } }?.let(store::letGo)
         // an edit of a message that never came here (it was sent before the link): the new words are all there is to show
-        if (words.isNotBlank()) store.reword(conv, target, out, words, d.timestamp)
+        else land(context, store, sstore, other, d, out)
     }
 
     private fun words(d: SignalProtos.DataMessage, sstore: SignalStore): String = listOfNotNull(
@@ -466,17 +521,9 @@ object SignalLink {
     /** One message, written down as it came (raw), in its conversation. */
     private fun land(context: Context, store: Store, sstore: SignalStore, other: String, d: SignalProtos.DataMessage, out: Boolean) {
         val group = d.groupMasterKey != null
-        // one message, one route (SignalRule): a group the link doesn't know yet comes from Signal's notification, which
-        // has its name, unless that route isn't there on this device, when it lands here under a plain placeholder
         val g = d.groupMasterKey?.let { learnGroup(context, it, d.groupRevision) }
-        if (group && g?.title.isNullOrBlank() && !SignalRule.linkLandsGroups(InboxService.enabled(context), SIGNAL !in store.excluded(), sstore.counter(SAW_NOTIFICATION, 0) == 1)) return
         val key = if (group) SignalGroups.key(d.groupMasterKey!!) else ACI + other
-        if (group && !out && sstore.person(other).second.isBlank()) learnName(context, other)
-        val name = sstore.person(other).second.ifBlank { store.convByKey(SIGNAL, ACI + other)?.title ?: "" }
-        // a group's name is not in its messages, only the group's key (learnGroup): until it is known, the placeholder
-        // says so rather than pass for a name
-        val title = if (group) g?.title?.ifBlank { null } ?: store.convByKey(SIGNAL, key)?.title ?: GROUP_UNNAMED else name.ifBlank { "Signal contact" }
-        d.adminDelete?.let { (author, at) -> store.convByKey(SIGNAL, key)?.let { store.takenBack(it.id, at, out = author == sstore.account()?.aci) }; return }
+        d.adminDelete?.let { (author, at) -> if (SignalRule.mayTakeBack(g, other)) store.convByKey(SIGNAL, key)?.let { store.takenBack(it.id, at, out = author == sstore.account()?.aci) }; return }
         // the message a reaction is about, named by its author and sent time: no guessing by its words
         val about = d.reaction?.let { r -> store.convByKey(SIGNAL, key)?.let { store.messageAt(it.id, r.targetSentTimestamp, out = if (group) r.targetAuthorAci == sstore.account()?.aci else r.targetAuthorAci != other) } }
         val text = when {
@@ -489,23 +536,53 @@ object SignalLink {
             else -> words(d, sstore)
         }
         val pictures = d.attachments.filter(SignalPictures::isPicture)
-        if (text.isBlank() && pictures.isEmpty()) return
-        if (group) {
-            sstore.wrote(key, d.timestamp, other)
-            // Signal's notification brought it before the group was known here (nameGroup took that conversation over)
-            if (store.convByKey(SIGNAL, key)?.let { store.messageAt(it.id, d.timestamp, out)?.text } == text) return
+        if (text.isBlank() && pictures.isEmpty() && !d.unshown) return
+        place(context, store, sstore, key, other, d.timestamp, text.ifBlank { if (pictures.isEmpty()) SignalRule.UNSHOWN else SignalPictures.WAITING }, out, pictures, d.reaction?.emoji, about?.id)
+    }
+
+    /**
+     * One line of a conversation the link brings, said by [other] at [at]: in the row a notification already made for it
+     * (SignalRule), or a new one. [emoji] = it is a reaction, to the message [about] where that is here.
+     */
+    internal fun place(context: Context, store: Store, sstore: SignalStore, key: String, other: String, at: Long, said: String, out: Boolean,
+        pictures: List<SignalProtos.Attachment> = emptyList(), emoji: String? = null, about: Long? = null) {
+        val group = key.startsWith(GROUP)
+        if (group && !out && sstore.person(other).second.isBlank()) learnName(context, other)
+        var told = false
+        val landed = synchronized(routes) {
+            val name = sstore.person(other).second
+            val h = SignalRule.twin(if (emoji == null) store.heldAt(SIGNAL, at, out) else if (out) emptyList() else store.reactionsNear(SIGNAL, emoji, at), key, group, name, said) { ours(sstore, it) }
+            val theirs = h?.takeIf { !owns(SIGNAL, it.key) }        // a conversation known from notifications so far
+            if (theirs != null) {
+                sameAs(sstore, theirs.key, key)
+                if (store.convByKey(SIGNAL, key) == null && store.conv(theirs.conv)?.group == group) store.rekey(theirs.conv, key)
+            }
+            val here = store.convByKey(SIGNAL, key)
+            // the name it has here stays (a notification's is the person's own name for them). A group's is not in its
+            // messages, only the group's key (learnGroup): until it is known, the placeholder says so rather than pass for a name
+            val title = (if (group) group(context, key)?.title else null)?.ifBlank { null } ?: here?.title?.takeUnless { it.isBlank() || it == SOMEONE }
+                ?: if (group) theirs?.let { store.conv(it.conv)?.title } ?: GROUP_UNNAMED else name.ifBlank { theirs?.let { store.conv(it.conv)?.title } ?: SOMEONE }
+            val sender = if (out) "" else if (group) name.ifBlank { theirs?.sender ?: SOMEONE } else title
+            val text = SignalRule.words(said, h?.text)
+            val moves = h != null && theirs != null && h.conv != here?.id
+            if (h != null && h.conv == here?.id) store.completed(h, sender, text, at)
+            if (group) sstore.wrote(key, at, other)
+            // the first picture sits with the words, under the message's own time; any others follow, a moment apart
+            val rows = List(pictures.size.coerceAtLeast(1)) { i -> Incoming(sender, if (i == 0) text else SignalPictures.WAITING, at + i, out, media = if (i == 0 && moves) h?.media else null) }
+            fun parsed(m: List<Incoming>) = Parsed(key, title, group = group, styled = true, messages = m, own = true)
+            val l = store.ingest(SIGNAL, parsed(rows))
+            if (moves) store.letGo(h!!)
+            pictures.forEachIndexed { i, a -> if (i > 0 || h?.media == null) SignalPictures.fetch(context.applicationContext, store, parsed(listOf(rows[i])), a) }
+            if (about != null) store.placeOn(l.conv, at, text, emoji!!, about)
+            // brought by a notification a moment ago, and not told by eumessages then (it delivers only the link's)
+            told = l.fresh > 0 || !out && h != null && (!store.deliver || h.text == SignalRule.UNSHOWN) && text != SignalRule.UNSHOWN &&
+                l.conv != store.openConv && store.conv(l.conv)?.let { it.unread > 0 && it.notify != 1 } == true
+            l
         }
-        val sender = if (out) "" else if (group) sstore.person(other).second.ifBlank { "Signal contact" } else title
-        fun parsed(vararg m: Incoming) = Parsed(key, title, group = group, styled = true, messages = m.toList(), own = true)
-        // the first picture sits with the words, under the message's own time; any others follow, a moment apart
-        val rows = List(pictures.size.coerceAtLeast(1)) { i -> Incoming(sender, if (i == 0) text.ifBlank { SignalPictures.WAITING } else SignalPictures.WAITING, d.timestamp + i, out) }
-        val landed = store.ingest(SIGNAL, parsed(*rows.toTypedArray()))
-        pictures.forEachIndexed { i, a -> SignalPictures.fetch(context.applicationContext, store, parsed(rows[i]), a) }
-        if (about != null) store.placeOn(landed.conv, d.timestamp, text, d.reaction!!.emoji, about.id)
         // Linking IS the consent to be told (no stacked opt-ins, U22): a message the link brings raises eumessages'
         // notification whether or not "eumessages delivers the notifications" is on for the other apps. (Without
         // Android's own permission nothing can show: the settings page says so, with the button that asks.)
-        if (landed.fresh > 0 && Notifier.allowed(context)) {
+        if (told && Notifier.allowed(context)) {
             if (Later.holding(store) && store.conv(landed.conv)?.notify != 2) { Later.hold(store, SIGNAL + landed.conv); Later.arm(context) }
             else Notifier.post(context, store, landed.conv, quiet = false)
         }
@@ -515,7 +592,7 @@ object SignalLink {
     private fun learnName(context: Context, aci: String) {
         val sstore = SignalStore.get(context)
         val (key, known) = sstore.person(aci)
-        if (key == null || known.isNotBlank()) return
+        if (key == null || known.isNotBlank() || chat == null) return
         runCatching {
             val r = request(context, "GET", SignalGroups.profilePath(aci, key))
             if (r.status() != 200) return
@@ -610,29 +687,29 @@ object SignalLink {
     /**
      * Hands [data] to whom the conversation [key] is with, then to the person's own other devices, so it shows there
      * too. [edit] = the sent time of the message it rewords. To a group each member gets it by itself, once more
-     * where it failed (under one sent time, so nobody sees it twice); it went if it reached anyone, and whom it
-     * did not reach is told.
+     * where it failed (under one sent time, so nobody sees it twice; SignalRule.toEach); it went if it reached
+     * anyone, and whom it did not reach is told, but for those who have no Signal account any more.
      */
     private fun carry(context: Context, key: String, now: Long, data: ByteArray, edit: Long? = null): Boolean {
         val sstore = SignalStore.get(context)
         val acct = sstore.account() ?: return false
         val theirs = if (edit != null) SignalProtos.contentWithEdit(edit, data) else SignalProtos.contentWithData(data)
-        fun to(aci: String) = runCatching { deliver(context, aci, theirs, now) }.getOrDefault(false)
         val mine = if (key.startsWith(ACI)) {
             val to = key.removePrefix(ACI)
-            if (!to(to)) return false
+            if (deliver(context, to, theirs, now) != SignalRule.Went.YES) return false
             if (edit != null) SignalProtos.contentWithSentEdit(to, now, edit, data) else SignalProtos.contentWithSentTranscript(to, now, data)
         } else {
             val others = (group(context, key) ?: return false).members.map { it.aci }.filter { it != acct.aci }
-            val missed = others.filterNot(::to).filterNot(::to)
-            if (others.isNotEmpty() && missed.size == others.size) return false
+            val sent = SignalRule.toEach(others) { deliver(context, it, theirs, now) }
+            val missed = sent.missed
+            if (others.isNotEmpty() && sent.reached.isEmpty()) return false
             sstore.wrote(key, now, acct.aci)
             if (missed.isNotEmpty()) runCatching {
                 val store = Store.get(context)
                 val who = missed.map { sstore.person(it).second }.filter { it.isNotBlank() }.takeIf { it.size == missed.size && it.size <= 4 }?.joinToString() ?: "${missed.size} of ${others.size} people"
                 store.convByKey(SIGNAL, key)?.let { Notifier.note(context, store, it.id, "What you sent to ${it.title} didn't reach $who.") }
             }
-            SignalProtos.contentWithGroupTranscript(others - missed.toSet(), now, data, edit)
+            SignalProtos.contentWithGroupTranscript(sent.reached, now, data, edit)
         }
         runCatching { deliver(context, acct.aci, mine, now, excludeSelf = true) }
         return true
@@ -656,25 +733,29 @@ object SignalLink {
     fun quoteOf(m: com.eumeter.eumessages.Msg): String = (QUOTED.matchEntire(m.text)?.groupValues?.get(2) ?: m.text).replace(Regex("\\s+"), " ").replace("”", "\"").trim().let { if (it.length > 120) it.take(119).trimEnd() + "…" else it }
     fun answering(m: com.eumeter.eumessages.Msg, text: String) = "↩ “${quoteOf(m)}”\n$text"
 
-    /** Seals [content] for each device of [to] and hands it to the server, starting sessions and correcting the device list as the server says. */
-    private fun deliver(context: Context, to: String, content: ByteArray, timestamp: Long, excludeSelf: Boolean = false): Boolean {
+    /**
+     * Seals [content] for each device of [to] and hands it to the server, starting sessions and correcting the device list
+     * as the server says; its 404 is that there is no such account. [plain] goes unsealed in place of [content] (SignalCore.unopened).
+     */
+    private fun deliver(context: Context, to: String, content: ByteArray, timestamp: Long, excludeSelf: Boolean = false, plain: ByteArray? = null): SignalRule.Went {
         val sstore = SignalStore.get(context)
-        val acct = sstore.account() ?: return false
+        val acct = sstore.account() ?: return SignalRule.Went.NO
         val self = SignalProtocolAddress(acct.aci, acct.deviceId)
         val skip = if (excludeSelf) acct.deviceId else null
         repeat(3) {
             var devices = SignalCore.devicesOf(sstore, to, skip)
             if (devices.isEmpty()) {
                 val r = request(context, "GET", "/v2/keys/$to/*")
-                if (r.status() != 200) return false
+                if (r.status() != 200) return if (r.status() == 404) SignalRule.Went.GONE else SignalRule.Went.NO
                 val bundles = SignalCore.bundles(String(r.body())).filter { it.deviceId != skip }
                 SignalCore.startSessions(sstore, self, to, bundles)
                 devices = bundles.map { it.deviceId }
-                if (devices.isEmpty()) return excludeSelf      // no other devices of one's own: nothing to sync to
+                if (devices.isEmpty()) return if (excludeSelf) SignalRule.Went.YES else SignalRule.Went.NO      // no other devices of one's own: nothing to sync to
             }
-            val r = request(context, "PUT", "/v1/messages/$to", SignalCore.messagesJson(sstore, self, to, devices, content, timestamp))
+            val r = request(context, "PUT", "/v1/messages/$to", SignalCore.messagesJson(sstore, self, to, devices, content, timestamp, plain))
             when (r.status()) {
-                in 200..299 -> return true
+                in 200..299 -> return SignalRule.Went.YES
+                404 -> return SignalRule.Went.GONE
                 409, 410 -> {
                     val m = SignalCore.mismatch(String(r.body()))
                     for (d in m.extra + m.stale) sstore.deleteSession(SignalProtocolAddress(to, d))
@@ -683,10 +764,10 @@ object SignalLink {
                         if (k.status() == 200) SignalCore.startSessions(sstore, self, to, SignalCore.bundles(String(k.body())))
                     }
                 }
-                else -> return false
+                else -> return SignalRule.Went.NO
             }
         }
-        return false
+        return SignalRule.Went.NO
     }
 
     /** Read here: the sender is told when the account sends read receipts, and the person's other devices mark it read. */

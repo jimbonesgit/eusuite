@@ -42,6 +42,7 @@ object SignalProtos {
     data class Envelope(
         val type: Int, val sourceServiceId: String?, val sourceDevice: Int, val timestamp: Long, val content: ByteArray?,
         val serverGuid: String?, val serverTimestamp: Long, val destinationServiceId: String?,
+        val story: Boolean = false,
     )
 
     fun envelope(b: ByteArray): Envelope {
@@ -49,6 +50,7 @@ object SignalProtos {
         return Envelope(
             type = (f.long(1) ?: 0).toInt(), sourceServiceId = f.who(11, 19), sourceDevice = (f.long(7) ?: 0).toInt(), timestamp = f.long(5) ?: 0,
             content = f.bytes(8), serverGuid = f.str(9), serverTimestamp = f.long(10) ?: 0, destinationServiceId = f.who(13, 20),
+            story = f.bool(16),
         )
     }
 
@@ -66,6 +68,8 @@ object SignalProtos {
         val groupRevision: Int = 0,
         /** Where someone is named in the words (a stand-in character in [body]), and who. */
         val mentions: List<Pair<Int, String>> = emptyList(),
+        /** It holds something beside what is read here (a sticker, a contact, a poll, a gift…, or a kind not known yet). */
+        val unshown: Boolean = false,
     )
 
     object ReceiptType { const val DELIVERY = 0; const val READ = 1; const val VIEWED = 2 }
@@ -104,6 +108,14 @@ object SignalProtos {
         return g.bytes(2)?.let(::dataMessage)?.let { (g.long(1) ?: 0) to it }
     }
 
+    /**
+     * The parts of a message that are read here, or that say nothing to a reader: its words, files, times, keys and
+     * versions, its group (3 and 15: also how a change to the group comes), a reaction, a taking back; and Signal's own
+     * housekeeping: a group call's state (19), the end of a poll and votes in it (25, 26), a message pinned or not (27, 28).
+     * The reply to a story (21) comes with its words.
+     */
+    private val READ_HERE = setOf(1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 15, 16, 17, 18, 19, 21, 23, 25, 26, 27, 28, 29)
+
     fun dataMessage(b: ByteArray): DataMessage {
         val f = ProtoReader.read(b)
         return DataMessage(
@@ -119,6 +131,7 @@ object SignalProtos {
             deleteTargetTimestamp = f.bytes(17)?.let { d -> ProtoReader.read(d).long(1) },
             adminDelete = f.bytes(29)?.let { d -> val g = ProtoReader.read(d); g.who(0, 1) to (g.long(2) ?: 0) },
             groupRevision = f.bytes(15)?.let { g -> ProtoReader.read(g).long(2) }?.toInt() ?: 0,
+            unshown = (f.long(4) ?: 0) == 0L && f.keys.any { it !in READ_HERE },
             mentions = f.all(18).mapNotNull { r -> val g = ProtoReader.read(r); g.who(3, 5)?.let { (g.long(1) ?: 0).toInt() to it } },
         )
     }

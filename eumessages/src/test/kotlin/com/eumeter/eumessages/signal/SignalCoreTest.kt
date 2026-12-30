@@ -60,6 +60,30 @@ class SignalCoreTest {
         assertEquals("hi!", SignalCore.open(me.store, me.aci, null, 3, SignalCore.trust(), env2)!!.content.data!!.body)
     }
 
+    @Test fun aMessageThatCannotBeOpenedIsAskedForAgain() {
+        val me = Party(device = 3); val ann = Party()
+        SignalCore.startSessions(ann.store, ann.address, me.aci, SignalCore.bundles(me.keysJson()))
+        fun sent(words: String, at: Long) = SignalCore.messagesJson(ann.store, ann.address, me.aci, listOf(3), SignalProtos.contentWithData(SignalProtos.dataMessageBytes(words, at)), at)
+            .getJSONArray("messages").getJSONObject(0).let { SignalProtos.Envelope(it.getInt("type"), ann.aci, 1, at, SignalCore.dec(it.getString("content")), null, at + 1, me.aci) }
+        SignalCore.open(me.store, me.aci, null, 3, SignalCore.trust(), sent("one", 1000))
+        // what is needed to open the next is lost here
+        me.store.deleteAllSessions(ann.aci)
+        me.store.removePreKey(10)
+        val env = sent("two", 2000)
+        val e = runCatching { SignalCore.open(me.store, me.aci, null, 3, SignalCore.trust(), env) }.exceptionOrNull() as Exception
+        assertTrue(e.javaClass.name, e.javaClass.name.startsWith("org.signal.libsignal")); assertTrue(!SignalCore.nothingToRead(e))
+        val u = SignalCore.unopened(e, env)!!
+        assertEquals(ann.aci, u.from); assertEquals(null, u.groupId)
+        // it goes to her Signal unsealed, and names the message by its time, and nothing else of it
+        SignalCore.startSessions(me.store, me.address, ann.aci, SignalCore.bundles(ann.keysJson()))
+        val m = SignalCore.messagesJson(me.store, me.address, ann.aci, listOf(1), ByteArray(0), 3000, u.ask).getJSONArray("messages").getJSONObject(0)
+        assertEquals(SignalProtos.EnvelopeType.PLAINTEXT_CONTENT, m.getInt("type"))
+        val asked = org.signal.libsignal.protocol.message.DecryptionErrorMessage.extractFromSerializedContent(org.signal.libsignal.protocol.message.PlaintextContent(SignalCore.dec(m.getString("content"))).body)
+        assertEquals(2000L, asked.timestamp); assertEquals(1, asked.deviceId)
+        // nobody named on the envelope: nobody to ask
+        assertEquals(null, SignalCore.unopened(e, env.copy(sourceServiceId = null)))
+    }
+
     @Test fun theLinkingMessageIsOpenedWithOurProvisioningKey() {
         val state = RecvProvisionCiphertextState.generate()
         val id = IdentityKeyPair.generate()
