@@ -534,7 +534,7 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
             EuSettingAnchor("Language") { Pick("Language", listOf("" to "the style's own") + languages(store), store.language, about = "The words a style writes itself: “and”, “pp.”, the months.") { store.takeLanguage(it) } }
             EuSettingAnchor("When a preprint has been published") { com.eumeter.look.EuSwitchRow("When a preprint has been published", store.preferPublished, { store.preferPublished(it) }, about = "A document that cites a preprint is told of its published version, citation by citation, and nothing is changed until you say so. Off: a preprint is cited as the preprint. One work can be set the other way under “Preprints and their published versions”.") }
         },
-        EuSettingsGroup("library", "Your library", "Where it is kept, and taking it elsewhere.", Icons.Outlined.LibraryBooks, listOf(EuSetting("Where it is kept", "folder file json"), EuSetting("Export the library", "bibtex biblatex ris rdf json zotero backup folders"), EuSetting("Zotero", "zotero read again start collections folder"), EuSetting("The same library on your devices", "sync eusync phone computer carry devices same conflict"), if (store.side.phone) EuSetting("PDFs on this phone", "pdf download storage space remove eusync") else EuSetting("PDFs for the phone", "pdf download eusync lend carry"))) {
+        EuSettingsGroup("library", "Your library", "Where it is kept, and taking it elsewhere.", Icons.Outlined.LibraryBooks, listOf(EuSetting("Where it is kept", "folder file json"), EuSetting("Export the library", "bibtex biblatex ris rdf json zotero backup folders"), EuSetting("Zotero", "zotero read again start collections folder"), EuSetting("The same library on your devices", "sync eusync phone computer carry devices same conflict"), if (store.side.phone) EuSetting("PDFs on this phone", "pdf download storage space remove eusync") else EuSetting("PDFs for the phone", "pdf download eusync lend carry"), EuSetting("Start again", "empty library blank fresh reset clear delete all"))) {
             EuSettingAnchor("Where it is kept") {
                 Column { Text("Where it is kept", style = MaterialTheme.typography.bodyMedium); SelectionContainer { Quiet(if (store.side.phone) "Inside eureferences on this phone, in eusafe's backups when you make them. Export it to take it to a computer or another program." else "${store.dir.path}/library.json, a plain CSL JSON file that Zotero and other programs read. Folders, tags, notes and links stand in arrangement.json beside it, what you deleted in bin.json, and what Zotero last said in brought.json.") } }
             }
@@ -596,6 +596,8 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
                     }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            EuSettingAnchor("Start again") { StartAgainPart(store) }
         },
         EuSettingsGroup("about", "About", "What it reaches, and what it never does.", Icons.Outlined.Info, listOf(EuSetting("No internet", "network offline privacy zotero"))) {
             EuSettingAnchor("No internet") {
@@ -604,6 +606,21 @@ private fun SettingsScreen(store: Store, pages: EuSettingsState, back: () -> Uni
             }
         },
     ), pages, onBack = back)
+}
+
+/** The one way to begin anew ([StartAgain]): what it does in a sentence, a button, asked once. */
+@Composable
+private fun StartAgainPart(store: Store) {
+    var asking by remember { mutableStateOf(false) }
+    val all = "Works, folders, tags, notes and what you marked in PDFs leave eureferences on " + (if (store.carrying) "all your devices" else if (store.side.phone) "this phone, and on no other device" else "this computer, and on no other device") + "; what is here is set aside in a dated folder in eureferences' own, not deleted."
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Start again", style = MaterialTheme.typography.bodyMedium)
+        Quiet(all)
+        androidx.compose.material3.FilledTonalButton(onClick = { asking = true }) { EuLabel("Start again with an empty library") }
+        store.asides.lastOrNull()?.let { SelectionContainer { Quiet("Last set aside: " + if (store.side.phone) it.name else it.path) } }
+    }
+    if (asking) EuConfirm("Start again with an empty library?", "Start again", { asking = false; store.startAgain() }, { asking = false }, destructive = true,
+        text = all + " Zotero itself is not changed." + if (store.carrying) " Each of your other devices does the same when eusync next reaches it. One whose eureferences is not up to date keeps what it has until it is." else "")
 }
 
 /** "The same library on your devices": the switch, which devices have what, what came last, and the fields two devices changed at once. */

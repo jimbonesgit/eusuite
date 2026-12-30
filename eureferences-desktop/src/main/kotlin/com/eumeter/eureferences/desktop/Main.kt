@@ -195,11 +195,13 @@ fun main(args: Array<String>) {
     val dir = System.getProperty("eureferences.data")?.let(::File) ?: File(com.eumeter.desk.XdgPaths.data, "eureferences")
     // one thread for the library's file; not a daemon, so a write begun before the window closes is finished
     val work = Executors.newSingleThreadExecutor { Thread(it, "library") }
-    val store = Store(dir, DeskSide, work, onWindow)
-    shown = store
+    val now = androidx.compose.runtime.mutableStateOf<Store?>(null)
+    fun open(): Store = Store(dir, DeskSide, work, onWindow).also { s -> s.next = { said -> open().chips.say(said) }; now.value = s; shown = s }
+    open()
     val backs = DeskBack()
-    FamilyOpen.pathArgs(args).map(::File).takeIf { it.isNotEmpty() }?.let { onWindow.execute { store.handed(it) } }
+    FamilyOpen.pathArgs(args).map(::File).takeIf { it.isNotEmpty() }?.let { onWindow.execute { shown?.handed(it) } }
     application {
+        val store = now.value!!
         // WM_CLASS "eureferences", so the dock matches the program (the family's fix)
         remember {
             runCatching {
@@ -214,7 +216,7 @@ fun main(args: Array<String>) {
         val page: @Composable () -> Unit = {
             EuFamily(euDark()) {
                 Surface(Modifier.fillMaxSize().euMouseBack { backs.back() }, color = MaterialTheme.colorScheme.background) {
-                    com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { ReferencesApp(store, backs) }
+                    com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { androidx.compose.runtime.key(store) { ReferencesApp(store, backs) } }
                 }
             }
         }
@@ -246,7 +248,7 @@ fun main(args: Array<String>) {
                         runCatching {
                             e.acceptDrop(java.awt.dnd.DnDConstants.ACTION_COPY)
                             @Suppress("UNCHECKED_CAST") val files = e.transferable.getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor) as List<File>
-                            e.dropComplete(true); store.handed(files)
+                            e.dropComplete(true); shown?.handed(files)
                         }.onFailure { runCatching { e.dropComplete(false) } }
                     }
                 }
@@ -254,7 +256,7 @@ fun main(args: Array<String>) {
             }
             // (a file let go anywhere in the window that no folder or work takes: a library file is brought in, a PDF becomes a work)
             com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { quit() }) {
-                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().drops(remember { DropSpot(files = { f, _ -> store.dropNew(f, null); true }) })) { page() }
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().drops(remember { DropSpot(files = { f, _ -> shown?.dropNew(f, null); true }) })) { page() }
             }
         }
     }

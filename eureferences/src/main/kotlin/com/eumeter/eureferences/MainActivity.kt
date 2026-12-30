@@ -34,7 +34,8 @@ import java.util.concurrent.Executors
  * before it is read, and one written is made here first ([out]), then put where the person says in Android's own chooser.
  */
 class MainActivity : ComponentActivity(), Side {
-    private lateinit var store: Store
+    private val opened = androidx.compose.runtime.mutableStateOf<Store?>(null)
+    private var store: Store get() = opened.value!!; set(v) { opened.value = v }
     override val phone = true
     /** As the other devices name this one where the library is carried: its model, which says nothing of its person. */
     override val deviceName: String get() = android.os.Build.MODEL?.trim().orEmpty().let { if (it.isEmpty()) "Phone" else "Phone ($it)" }
@@ -189,7 +190,8 @@ class MainActivity : ComponentActivity(), Side {
         EuTheme.keptIn(com.eumeter.seam.ThemePref.get(this)) { com.eumeter.seam.ThemePref.set(this, it) }
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         // no Zotero beside a phone: its way in is not shown, and nothing is ever asked
-        store = Store(File(filesDir, "library"), this, work, ContextCompat.getMainExecutor(this), zotero = { throw ZoteroUnavailable(ZoteroUnavailable.Why.NOT_RUNNING, "Zotero is on your computer. Export your library there and open the file here.") })
+        fun open(): Store = Store(File(filesDir, "library"), this, work, ContextCompat.getMainExecutor(this), zotero = { throw ZoteroUnavailable(ZoteroUnavailable.Why.NOT_RUNNING, "Zotero is on your computer. Export your library there and open the file here.") }).also { it.next = { said -> store = open().also { n -> n.chips.say(said) } } }
+        store = open()
         if (savedInstanceState == null) { Thread({ File(cacheDir, "read").deleteRecursively() }, "eureferences-tidy").start(); take(intent) }
         val backs = object : Backs { @Composable override fun Register(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack) }
         setContent {
@@ -197,7 +199,7 @@ class MainActivity : ComponentActivity(), Side {
             com.eumeter.look.EuBars(this, dark)
             EuFamily(dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    com.eumeter.look.EuClockBar(window) { androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().safeDrawingPadding()) { ReferencesApp(store, backs) } }
+                    com.eumeter.look.EuClockBar(window) { androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().safeDrawingPadding()) { androidx.compose.runtime.key(store) { ReferencesApp(store, backs) } } }
                 }
             }
         }

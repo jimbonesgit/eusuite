@@ -32,6 +32,8 @@ class LibrarySync(
     private val deviceName: String, private val stamp: () -> String, private val clock: () -> Long = System::currentTimeMillis,
     /** Where this library is kept, as the host knows it (a computer's name); empty when it has no word for it. Kept with the state: a copy of the folder that turns up in another place is another device. */
     private val place: String = "",
+    /** The start with an empty library this device is at (eu-common FreshStart): its lines stand in a folder of their own, and none from before are read. Empty: there was none. */
+    start: String = "",
 ) {
     /** A field two devices changed, or that this device had otherwise when it joined: what stands, and the other. */
     class Differ(val row: String, val key: String, val kept: Any?, val other: Any?, val keptBy: String, val otherBy: String, val joined: Boolean, internal val otherId: String = "") {
@@ -44,7 +46,7 @@ class LibrarySync(
 
     /** The linked files whose path came from another device: never lent on that word alone. */
     private val links = LinksFromElsewhere(home, save)
-    private val stateFile = File(home, "sync.json"); private val logDir = File(carry, DIR)
+    private val stateFile = File(home, "sync.json"); private val logDir = File(carry, if (start.isEmpty()) DIR else "$DIR/$start")
     val me: String
     private var joined = false
     private val applied = HashMap<String, Int>(); private val sizes = HashMap<String, Long>()

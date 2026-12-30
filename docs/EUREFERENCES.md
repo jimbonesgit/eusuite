@@ -2402,6 +2402,15 @@ copied into eureferences' own folder or named by its content only when it is a P
 Linking the same file here makes it the person's own word. What is called .pdf and is none is no longer lent. Settings says
 how many are not lent and why. docs/EUSYNC_SPEC.md §17.
 
+## Starting again (2026-12-30)
+
+Settings › Your library › "Start again with an empty library", asked once (`shared/StartAgain.kt`; how it reaches every
+device: eu-common `FreshStart`, docs/EUBOOKS.md "Starting again"). The library's files, `pdfs/` and a phone's fetched PDFs
+go by moving into `Set aside <date>` in eureferences' own folder; `sync.json` and what was read of Zotero are forgotten,
+so the device joins as a new one and Zotero is read whole at the next press, never by itself. Styles and settings stay.
+The lines after a start stand in `log/<start>/`. A device with something half written, or a PDF open, waits until it is not.
+Not tried on a phone or a real Drive.
+
 ## To settle when it is taken up
 
 - Which public sources to check against, and their terms (no automated hits

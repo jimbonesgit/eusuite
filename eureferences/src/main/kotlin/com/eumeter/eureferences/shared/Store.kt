@@ -57,6 +57,7 @@ import com.eumeter.look.EuChips
 import com.eumeter.look.EuListMemory
 import java.io.File
 import java.time.Instant
+import com.eumeter.common.FreshStart
 import java.util.concurrent.Executor
 
 /** The newest Back that is enabled: Escape in a window, Android's Back on a phone. */
@@ -245,6 +246,8 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     private var lastBrought: Gathered = Gathered(emptyList())
 
     private val prefs = File(dir, "settings.json")
+    /** Started again with an empty library: done before anything is read ([StartAgain]). Why it could not be, or null. */
+    private val notAgain: String? = StartAgain.finish(dir, side, prefs)
     private var kept: Map<String, Any?> = runCatching { Json.obj(Json.parse(prefs.readText()))!!.entries.associate { it.key.toString() to it.value } }.getOrDefault(emptyMap())
     val memory: EuListMemory = EuListMemory.of({ Json.text(kept[it]).ifEmpty { null } }, ::keepPref)
 
@@ -304,7 +307,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     private fun keepPref(k: String, v: String) {
         kept = kept + (k to v)
         val all = kept
-        work.execute { runCatching { dir.mkdirs(); SafeFile.writeText(prefs, Json.write(all)) } }
+        work.execute { if (!closed) runCatching { dir.mkdirs(); SafeFile.writeText(prefs, Json.write(all)) } }
     }
 
     // ── the same library on every device (docs/EUREFERENCES.md; eusync carries the lines, [LibrarySync] merges them) ──
@@ -327,7 +330,44 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
     var carryHeld by mutableStateOf(""); private set
     // touched on [work] only
     private var sync: LibrarySync? = null; private var pokeAt = 0L
-    private fun syncOf(s: Shelf) = sync ?: LibrarySync(s, dir, side.pdfs?.carry ?: File(dir, "carry"), { f, t -> SafeFile.writeText(f, t) }, side.deviceName, ::now, place = side.devicePlace).also { sync = it }
+    private fun syncOf(s: Shelf) = sync ?: LibrarySync(s, dir, side.pdfs?.carry ?: File(dir, "carry"), { f, t -> SafeFile.writeText(f, t) }, side.deviceName, ::now, place = side.devicePlace, start = carryStart).also { sync = it }
+    private val carryDir: File get() = side.pdfs?.carry ?: File(dir, "carry")
+    @Volatile private var carryStart = Json.text(kept[StartAgain.START])
+
+    /**
+     * Is this device still before the start that stands in the carry folder? True: it carried then, so it is to start
+     * again too, and gives and takes nothing until it has. One that began to carry after that start holds nothing of
+     * before: it goes along with all it has.
+     */
+    private fun behind(): Boolean {
+        val start = FreshStart.newest(carryDir); if (start <= carryStart) return false
+        val was = StartAgain.carried(dir)
+        if (was != null && (carryStart.isNotEmpty() || was.second < FreshStart.at(start))) return true
+        FreshStart.enter(carryDir, start, listOfNotNull(was?.first)); File(dir, "sync.json").delete()
+        sync = null; carryStart = start; ui.execute { keepPref(StartAgain.START, start) }
+        return false
+    }
+    /** Makes the next store in this one's place, and has it say the words it is given; the window sets it. */
+    var next: ((String) -> Unit)? = null
+    @Volatile private var closed = false
+    /** What was set aside at each time it was started again, the oldest first. */
+    val asides: List<File> = FreshStart.asides(dir)
+    /**
+     * eureferences starts again with an empty library, on every device while the library is carried, else on this one
+     * alone: what is to be done is written down, this store ends, and the next one does it.
+     */
+    fun startAgain(elsewhere: Boolean = false) {
+        val then = next ?: return; val all = carrying
+        if (busy != null || zoteroReading) { if (!elsewhere) chips.say("Something is still being read. Start again when it is done."); return }
+        closeReading()
+        work.execute {
+            if (closed) return@execute
+            try { StartAgain.ask(prefs, if (!all) "" else if (elsewhere) FreshStart.newest(carryDir) else FreshStart.name(carryDir, carryStart)) }
+            catch (e: Exception) { ui.execute { problem = "It could not be started again (${e.message ?: e.javaClass.simpleName}). Nothing was changed." }; return@execute }
+            closed = true; shelf = null; sync = null
+            ui.execute { then(if (elsewhere) "eureferences was started again with an empty library on another device, and so here too" else if (all) "Your library is empty here, and will be on your other devices" else "Your library is empty") }
+        }
+    }
     fun carry(on: Boolean) {
         if (!on) { carrying = false; keepPref("carry-library", "false"); carrySaid = ""; return }
         carrySaid = "Asking eusync…"
@@ -361,13 +401,16 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         return out
     }
     /** One round: what was changed here is written for the other devices, and what they wrote is put in place. Asked now and then while the window is open. */
-    fun carryLook() { if (!carrying) return; work.execute {
+    fun carryLook() { if (!carrying) return; val idle = busy == null && reading == null && !zoteroReading && half() == "{}"; work.execute {
         val s = shelf ?: return@execute
+        if (notAgain != null) return@execute
         try {
+            if (behind()) { if (idle) ui.execute { startAgain(elsewhere = true) }; return@execute }
             val y = syncOf(s); val before = y.written; val n = y.step()
             if (y.written != before && pokeAt == 0L) pokeAt = System.currentTimeMillis() + 8000
             // eusync is told once things have been quiet for a moment, not at every letter
             if (pokeAt in 1..System.currentTimeMillis()) { pokeAt = 0; runCatching { side.pdfs?.poke() } }
+            FreshStart.tidy(carryDir, carryStart, listOf("log"))
             val d = y.devices(); val c = y.conflicts(); val news = y.news; val at = now()
             if (n != null) show { chips.say(n.lines.first()) }
             val held = listOfNotNull(
@@ -656,11 +699,11 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
                         if (f.hash != hash || f.size != size) named += Shelf.Named(id, f.path, hash, size)
                         lent += PdfLend.Lent(hash, size, file)
                     }
-                    hashes.keep()
+                    hashes.keep(); if (closed) return@execute
                     val l = PdfLend(File(dir, "carry")) { f, t -> SafeFile.writeText(f, t) }
                     if (lending) l.lend(lent, hashes) else if (l.lent().isNotEmpty()) l.lend(emptyList())
                     val total = lent.sumOf { it.size }
-                    work.execute { if (named.isNotEmpty()) runCatching { s.hashedAll(named) }
+                    work.execute { if (closed) return@execute; if (named.isNotEmpty()) runCatching { s.hashedAll(named) }
                         show { lendAsk = strange; lendSaid = if (!lending) "" else (if (lent.isEmpty()) "No linked PDF is on this computer yet." else "${lent.size} PDF${if (lent.size == 1) "" else "s"}, ${PdfCarry.size(total)}, where eusync can lend them.") +
                             (if (none == 0) "" else " $none ${if (none == 1) "is" else "are"} called a PDF and ${if (none == 1) "is" else "are"} none: not lent."); then() } }
                 } catch (e: Throwable) { ui.execute { lendSaid = "The PDFs could not be read: ${e.message ?: e.javaClass.simpleName}"; then() } }
@@ -837,7 +880,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
         return Json.line(o) }
     /** Written down after what was done before it (one thread), so a note that was kept is in the library before its half goes. */
     fun halfKeep(t: String) { synchronized(halfFile) { halfNext = t; if (halfDue) return; halfDue = true }
-        work.execute { val now = synchronized(halfFile) { halfDue = false; halfNext }
+        work.execute { val now = synchronized(halfFile) { halfDue = false; halfNext }; if (closed) return@execute
             val e = runCatching { if (now == "{}") halfFile.delete() else SafeFile.writeText(halfFile, now) }.exceptionOrNull()
             // (said once, while it cannot be: a person who goes on typing must know that only the window has it)
             ui.execute { if (e == null) halfLost = null else if (halfLost == null) { halfLost = "What you are writing cannot be written down on this disk (${e.message ?: e.javaClass.simpleName}). It is here as long as this window is open: keep it, or copy it."; chips.say(halfLost!!) } } } }
@@ -1613,6 +1656,7 @@ class Store(val dir: File, val side: Side, private val work: Executor, private v
 
     // last: everything above has its first value by then
     init {
+        if (notAgain != null) problem = "Not everything could be set aside ($notAgain). eureferences goes on with it at its next start; until then nothing is carried between your devices."
         work.execute {
             val half = runCatching { halfFile.takeIf { it.isFile }?.readText() }.getOrNull(); if (half != null) ui.execute { halfBack(half) }
             try { shelf = Shelf(dir, { f, write -> SafeFile.writeStream(f) { o -> val w = o.bufferedWriter(); write(w); w.flush() } }) { f, t -> SafeFile.writeText(f, t) }.also { it.preferPublished = preferPublished }; show { lookFiles() }; first; zoteroStart() }

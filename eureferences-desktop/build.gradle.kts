@@ -51,6 +51,8 @@ dependencies {
     implementation(project(":ui-core"))
     implementation(project(":eu-common"))
     implementation(project(":eu-desk"))
+    // the real passes of eusync, between two made-up devices (StartAgainTest)
+    testImplementation(project(":eusync-core"))
     implementation(libs.org.json)
     // Zotero's own folder is read here (ZoteroData): a private copy of its database, opened with the driver eumessages uses already
     implementation("org.xerial:sqlite-jdbc:3.41.2.2")
