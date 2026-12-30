@@ -90,11 +90,13 @@ class SignalProtosTest {
 
     @Test fun whatOnlySignalShowsIsKnownFromWhatIsNothingToRead() {
         fun d(n: Int) = SignalProtos.dataMessage(ProtoWriter().long(7, 5).msg(n, ProtoWriter().long(1, 1)).toBytes()).unshown
-        // a contact, a sticker, one seen once, a payment, a gift, a poll, and whatever comes next
-        for (n in listOf(9, 11, 14, 20, 22, 24, 40)) assertTrue("$n", d(n))
+        // a contact, one seen once, a payment, a gift, a poll, and whatever comes next
+        for (n in listOf(9, 14, 20, 22, 24, 40)) assertTrue("$n", d(n))
         // a group's change, a reaction, a call's state, a vote, a pin
         for (n in listOf(15, 16, 19, 25, 26, 27, 28)) assertTrue("$n", !d(n))
         assertTrue(!SignalProtos.dataMessage(SignalProtos.dataMessageBytes("hello", 5)).unshown)
+        // a sticker is said in a word: as something not shown it kept a whole outage's messages standing twice
+        SignalProtos.dataMessage(ProtoWriter().long(7, 5).msg(11, ProtoWriter().long(3, 4).str(5, "🙂")).toBytes()).let { assertEquals("[sticker]", it.body); assertTrue(!it.unshown) }
         // a new timer or key comes as an empty message with a flag
         assertTrue(!SignalProtos.dataMessage(ProtoWriter().long(4, 2).long(5, 60).long(7, 5).toBytes()).unshown)
     }

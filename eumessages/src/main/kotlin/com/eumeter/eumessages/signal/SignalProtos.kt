@@ -112,14 +112,15 @@ object SignalProtos {
      * The parts of a message that are read here, or that say nothing to a reader: its words, files, times, keys and
      * versions, its group (3 and 15: also how a change to the group comes), a reaction, a taking back; and Signal's own
      * housekeeping: a group call's state (19), the end of a poll and votes in it (25, 26), a message pinned or not (27, 28).
-     * The reply to a story (21) comes with its words.
+     * The reply to a story (21) comes with its words, and a sticker (11) is said as "[sticker]": as a thing only Signal
+     * shows, one sent during an outage kept every message of that outage standing twice (audit, 2026-12-30).
      */
-    private val READ_HERE = setOf(1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 15, 16, 17, 18, 19, 21, 23, 25, 26, 27, 28, 29)
+    private val READ_HERE = setOf(1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18, 19, 21, 23, 25, 26, 27, 28, 29)
 
     fun dataMessage(b: ByteArray): DataMessage {
         val f = ProtoReader.read(b)
         return DataMessage(
-            body = f.str(1), timestamp = f.long(7) ?: 0,
+            body = f.str(1) ?: if (11 in f) "[sticker]" else null, timestamp = f.long(7) ?: 0,
             quote = f.bytes(8)?.let { q -> val g = ProtoReader.read(q); Quote(g.long(1) ?: 0, g.who(5, 8), g.str(3)) },
             reaction = f.bytes(16)?.let { r -> val g = ProtoReader.read(r); Reaction(g.str(1).orEmpty(), g.bool(2), g.who(4, 6), g.long(5) ?: 0) },
             attachments = f.all(2).map { a ->

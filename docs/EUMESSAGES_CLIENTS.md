@@ -285,7 +285,7 @@ notifications list is noted apart (table `heard`), and the link connects
 afresh, since Signal's server says once a connection that nothing more is
 queued. At that word everything noted before the connection began is over:
 the link has brought the message, or a plain line in its place, "[Open
-Signal to see this message]" (a sticker, a poll, a contact, a message that
+Signal to see this message]" (a poll, a contact, a message that
 would not open). Does the connection fail, or not get there within a minute,
 the notes become provisional rows in a conversation of the notification's
 own, readable and answerable there, until a later connection does. No word,

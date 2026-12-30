@@ -226,7 +226,7 @@ private fun SignalCarries(notificationAccess: Boolean) {
             line("Groups, under their own names and pictures, with their members (in the conversation's menu). A group shows here from its first message after the link. What you write goes to each member by itself, so in a large group it takes a moment.")
             head("Not through the link")
             line("Making a group, or changing its name, picture or members: that is done in Signal.")
-            line("Stickers, polls, contacts and other things only Signal shows: the conversation says “${SignalRule.UNSHOWN}”. So it does for a message that couldn't be opened here, and its sender's Signal is asked to send that one again.")
+            line("A sticker shows as “[sticker]”. Polls, contacts and other things only Signal shows: the conversation says “${SignalRule.UNSHOWN}”. So it does for a message that couldn't be opened here, and its sender's Signal is asked to send that one again.")
             if (notificationAccess) line("While the link can't get through, new messages come from Signal's notifications, in a conversation of their own. It goes when the link has brought them. What you wrote there stays.")
             line("While Signal can't be asked about a group, it can't be answered from here, and may stand as “${SignalLink.GROUP_UNNAMED}”.")
             line("Voice messages, videos and files: the conversation says that one arrived, and its name. None can be sent from here, nor can a picture.")
