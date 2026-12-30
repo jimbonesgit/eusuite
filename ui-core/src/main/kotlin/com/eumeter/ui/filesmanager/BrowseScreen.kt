@@ -6,6 +6,7 @@ import com.eumeter.look.EuLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.foundation.clickable
@@ -2240,9 +2241,10 @@ private fun BrowseContents(p: BrowseParts) { with(p) {
                 // narrowed: what it was narrowed to is said, so an empty answer isn't read as "no such file"
                 (if (narrowOn) " among " + SearchNarrow.words(narrow) else "") + ".")
         // AN EMPTY FOLDER SAYS SO, with what can be done next — it used to be a blank screen
+        // (over the list or grid, which is drawn after it and fills the page: under it, the buttons here got no press)
         if (shown.isEmpty() && !searching && Gathered.isOne(loc)) {
-            if (loc == Gathered.RECENT && lib.fullAccess == false) RecentNeedsAccess(lib) else Quiet(Gathered.empty(loc, !computer))
-        } else if (shown.isEmpty() && !searching) Column(Modifier.padding(bottom = 8.dp)) {
+            if (loc == Gathered.RECENT && lib.fullAccess == false) Box(Modifier.zIndex(1f)) { RecentNeedsAccess(lib) } else Quiet(Gathered.empty(loc, !computer))
+        } else if (shown.isEmpty() && !searching) Column(Modifier.zIndex(1f).padding(bottom = 8.dp)) {
             Quiet(when {
                 collection -> "No files of this kind on this ${lib.deviceNoun}."
                 items.isEmpty() && !showHidden && !readOnly -> "Nothing here. (Hidden files aren't shown.)"

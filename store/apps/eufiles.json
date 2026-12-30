@@ -206,7 +206,8 @@
   "On the computer, New folder, New file and Copy location are buttons in the row over a folder's list, where the window is wide enough.",
   "On the computer, a circle over the column of circles ticks everything in the folder, and lets it all go again.",
   "A click anywhere on the row that says where you are gives the folder's path as text, picked and ready to copy. Before, half of that row did nothing.",
-    "With the phone on its side and the keyboard up, a box you type in keeps its buttons in sight beside the field: a new folder's name, a file's new name, several names at once. They were under the keyboard."
+    "With the phone on its side and the keyboard up, a box you type in keeps its buttons in sight beside the field: a new folder's name, a file's new name, several names at once. They were under the keyboard.",
+    "In an empty folder, New folder and Show hidden files answer a press again."
    ]
   },
   {

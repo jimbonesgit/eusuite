@@ -50,4 +50,12 @@ class TopRowTest {
         click(Offset(1350f, top)); until("picked again") { selection() == (0 to path.length) }
         click(Offset(900f, 700f)); until("away") { selection() == null }
     }
+
+    /** An empty folder's page: its own buttons, under its "Nothing here.", take the press (the list lay over them and took it). */
+    @Test fun `an empty folder's New folder makes one, and Show hidden files shows them`() = Stage.play("Docs/Empty", w = 700, set = { File(it, "Docs/Empty").mkdirs(); File(it, "Docs/Empty/.quiet").writeText("x") }) {
+        until("it says so") { shows("New folder") }
+        click("New folder"); until("the name is asked") { shows("Make") }
+        key(Key.Escape); until("away") { !shows("Make") }
+        click("Show hidden files"); until("the hidden one is there") { shows(".quiet") }
+    }
 }
