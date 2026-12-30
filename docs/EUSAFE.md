@@ -8268,5 +8268,5 @@ minimised; a search in the panel put away or up; quick find; a copied password; 
 text it drew. In the whole process a made-up password was still found once and a user name up to fourteen times, after collecting. eusafe cannot wipe those: Java's text cannot be overwritten. They go as the memory is
 used again, or when eusafe quits. Whoever may read eusafe's memory (§2) may find them in a locked eusafe too.
 
-Opening is no slower, the two packages one after the other on a stand-in desktop: the window after a lock, from the press to in sight, 133 ms before and 139 ms now (median of six); the panel's click to drawn 71 and 70 ms the first time,
+Opening is about as quick as before, the two packages one after the other on a stand-in desktop while another walk ran beside them: the window after a lock, from the press to in sight, 133 ms before and 139 ms now (median of six); the panel's click to drawn 71 and 70 ms the first time,
 18 and 18 ms after; the panel after a search and a lock, to the keyboard, 48 to 70 ms before, 65 to 131 ms now. Locked and out of sight eusafe worked 10 ms in ten seconds. Quit works locked.
