@@ -563,6 +563,36 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     /** What became of a line of a notification: WAITING for the link to catch up; SHOWN as a provisional row; OVER (the link has it, or the row stays for good); LEAVING, its row is on screen. */
     private object Heard { const val WAITING = 0; const val SHOWN = 1; const val OVER = 2; const val LEAVING = 3 }
 
+    /**
+     * Beside the messages, `linked` holds what else must be known of a round without words of anyone's: under no key, an
+     * instant of which the link had something it could not lay to its writer's words (its writer, if known); that a
+     * round met such a thing at all ([SHUT]); and up to which noted line one left the plain line for something ([LINE]); under "~" and a digest,
+     * a notification's line that is over, with when it came.
+     */
+    private val SHUT = "!shut"; private val LINE = "!line"
+    private fun met(what: String, upTo: Long = 0) = writableDatabase.execSQL("INSERT OR IGNORE INTO linked(key, who, time, msg) VALUES('', ?, ?, -1)", arrayOf(what, upTo))
+    private fun hasMet(what: String): Long = readableDatabase.rawQuery("SELECT COALESCE(MAX(time), -1) FROM linked WHERE key='' AND who=?", arrayOf(what)).use { it.moveToFirst(); it.getLong(0) }
+    private val ofLink = "(l.key GLOB 'aci:*' OR l.key GLOB 'grp:*')"
+
+    /**
+     * The link has brought as many messages of a waiting line's very instant as notifications list, and none it could not
+     * open: no need to connect afresh for it, nor to show it meanwhile. Only that: whether it is over, the server's word says ([settle]).
+     */
+    private val brought = "(NOT EXISTS(SELECT 1 FROM linked l WHERE l.key='' AND l.time=heard.time) AND " +
+        "(SELECT COUNT(*) FROM linked l WHERE l.time=heard.time AND $ofLink AND (l.key GLOB 'grp:*')=heard.grp) >= (SELECT COUNT(*) FROM heard g WHERE g.time=heard.time AND g.grp=heard.grp))"
+
+    private fun digest(key: String, time: Long, sender: String, text: String, out: Boolean): String = "~" + java.util.Base64.getEncoder().encodeToString(
+        java.security.MessageDigest.getInstance("SHA-256").digest(listOf(key, "$time", sender, text, "$out").joinToString("\u0000").toByteArray()))
+    private fun finished(digest: String, came: Long) = writableDatabase.execSQL("INSERT OR IGNORE INTO linked(key, who, time, msg) VALUES(?, '', ?, -1)", arrayOf(digest, came))
+
+    /** Lines that are over keep no words: only a digest, so that the same line is known when it is listed again. */
+    private fun tidy() {
+        val db = writableDatabase
+        val over = db.rawQuery("SELECT id, key, time, sender, text, out, came FROM heard WHERE state=${Heard.OVER}", null).use { c ->
+            buildList { while (c.moveToNext()) add(Triple(c.getLong(0), digest(c.getString(1), c.getLong(2), c.getString(3), c.getString(4), c.getInt(5) != 0), c.getLong(6))) } }
+        for ((id, d, came) in over) { finished(d, came); db.execSQL("DELETE FROM heard WHERE id=?", arrayOf(id)) }
+    }
+
     /** Lands a message of the link's, known by [key], its writer's account [who] and its sent time (the first of [p]'s). One that is here already only gets words where it had none. */
     @Synchronized
     fun land(p: Parsed, who: String, nothing: String): Landed = whole {
@@ -574,11 +604,13 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             if (conv < 0 || m.text == nothing) return@whole Landed(convByKey(SIGNAL, p.key)?.id ?: -1, 0)
             db.execSQL("UPDATE conv SET last_text=?, last_sender=? WHERE id=? AND last_text=? AND last_time=?", arrayOf(m.text, m.sender, conv, nothing, m.time))
             db.execSQL("UPDATE msg SET text=?, sender=? WHERE id=?", arrayOf(m.text, m.sender, known))
+            db.execSQL("DELETE FROM linked WHERE key='' AND who=? AND time=?", arrayOf(who, m.time))
             placeReaction(db, conv, known, m)
             touched(conv); bump()
             val more = if (p.messages.size > 1) ingest(SIGNAL, p.copy(messages = p.messages.drop(1))).rows else emptyList()
             return@whole Landed(conv, if (!m.out && conv != openConv && conv(conv)?.let { it.unread > 0 && it.notify != 1 } == true) 1 else 0, listOf(known) + more)
         }
+        if (m.text == nothing) met(LINE, top("heard"))
         // landed by a version that kept no such list, and handed over once more
         val old = convByKey(SIGNAL, p.key)?.let { c -> db.rawQuery("SELECT id FROM msg WHERE conv=? AND time=? AND sender=? AND text=? AND id NOT IN (SELECT msg FROM linked)", arrayOf("${c.id}", "${m.time}", m.sender, m.text)).use { if (it.moveToFirst()) c.id to it.getLong(0) else null } }
         val l = if (old != null) Landed(old.first, 0) else ingest(SIGNAL, p)
@@ -599,15 +631,21 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     /** That line ([row]) goes, if it still says nothing. */
     fun dropLine(row: Long, nothing: String) { readableDatabase.rawQuery("SELECT conv FROM msg WHERE id=? AND text=?", arrayOf("$row", nothing)).use { if (it.moveToFirst()) it.getLong(0) else null }?.let { removeRow(it, row) } }
 
-    /** The link got something sent at [time] that it could neither open nor lay to anyone: a notification that has it keeps its row. */
-    fun unplaced(time: Long) = writableDatabase.execSQL("INSERT OR IGNORE INTO linked(key, who, time, msg) VALUES('', '', ?, -1)", arrayOf(time))
+    /** The link got something sent at [time] (by [who], if it can be told) whose words it does not have: what notifications say of it, and beside it, stays ([settle]). */
+    @Synchronized
+    fun unplaced(time: Long, who: String = "") {
+        writableDatabase.execSQL("INSERT OR IGNORE INTO linked(key, who, time, msg) VALUES('', ?, ?, -1)", arrayOf(who, time)); met(SHUT)
+    }
+    /** The link landed something sent at [time]. */
+    fun landed(time: Long): Boolean = readableDatabase.rawQuery("SELECT 1 FROM linked l WHERE l.time=? AND $ofLink LIMIT 1", arrayOf("$time")).use { it.moveToFirst() }
 
-    /** Takes down what a notification of the linked Signal lists, apart from the conversations: true = there is something in it not listed before. [over] = only so that it is known. */
+    /** Takes down what a notification of the linked Signal lists, apart from the conversations: true = there is something in it to be waited for. [over] = only so that it is known. */
     @Synchronized
     fun hear(p: Parsed, came: Long, over: Boolean = false): Boolean {
         val db = writableDatabase; var new = false
         for (m in p.messages) {
             if (db.rawQuery("SELECT 1 FROM heard WHERE key=? AND time=? AND sender=? AND text=? AND out=?", arrayOf(p.key, "${m.time}", m.sender, m.text, if (m.out) "1" else "0")).use { it.moveToFirst() }) {
+                new = new || db.rawQuery("SELECT 1 FROM heard WHERE key=? AND time=? AND state=${Heard.WAITING}", arrayOf(p.key, "${m.time}")).use { it.moveToFirst() }
                 // listed again: a picture it has only now goes with it
                 val at = arrayOf(p.key, "${m.time}", m.sender, m.text)
                 if (m.media != null) {
@@ -617,29 +655,34 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                 }
                 continue
             }
+            val d = digest(p.key, m.time, m.sender, m.text, m.out)
+            if (db.rawQuery("SELECT 1 FROM linked WHERE key=?", arrayOf(d)).use { it.moveToFirst() }) { m.media?.let(::dropFile); continue }
+            if (over) { finished(d, came); continue }
             db.insert("heard", null, ContentValues().apply {
                 put("key", p.key); put("title", p.title); put("grp", if (p.group) 1 else 0); put("styled", if (p.styled) 1 else 0)
-                put("sender", m.sender); put("text", m.text); put("time", m.time); put("out", if (m.out) 1 else 0); put("media", m.media); put("came", came); put("state", if (over) Heard.OVER else Heard.WAITING)
+                put("sender", m.sender); put("text", m.text); put("time", m.time); put("out", if (m.out) 1 else 0); put("media", m.media); put("came", came); put("state", Heard.WAITING)
             })
             new = true
         }
-        db.execSQL("DELETE FROM heard WHERE state=${Heard.OVER} AND came<?", arrayOf(came - 90 * MailTime.DAY))
-        return new && !over
+        db.execSQL("DELETE FROM linked WHERE key GLOB '~*' AND time<?", arrayOf(came - 90 * MailTime.DAY))
+        return new
     }
 
-    /** Where the notifications (and the rows) stand now: what [settle] may speak of once a connection begun now has brought all that was queued. */
+    /** Where the notifications stand now: what [settle] may speak of once a connection begun now has brought all that was queued. */
     @Synchronized
-    fun mark(): Pair<Long, Long> = top("heard") to top("msg")
+    fun mark(): Long = top("heard")
     private fun top(table: String): Long = readableDatabase.rawQuery("SELECT COALESCE(MAX(id), 0) FROM $table", null).use { it.moveToFirst(); it.getLong(0) }
-    fun unsettled(): Boolean = readableDatabase.rawQuery("SELECT 1 FROM heard WHERE state IN (${Heard.WAITING}, ${Heard.SHOWN}) LIMIT 1", null).use { it.moveToFirst() }
+    /** Something waits for the server's word: a provisional row, or a line the link has not brought. */
+    fun unsettled(): Boolean = readableDatabase.rawQuery("SELECT 1 FROM heard WHERE state=${Heard.SHOWN} OR (state=${Heard.WAITING} AND NOT $brought) LIMIT 1", null).use { it.moveToFirst() }
     fun provisional(): Boolean = readableDatabase.rawQuery("SELECT 1 FROM heard WHERE state=${Heard.SHOWN} LIMIT 1", null).use { it.moveToFirst() }
 
     /** The link is not bringing them: what waited since [before] or longer stands as provisional rows, in the notification's own conversation. */
     @Synchronized
-    fun reveal(before: Long = Long.MAX_VALUE): List<Pair<String, Landed>> = whole {
+    fun reveal(before: Long = Long.MAX_VALUE): List<Pair<String, Landed>> = show("came<=$before")
+    private fun show(which: String): List<Pair<String, Landed>> = whole {
         val db = writableDatabase
         data class W(val id: Long, val key: String, val title: String, val group: Boolean, val styled: Boolean, val m: Incoming)
-        val waiting = db.rawQuery("SELECT id, key, title, grp, styled, sender, text, time, out, media FROM heard WHERE state=${Heard.WAITING} AND came<=? ORDER BY id", arrayOf("$before")).use { c ->
+        val waiting = db.rawQuery("SELECT id, key, title, grp, styled, sender, text, time, out, media FROM heard WHERE state=${Heard.WAITING} AND NOT $brought AND ($which) ORDER BY id", null).use { c ->
             buildList { while (c.moveToNext()) add(W(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3) != 0, c.getInt(4) != 0, Incoming(c.getString(5), c.getString(6), c.getLong(7), c.getInt(8) != 0, c.getString(9)))) }
         }
         waiting.groupBy { it.key }.map { (key, of) ->
@@ -651,27 +694,31 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                 db.execSQL("UPDATE heard SET state=?, msg=? WHERE id=?", arrayOf(if (row != null) Heard.SHOWN else Heard.OVER, row, w.id))
             }
             key to l
-        }
+        }.also { tidy() }
     }
 
     /**
      * The link has brought all there was when [mark] was read. What notifications had said by then is over: the message is in
-     * the link's record, or a line in its place. But a notification keeps its row where the link had something of that instant
-     * it could not place, and where it came so long ago that the server may have let its copy go. Returns the conversations changed.
+     * the link's record, or a line in its place. But words that could be read here never go for a line that says to open Signal:
+     * where the link met something it could not open or show, the provisional rows of that round stay, all of them (nothing
+     * tells for certain which is which), and what waited unseen is shown if it was something it could not open. So does a
+     * notification that came so long ago that the server may have let its copy go. An answer written in a provisional
+     * conversation stays there: nothing says for certain that Signal has sent it on. Returns the conversations changed.
      */
     @Synchronized
-    fun settle(mark: Pair<Long, Long>, now: Long): Set<Long> {
+    fun settle(mark: Long, now: Long): Set<Long> {
         val db = writableDatabase
-        val keep = "came<${now - 25 * MailTime.DAY} OR time IN (SELECT time FROM linked WHERE key='')"
-        if (db.rawQuery("SELECT 1 FROM heard WHERE id<=? AND state=${Heard.WAITING} AND ($keep) LIMIT 1", arrayOf("${mark.first}")).use { it.moveToFirst() }) reveal()
-        db.execSQL("UPDATE heard SET state=${Heard.OVER}, msg=NULL WHERE id<=? AND state=${Heard.SHOWN} AND ($keep)", arrayOf(mark.first))
-        val pictures = db.rawQuery("SELECT media FROM heard WHERE id<=? AND state=${Heard.WAITING} AND media IS NOT NULL", arrayOf("${mark.first}")).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
-        db.execSQL("UPDATE heard SET state=${Heard.OVER} WHERE id<=? AND state=${Heard.WAITING}", arrayOf(mark.first))
+        val shut = hasMet(SHUT) >= 0; val line = hasMet(LINE)
+        val keep = if (shut) "1" else "came<${now - 25 * MailTime.DAY} OR time IN (SELECT time FROM linked WHERE key='')"
+        show("id<=$mark AND ($keep)")
+        db.execSQL("UPDATE heard SET state=${Heard.OVER}, msg=NULL WHERE id<=? AND state=${Heard.SHOWN} AND ($keep OR id<=$line)", arrayOf(mark))
+        val pictures = db.rawQuery("SELECT media FROM heard WHERE id<=? AND state=${Heard.WAITING} AND media IS NOT NULL", arrayOf("$mark")).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+        db.execSQL("UPDATE heard SET state=${Heard.OVER} WHERE id<=? AND state=${Heard.WAITING}", arrayOf(mark))
         pictures.forEach(::dropFile)
-        // what was answered from here among them went through Signal on this phone: the link brings that too
-        db.execSQL("INSERT OR IGNORE INTO heard(key, title, grp, styled, sender, text, time, out, came, state, msg) SELECT c.key, '', 0, 1, '', m.text, m.time, 1, m.time, ${Heard.SHOWN}, m.id FROM msg m JOIN conv c ON c.id=m.conv " +
-            "WHERE m.out=1 AND m.state=${Sending.SENT} AND m.id<=? AND m.id NOT IN (SELECT msg FROM heard WHERE msg IS NOT NULL) AND m.id>(SELECT MIN(h.msg) FROM heard h JOIN msg n ON n.id=h.msg WHERE h.state=${Heard.SHOWN} AND n.conv=m.conv)", arrayOf(mark.second))
-        db.execSQL("UPDATE heard SET state=${Heard.LEAVING} WHERE state=${Heard.SHOWN} AND (id<=? OR (out=1 AND msg<=? AND title=''))", arrayOf(mark.first, mark.second))
+        db.execSQL("UPDATE heard SET state=${Heard.LEAVING} WHERE state=${Heard.SHOWN} AND id<=?", arrayOf(mark))
+        // (what came since this connection began may be about the very thing it could not open: the next round still knows of it)
+        if (!db.rawQuery("SELECT 1 FROM heard WHERE id>? LIMIT 1", arrayOf("$mark")).use { it.moveToFirst() }) db.execSQL("DELETE FROM linked WHERE key='' AND who='$SHUT'")
+        db.execSQL("DELETE FROM linked WHERE key='' AND who='$LINE'")
         return sweep()
     }
 
@@ -688,13 +735,14 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             db.execSQL("UPDATE heard SET state=${Heard.OVER}, msg=NULL WHERE id=?", arrayOf(r[0]))
         }
         val convs = gone.mapNotNull { it.first[2].takeIf { c -> c >= 0 } }.toSet()
-        for (c in convs) if (db.rawQuery("SELECT 1 FROM conv WHERE id=? AND draft='' AND pinned=0 AND notify=0 AND NOT EXISTS(SELECT 1 FROM msg WHERE conv=?)", arrayOf("$c", "$c")).use { it.moveToFirst() }) deleteConv(c)
+        for (c in convs) if (db.rawQuery("SELECT 1 FROM conv WHERE id=? AND draft='' AND pinned=0 AND notify=0 AND remind_at=0 AND NOT EXISTS(SELECT 1 FROM outbox WHERE conv=?) AND NOT EXISTS(SELECT 1 FROM msg WHERE conv=?)", arrayOf("$c", "$c", "$c")).use { it.moveToFirst() }) deleteConv(c)
+        tidy()
         return convs
     }
 
     /** Linked anew, or no longer: nothing will bring them now, so every provisional row stays for good. */
     @Synchronized
-    fun keepHeard() { reveal(); writableDatabase.execSQL("UPDATE heard SET state=${Heard.OVER}, msg=NULL WHERE state!=${Heard.OVER}") }
+    fun keepHeard() { reveal(); writableDatabase.execSQL("UPDATE heard SET state=${Heard.OVER}, msg=NULL WHERE state!=${Heard.OVER}"); tidy() }
 
     /** A row goes, and out of the unread count when it was one of the unread. */
     @Synchronized
@@ -753,7 +801,9 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                 if (id >= 0) db.update("conv", ContentValues().apply { put("key", p.key) }, "id=?", arrayOf(id.toString()))
             }
             if (id < 0) {
+                val used = prefs.getLong("convTop", 0)
                 id = db.insert("conv", null, ContentValues().apply {
+                    if (used >= top("conv")) put("id", used + 1)
                     put("pkg", pkg); put("key", p.key); put("title", p.title); put("grp", if (p.group) 1 else 0); put("kind", p.kind)
                 })
                 changed = true
@@ -1201,7 +1251,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     fun deleteMsg(msg: Long) {
         val db = writableDatabase
         val conv = db.rawQuery("SELECT conv FROM msg WHERE id=?", arrayOf(msg.toString())).use { if (it.moveToFirst()) it.getLong(0) else return }
-        db.delete("msg", "id=?", arrayOf(msg.toString()))
+        db.delete("msg", "id=?", arrayOf(msg.toString())); tidy()
         db.rawQuery("SELECT time, text, sender, out FROM msg WHERE conv=? ORDER BY time DESC, id DESC LIMIT 1", arrayOf(conv.toString())).use { c ->
             db.update("conv", ContentValues().apply {
                 if (c.moveToFirst()) { put("last_time", c.getLong(0)); put("last_text", c.getString(1)); put("last_sender", c.getString(2)); put("last_out", c.getInt(3)) }
@@ -1644,7 +1694,8 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         }
         avatarFile(conv).delete(); senderFaces(conv).forEach { it.delete() }
         db.delete("grid", "kind='conv' AND ref=?", arrayOf(conv.toString())); db.delete("outbox", "conv=?", arrayOf(conv.toString())); db.delete("used", "conv=?", arrayOf(conv.toString()))
-        db.delete("msg", "conv=?", arrayOf(conv.toString())); db.delete("conv", "id=?", arrayOf(conv.toString()))
+        prefs.edit().putLong("convTop", maxOf(prefs.getLong("convTop", 0), top("conv"))).apply()        // (its number is not given to another)
+        db.delete("msg", "conv=?", arrayOf(conv.toString())); db.delete("conv", "id=?", arrayOf(conv.toString())); tidy()
         touched(conv)
         bump()
     }
@@ -1652,7 +1703,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     @Synchronized
     fun deleteAll() {
         val db = writableDatabase
-        db.delete("msg", null, null); db.delete("conv", null, null); db.delete("grid", null, null); db.delete("outbox", null, null); db.delete("skipped", null, null); db.delete("used", null, null)
+        db.delete("msg", null, null); db.delete("conv", null, null); tidy(); db.delete("heard", null, null); db.delete("grid", null, null); db.delete("outbox", null, null); db.delete("skipped", null, null); db.delete("used", null, null)
         prefs.edit().remove("linkEpoch").apply()
         mediaDir.listFiles()?.forEach { it.delete() }; avatarDir.listFiles()?.forEach { it.delete() }; senderDir.listFiles()?.forEach { it.delete() }; senderDir.mkdirs()
         touchedAll()

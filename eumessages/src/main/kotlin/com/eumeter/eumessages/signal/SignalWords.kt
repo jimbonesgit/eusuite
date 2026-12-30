@@ -58,6 +58,10 @@ object SignalWords {
     /** Signal itself ended it and trying again as before won't help: said as a failure, not as "not connected just now". */
     fun turnedAway(e: Throwable): Boolean = kind(e) in setOf(Kind.NOT_A_DEVICE, Kind.ELSEWHERE, Kind.TOO_OLD)
 
+    /** How long Signal asks to wait, in milliseconds, where it says so (libsignal's RetryLaterException: its `duration`); null = it does not. */
+    fun askedToWait(e: Throwable): Long? = root(e).takeIf { kind(it) == Kind.WAIT }?.let { c ->
+        runCatching { (c.javaClass.getField("duration").get(c) as java.time.Duration).toMillis() }.getOrDefault(60_000L).coerceIn(1_000L, 86_400_000L) }
+
     /** [linking] = it happened while linking (the same answer means something else there: 403 is a code that ran out). */
     fun why(e: Throwable, linking: Boolean = false): String = when (kind(e)) {
         Kind.REFUSED -> refused((root(e) as Refused).status, linking)
@@ -105,7 +109,8 @@ object SignalWords {
  * goes on showing its notifications, and either may fail to bring a message
  * (the link refused or down; a muted chat, no Signal on this phone). Nothing
  * is ever compared to tell whether a notification's message and one of the
- * link's are the same: not words, not times, not names.
+ * link's are the same, or to take one away: not words, not times, not names.
+ * (One time is looked at, to spare a connection: Store.brought.)
  *
  * - The link's conversations are known by the account or the group's id, its
  *   messages by their writer's account and sent time. Nothing else joins or
@@ -116,7 +121,9 @@ object SignalWords {
  *   has brought the message, or a plain line in its place ([UNSHOWN]).
  * - Does the link not get there, the notes stand as provisional rows in a
  *   conversation of the notification's own, to be read and answered there,
- *   until it does (Store.reveal, Store.settle).
+ *   until it does (Store.reveal, Store.settle). They stay if the link met
+ *   something in that round that it could not open or show, and so does an
+ *   answer written there: twice is better than lost.
  * - Conversations made from notifications before linking stay, beside.
  */
 object SignalRule {
@@ -129,8 +136,35 @@ object SignalRule {
         private val mark = store.mark()
         /** False once something it brought could not be written down: it will come again, so nothing is over yet. */
         @Volatile var sound = true
+        /** The server has said its word. */
+        @Volatile var ended = false
         /** All that was queued is in: the conversations that changed; null = not all of it could be kept, nothing is over. */
-        fun complete(now: Long = System.currentTimeMillis()): Set<Long>? = if (sound) store.settle(mark, now) else null
+        fun complete(now: Long = System.currentTimeMillis()): Set<Long>? { ended = true; return if (sound) store.settle(mark, now) else null }
+    }
+
+    /** This device was linked [at] a moment ago. (Not when the clock has been put back since: that would be so for hours.) */
+    fun justLinked(now: Long, at: Long?): Boolean = at != null && now - at in 0L..30_000L
+
+    /**
+     * When the link connects of itself. For a notification: after 2 to 20 seconds, but at most once a minute while a connection
+     * stands. After a failure: again in half a minute, then after twice as long each time, five times; the 15-minute round
+     * goes on from there. And never before the time Signal asked to wait is over.
+     */
+    class Pace {
+        private var fails = 0; private var asked = 0L; private var from = 0L
+        /** How long Signal still wants to be left alone. (A clock put back does not make it longer.) */
+        @Synchronized fun rest(now: Long): Long = if (asked == 0L) 0 else if (now < from) asked else (from + asked - now).coerceAtLeast(0)
+        /** The last connection was begun at [last]: a standing one is not cut for a new one yet. */
+        fun tooSoon(now: Long, last: Long): Boolean = now - last in 0 until STAND - 5_000
+        fun next(now: Long, last: Long, standing: Boolean): Long = (if (standing) STAND else 20_000L).let { (last + it - now).coerceIn(2_000L, it) }.coerceAtLeast(rest(now))
+        /** A connection failed: in how long to try again, or null = not of itself. */
+        @Synchronized fun failed(now: Long, wait: Long?, turnedAway: Boolean): Long? {
+            if (wait != null) { asked = wait; from = now }
+            if (turnedAway || ++fails > 5) return null
+            return (30_000L shl (fails - 1)).coerceAtLeast(rest(now))
+        }
+        @Synchronized fun fine() { fails = 0; asked = 0 }
+        private companion object { const val STAND = 60_000L }
     }
 
     /** Whether [who] may take back other people's messages in [g]: only one of its admins, and only in a group that is known. */

@@ -244,7 +244,7 @@ object SignalLink {
         io.execute {
             round = null; runCatching { chat?.disconnect() }; chat = null
             runCatching { Store.get(context).keepHeard() }
-            SignalStore.get(context).wipe(); groups.clear(); right = null
+            SignalStore.get(context).wipe(); groups.clear(); right = null; pace.fine()
             WorkManager.getInstance(context).cancelUniqueWork(WORK)
             say("Unlinked here. Remove “eumessages” in Signal › Settings › Linked devices as well.")
         }
@@ -254,20 +254,23 @@ object SignalLink {
 
     /**
      * Connects (if linked and not connected); [drained] is told when the server has nothing more queued. The server
-     * says that once a connection, so while a notification waits for that word, a standing connection is made anew.
+     * says that once a connection, so while a notification waits for that word, a standing connection is made anew
+     * (at most once a minute, and not while Signal wants to be left alone: SignalRule.Pace).
      * [quietly] = leave the state line as it stands when it works (just after linking: "Linked." stays).
      */
     @Synchronized
     fun connect(context: Context, quietly: Boolean = false, drained: (() -> Unit)? = null) {
         val app = context.applicationContext
         val acct = SignalStore.get(app).account() ?: return
-        val store = Store.get(app)
+        val store = Store.get(app); val now = System.currentTimeMillis()
+        val rest = pace.rest(now) > 0
         chat?.let { old ->
-            if (!store.unsettled()) { drained?.invoke(); return }
+            if (rest || pace.tooSoon(now, lastRound) || !store.unsettled()) { drained?.invoke(); return }
             round = null; chat = null
             runCatching { old.disconnect() }
         }
-        lastRound = System.currentTimeMillis()
+        if (rest) { reveal(app); drained?.invoke(); return }
+        lastRound = now
         val mine = SignalRule.Round(store); round = mine
         runCatching {
             chat = network().connectAuthChat(acct.username, acct.password, false, object : ChatConnectionListener {
@@ -275,7 +278,7 @@ object SignalLink {
                     io.execute {
                         // acknowledged only once handled: a message that could not be written down is delivered again
                         // (one that can never be opened is handled too — counted and let go, see receive)
-                        val ok = runCatching { receive(app, SignalProtos.envelope(envelope)) }.isSuccess
+                        val ok = runCatching { SignalProtos.envelope(envelope).let { env -> receive(app, env); handled.add(named(env)) } }.isSuccess
                         if (ok) runCatching { ack.send() } else mine.sound = false
                     }
                 }
@@ -284,7 +287,9 @@ object SignalLink {
                     if (round !== mine) return
                     round = null; chat = null
                     // an ordinary drop (the phone slept, the network changed) is not a failure; being turned away is
-                    if (e != null && SignalWords.turnedAway(e)) fail("Signal ended the connection.", e)
+                    val turnedAway = e != null && SignalWords.turnedAway(e); val wait = e?.let(SignalWords::askedToWait)
+                    if (!mine.ended || wait != null) tryAgain(app, wait, turnedAway)
+                    if (turnedAway) fail("Signal ended the connection.", e!!)
                     else say("Not connected just now. It connects again when eumessages is opened, when Signal shows a notification, or within about 15 minutes.")
                 }
             }).get(30, TimeUnit.SECONDS).also { it.start() }
@@ -292,8 +297,23 @@ object SignalLink {
             if (!quietly) say("Connected.")
             // one-time keys that didn't reach the server last time go now
             if (SignalStore.get(app).counter(KEYS_OWED, 0) == 1) io.execute { refillKeys(app) }
-        }.onFailure { round = null; chat = null; fail("Couldn't connect.", it); reveal(app); drained?.invoke() }
+        }.onFailure { round = null; chat = null; fail("Couldn't connect.", it); reveal(app); tryAgain(app, SignalWords.askedToWait(it), SignalWords.turnedAway(it)); drained?.invoke() }
     }
+
+    private val pace = SignalRule.Pace()
+    @Volatile private var again: java.util.concurrent.ScheduledFuture<*>? = null
+    /** The connection did not get to its end: another, soon, then after longer and longer. */
+    private fun tryAgain(app: Context, wait: Long?, turnedAway: Boolean) {
+        val after = pace.failed(System.currentTimeMillis(), wait, turnedAway) ?: return
+        again?.cancel(false)
+        again = timer.schedule({ io.execute { connect(app) } }, after, TimeUnit.MILLISECONDS)
+    }
+
+    /** What was brought and handled to the end since eumessages started: brought once more, it is nothing new. */
+    private val handled = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(object : LinkedHashMap<String, Boolean>() {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Boolean>?) = size > 2000
+    }))
+    private fun named(env: SignalProtos.Envelope) = "${env.timestamp} ${env.content?.contentHashCode()}"
 
     private const val KEYS_OWED = "keysOwed"
     private const val UNOPENED = "unopened"
@@ -352,6 +372,8 @@ object SignalLink {
             // but never without a word (unopened). Anything else (the store could not write) is thrown on: not
             // acknowledged, delivered again.
             if (e.javaClass.name.startsWith("org.signal.libsignal").not()) throw e
+            // opened once, and eumessages was ended before it was written down: its words are gone here, and that is said
+            if ("Duplicate" in e.javaClass.simpleName && !env.story && named(env) !in handled && !Store.get(context).landed(env.timestamp)) { nobody(context, sstore, env); return }
             // sent twice, or one's own coming back: nothing is missing. A story is not a message.
             if (e.javaClass.simpleName.let { "Duplicate" in it || "SelfSend" in it } || env.story) return
             unopened(context, sstore, acct.aci, e, env)
@@ -384,14 +406,19 @@ object SignalLink {
     /**
      * A message that could not be opened. Where its sender is known it stands in their conversation as one plain line,
      * and the sender's Signal is asked to send it again, once, as Signal's own apps ask. Where nobody can be named, the
-     * settings page counts it, and a notification that lists something of that instant keeps its row (Store.settle).
+     * settings page counts it. What notifications say of it stays, whoever it is from (Store.settle).
      */
     private fun unopened(context: Context, sstore: SignalStore, me: String, e: Exception, env: SignalProtos.Envelope) {
         if (SignalCore.nothingToRead(e)) return
         val u = runCatching { SignalCore.unopened(e, env) }.getOrNull()
-        if (u == null || u.from == me) { Store.get(context).unplaced(env.timestamp); sstore.setCounter(UNOPENED, sstore.counter(UNOPENED, 0) + 1); runCatching { Store.get(context).bump() }; return }
+        if (u == null || u.from == me) { nobody(context, sstore, env); return }
+        Store.get(context).unplaced(env.timestamp, u.from)
         if (askedAgain.add("${u.from} ${env.timestamp}")) io.execute { runCatching { deliver(context, u.from, ByteArray(0), System.currentTimeMillis(), plain = u.ask) } }
         place(context, Store.get(context), sstore, u.groupId?.let { GROUP + SignalCore.enc(it) } ?: (ACI + u.from), u.from, env.timestamp, SignalRule.UNSHOWN, out = false)
+    }
+
+    private fun nobody(context: Context, sstore: SignalStore, env: SignalProtos.Envelope) {
+        Store.get(context).unplaced(env.timestamp); sstore.setCounter(UNOPENED, sstore.counter(UNOPENED, 0) + 1); runCatching { Store.get(context).bump() }
     }
 
     // ── what Signal's notifications say meanwhile (SignalRule) ──────────────
@@ -407,14 +434,17 @@ object SignalLink {
     fun heard(context: Context, p: Parsed, then: (com.eumeter.eumessages.Landed) -> Unit) {
         val app = context.applicationContext; val store = Store.get(app); val now = System.currentTimeMillis()
         // (what came while this device was being linked may have been sent before the sender knew of it: it stays)
-        val linking = now - (SignalStore.get(app).get(LINKED_AT)?.let { String(it).toLongOrNull() } ?: 0) < 30_000
+        val linking = SignalRule.justLinked(now, SignalStore.get(app).get(LINKED_AT)?.let { String(it).toLongOrNull() })
         if (!store.hear(p, now)) return
         shown[p.key] = then
         if (linking) { reveal(app); store.keepHeard(); return }
+        if (!store.unsettled()) return                      // the link had brought it already
+        if (pace.rest(now) > 0) reveal(app)
         if (catching.compareAndSet(false, true)) {
-            // several at once are one round, and rounds keep a little apart
-            timer.schedule({ catching.set(false); io.execute { connect(app, quietly = true) } }, (lastRound + 20_000 - now).coerceIn(2_000, 20_000), TimeUnit.MILLISECONDS)
-            timer.schedule({ reveal(app, System.currentTimeMillis() - 45_000) }, 65, TimeUnit.SECONDS)
+            // several at once are one round, and rounds keep apart
+            val after = pace.next(now, lastRound, standing = chat != null)
+            timer.schedule({ catching.set(false); io.execute { connect(app, quietly = true) } }, after, TimeUnit.MILLISECONDS)
+            timer.schedule({ reveal(app, System.currentTimeMillis() - 45_000) }, after + 45_000, TimeUnit.MILLISECONDS)
         }
     }
 
@@ -430,7 +460,7 @@ object SignalLink {
 
     /** All the server had is here: what the notifications said by then is over. */
     private fun caughtUp(app: Context, round: SignalRule.Round) {
-        val store = Store.get(app)
+        val store = Store.get(app); pace.fine()
         val changed = round.complete() ?: return reveal(app)
         if (!store.unsettled()) shown.clear()
         for (c in changed) if ((store.conv(c)?.unread ?: 0) == 0) Notifier.cancel(app, c)

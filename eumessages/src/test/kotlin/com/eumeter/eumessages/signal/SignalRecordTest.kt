@@ -2,9 +2,14 @@ package com.eumeter.eumessages.signal
 
 import android.content.Context
 import com.eumeter.eumessages.*
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import org.signal.libsignal.protocol.IdentityKeyPair
+import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.state.impl.InMemorySignalProtocolStore
 import kotlin.random.Random
 
 /**
@@ -84,11 +89,11 @@ class SignalRecordTest {
     @Test fun c4_oneReadElsewhereIsNotTakenBack() { notif("sc-1", "Ada", m("Ada", T, "a"), m("Ada", T + 5, "b")); notif("sc-1", "Ada", m("Ada", T + 5, "b")); assertTrue(all().none { "GONE" in it })
         round { link("ada", T, "a"); link("ada", T + 5, "b") }; says("aci:ada (Ada) | Ada: a @0", "aci:ada (Ada) | Ada: b @5") }
     @Test fun d1_unopenedThenSentAgain() {
-        notif("sc-1", "Ada", m("Ada", T, "hello")); round { link("ada", T, SignalRule.UNSHOWN) }; says("aci:ada (Ada) | Ada: ${SignalRule.UNSHOWN} @0")      // never nothing
-        link("ada", T, "hello"); link("ada", T, "hello"); says("aci:ada (Ada) | Ada: hello @0"); assertEquals(1, store.convByKey(SIGNAL, "aci:ada")!!.unread); assertEquals("hello", store.convByKey(SIGNAL, "aci:ada")!!.lastText)
+        link("ada", T, SignalRule.UNSHOWN); round(); notif("sc-1", "Ada", m("Ada", T, "hello")); says("aci:ada (Ada) | Ada: ${SignalRule.UNSHOWN} @0")      // never nothing
+        round { link("ada", T, "hello") }; link("ada", T, "hello"); says("aci:ada (Ada) | Ada: hello @0"); assertEquals(1, store.convByKey(SIGNAL, "aci:ada")!!.unread); assertEquals("hello", store.convByKey(SIGNAL, "aci:ada")!!.lastText)
     }
     @Test fun d2_nobodyLosesInOneInstant() { notif("sc-2", "Bo", m("Bo", T, "good night")); link("ada", T, SignalRule.UNSHOWN); notif("sc-1", "Ada", m("Ada", T, "hi")); round { link("bo", T, "good night"); link("ada", T, "hi") }
-        assertEquals(setOf("aci:bo (Bo) | Bo: good night @0", "aci:ada (Ada) | Ada: hi @0"), all().toSet()); assertEquals(2, all().size) }
+        assertEquals(setOf("aci:bo (Bo) | Bo: good night @0", "aci:ada (Ada) | Ada: hi @0", "sc-2 (Bo) | Bo: good night @0"), all().toSet()); assertEquals(3, all().size) }      // (Bo's stood here to be read while something would not open: twice, never lost)
 
     // ── what the server's word does not cover ───────────────────────────────
 
@@ -108,10 +113,10 @@ class SignalRecordTest {
         notif("sc-1", "Ada", m("Ada", T, "hi")); val id = store.convByKey(SIGNAL, "sc-1")!!.id; store.openConv = id; round { link("ada", T, "hi") }; assertEquals(2, all().size)
         store.openConv = -1; for (i in 1..100) if (all().size > 1) Thread.sleep(20); says("aci:ada (Ada) | Ada: hi @0")
     }
-    @Test fun anAnswerGivenMeanwhileIsInTheLinksRecordToo() {
+    @Test fun anAnswerGivenMeanwhileStays() {
         notif("sc-1", "Ada", m("Ada", T, "hi")); val id = store.convByKey(SIGNAL, "sc-1")!!.id; store.addOutgoing(id, "yes", T + 50); val failed = store.addOutgoing(id, "not gone", T + 60, Sending.FAILED)
-        round { link("ada", T, "hi") }; link("ada", T + 55, "yes", out = true)
-        says("aci:ada (Ada) | Ada: hi @0", "aci:ada (Ada) | : yes @55 mine", "sc-1 (Ada) | : not gone @60 mine"); assertTrue(failed > 0)
+        round { link("ada", T, "hi") }; link("ada", T + 55, "yes", out = true); round()
+        says("aci:ada (Ada) | Ada: hi @0", "sc-1 (Ada) | : yes @50 mine", "aci:ada (Ada) | : yes @55 mine", "sc-1 (Ada) | : not gone @60 mine"); assertTrue(failed > 0)
     }
     @Test fun aRowNumberGivenAgainIsNotTheOldOne() { notif("sc-1", "Ada", m("Ada", T, "hi")); store.deleteConv(store.convByKey(SIGNAL, "sc-1")!!.id); link("ada", T + 1, "new"); round(); says("aci:ada (Ada) | Ada: new @1") }
     @Test fun aConversationOfTheSameNameIsNeverTaken() {
@@ -123,47 +128,120 @@ class SignalRecordTest {
     }
     @Test fun someoneMayWriteWhatATakenBackMessageReads() { link("ada", T, "one"); link("ada", T + 1, "This message was deleted."); assertEquals(2, all().size); assertTrue(all().none { "GONE" in it }) }
 
+    private fun words() = store.readableDatabase.rawQuery("SELECT text FROM heard", null).use { q -> buildList { while (q.moveToNext()) add(q.getString(0)) } }
+    private fun provisional(): Long { notif("sc-1", "Ada", m("Ada", T, "hi")); return store.convByKey(SIGNAL, "sc-1")!!.id }
+    @Test fun aMessageWaitingToGoKeepsItsConversation() { val id = provisional(); store.addPending(id, "see you at nine", T + 3_600_000); round { link("ada", T, "hi") }; assertEquals(id, store.pending().single().conv); assertNotNull(store.conv(id)) }
+    @Test fun aReminderKeepsItsConversation() { val id = provisional(); store.setRemind(id, T + 9, "ask her"); round { link("ada", T, "hi") }; assertEquals("ask her", store.conv(id)!!.remindNote) }
+    @Test fun wordsReadAreNotReplacedByOpenSignal() {
+        notif("sc-1", "Ada", m("Ada", T, "the code is 4711")); round { link("ada", T, SignalRule.UNSHOWN) }; round(); assertEquals(2, all().size); assertTrue(all().any { "4711" in it })
+    }
+    @Test fun wordsReadStayWhenTheConnectionThatCouldNotOpenItDropped() {
+        notif("sc-1", "Ada", m("Ada", T, "the code is 4711")); SignalRule.Round(store); link("ada", T, SignalRule.UNSHOWN); round(); assertTrue(all().any { "4711" in it })
+    }
+    @Test fun aStickerSeenByTheLinkAloneMakesNoSecondConversation() { link("ada", T, SignalRule.UNSHOWN); notif("sc-1", "Ada", m("Ada", T, "Sticker")); assertFalse(store.unsettled()); round(); assertEquals(1, all().size) }
+    @Test fun aStickerBeforeAnOutageDoesNotKeepTheOutagesRows() { link("ada", T, SignalRule.UNSHOWN); notif("sc-1", "Ada", m("Ada", T + 60_000, "hi")); round { link("ada", T + 60_000, "hi") }; assertEquals(2, all().size) }
+    @Test fun whatTheLinkBroughtAsksForNoConnection() {
+        link("ada", T, "hi"); notif("sc-1", "Ada", m("Ada", T, "hi"), down = false); assertFalse(store.unsettled())
+        notif("sc-2", "Bo", m("Bo", T, "hi"), down = false); assertTrue(store.unsettled())      // two of one instant, one brought
+    }
+    @Test fun aLineThatIsOverKeepsNoWordsAndIsKnownAgain() {
+        notif("sc-1", "Ada", m("Ada", T, "a secret"), down = false); round { link("ada", T, "a secret") }; assertEquals(emptyList<String>(), words()); assertFalse(store.hear(Parsed("sc-1", "Ada", false, true, listOf(m("Ada", T, "a secret"))), now))
+        store.deleteAll(); notif("sc-1", "Ada", m("Ada", T, "a secret"), m("Ada", T + 5, "more")); store.deleteAll(); assertEquals(emptyList<String>(), words()); notif("sc-1", "Ada", m("Ada", T, "a secret"), m("Ada", T + 5, "more")); assertEquals(emptyList<String>(), all())
+    }
+    @Test fun aConversationsNumberIsNotGivenAgain() { val id = provisional(); round { link("ada", T, "hi") }; store.deleteConv(store.convByKey(SIGNAL, "aci:ada")!!.id); link("bo", T + 5, "hello"); assertTrue(store.convByKey(SIGNAL, "aci:bo")!!.id > id + 1) }
+
+    /** The whole way in: opened, and ended before it was written; brought again, Signal says "duplicate". */
+    @Test fun aReadingCutOffLeavesTheNotificationsWords() {
+        val me = "11111111-2222-3333-4444-555555555555"; val ann = "99999999-2222-3333-4444-555555555555"; val id = IdentityKeyPair.generate()
+        SignalStore::class.java.getDeclaredField("cached").apply { isAccessible = true }.set(ss, SignalStore.Account(me, null, "+490000", 3, "x", id, null, 7, 7, null, false))
+        val k = SignalCore.signedKeys(id, 1, 2); ss.storeSignedPreKey(1, k.signed); ss.storeLastResortKyber(k.lastResort); val pre = SignalCore.oneTimePreKeys(10, 1).single().also { ss.storePreKey(it.id, it) }
+        val keys = JSONObject().put("identityKey", SignalCore.enc(id.publicKey.serialize())).put("devices", JSONArray().put(JSONObject().put("deviceId", 3).put("registrationId", 7)
+            .put("signedPreKey", SignalCore.signedJson(k.signed)).put("preKey", SignalCore.preKeyJson(pre)).put("pqPreKey", SignalCore.kyberJson(k.lastResort)))).toString()
+        val a = InMemorySignalProtocolStore(IdentityKeyPair.generate(), 5); val addr = SignalProtocolAddress(ann, 1); SignalCore.startSessions(a, addr, me, SignalCore.bundles(keys))
+        fun sent(words: String, at: Long) = SignalCore.messagesJson(a, addr, me, listOf(3), SignalProtos.contentWithData(SignalProtos.dataMessageBytes(words, at)), at).getJSONArray("messages").getJSONObject(0)
+            .let { SignalProtos.Envelope(it.getInt("type"), ann, 1, at, SignalCore.dec(it.getString("content")), null, at + 1, me) }
+        val receive = SignalLink::class.java.declaredMethods.first { it.name.startsWith("receive") && it.parameterCount == 2 }.apply { isAccessible = true }
+        val one = sent("one", T); receive.invoke(SignalLink, c, one); assertEquals(1, all().size)
+        notif("sc-1", "Ann", m("Ann", T, "one"), down = false); round { receive.invoke(SignalLink, c, one) }; assertEquals(1, all().size)      // brought twice, and written: nothing stays beside it
+        val two = sent("two", T + 5); notif("sc-1", "Ann", m("Ann", T + 5, "two")); SignalCore.open(ss, me, "+490000", 3, SignalCore.trust(), two)
+        round { receive.invoke(SignalLink, c, two) }; assertTrue(all().toString(), all().any { "two" in it }); assertEquals(1, ss.counter("unopened", 0))
+    }
+
+    @Test fun theClockAheadAtLinking() { assertTrue(SignalRule.justLinked(T + 5000, T)); assertFalse(SignalRule.justLinked(T + 31_000, T)); assertFalse(SignalRule.justLinked(T, T + 3 * 3_600_000)); assertFalse(SignalRule.justLinked(T, null)) }
+
+    /** When the link connects of itself. */
+    @Test fun connectionsKeepApart() {
+        val p = SignalRule.Pace(); val s = 1000L
+        assertEquals(2 * s, p.next(T, 0, standing = false)); assertEquals(50 * s, p.next(T, T - 10 * s, standing = true)); assertEquals(60 * s, p.next(T, T + 9_999 * s, standing = true))
+        assertTrue(p.tooSoon(T, T - 10 * s)); assertFalse(p.tooSoon(T, T - 60 * s)); assertFalse(p.tooSoon(T, T + 9_999 * s))
+        assertEquals(listOf(30L, 60, 120, 240, 480, null), List(6) { p.failed(T, null, false)?.div(s) })
+        p.fine(); assertEquals(30 * s, p.failed(T, null, false)); assertNull(p.failed(T, null, turnedAway = true))
+        p.fine(); assertEquals(600 * s, p.failed(T, 600 * s, false)); assertEquals(599 * s, p.rest(T + s)); assertEquals(599 * s, p.next(T + s, T, standing = true)); assertEquals(600 * s, p.rest(T - 9_999 * s)); assertEquals(0L, p.rest(T + 600 * s))
+        assertEquals(90_000L, SignalWords.askedToWait(java.util.concurrent.ExecutionException(org.signal.libsignal.net.RetryLaterException(java.time.Duration.ofSeconds(90))))); assertNull(SignalWords.askedToWait(java.io.IOException("x")))
+    }
+
     // ── any order ───────────────────────────────────────────────────────────
 
-    private class Said(val who: String, val group: String?, val at: Long, val text: String, val opens: Boolean, val named: Boolean)
+    /** [shut] = the link cannot open it; [kind] = it opens, and is something only Signal shows; [named] = its writer can be told; [cut] = eumessages was ended between opening and writing it. */
+    private class Said(val who: String, val group: String?, val at: Long, val text: String, val shut: Boolean, val kind: Boolean, val named: Boolean, val cut: Boolean) {
+        val key get() = group?.let { "grp:$it" } ?: "aci:$who"; val place get() = "sc-" + (group ?: who); val whole get() = !shut && !kind && named && !cut
+    }
 
-    /** People of the same names, groups of the same name, the same words, clocks that run ahead or behind, notifications that say only a name, connections that drop. */
+    /**
+     * People of the same names, groups of the same name, the same words, clocks that run ahead or behind, notifications that
+     * say only a name, connections that drop, messages that would not open, answers and waiting messages written meanwhile.
+     */
     @Test fun afterTheLinkHasCaughtUpEveryMessageStandsOnceWhereItBelongs() {
         for (seed in 0 until 400) {
-            fresh(); val r = Random(seed); now = T
+            fresh(); val r = Random(seed); now = T; val calm = seed % 2 == 0      // calm: all the link brings, it can open and show
             val people = listOf("ada", "ada2", "bo", "cy").onEach { ss.setName(it, it.take(3).trimEnd('2').replaceFirstChar(Char::uppercase)) }
             val skew = people.associateWith { listOf(0L, 0L, 1500L, 90_000L, -40_000L).random(r) }; val nameOnly = r.nextInt(3) == 0
-            val sent = ArrayList<Said>(); val queue = ArrayDeque<Said>(); val listed = HashMap<String, ArrayList<Incoming>>(); val lost = ArrayList<Said>(); val told = HashSet<Said>()
+            val sent = ArrayList<Said>(); val queue = ArrayDeque<Said>(); val listed = HashMap<String, ArrayList<Incoming>>(); val told = HashMap<Said, Incoming>()
+            val answers = ArrayList<String>(); val later = ArrayList<String>(); val read = HashSet<Said>()
             var open: SignalRule.Round? = null
-            fun bring(s: Said) { if (s.named) link(s.who, s.at, if (s.opens) s.text else SignalRule.UNSHOWN, group = s.group) else { store.unplaced(s.at); lost += s } }
+            fun rows(where: String) = store.readableDatabase.rawQuery("SELECT c.key, l.who, m.time, m.text FROM msg m JOIN conv c ON c.id=m.conv LEFT JOIN linked l ON l.msg=m.id WHERE $where", null).use { q -> buildList { while (q.moveToNext()) add("${q.getString(0)} ${q.getString(1)} ${q.getLong(2)} ${q.getString(3)}") } }.sorted()
+            fun bring(s: Said) { when {
+                s.cut || !s.named -> store.unplaced(s.at)
+                s.shut -> { store.unplaced(s.at, s.who); link(s.who, s.at, SignalRule.UNSHOWN, group = s.group) }
+                else -> link(s.who, s.at, if (s.kind) SignalRule.UNSHOWN else s.text, group = s.group)
+            } }
             fun post(s: Said) {
-                val key = s.group?.let { "sc-$it" } ?: "sc-${s.who}"; val name = ss.person(s.who).second
-                val l = listed.getOrPut(key) { ArrayList() }; if (r.nextInt(4) == 0) l.clear()      // read on another device
-                l += Incoming(name, if (nameOnly) "New message" else s.text, if (s.at < now) s.at else now, false)
-                store.hear(Parsed(key, if (s.group != null) "Climbing" else name, s.group != null, true, l.toList()), now); if (s.at < now) told += s
+                val name = ss.person(s.who).second
+                val l = listed.getOrPut(s.place) { ArrayList() }; if (r.nextInt(4) == 0) l.clear()      // read on another device
+                val m = Incoming(name, if (nameOnly) "New message" else s.text, if (s.at < now) s.at else now, false); l += m
+                store.hear(Parsed(s.place, if (s.group != null) "Climbing" else name, s.group != null, true, l.toList()), now); told[s] = m
             }
+            fun Said.standsAsTold() = told[this]?.let { t -> rows("c.key='$place'").any { it.endsWith(" ${t.time} ${t.text}") } } == true
             repeat(r.nextInt(5, 40)) {
                 now += listOf(0L, 1L, 400L, 30_000L, 700_000L).random(r)
-                when (r.nextInt(6)) {
+                when (r.nextInt(8)) {
                     0, 1, 2 -> {
-                        val who = people.random(r); val at = now + skew[who]!!; val named = r.nextInt(12) > 0
-                        if (sent.none { it.who == who && it.at == at }) Said(who, if (r.nextInt(3) == 0) listOf("g1", "g2").random(r) else null, at, listOf("ok", "yes", "Reacted ❤️ to “ok”", "happy new year").random(r), r.nextInt(8) > 0, named).let { s ->
+                        val who = people.random(r); val at = now + skew[who]!!; fun one(of: Int) = !calm && r.nextInt(of) == 0
+                        if (sent.none { it.who == who && it.at == at }) Said(who, if (r.nextInt(3) == 0) listOf("g1", "g2").random(r) else null, at, listOf("ok", "yes", "Reacted ❤️ to “ok”", "happy new year").random(r), one(10), one(10), !one(12), one(12)).let { s ->
                             sent += s; queue += s; if (r.nextInt(5) > 0) post(s)      // (a muted chat shows none)
                             if (open != null && r.nextBoolean()) while (queue.isNotEmpty()) bring(queue.removeFirst())
                         }
                     }
-                    3 -> store.reveal()                                                             // the link did not get there
-                    4 -> { open = SignalRule.Round(store); repeat(r.nextInt(3)) { queue.removeFirstOrNull()?.let { s -> bring(s); if (r.nextInt(3) == 0 && s.named) bring(s) } } }      // dropped midway; some come twice
+                    3 -> { store.reveal(); read += sent.filter { it.standsAsTold() } }                  // the link did not get there
+                    4 -> { open = SignalRule.Round(store); repeat(r.nextInt(3)) { queue.removeFirstOrNull()?.let { s -> bring(s); if (r.nextInt(3) == 0) bring(s) } } }      // dropped midway; some come twice
+                    5 -> store.convByKey(SIGNAL, "sc-" + (people + "g1" + "g2").random(r))?.let { c ->
+                        if (r.nextBoolean()) "answer ${answers.size}".let { answers += it; store.addOutgoing(c.id, it, now) } else "later ${later.size}".let { later += it; store.addPending(c.id, it, now + 86_400_000) }
+                    }
                     else -> { val o = SignalRule.Round(store); while (queue.isNotEmpty()) bring(queue.removeFirst()); o.complete(now); open = o }
                 }
             }
             val last = SignalRule.Round(store); while (queue.isNotEmpty()) bring(queue.removeFirst()); last.complete(now)
             assertFalse("seed $seed", store.unsettled())
-            fun rows(where: String) = store.readableDatabase.rawQuery("SELECT c.key, l.who, m.time, m.text FROM msg m JOIN conv c ON c.id=m.conv LEFT JOIN linked l ON l.msg=m.id WHERE $where", null).use { q -> buildList { while (q.moveToNext()) add("${q.getString(0)} ${q.getString(1)} ${q.getLong(2)} ${q.getString(3)}") } }.sorted()
-            assertEquals("seed $seed", sent.filter { it.named }.map { "${it.group?.let { g -> "grp:$g" } ?: "aci:${it.who}"} ${it.who} ${it.at} ${if (it.opens) it.text else SignalRule.UNSHOWN}" }.sorted(), rows("c.key LIKE 'aci:%' OR c.key LIKE 'grp:%'"))
-            for (s in lost) if (s in told) assertTrue("seed $seed: nothing is left of ${s.at}", rows("c.key LIKE 'sc-%'").any { " ${s.at} " in it })
-            // what stands beside the record is only of an instant the link had something it could lay to nobody
-            assertTrue("seed $seed ${rows("c.key LIKE 'sc-%'")}", rows("c.key LIKE 'sc-%'").all { row -> lost.any { " ${it.at} " in row } })
+            assertEquals("seed $seed", sent.filter { it.named && !it.cut }.map { "${it.key} ${it.who} ${it.at} ${if (it.whole) it.text else SignalRule.UNSHOWN}" }.sorted(), rows("c.key LIKE 'aci:%' OR c.key LIKE 'grp:%'"))
+            // words that stood here to be read are here still; and what the link could not open is here as it was told
+            // (two of one instant, one of them never told of: that alone is not known, docs §S)
+            fun alone(s: Said) = sent.none { it !== s && it.at == told[s]!!.time }
+            for (s in sent) if (!s.whole && (s in read || s in told && !s.kind && alone(s))) assertTrue("seed $seed: the words of ${s.place} ${s.at - T} are gone", s.standsAsTold())
+            // beside the record stand the person's own words, all of them, and nothing else where the link brought all
+            assertEquals("seed $seed", answers.sorted(), store.readableDatabase.rawQuery("SELECT text FROM msg WHERE out=1", null).use { q -> buildList { while (q.moveToNext()) add(q.getString(0)) } }.sorted())
+            assertEquals("seed $seed", later.sorted(), store.pending().filter { store.conv(it.conv) != null }.map { it.text }.sorted())
+            if (calm) assertEquals("seed $seed", 0, rows("c.key LIKE 'sc-%' AND m.out=0").size)
+            assertEquals("seed $seed", 0, store.readableDatabase.rawQuery("SELECT COUNT(*) FROM heard", null).use { it.moveToFirst(); it.getInt(0) })
         }
     }
 }

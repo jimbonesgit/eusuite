@@ -290,13 +290,39 @@ would not open). Does the connection fail, or not get there within a minute,
 the notes become provisional rows in a conversation of the notification's
 own, readable and answerable there, until a later connection does. No word,
 time, name or reaction is compared to tell whether two things are the same.
-- Provisional rows stay for good where the server's word does not cover them:
-  something of that instant came that could not be laid to anyone; the
-  notification is older than 25 days (the server may have let its copy go);
-  the account was linked anew or unlinked meanwhile. While something the link
-  brought could not be written down, nothing is over.
+- Words that could be read here never go for "[Open Signal to see this
+  message]". Where the link met something in a round that it could not open or
+  show, the provisional rows of that round all stay, beside what it did bring:
+  nothing tells for certain which is which, and twice is better than lost. So
+  they do where a message was opened and eumessages ended before writing it
+  down (Signal then calls it a duplicate); where the notification is older
+  than 25 days (the server may have let its copy go); and where the account
+  was linked anew or unlinked meanwhile. While something the link brought
+  could not be written down, nothing is over.
+- An answer written in a provisional conversation stays there: nothing says
+  for certain that Signal has sent it on. A conversation with a message
+  waiting to go or a reminder stays too.
 - What a notification listed once is not taken again, so a message deleted
-  here does not come back. Rows on screen go once the person has left them.
+  here does not come back. Of a line that is over only a digest is kept, 90
+  days. Rows on screen go once the person has left them.
+- Connecting afresh (`SignalRule.Pace`): not when the link has already
+  brought as many messages of that instant as were notified (looked at for
+  this alone, never to join or take away); at most once a minute while a
+  connection stands; after a failure again in half a minute, then after twice
+  as long each time, five times; never before the time Signal asks to wait.
+- KNOWN, left as it is: while a message cannot be written down, nothing is
+  over and new ones stand twice. A line noted before eumessages was ended is
+  asked after at the next notification, opening, or 15-minute round. Where
+  nobody can be told for a message, its sender's clock runs ahead and the
+  notification comes after that round, only the settings page counts it. Two
+  people writing in one millisecond, one of them muted: the other's line may
+  wait for the next connection. A notification that names no conversation id
+  is known by its title, so two people of one name would share its Reply. A
+  quoted answer finds the quoted message by its words, perhaps the wrong one
+  of two alike.
+- KNOWN, for every app data step: a newer database restored into an older
+  eumessages (an eusafe backup made by a later version) makes that one close
+  at every start; the file is unhurt and a newer eumessages opens it.
 - The sender of a message that would not open is asked for it again, once,
   with libsignal's own DecryptionErrorMessage. One whose sender cannot be
   told is counted on the settings page.
