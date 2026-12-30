@@ -92,7 +92,7 @@ object RefsPass {
             path.startsWith("$DIR/$FILES/") && rel !in before && CarryLent.piece(rel)?.first.let { it == null || it !in want }
         }
         val o = SuitePass(SuiteTree(mapOf(APP to tree), elsewhere), limited, onProgress, onCheckpoint, scope = DIR, leaveOut = leaveOut,
-            turn = { if (CarryLent.piece(it) != null) 1 else 0 }).run(state)
+            turn = BooksPass::turn).run(state)
         val books = if (o.error is Enough) BooksPass.Outcome(SuitePass.Outcome(null, o.adopted), true) else BooksPass.Outcome(o, false)
         val came = o.result?.pulledPaths.orEmpty().mapNotNull { CarryLent.piece(it.removePrefix("$DIR/"))?.first }.toSet()
         val after = if (came.isEmpty()) emptySet() else tree.statAll()?.keys ?: tree.files()

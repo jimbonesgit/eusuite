@@ -2,6 +2,7 @@ package com.eumeter.eusync.core
 
 import com.eumeter.common.CarryLent
 import com.eumeter.common.EuApps
+import com.eumeter.common.FreshStart
 
 /**
  * EUBOOKS' BOOKS, PLACES AND HIGHLIGHTS (Jim, 2026-12-20: "of course want my books across devices!").
@@ -16,7 +17,9 @@ import com.eumeter.common.EuApps
  *  - it runs whenever something of eubooks' waits here, when it was asked for by hand, and otherwise every
  *    [EVERY_MS] to see what other devices sent ([due]).
  *
- * eusync opens none of it.
+ * eusync opens none of it. WHERE EUBOOKS WAS STARTED AGAIN (eu-common FreshStart) the file that says so goes first, so no
+ * device meets old lines before it; and the pieces of books from before are emptied once and then left alone. A device
+ * whose eubooks is older sends its own again, and each emptying the other's anew would carry a library back and forth.
  */
 object BooksPass {
     private val APP = EuApps.EUBOOKS.carryName
@@ -65,10 +68,17 @@ object BooksPass {
             override fun uploadUpdate(ref: String, bytes: ByteArray): String? { enough(); return endpoint.uploadUpdate(ref, bytes) }
             private fun enough() { if (now() > until || giveWay()) throw Enough() }
         }
-        val o = SuitePass(SuiteTree(mapOf(APP to eubooks), elsewhere), limited, onProgress, onCheckpoint, scope = DIR,
-            turn = { if (CarryLent.piece(it) != null) 1 else 0 }).run(state)
+        val here = runCatching { eubooks.statAll()?.keys }.getOrNull().orEmpty(); val start = FreshStart.newest(here)
+        val leaveOut = { path: String -> val rel = path.removePrefix("$DIR/")
+            FreshStart.oldPiece(rel, "files", start) && (rel !in here || state[path]?.localMd5 == EMPTY) }
+        val o = SuitePass(SuiteTree(mapOf(APP to eubooks), elsewhere), limited, onProgress, onCheckpoint, scope = DIR, leaveOut = leaveOut,
+            turn = ::turn).run(state)
         return if (o.error is Enough) Outcome(SuitePass.Outcome(null, o.adopted), true) else Outcome(o, false)
     }
+
+    private val EMPTY = Digest.md5(ByteArray(0))
+    /** What says that the app was started again, then lines, then pieces of files. */
+    internal fun turn(path: String): Int = if (path.split('/').getOrNull(2) == FreshStart.DIR) -1 else if (CarryLent.piece(path) != null) 1 else 0
 
     /** Is something of eubooks' here that eusync has not sent yet? From this device alone, no network. */
     fun waiting(eubooks: LocalTree, state: Map<String, FileState>, now: Long = System.currentTimeMillis()): Boolean =
