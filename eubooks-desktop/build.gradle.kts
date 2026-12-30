@@ -27,6 +27,8 @@ dependencies {
     implementation(project(":eubooks-core"))
     implementation(project(":eu-common"))
     implementation(project(":eu-desk"))
+    // the real passes of eusync, between two made-up devices (StartAgainTest)
+    testImplementation(project(":eusync-core"))
     implementation(libs.org.json)
     // a PDF's letters, pictures and pages (what they mean is worked out in :eubooks-core, PdfBook)
     implementation(libs.pdfbox)

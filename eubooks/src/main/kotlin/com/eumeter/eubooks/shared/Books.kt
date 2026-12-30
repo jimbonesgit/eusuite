@@ -95,7 +95,8 @@ private class Opening(val book: Shelved, val at: Pair<Int, Int>? = null, val not
 
 /** eubooks: the library, and a book open over it. */
 @Composable
-fun BooksApp(store: Store, kindle: KindleIn = run { val h = LocalHost.current; remember { KindleIn(store, h) } }, startOnKindle: Boolean = false, /** Grows each time the Kindle page is asked for from outside while eubooks is open (a share's card). */ kindleAsked: Int = 0) {
+fun BooksApp(store: Store, kindle: KindleIn = run { val h = LocalHost.current; remember { KindleIn(store, h) } }, startOnKindle: Boolean = false, /** Grows each time the Kindle page is asked for from outside while eubooks is open (a share's card). */ kindleAsked: Int = 0,
+    /** Starts eubooks again with an empty library ([Shelves]), told whether another device asked for it. */ onAgain: ((elsewhere: Boolean) -> Unit)? = null) {
     val host = LocalHost.current
     var open by remember { mutableStateOf<Opening?>(null) }
     var onKindle by remember(startOnKindle) { mutableStateOf(startOnKindle) }
@@ -123,6 +124,8 @@ fun BooksApp(store: Store, kindle: KindleIn = run { val h = LocalHost.current; r
     LaunchedEffect(store.carrying) {
         while (store.carrying) { withContext(Dispatchers.IO) { runCatching { store.settle() } }; kotlinx.coroutines.delay(15_000) }
     }
+    // started again on another device: here too, but never under an open book (Shelves then makes all of this anew)
+    LaunchedEffect(store.againDue, open == null && about == null && !onMarks) { if (store.againDue && open == null && about == null && !onMarks) withContext(Dispatchers.IO) { onAgain?.invoke(true) } }
     // a book came into the library: whatever Kindle highlights were waiting for it go in
     LaunchedEffect(store.libraryVersion) { if (kindle.transfer.dir.isDirectory) runCatching { kindle.refresh() } }
     // waiting highlights are looked for in the books' own words a few books at a time, until every book was looked at
@@ -153,7 +156,7 @@ fun BooksApp(store: Store, kindle: KindleIn = run { val h = LocalHost.current; r
         // every highlight of every book; a book opened from it comes back to it, where one was
         onMarks -> AllMarks(store, marksView, onClose = { onMarks = false }, onOpenAt = { b, a -> open = Opening(b, toward = a) }, onPlace = { b, a -> open = Opening(b, placing = a) })
         onKindle -> KindleScreen(store, kindle, onClose = { onKindle = false }, onOpen = { open = Opening(it) })
-        onSettings -> BooksSettings(store, settings, onClose = { onSettings = false }, onKindle = { onKindle = true })
+        onSettings -> BooksSettings(store, settings, onClose = { onSettings = false }, onKindle = { onKindle = true }, onAgain = onAgain?.let { again -> { adding.launch(Dispatchers.IO) { again(false) } } })
         else -> LibraryScreen(store, onOpen = { open = Opening(it) }, onKindle = { onKindle = true }, kindle = kindle,
             query = query, onQuery = { query = it },
             onOpenAt = { b, c, p -> open = Opening(b, c to p) }, onNotes = { open = Opening(it, notes = true) },

@@ -41,12 +41,16 @@ class Keeper(private val onTrouble: (String?) -> Unit = {}) {
         return if (more.isEmpty()) had else had + more
     }
 
-    private fun take(j: Job): Boolean { synchronized(lock) { held += j }; return retry() }
+    /** Nothing more is written: another took over these files (eubooks was started again), and what this one still holds in memory is of before. */
+    @Volatile var closed = false
+
+    private fun take(j: Job): Boolean { if (closed) return true; synchronized(lock) { held += j }; return retry() }
 
     /** Writes what is held, the oldest first, until one fails. True when nothing is left. */
     fun retry(): Boolean {
         var told: String? = trouble; var now: String? = null
         val done = synchronized(lock) {
+            if (closed) held.clear()
             while (held.isNotEmpty()) {
                 val j = held.first()
                 try { put(j); held.removeFirst() } catch (e: Exception) { now = why(e); break }

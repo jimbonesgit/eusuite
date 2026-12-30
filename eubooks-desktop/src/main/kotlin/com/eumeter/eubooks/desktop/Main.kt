@@ -28,10 +28,8 @@ import com.eumeter.eubooks.EarlyKeys
 import com.eumeter.eubooks.HandOver
 import com.eumeter.eubooks.OutsideApp
 import com.eumeter.eubooks.FileFolder
-import com.eumeter.eubooks.KindleIn
 import com.eumeter.eubooks.LookPlace
 import com.eumeter.eubooks.LocalHost
-import com.eumeter.eubooks.Store
 import com.eumeter.look.EuFamily
 import com.eumeter.look.EuTheme
 import com.eumeter.look.euDark
@@ -294,8 +292,7 @@ fun main(args: Array<String>) {
     val themeProps = SafeFile.readProperties(themeFile)
     EuTheme.keptIn(themeProps.getProperty("theme")) { v -> themeProps.setProperty("theme", v); runCatching { SafeFile.writeProperties(themeFile, themeProps) } }
     val name = runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()?.ifBlank { null } ?: "Computer"
-    val store = Store(host, name)
-    val kindle = KindleIn(store, host)
+    val shelves = com.eumeter.eubooks.Shelves(host, name)
     val dropScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
     application {
         // WM_CLASS "eubooks", so the dock matches the program (the family's fix)
@@ -307,6 +304,7 @@ fun main(args: Array<String>) {
         }
         // what is being typed and what waits is written first; where it cannot be, the person is asked before it is lost
         val quit = {
+            val store = shelves.store
             fun end() { runCatching { store.settle() }; pageTabs.quit { exitApplication() } }
             if (store.keepAll()) end() else store.board.leaving = { end() }
         }
@@ -316,7 +314,7 @@ fun main(args: Array<String>) {
         val page: @Composable () -> Unit = {
             CompositionLocalProvider(LocalHost provides host) {
                 EuFamily(euDark()) {
-                    Surface(Modifier.fillMaxSize().euMouseBack { backs.back() }, color = MaterialTheme.colorScheme.background) { BooksApp(store, kindle) }
+                    Surface(Modifier.fillMaxSize().euMouseBack { backs.back() }, color = MaterialTheme.colorScheme.background) { androidx.compose.runtime.key(shelves.store) { BooksApp(shelves.store, shelves.kindle, onAgain = shelves::again) } }
                 }
             }
         }
@@ -338,7 +336,7 @@ fun main(args: Array<String>) {
             DisposableEffect(window) { host.window = window; onDispose { host.window = null } }
             // one place to drop files: anything dropped on the window goes through the Kindle door (books into the library)
             DisposableEffect(window) {
-                window.dropTarget = dropTarget { files -> dropScope.launch { kindle.receive(files.map { f -> f.name to { f.inputStream() } }) } }
+                window.dropTarget = dropTarget { files -> dropScope.launch { shelves.kindle.receive(files.map { f -> f.name to { f.inputStream() } }) } }
                 onDispose { window.dropTarget = null }
             }
             com.eumeter.look.desk.OnePageStrip(pageTabs, window, close = { quit() }) { page() }

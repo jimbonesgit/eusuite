@@ -246,6 +246,14 @@
  ],
  "new": [
   {
+   "date": "2026-12-30",
+   "items": [
+    "Start again with an empty library, in Settings under Library: books, highlights, places and collections leave eubooks on all the devices that carry them, or on this one alone where nothing is carried.",
+    "What was here is set aside in a dated folder in your library's folder, not deleted, and the same books and the same Kindle file can be brought in again as on the first day.",
+    "A device that was away when you started again comes back empty too, and brings nothing old with it. One whose eubooks is not up to date keeps what it has, and sees nothing of the new library until it is updated."
+   ]
+  },
+  {
    "date": "2026-12-26",
    "items": [
     "On the computer, choosing a file to open, bring in or attach opens eufiles' chooser where eufiles stands in GNOME Files' place. Before, it was the system's.",

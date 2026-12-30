@@ -1618,6 +1618,21 @@ Sources: [Lifehacker JP: Kindle page turn animation](https://www.lifehacker.jp/a
 [Readwise: Kindle export limit](https://docs.readwise.io/readwise/docs/importing-highlights/kindle) ·
 [obsidian-kindle-plugin (the notebook page's names and requests)](https://github.com/hadynz/obsidian-kindle-plugin)
 
+## Starting again (2026-12-30)
+
+Settings › Library › "Start again with an empty library", asked once (`shared/StartAgain.kt`). The books, "From
+Kindle" and what eubooks kept of them (notes, places, state, covers, `kindle/`, drafts) go by moving into
+`Set aside <date>` in the library's folder; what is made from the books is deleted; the person's own folders and other
+files there stay. The device gets a new name among the devices. A stop in the middle is finished at the next start.
+
+With books carried it is so on every device. In a carry folder nothing is deleted by being missing, and rows of what was
+removed stay, so a START is written (eu-common `FreshStart`): a file `fresh/<time>-<4 letters>`, and all that is said
+after it stands in folders of its own (`notes/<start>/`, … `files/<start>/`). A device that carried before that start sets
+its own aside and is empty when it next looks, with no book open; one that first carries after it keeps its books. Old
+pieces of books are emptied at once, old lines when every device that wrote them has started again. An eubooks from
+before this looks into no such folder: it keeps what it has, sees nothing new and gives nothing, until it is updated.
+Not carried: this device only. Not tried on a phone or a real Drive.
+
 ## The conversation this started from (2026-11-26, pasted by Jim)
 
 How possible is it to export the contents of a kindle library like highlights notes etc?

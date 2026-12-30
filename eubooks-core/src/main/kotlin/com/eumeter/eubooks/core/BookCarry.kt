@@ -1,6 +1,7 @@
 package com.eumeter.eubooks.core
 
 import com.eumeter.common.CarryLent
+import com.eumeter.common.FreshStart
 import com.eumeter.common.SafeFile
 import org.json.JSONObject
 import java.io.File
@@ -16,6 +17,8 @@ import java.security.MessageDigest
  *   state/<device>.000.jsonl    what the person said of a book: read, its title corrected, its cover ([BookState])
  *   books/<device>.jsonl        the shelf: a row for each book added or taken away ([Row])
  *   files/<hash>.00000          the books themselves, lent in pieces out of the library's own files (CarryLent)
+ *
+ * Since eubooks was started again with nothing (eu-common FreshStart), all of it stands one folder deeper, in that start's.
  *
  * One writer per file, so nothing can conflict. A book is known by its content's hash and checked against it before it
  * goes into the library.
@@ -42,7 +45,8 @@ class BookCarry(private val root: File, private val data: File, private val devi
     /** Takes a file out of the library (the wastebasket where there is one). */ private val discard: (File) -> Boolean,
     /** Adds lines to a journal ([Keeper]: what cannot be written waits). */ private val append: (File, List<String>) -> Unit = SafeFile::appendLines,
     /** Of a file that was here once: the one of [among] that is the same book (Store, "which book"); null when none is. */ private val sameAs: (String, Set<String>) -> String? = { _, _ -> null },
-    /** Whether that is still being found out of a file that is missing here: until then it is not brought back. */ private val weighing: (String) -> Boolean = { false }) {
+    /** Whether that is still being found out of a file that is missing here: until then it is not brought back. */ private val weighing: (String) -> Boolean = { false },
+    /** The start this device is at (FreshStart); empty: there was none. */ private val start: String = "") {
 
     /** One thing done with a book's file. [now]: it was replaced by that one. [over]: what it knew of ([key]): for an end the addings, for an adding the ends; null in a row of an older eubooks, which does not say. */
     data class Row(val id: String, val name: String, val size: Long, val title: String, val at: Long, val gone: Boolean, val now: String = "", val over: List<String>? = null, /** Whose journal it is in. */ val by: String = "") {
@@ -99,9 +103,10 @@ class BookCarry(private val root: File, private val data: File, private val devi
         /** Why books that came whole could not be put into the library, in words; null when they could. They wait, whole. */ val shut: String? = null,
         /** Files that lie here still and were replaced by another of the same book: each with that one. */ val replaced: Map<String, String> = emptyMap())
 
-    private val lines = File(root, "books")
+    private fun at(kind: String) = FreshStart.inside(kind, start)
+    private val lines = File(root, at("books"))
     private val mine = File(data, "carried.txt")
-    private val files = File(root, "files")
+    private val files = File(root, at("files"))
 
     fun all(): Map<String, How> = lines.listFiles { f -> f.name.endsWith(".jsonl") }.orEmpty().flatMap { f -> runCatching { f.readLines() }.getOrDefault(emptyList()).mapNotNull { Row.of(it, f.name.removeSuffix(".jsonl")) } }
         .groupBy { it.id }.mapValues { (_, r) -> How(r, device) }
@@ -137,7 +142,8 @@ class BookCarry(private val root: File, private val data: File, private val devi
      * just being copied in). [anyway]: the person said that an empty library is meant. Call off the main thread; costs little when nothing changed.
      */
     fun settle(books: List<File>, now: Long = System.currentTimeMillis(), empty: Boolean = books.isEmpty(), anyway: Boolean = false, title: (File) -> String = { BookFiles.plainName(it.name) }): Standing {
-        listOf("notes", "places", "state").forEach { File(root, it).mkdirs() }; lines.mkdirs(); files.mkdirs(); ownThere()
+        listOf("notes", "places", "state").forEach { File(root, at(it)).mkdirs() }; lines.mkdirs(); files.mkdirs()
+        FreshStart.enter(root, start); FreshStart.tidy(root, start, LINES, listOf("files")); ownThere()
         var changed = journals("notes") or journals("places") or journals("state")
         val how = all().toMutableMap(); val known = known()
         val were = known.filter { how[it]?.stands == true }
@@ -176,7 +182,7 @@ class BookCarry(private val root: File, private val data: File, private val devi
         for (h in how.values) { val r = h.row
             if (!h.stands || r.id in have || r.id in done || weighing(r.id)) continue
             val n = CarryLent.pieces(r.size)
-            val parts = (0 until n).map { File(root, CarryLent.name("files/${r.id}", it)) }
+            val parts = (0 until n).map { File(root, CarryLent.name("${at("files")}/${r.id}", it)) }
             val got = parts.count { it.isFile && (it.length() > 0 || r.size == 0L) }
             if (got < n) coming += r to got * 100 / n else whole += r to parts
         }
@@ -193,7 +199,7 @@ class BookCarry(private val root: File, private val data: File, private val devi
         }
         // a book that is here needs no pieces of its own beside it; one that is gone has none to show
         fun ended(id: String) = id !in have && how[id]?.stands == false || id in done
-        CarryLent.write(root, have.map { (id, f) -> CarryLent.Lent("files/$id", f.length(), f) } + how.values.filter { ended(it.row.id) }.map { CarryLent.Lent("files/${it.row.id}", it.row.size, File(""), hollow = true) }, CarryLent.From.Folder(library))
+        CarryLent.write(root, have.map { (id, f) -> CarryLent.Lent("${at("files")}/$id", f.length(), f) } + how.values.filter { ended(it.row.id) }.map { CarryLent.Lent("${at("files")}/${it.row.id}", it.row.size, File(""), hollow = true) }, CarryLent.From.Folder(library))
         files.listFiles().orEmpty().forEach { f -> CarryLent.piece("files/${f.name}")?.first?.removePrefix("files/")?.let { id -> if (id in have || ended(id)) f.delete() } }
         val now2 = had + have.keys - how.filter { (id, h) -> h.endedHere && id !in have }.keys
         if (now2 != known()) keepKnown(now2)
@@ -238,7 +244,7 @@ class BookCarry(private val root: File, private val data: File, private val devi
 
     /** This device's journal out, the others' in. True when something of another device's came. */
     private fun journals(kind: String): Boolean {
-        val own = File(data, kind); val out = File(root, kind)
+        val own = File(data, kind); val out = File(root, at(kind))
         val mineNow = File(own, "$device.jsonl").takeIf { it.isFile }?.readText().orEmpty()
         val parts = cut(mineNow)
         for ((i, t) in parts.withIndex()) put(File(out, "$device.%03d.jsonl".format(java.util.Locale.ROOT, i)), t)
@@ -262,9 +268,27 @@ class BookCarry(private val root: File, private val data: File, private val devi
     }
 
     companion object {
+        /** Where the lines are, in the carry folder. */
+        val LINES = listOf("notes", "places", "state", "books")
+
+        /**
+         * This device goes to [start]: said, with the names it wrote under before ([devices]), and every book carried before it is
+         * made empty pieces, once. Not as hollow lent ones: those stand only as long as somebody remembers to list them.
+         */
+        fun enter(root: File, start: String, devices: Collection<String>) {
+            for (f in File(root, "books").walkTopDown().onEnter { it.name != start }.filter { it.isFile && it.name.endsWith(".jsonl") }.toList()) {
+                val dir = "files" + f.parentFile.relativeTo(File(root, "books")).path.let { if (it.isEmpty()) "" else "/$it" }
+                for (r in runCatching { f.readLines() }.getOrDefault(emptyList()).mapNotNull { Row.of(it) }.distinctBy { it.id }) if (r.size in 0..(4L shl 30)) for (n in 0 until CarryLent.pieces(r.size))
+                    File(root, CarryLent.name("$dir/${r.id}", n)).let { if (!it.isFile || it.length() > 0) { it.parentFile.mkdirs(); it.writeText("") } }
+            }
+            File(root, CarryLent.FILE).delete()
+            FreshStart.enter(root, start, devices); FreshStart.tidy(root, start, LINES, listOf("files"))
+        }
         private val INO = Regex("""ino=(\d+)""")
         private val ID = Regex("[0-9a-f]{32}")
         private val PART = Regex("""([A-Za-z0-9_-]+)\.(\d{3})\.jsonl""")
+        /** A journal another device's words were brought in. */
+        fun isOthers(name: String): Boolean = part(name) != null
         internal fun part(name: String): Pair<String, Int>? = PART.matchEntire(name)?.let { it.groupValues[1] to it.groupValues[2].toInt() }
 
         /** A journal in parts a carry folder takes, cut between lines. */

@@ -108,6 +108,8 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
     val keeper = Keeper { why -> if (why != null) { board.troubleSeen = false; board.mended = false } else board.mended = true; board.trouble = why }
 
     private val settingsFile = File(host.dataDir, "settings.properties")
+    /** Started again with an empty library: done before anything is read ([StartAgain]). Why it could not be, or null. */
+    private val notAgain: String? = StartAgain.finish(host, settingsFile)
     private val settings: Properties = SafeFile.readProperties(settingsFile)
 
     /**
@@ -611,7 +613,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
 
     private fun carry() = BookCarry(host.carryDir, host.dataDir, deviceId, host.libraryDir, { idOf(it) }, { host.discard(it) }, { f, l -> keeper.append(f, l) },
         // (asked in the middle of a settling: what the other devices just said of the two is read first)
-        { id, among -> if (!onceHere(id)) null else (statesFresh().let { idsOf(id) } - id).filter { it in among }.maxByOrNull { here[it]?.lastModified() ?: 0L } }, ::weighing)
+        { id, among -> if (!onceHere(id)) null else (statesFresh().let { idsOf(id) } - id).filter { it in among }.maxByOrNull { here[it]?.lastModified() ?: 0L } }, ::weighing, pref(StartAgain.START).orEmpty())
 
     /** [id]'s file stood in this library once, whether it does now or not. */
     private fun onceHere(id: String) = synchronized(lock) { index.containsValue(id) }
@@ -648,6 +650,9 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
     fun settle() {
         if (!host.carrying) return
         synchronized(settling) {
+            if (keeper.closed || StartAgain.due(settings)) return
+            // (eubooks was started again on another device: this one gives and takes nothing until it has too)
+            if (StartAgain.behind(host, this)) { if (!againDue) againDue = true; return }
             look()
             val t = System.currentTimeMillis()
             val files = bookFiles(); noFiles = files.isEmpty(); val still = files.filter { f -> synchronized(standing) { (standing[keyOf(f)] ?: t) <= t - 8_000 } }
@@ -662,6 +667,22 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
         }
     }
     private val settling = Any()
+
+    /** eubooks was started again with an empty library on another device, and this one is to be: done as soon as no book is open ([BooksApp]). */
+    var againDue by Heard(false)
+        private set
+    /**
+     * This store ends: eubooks starts again with an empty library, on every device while books are carried, else on this
+     * one alone ([Shelves] makes the next). False where that cannot be now, which is said. What it holds in memory is written no more.
+     */
+    internal fun close(elsewhere: Boolean): Boolean = synchronized(settling) {
+        if (keeper.closed) return false
+        if (gone() || between?.let { it.away && !it.emptied } == true) { board.word = "Your library's folder is away just now (${host.libraryDir.path}). Start again when its disk is there."; return false }
+        keepAll()
+        val start = if (!host.carrying) "" else if (elsewhere) com.eumeter.common.FreshStart.newest(host.carryDir) else com.eumeter.common.FreshStart.name(host.carryDir, pref(StartAgain.START).orEmpty())
+        try { StartAgain.ask(settingsFile, start) } catch (e: Exception) { board.word = "It could not be started again: ${Keeper.why(e)}. Nothing was changed."; return false }
+        keeper.closed = true; true
+    }
     /** The library is empty because the person emptied it: what stands on their other devices is brought here again. */
     @Volatile private var emptyMeant = false
     fun bringAll() { emptyMeant = true; host.libraryDir.mkdirs(); away = false; settle(); libraryVersion++ }
@@ -1065,6 +1086,7 @@ class Store(private val host: BooksHost, private val deviceNameNow: String) {
     }
 
     init {
+        if (notAgain != null) board.word = "Not everything could be set aside: $notAgain. eubooks goes on with it at its next start; until then nothing is carried between your devices."
         compactPlaces()
         // what was being copied in when eubooks was ended: half a book under a hidden name, and nobody else's to clear away
         runCatching { (host.libraryDir.listFiles { f -> f.name.startsWith(".") && f.name.endsWith(".part") }.orEmpty().toList() + readDir.listFiles { f -> f.name.endsWith(".making.epub") }.orEmpty().toList())

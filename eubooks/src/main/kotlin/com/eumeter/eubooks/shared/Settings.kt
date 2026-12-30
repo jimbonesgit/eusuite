@@ -236,7 +236,7 @@ internal fun ReadingRows(store: Store, beforeTurn: () -> Unit = {}, fixed: Boole
 
 /** eubooks' settings, on the family's settings pages (eu-look EuSettings): grouped, with a search. */
 @Composable
-internal fun BooksSettings(store: Store, pages: EuSettingsState, onClose: () -> Unit, onKindle: () -> Unit) {
+internal fun BooksSettings(store: Store, pages: EuSettingsState, onClose: () -> Unit, onKindle: () -> Unit, onAgain: (() -> Unit)? = null) {
     val host = LocalHost.current
     val back = { if (!pages.back()) onClose() }
     host.Back(true, back)
@@ -258,7 +258,7 @@ internal fun BooksSettings(store: Store, pages: EuSettingsState, onClose: () -> 
             EuSettingAnchor("Tones") { EuTonesRow() }
         },
         EuSettingsGroup("library", "Library", "The order of your books, and where they are kept.", EuIcons.GridView,
-            listOf(EuSetting("Order", "sort last read newest"), EuSetting("Where your books are", "folder files backup"), EuSetting("Look up", "dictionary define meaning other app internet"))) {
+            listOf(EuSetting("Order", "sort last read newest"), EuSetting("Where your books are", "folder files backup"), EuSetting("Look up", "dictionary define meaning other app internet"), EuSetting("Start again", "empty library blank fresh reset clear delete all"))) {
             EuSettingAnchor("Order") { PickRow("Order", ShelfOrder.entries, store.order, { it.label }) { store.chooseOrder(it) } }
             Spacer(Modifier.height(8.dp))
             EuSettingAnchor("Where your books are") {
@@ -279,6 +279,7 @@ internal fun BooksSettings(store: Store, pages: EuSettingsState, onClose: () -> 
                     TextButton(onClick = { host.handOver.forget(kind) }) { EuLabel("Ask again") }
                 }
             }
+            if (onAgain != null) { Spacer(Modifier.height(8.dp)); EuSettingAnchor("Start again") { StartAgainRow(store, onAgain) } }
         },
         EuSettingsGroup("devices", "Your devices", "Books, highlights and places on all of them.", BookGlyphs.Devices,
             listOf(EuSetting("Keep your books on all your devices", "sync eusync carry cloud share phone computer"))) {
@@ -296,6 +297,19 @@ internal fun BooksSettings(store: Store, pages: EuSettingsState, onClose: () -> 
         },
     )
     EuSettingsPages(groups, pages, onBack = back)
+}
+
+/** The one way to begin anew ([StartAgain]): what it does in a sentence, a button, asked once. */
+@Composable
+private fun StartAgainRow(store: Store, onAgain: () -> Unit) {
+    val host = LocalHost.current; var asking by remember { mutableStateOf(false) }
+    Text("Start again", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+    val all = "Books, highlights, places and collections leave eubooks on " + (if (store.carrying) "all your devices" else "this ${host.device}, and on no other") + "; what is here is set aside in a dated folder in your library's folder, not deleted."
+    Quiet(all)
+    androidx.compose.material3.FilledTonalButton(onClick = { asking = true }) { EuLabel("Start again with an empty library") }
+    if (asking) com.eumeter.look.EuConfirm(title = "Start again with an empty library?", confirm = "Start again", destructive = true, text = all +
+        (if (store.carrying) " Each of your other devices does the same when eusync next reaches it. One whose eubooks is not up to date keeps what it has until it is." else ""),
+        onConfirm = { asking = false; onAgain() }, onDismiss = { asking = false })
 }
 
 @Composable

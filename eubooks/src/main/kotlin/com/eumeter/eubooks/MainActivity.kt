@@ -322,8 +322,9 @@ class MainActivity : ComponentActivity() {
         contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull() ?: u.lastPathSegment?.substringAfterLast('/') ?: "book.epub"
 
-    private var kindle: KindleIn? = null
-    private var store: Store? = null
+    private var shelves: Shelves? = null
+    private val kindle: KindleIn? get() = shelves?.kindle
+    private val store: Store? get() = shelves?.store
     private var host: PhoneHost? = null
 
     /** The volume keys turn pages while a book is open and the person left that on (View): only then are they taken. */
@@ -363,8 +364,7 @@ class MainActivity : ComponentActivity() {
         val host = PhoneHost(this).also { this.host = it }
         val name = (if (Build.VERSION.SDK_INT >= 25) android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME) else null)
             ?.ifBlank { null } ?: Build.MODEL ?: "Phone"
-        val store = Store(host, name).also { this.store = it }
-        val kindle = KindleIn(store, host).also { this.kindle = it }
+        val shelves = Shelves(host, name).also { this.shelves = it }
         // (not again when Android brings the window back later: it opens where it was left)
         val startOnKindle = savedInstanceState == null && intent?.getBooleanExtra(EXTRA_KINDLE, false) == true
         setContent {
@@ -374,7 +374,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalHost provides host) {
                 EuFamily(dark) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().safeDrawingPadding()) { BooksApp(store, kindle, startOnKindle, kindleAsked) }
+                        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().safeDrawingPadding()) { androidx.compose.runtime.key(shelves.store) { BooksApp(shelves.store, shelves.kindle, startOnKindle, kindleAsked, shelves::again) } }
                     }
                 }
             }
