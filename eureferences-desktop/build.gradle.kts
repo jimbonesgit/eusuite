@@ -37,6 +37,8 @@ kotlin {
     sourceSets["main"].kotlin.srcDir(eubooksPdf)
     // the made-up Zotero folder the core's tests build, for this window's tests too (one builder, never a second)
     sourceSets["test"].kotlin.srcDir(madeUpZotero)
+    // the family's stage for a box with a field, on a phone on its side with its keyboard up (FAMILY_UI §7)
+    sourceSets["test"].kotlin.srcDir("../eu-look/test/kotlin")
 }
 
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }

@@ -17,13 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -71,13 +68,18 @@ internal fun Small(title: String, act: String?, onAct: () -> Unit, onDismiss: ()
     // so Enter and the arrows never go to the list that stands behind it)
     val away = remember { FocusRequester() }; val inside = remember { booleanArrayOf(false) }
     if (com.eumeter.look.EuDesk.active) LaunchedEffect(Unit) { for (i in 0 until 20) { if (inside[0] || runCatching { away.requestFocus() }.isSuccess) break; androidx.compose.runtime.withFrameNanos { } } }
-    AlertDialog(
+    // (the family's box for a field, FAMILY_UI §7: on a phone on its side with the keyboard up its buttons stand beside what is
+    // typed, and it scrolls by itself; [scrolls] = false is a list inside that keeps a height of its own)
+    com.eumeter.look.EuFieldBox(
     // (on a computer its title is the size of a page's part, not a phone's headline)
-    onDismissRequest = onDismiss, title = { if (com.eumeter.look.EuDesk.active) Text(title, style = MaterialTheme.typography.titleMedium) else Text(title) },
-    text = { QuietSelects(true) { Column((if (scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier).fillMaxWidth().onFocusChanged { inside[0] = it.hasFocus }, verticalArrangement = Arrangement.spacedBy(10.dp), content = content) } },
+    onDismissRequest = onDismiss, title = title, titleStyle = if (com.eumeter.look.EuDesk.active) MaterialTheme.typography.titleMedium else null,
     confirmButton = { if (act != null) FilledTonalButton(onAct, enabled = enabled) { EuLabel(act) } else TextButton(onDismiss, Modifier.focusRequester(away)) { EuLabel(dismiss) } },
-    dismissButton = if (act != null) { { TextButton(onDismiss, Modifier.focusRequester(away)) { EuLabel(dismiss) } } } else null,
+    dismissButton = { if (act != null) TextButton(onDismiss, Modifier.focusRequester(away)) { EuLabel(dismiss) } },
+    content = { little -> androidx.compose.runtime.CompositionLocalProvider(LocalLittle provides little) { QuietSelects(true) { Column(Modifier.fillMaxWidth().onFocusChanged { inside[0] = it.hasFocus }, verticalArrangement = Arrangement.spacedBy(10.dp), content = content) } } },
 ) }
+
+/** Inside a [Small]: there is little height left (a phone on its side with its keyboard up), and a long field begins with one line. */
+internal val LocalLittle = androidx.compose.runtime.compositionLocalOf { false }
 
 /** One line to type, ready to be typed in, its words selected; Enter is the act. */
 @Composable
@@ -202,7 +204,7 @@ private fun ColumnScope.FolderChoice(store: Store, first: Set<String>, firstWord
     if (all.size > 8) FindField(q, { q = it }, "Find a folder", first = !store.side.phone, onEnter = { if (words.isNotEmpty()) (list.singleOrNull() as? Folder)?.let(enter) })
     if (all.isNotEmpty() && list.isEmpty()) Quiet("No folder is called that.")
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
-    Box(Modifier.weight(1f, fill = false).heightIn(max = 380.dp)) {
+    Box(Modifier.heightIn(max = 380.dp)) {
         QuietSelects(false) { LazyColumn(Modifier.testTag("folders"), state) {
             if (top != null && words.isEmpty()) item("top") { top() }
             items(list, key = { (it as? Folder)?.id ?: it }) { x ->
