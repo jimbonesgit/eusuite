@@ -4,7 +4,7 @@ import com.eumeter.euweather.core.Place
 import com.eumeter.euweather.farFrom
 import org.freedesktop.dbus.DBusPath
 import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
-import org.freedesktop.dbus.exceptions.DBusExecutionException
+import org.freedesktop.dbus.errors.AccessDenied
 import org.freedesktop.dbus.interfaces.Properties
 import org.freedesktop.dbus.types.Variant
 import org.junit.Assert.assertEquals
@@ -16,8 +16,6 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** "Use my location" on the computer, against a made-up location service on a bus of the test's own: never the system's, never a real place. */
 class WhereHereTest {
-    class No(m: String) : DBusExecutionException(m) { init { type = "org.freedesktop.DBus.Error.AccessDenied" } }
-
     class Manager : GeoManager {
         override fun getObjectPath() = "/org/freedesktop/GeoClue2/Manager"
         override fun GetClient() = DBusPath("/org/freedesktop/GeoClue2/Client/1")
@@ -27,7 +25,7 @@ class WhereHereTest {
         val set = ConcurrentHashMap<String, String>()
         @Volatile private var asked = 0
         override fun getObjectPath() = "/org/freedesktop/GeoClue2/Client/1"
-        override fun Start() { if (refuses) throw No("not for you") }
+        override fun Start() { if (refuses) throw AccessDenied("not for you") }
         override fun Stop() = Unit
         // (as the real one: no location at first, "/")
         override fun <A : Any?> Get(i: String, n: String): A = Variant(DBusPath(if (knows && ++asked > 2) "/org/freedesktop/GeoClue2/Location/0" else "/"), "o") as A
