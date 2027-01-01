@@ -41,24 +41,6 @@ fun BoxScope.PageEdgeZones(direction: Int?, hasPrevious: Boolean, hasNext: Boole
     )
 }
 
-/**
- * The side edge a carried tile is being pushed over: -1, +1, or 0 for none. ONE RULE for the phone's two drags and the
- * computer's. The finger is at the edge ([zone]) AND the tile hangs a quarter of itself off the page, or the finger has
- * carried it right to the edge; so a small tile set down in the last column lies there and lights nothing ("snap
- * jumping to next page over triggers far too easily", Jim, 2026-10-29), and what lights up is what happens on letting
- * go (Jim, 2027-01-01: let go at the lit edge, the tile only ever landed on the page it was on).
- * All in px; [startX] is where the finger took the tile, [dp] one dp.
- */
-fun edgePushed(fingerX: Float, startX: Float, tileLeft: Float, tileWidth: Float, pageWidth: Float, zone: Float, dp: Float): Int {
-    fun pushed(toEdge: Float, hangs: Float, carried: Float) =
-        toEdge < zone && (hangs >= tileWidth / 4f || (toEdge < 6 * dp && carried > 12 * dp))
-    return when {
-        pushed(fingerX, -tileLeft, startX - fingerX) -> -1
-        pushed(pageWidth - fingerX, tileLeft + tileWidth - pageWidth, fingerX - startX) -> +1
-        else -> 0
-    }
-}
-
 /** What happens past this edge: let go for a page that exists; a new page is only made by holding still there. */
 fun edgeWords(direction: Int, exists: Boolean): String =
     if (!exists) "Hold still for a new page" else if (direction < 0) "To the page before" else "To the next page"
