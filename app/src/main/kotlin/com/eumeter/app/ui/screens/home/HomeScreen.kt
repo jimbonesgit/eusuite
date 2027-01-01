@@ -254,7 +254,11 @@ fun HomeScreen(
     val context  = androidx.compose.ui.platform.LocalContext.current
 
     // Hoisted so it survives the toggle between scrollable/non-scrollable modes.
-    val scrollState = rememberScrollState()
+    // ONE FOR EACH SURFACE (T54): the home, a room, a cabinet each keep their own
+    // place, so the surface that comes is drawn at its place from its first frame.
+    val surface = activeRoomId to activeDrawerUid
+    val surfaceScrolls = androidx.compose.runtime.saveable.rememberSaveable(saver = SurfaceScrolls.Saver) { SurfaceScrolls() }
+    val scrollState = surfaceScrolls.of(surface)
     var compoundManageId by remember { mutableStateOf<Long?>(null) }
     var folderNavStack   by remember { mutableStateOf<List<Long>>(emptyList()) }
     // Opened from edit mode: the drawer opens in ITS edit mode too (Jim,
@@ -268,7 +272,7 @@ fun HomeScreen(
     var doorAnim by remember { mutableStateOf<DoorAnim?>(null) }
     /** Where the next surface grows from (the opening a door left); read by
      *  the surface switch's transition, cleared once it has run. */
-    var surfaceBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val surfaceBounds = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
     /** The way back: the door last gone through, from where to where — so
      *  returning to exactly where it came from plays it backwards. */
     var doorTrip by remember { mutableStateOf<DoorTrip?>(null) }
@@ -703,30 +707,26 @@ fun HomeScreen(
     // work anywhere on screen — including low, panel-free dead space.
     val pagerMinHeight = maxHeight
     val inRoomChrome = activeRoomId != null
-    // Scroll resets on surface change; the state cleanup itself lives in the
-    // ViewModel (transition-only) so screen re-entry never resets anything.
-    // Reset AFTER the outgoing surface has fully faded (80ms) — resetting at
-    // t=0 visibly yanked the still-showing old surface to the top.
+    // The state cleanup of a surface change lives in the ViewModel
+    // (transition-only) so screen re-entry never resets anything.
     // EACH SURFACE KEEPS ITS PLACE (Jim, 2026-10-31: "going back from
     // cabinet the scroll resets and then the back into the cabinet animation
     // isn't lined up with where the cabinet actually is"): the scroll a
-    // surface had is remembered when it is left and given back on return,
-    // so the door is where the return animation goes. A new place: the top.
-    val surfaceScroll = remember { HashMap<Pair<Long?, String?>, Int>() }
-    var scrollSurface by remember { mutableStateOf<Pair<Long?, String?>?>(null) }
-    LaunchedEffect(activeRoomId, activeDrawerUid) {
-        val now = activeRoomId to activeDrawerUid
-        scrollSurface?.takeIf { it != now }?.let { surfaceScroll[it] = scrollState.value }
-        scrollSurface = now
-        delay(80)
-        val back = surfaceScroll[now] ?: 0
-        if (back > 0) {
-            // Once the surface is tall enough to hold it (it may still be loading).
-            kotlinx.coroutines.withTimeoutOrNull(600) {
-                snapshotFlow { scrollState.maxValue }.first { it >= back }
-            }
-            scrollState.scrollTo(back)
-        } else scrollState.scrollTo(0)
+    // surface had is given back on return, so the door is where the return
+    // animation goes. A new place: the top. With one shared scroll, set 80 ms
+    // after the switch and only once the page had grown tall enough, a home
+    // left scrolled came back at its top and then jumped (T54, 2027-01-01);
+    // now each surface has a scroll of its own (SurfaceScrolls), and the one
+    // going away is held where it stood (below, at the surface switch).
+    val scrollWanted = remember(surface) { scrollState.value }
+    LaunchedEffect(surface) {
+        if (scrollWanted == 0) return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }
+        // Still loading, and so too short for its place: given back once it is tall enough.
+        if (scrollState.value < scrollWanted) kotlinx.coroutines.withTimeoutOrNull(600) {
+            snapshotFlow { scrollState.maxValue }.first { it >= scrollWanted }
+            scrollState.scrollTo(scrollWanted)
+        }
     }
     // THE FREEZE ON LEAVING A ROOM — the first time it was ever recorded
     // (freeze.log, 2026-09-16 23:34, a stall the process died in). The main
@@ -1341,8 +1341,14 @@ fun HomeScreen(
         // live grids on screen at once: the old overlapped crossfade plus the
         // shared scroll/pager state was exactly the artifact factory.
         AnimatedContent(
-            targetState = activeRoomId to activeDrawerUid,
-            modifier = Modifier.onGloballyPositioned { surfaceBounds = it.boundsInRoot() },
+            targetState = surface,
+            // where it truly is, above the screen's edge too (a clipped rectangle gave the
+            // return animation a wrong place on a scrolled page)
+            modifier = Modifier.onGloballyPositioned {
+                val p = it.positionInRoot()
+                surfaceBounds[0] = androidx.compose.ui.geometry.Rect(p.x, p.y, p.x + it.size.width, p.y + it.size.height)
+                surfaceScrolls.placed(surface, p.y)
+            },
             // As simple as possible (Jim): a plain quick crossfade — no
             // scale, no sequenced delay (the 80ms gap flashed the background
             // and the grow-pop read as a glitch). The exit surface staying
@@ -1352,14 +1358,15 @@ fun HomeScreen(
             // grows out of the opening the door left (DoorOverlay) while the
             // old one gives way — the crossfade stays for everything else.
             transitionSpec = {
-                val c = surfaceBounds
+                val c = surfaceBounds[0]
                 val trip = doorTrip
                 fun originOf(r: androidx.compose.ui.geometry.Rect) = androidx.compose.ui.graphics.TransformOrigin(
                     ((r.center.x - c!!.left) / c.width).coerceIn(0f, 1f),
-                    ((r.center.y - c.top) / c.height).coerceIn(0f, 1f),
+                    // measured from where the surface switch stands once the other surface is in
+                    (r.center.y - surfaceScrolls.topOnScreen(targetState, c.top)) / c.height,
                 )
                 val ease = androidx.compose.animation.core.FastOutSlowInEasing
-                when {
+                (when {
                     // IN THROUGH A DOOR: swapped under the door's full cover.
                     swapUnderCover ->
                         androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
@@ -1376,7 +1383,9 @@ fun HomeScreen(
                         )).apply { targetContentZIndex = -1f }
                     }
                     else -> fadeIn(tween(150)).togetherWith(fadeOut(tween(150)))
-                }
+                // no growing from the old surface's height to the new one's: until it was tall
+                // enough, the page could not stand at its place (T54)
+                }) using null
             },
             label = "home-surface",
         ) { (surfaceRoomId, surfaceDrawerUid) ->
@@ -1384,11 +1393,14 @@ fun HomeScreen(
             // in a Box, so the page dots, the gap under them and the pages were
             // all drawn from the same top — the gap never did anything and the
             // top row's folder tabs covered the dots. A Column puts them in order.
-            Column(Modifier.fillMaxWidth()) {
+            val isActiveSurface by rememberUpdatedState(surfaceRoomId == activeRoomId && surfaceDrawerUid == activeDrawerUid)
+            Column(Modifier.fillMaxWidth().graphicsLayer {
+                // going away: it stays where it stood while the page takes the other surface's place
+                translationY = if (isActiveSurface) 0f else surfaceScrolls.holdShift(surfaceRoomId to surfaceDrawerUid, surface)
+            }) {
         // A surface animating OUT must go DEAF to the shared page/scroll
         // state — reacting mid-exit is what looked like "snapping back to
         // home": the dying pager animated to the new surface's page.
-        val isActiveSurface by rememberUpdatedState(surfaceRoomId == activeRoomId && surfaceDrawerUid == activeDrawerUid)
         when (val state = uiState) {
             is HomeUiState.Loading -> { /* Empty — grid appears as data loads */ }
 
@@ -1445,10 +1457,15 @@ fun HomeScreen(
                     folderNavStack = emptyList()
                     compoundManageId = null
                     // a running session's room is home while it runs: its main page, never out of it
-                    if (viewModel.homeToSessionRoom()) { scrollState.animateScrollTo(0); return@LaunchedEffect }
-                    if (activeRoomId != null || activeDrawerUid != null) viewModel.exitRoomView()
+                    if (viewModel.homeToSessionRoom()) {
+                        if (viewModel.activeRoomId.value == surfaceRoomId && viewModel.activeDrawerUid.value == surfaceDrawerUid) scrollState.animateScrollTo(0)
+                        return@LaunchedEffect
+                    }
+                    val leaving = activeRoomId != null || activeDrawerUid != null
+                    // out of a room, home is simply at its top when it comes
+                    if (leaving) { surfaceScrolls.of(null to null).scrollTo(0); viewModel.exitRoomView() }
                     viewModel.setCurrentPage(if (0 in pages) 0 else pages.minByOrNull { abs(it) } ?: 0)
-                    scrollState.animateScrollTo(0)
+                    if (!leaving) scrollState.animateScrollTo(0)
                 }
                 // Programmatic page changes (dots, edge-dwell flips,
                 // emptied-page correction) animate the pager.
