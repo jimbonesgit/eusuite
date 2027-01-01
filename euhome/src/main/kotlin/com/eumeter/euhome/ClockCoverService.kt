@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -69,8 +70,8 @@ class ClockCoverService : AccessibilityService() {
     private var shownColour = 0
     private var listening = false
 
-    private val look = Runnable { lookNow() }
-    private val lookAgain = Runnable { lookNow() }
+    private val looks = ClockLooks()
+    private val look = Runnable { looks.ran(SystemClock.uptimeMillis()); lookNow(); lookNext() }
     private val settleNow = Runnable { settleHere() }
     /** The system bar moves its clock without any window changing (a heads-up, the lock screen's clock sizes): looked at again, slowly, while the screen is on. */
     private val poll = object : Runnable {
@@ -151,7 +152,7 @@ class ClockCoverService : AccessibilityService() {
 
     private fun stop() {
         working = false
-        main.removeCallbacks(look); main.removeCallbacks(lookAgain); main.removeCallbacks(poll); main.removeCallbacks(settleNow)
+        main.removeCallbacks(look); main.removeCallbacks(poll); main.removeCallbacks(settleNow)
         clear()
         if (listening) { runCatching { unregisterReceiver(screen) }; listening = false }
         // nothing asked of Android any more: no events, no windows
@@ -171,10 +172,16 @@ class ClockCoverService : AccessibilityService() {
         }
     }
 
-    /** Once now-ish, and once more when the system's own animation has settled. */
-    private fun lookSoon() {
-        main.removeCallbacks(look); main.postDelayed(look, 40L)
-        main.removeCallbacks(lookAgain); main.postDelayed(lookAgain, 500L)
+    /**
+     * At once, and again while the system's own animation runs ([ClockLooks]): a look already due is never put off by
+     * the next change (the lock screen coming in is a burst of them, and each one put the cover off; T74, 2027-01-01).
+     */
+    private fun lookSoon() { looks.changed(SystemClock.uptimeMillis()); lookNext() }
+
+    private fun lookNext() {
+        main.removeCallbacks(look)
+        if (!working) return
+        looks.next(SystemClock.uptimeMillis())?.let { main.postDelayed(look, it) }
     }
 
     private fun lookNow() {

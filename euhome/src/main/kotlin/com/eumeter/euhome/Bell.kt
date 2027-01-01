@@ -46,7 +46,7 @@ import java.util.concurrent.Executors
  *  2. ONLY IN THE BELL — always, or while a room that asks runs its
  *     session (eumeter's FamilyContext broadcast; only sessions started on
  *     this phone count — eumeter's OwnSessions decides before it tells).
- *     What may go is taken down after it stood a moment, and the phone is
+ *     What may go is taken down at once, and the phone is
  *     kept on do-not-disturb (priority), put back only if euhome set it.
  *     When it ends and anything came: ONE gentle notification, "7 came
  *     while you were in Work", a tap opens eumeter's bell.
@@ -78,8 +78,12 @@ object Bell {
 
     private const val KEEP_MS = 14 * 24 * 3_600_000L
     private const val MAX = 1000
-    /** A notification stands this long before it is taken down (Android notes a listener that clears them the instant they come). */
-    private const val TAKE_AFTER = 6000L
+    /**
+     * Taken down as soon as it is heard of. It stood six seconds until 2027-01-01, because Android notes a listener that
+     * clears one within five (an app-op, allowed by default, that nothing is known to act on); what that looked like was
+     * a notification coming up and then, after a gap, going (Jim: "load and then with a gap get covered").
+     */
+    private const val TAKE_AFTER = 0L
     internal const val CHANNEL_AFTER = "bell_after"
     private const val AFTER_ID = 4711
 
