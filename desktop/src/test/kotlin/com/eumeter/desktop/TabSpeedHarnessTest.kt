@@ -72,8 +72,12 @@ class TabSpeedHarnessTest {
             entries.put(e)
         }
         root.put(com.eumeter.desktop.model.T.ENTRIES, entries)
-        f.writeText(root.toString())
-        load()
+        // (written past the store: a save of its own that had read the file just before lands over it, so it is put there again)
+        for (n in 1..5) {
+            f.writeText(root.toString()); load()
+            if (rows(com.eumeter.desktop.model.T.ENTRIES).size >= 12_000) break
+            Thread.sleep(1_000)
+        }
         check(rows(com.eumeter.desktop.model.T.ENTRIES).size >= 12_000) { "the made-up entries are not in the record" }
     }
     /** Where the event thread is while a move runs: our own functions, by how often they were seen (EU_TAB_PROFILE=1). */
