@@ -3,7 +3,7 @@
 <resources>
     <string name="eu_words_title">Your words</string>
     <string name="eu_words_title_summary">What the keyboard has learnt from you: see it, keep it, forget it</string>
-    <string name="eu_words_about">Words the dictionaries do not know. A word typed and left standing enough times is learnt. A word you keep is kept for good at once: press the + beside it above the keys, or add it here. A forgotten word is not offered again. Right after you keep or forget one, Undo puts everything back as it was. All of it is plain text in the keyboard\'s own storage, and the keyboard has no internet access.</string>
+    <string name="eu_words_about">Words the dictionaries do not know. A word typed and left standing enough times is learnt. A word you keep is kept for good at once: press the + above the keys, or add it here. A forgotten word is not offered again. Right after you keep or forget one, Undo puts everything back as it was. All of it is plain text in the keyboard\'s own storage, and the keyboard has no internet access.</string>
     <string name="eu_words_field">Search, or add a word</string>
     <string name="eu_words_keep">Keep</string>
     <string name="eu_words_forget">Forget</string>

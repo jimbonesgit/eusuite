@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.eumeter.eukeyboard.words
 
-import android.annotation.SuppressLint
 import android.text.TextUtils
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -18,14 +17,11 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.suggestions.SuggestionStripView
 
 /**
- * "KEEP THIS WORD FOR GOOD" IN ONE PRESS, and its undo.
+ * "KEEP THIS WORD", THIS ONCE OR FOR GOOD, EACH IN ONE PRESS, and the undo of the second.
  *
  * When what is being typed is a word nobody knows (no dictionary, not kept, not learnt), the strip above the keys
- * shows that word ONCE, with a + before it:
- *  - where HeliBoard already shows the typed word (it does when it is about to correct it: the typed word sits
- *    left of the correction), the + is put on that same word. Pressing the + keeps the word for good and puts it
- *    in the text as typed; pressing the word itself does what it always did (typed as it is, this once);
- *  - where HeliBoard does not show it, the strip begins with a button of ours, the + and the word, which keeps.
+ * begins with a tick and a +. The word itself is not said again: it stands at the caret. The tick puts it in the text
+ * as typed, this once, whatever the keyboard would have corrected it to; the + does the same and keeps it for good.
  *
  * THE + IS QUIET (the colour of the keys' own text, dimmed), because an unknown word is not news: every half-typed
  * word is unknown. It is the family's amber only when the keyboard has seen this very word before and still does
@@ -182,36 +178,30 @@ object EuStrip {
                 EuUndo.onStrip()?.also { it.after = { (listener as? helium314.keyboard.latin.LatinIME)?.euBackInto(info.mWord) } }
                 strip.post { runCatching { strip.euNote() } }
             }
-            val spoken = strip.resources.getString(R.string.eu_words_keep_spoken) + ": " + info.mWord
+            // the word itself stands at the caret: the strip's place for it holds the two things to do with it instead
+            // (Jim, 2027-01-01), a tick (as typed, this once) and the + (for good), and the suggestions get the room
+            val tick = ContextCompat.getDrawable(strip.context, R.drawable.sym_keyboard_done_rounded)?.mutate() ?: return
+            tick.setTint((text and 0x00FFFFFF) or (0x99 shl 24)); tick.setBounds(0, 0, side, side)
             val shown = wordViews.firstOrNull { v ->
                 val i = v.tag as? Int ?: return@firstOrNull false
-                v.parent != null && i < words.size() && words.getInfo(i).let { it === info || (it.isKindOf(SuggestedWordInfo.KIND_TYPED) && it.mWord == info.mWord) }
+                v.parent === row && i < words.size() && words.getInfo(i).let { it === info || (it.isKindOf(SuggestedWordInfo.KIND_TYPED) && it.mWord == info.mWord) }
             }
-            if (shown != null) onShownWord(shown, icon, side, (10 * density).toInt(), spoken, keep)
-            else row.addView(button(strip, info.mWord, icon, text, density, spoken) { keep() }, 0)
+            if (shown != null) row.indexOfChild(shown).let { i ->                    // with the line beside it
+                if (i + 1 < row.childCount) row.removeViews(i, 2) else if (i > 0) row.removeViews(i - 1, 2) else row.removeViewAt(i)
+            }
+            fun press(icon: android.graphics.drawable.Drawable, said: Int, act: () -> Unit) =
+                button(strip, "", icon, text, density, strip.resources.getString(said) + ": " + info.mWord, act).apply {
+                    compoundDrawablePadding = 0
+                    val wide = (44 * density).toInt()
+                    setPadding((wide - side) / 2, 0, (wide - side) / 2, 0)
+                    layoutParams = LinearLayout.LayoutParams(wide, ViewGroup.LayoutParams.MATCH_PARENT)
+                }
+            row.addView(press(icon, R.string.eu_words_keep_spoken) { keep() }, 0)
+            row.addView(press(tick, R.string.eu_words_once_spoken) { listener.pickSuggestionManually(info) }, 0)
             // HeliBoard fitted each word to its column before the + took its room: fitted again, or words are cut
             row.post { runCatching { wordViews.forEach { if (it.parent === row) fit(it) } } }
         } catch (e: Throwable) {
             helium314.keyboard.latin.utils.Log.w("EuStrip", "the strip is left as it was: ${e.javaClass.simpleName}")
-        }
-    }
-
-    /** The + on the word HeliBoard already shows: the + and a finger's width around it keeps; the rest is the word. */
-    @SuppressLint("ClickableViewAccessibility")
-    private fun onShownWord(view: TextView, icon: android.graphics.drawable.Drawable, side: Int, slop: Int, spoken: String, keep: () -> Unit) {
-        val old = view.compoundDrawables
-        view.setCompoundDrawables(icon, old[1], old[2], old[3])
-        view.compoundDrawablePadding = slop / 3
-        view.contentDescription = spoken
-        val reach = view.paddingLeft + side + slop
-        var down = false
-        view.setOnTouchListener { v, e ->
-            val on = e.x <= reach
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { down = on; false }
-                MotionEvent.ACTION_UP -> if (down && on) { down = false; v.cancelLongPress(); v.isPressed = false; keep(); true } else false
-                else -> false
-            }
         }
     }
 

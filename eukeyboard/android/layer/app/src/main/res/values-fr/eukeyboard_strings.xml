@@ -2,7 +2,7 @@
 <resources>
     <string name="eu_words_title">Vos mots</string>
     <string name="eu_words_title_summary">Ce que le clavier a appris de vous : le voir, le garder, l\'oublier</string>
-    <string name="eu_words_about">Les mots que les dictionnaires ne connaissent pas. Un mot tapé et laissé tel quel assez de fois est appris. Un mot que vous gardez est gardé pour de bon, tout de suite : appuyez sur le + à côté de lui au-dessus des touches, ou ajoutez-le ici. Un mot oublié n\'est plus proposé. Juste après, Annuler remet tout comme c\'était. Tout cela est du texte simple dans le stockage du clavier, et le clavier n\'a aucun accès à internet.</string>
+    <string name="eu_words_about">Les mots que les dictionnaires ne connaissent pas. Un mot tapé et laissé tel quel assez de fois est appris. Un mot que vous gardez est gardé pour de bon, tout de suite : appuyez sur le + au-dessus des touches, ou ajoutez-le ici. Un mot oublié n\'est plus proposé. Juste après, Annuler remet tout comme c\'était. Tout cela est du texte simple dans le stockage du clavier, et le clavier n\'a aucun accès à internet.</string>
     <string name="eu_words_field">Chercher, ou ajouter un mot</string>
     <string name="eu_words_keep">Garder</string>
     <string name="eu_words_forget">Oublier</string>

@@ -2850,3 +2850,20 @@ itself learns a word and nowhere else: no password, private or suggestion-free f
 suggestions off. A word that followed twice comes first; that it followed the same two words counts three times as much.
 Both files are plain lines, stay on the phone, and eusync does not carry them. Your words lists them, each with Forget
 and Undo; the bin above the keys forgets a word there too.
+
+### 27.4 Keep it once, or for good (T72; 2027/01/01)
+
+The word no dictionary knows stands at the caret, so the strip no longer says it again. In its place stand a tick (as
+typed, this once) and the + (for good, as before), and the suggestions have the rest (`words/EuStrip.kt`).
+
+### 27.5 Seen, and not seen (2027/01/01)
+
+On the emulator once (debug build, no network, English (US), made-up words): "hellocworld", "goodnmorning", "thisbhouze"
+and "goodnmornimg" became two words; "becaysr", "peooke", "yhibk", "momdnt" became because, people, think, moment;
+"zorbeth", "Wjrds" and "eumeter" stood. An address stood as typed and was offered the next time; the tick and the +
+each did their part; a next word was counted, listed, forgotten and brought back by Undo.
+
+Not seen on a phone or an emulator, only on the bench, in tests or by reading: English (Canada) and two languages on
+one keyboard; a field for addresses; that a password field teaches nothing; and four things mended after that walk, old
+suggestions leaving the strip while an address is typed, "jo" of "jo.smith@" no longer counted as a next word, the page
+adding up one pair of words, and Undo of the bin bringing a next word back. The speed of a key on a phone is not measured.
