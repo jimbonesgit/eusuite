@@ -242,7 +242,8 @@ async function ownFill(win, url, out) {
   out.ownFill.apart = [{ ok: true, door: 1, needs: 0 }, { ok: true }, { ok: true, door: 9, needs: 2 }, { ok: false }].map(mismatch);
   const places = Agent.places, before = Agent.launchedAt, socketPath = Agent.socketPath;
   Agent.places = () => ["/bin/true"];
-  Agent.socketPath = () => "/nowhere/agent.sock";   // (started and not answering yet: the button's own look finds nobody)
+  Agent.socketPath = () => "/nowhere/agent.sock";   // (started and not answering yet: the button's own look finds nobody, and one on its way has come back)
+  await sleep(400);
   try { Agent.launchedAt = 0; Agent.launch(); const at = Agent.launchedAt; await sleep(50); Agent.launch(); out.ownFill.startedOnce = at > 0 && Agent.launchedAt === at; }
   finally { Agent.places = places; Agent.socketPath = socketPath; Agent.launchedAt = before; }
 }
