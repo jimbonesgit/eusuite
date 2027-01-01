@@ -69,7 +69,7 @@ class SessionPausesDeskTest {
         assertEquals(before, b.session(uid).toString())
     }
 
-    @Test fun `an end kept over a later pause keeps every pause, and keeping it again changes nothing`() {
+    @Test fun `an end kept over a later pause keeps the pauses before it, and keeping it again changes nothing`() {
         val a = store("writer-a")
         val uid = Ops.startSession(a, "room-1").getString("uid")
         Ops.pauseSession(a, a.session(uid)); Thread.sleep(3); Ops.resumeSession(a, a.session(uid))
@@ -89,7 +89,9 @@ class SessionPausesDeskTest {
         a.load()
         val kept = a.session(uid)
         assertTrue("still ended", !kept.isNull("endedAt"))
-        assertEquals(2, pausesOf(kept).size)
+        // the second was made after the end: no part of the session (2027-01-01; it was counted, and made it shorter)
+        assertEquals(1, pausesOf(kept).size)
+        assertEquals(pausesOf(kept).sumOf { it.second - it.first }, kept.getLong("pausedAccumMs"))
         a.load(); b.load(); a.load()
         assertEquals(kept.toString(), a.session(uid).toString())
         assertEquals(kept.toString(), b.session(uid).toString())

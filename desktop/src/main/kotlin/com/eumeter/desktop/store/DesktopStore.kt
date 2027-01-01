@@ -6,6 +6,7 @@ import com.eumeter.app.domain.sync.MergeCore
 import com.eumeter.app.domain.sync.SyncStamp
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.isLive
+import com.eumeter.desktop.model.lngOrNull
 import com.eumeter.desktop.model.strOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -339,7 +340,7 @@ class DesktopStore(
                 put("endedAt", fixed.opt("endedAt"))
                 put("pauseStartedAt", JSONObject.NULL)
                 put("pausedAccumMs", fixed.optLong("pausedAccumMs"))
-                if (fixed.has("pauses")) put("pauses", fixed.optString("pauses"))
+                if (fixed.has("pauses")) put("pauses", fixed.get("pauses"))
             }
         }
     }
@@ -361,11 +362,12 @@ class DesktopStore(
             val winner = synchronized(this) { tables[com.eumeter.desktop.model.T.SESSIONS]?.get(uid) } ?: continue
             if (winner.has("deletedAt") && !winner.isNull("deletedAt")) continue      // a discard is left to LWW
             var total = winner.optLong("pausedAccumMs")
-            var pauses = winner.optString("pauses").ifBlank { null }
+            var pauses = winner.strOrNull("pauses")
             var moved = false
             for (v in versions) {
                 val k = com.eumeter.app.domain.sync.SessionPauses.kept(
-                    total, pauses, v.optLong("pausedAccumMs"), v.optString("pauses").ifBlank { null },
+                    total, pauses, v.optLong("pausedAccumMs"), v.strOrNull("pauses"),
+                    end = winner.lngOrNull("endedAt"),
                 ) ?: continue
                 total = k.first; pauses = k.second; moved = true
             }
@@ -373,6 +375,8 @@ class DesktopStore(
             editRow(com.eumeter.desktop.model.T.SESSIONS, uid) {
                 put("pausedAccumMs", total)
                 put("pauses", pauses)
+                // a pause another device ended is not in progress here
+                if (com.eumeter.app.domain.sync.SessionPauses.stillPaused(lngOrNull("pauseStartedAt"), pauses) == null) put("pauseStartedAt", JSONObject.NULL)
             }
         }
     }

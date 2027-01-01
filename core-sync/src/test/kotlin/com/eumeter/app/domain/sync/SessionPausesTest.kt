@@ -34,7 +34,7 @@ class SessionPausesTest {
     @Test fun `merge is the same either way round and when repeated`() {
         val a = "[[100,200],[500,600]]"; val b = "[[100,250],[800,900]]"
         val ab = SessionPauses.merged(a, b)
-        assertEquals("[[100,250],[500,600],[800,900]]", ab)
+        assertEquals("[[100,200],[500,600],[800,900]]", ab)      // ended first where it was taken up again
         assertEquals(ab, SessionPauses.merged(b, a))
         assertEquals(ab, SessionPauses.merged(ab, a))
         assertEquals(ab, SessionPauses.merged(ab, ab))

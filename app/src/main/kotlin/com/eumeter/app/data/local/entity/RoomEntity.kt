@@ -104,9 +104,6 @@ data class RoomSessionEntity(
  */
 fun RoomSessionEntity.pauseClosed(now: Long): RoomSessionEntity {
     val at = pauseStartedAt ?: return this
-    return copy(
-        pauseStartedAt = null,
-        pausedAccumMs = pausedAccumMs + (now - at).coerceAtLeast(0L),
-        pauses = com.eumeter.app.domain.sync.SessionPauses.closed(pauses, at, now),
-    )
+    val (total, all) = com.eumeter.app.domain.sync.SessionPauses.close(pausedAccumMs, pauses, at, now)
+    return copy(pauseStartedAt = null, pausedAccumMs = total, pauses = all)
 }

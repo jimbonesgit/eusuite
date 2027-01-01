@@ -69,11 +69,13 @@ object RecordMap {
     data class Session(
         val uid: String, val roomUid: String, val startedAt: Long, val endedAt: Long?,
         val pausedMs: Long, val pausedSince: Long?, val writerId: String, val device: String?, val person: String?,
+        /** The pauses with their times, as stored. */
+        val pauses: String? = null,
     ) {
         val open: Boolean get() = endedAt == null
         /** Time it ran, pauses left out ([now] for an open one). */
-        fun ranMs(now: Long = System.currentTimeMillis()): Long =
-            ((endedAt ?: now) - startedAt - pausedMs - (if (endedAt == null) pausedSince?.let { now - it } ?: 0L else 0L)).coerceAtLeast(0L)
+        fun length(now: Long = System.currentTimeMillis()): com.eumeter.app.domain.sync.SessionLength.Said =
+            com.eumeter.app.domain.sync.SessionLength.of(startedAt, endedAt ?: now, pausedMs, pausedSince, pauses)
     }
 
     data class Cabinet(val uid: String, val name: String, val parentUid: String?, val record: String, val updatedAt: Long) {
@@ -332,7 +334,7 @@ object RecordMap {
             val w = writerRows[o.optString("writerId")]
             val s = Session(uid, room, o.optLong("startedAt"), o.optLong("endedAt", 0L).takeIf { it > 0 && !o.isNull("endedAt") },
                 o.optLong("pausedAccumMs"), o.optLong("pauseStartedAt", 0L).takeIf { it > 0 && !o.isNull("pauseStartedAt") },
-                o.optString("writerId"), w?.str("name"), w?.str("userName"))
+                o.optString("writerId"), w?.str("name"), w?.str("userName"), o.str("pauses"))
             sessionsOf.getOrPut(room) { LinkedHashMap() }[uid] = s
         }
         for ((uid, r) in rooms.toMap()) {

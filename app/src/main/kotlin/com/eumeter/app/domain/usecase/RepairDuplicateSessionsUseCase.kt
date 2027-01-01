@@ -6,6 +6,7 @@ import com.eumeter.app.data.local.dao.MetricEntryDao
 import com.eumeter.app.data.local.dao.NoteDao
 import com.eumeter.app.data.local.dao.PulseDao
 import com.eumeter.app.data.local.dao.RoomDao
+import com.eumeter.app.data.local.entity.pauseClosed
 import javax.inject.Inject
 
 /**
@@ -56,6 +57,6 @@ class RepairDuplicateSessionsUseCase @Inject constructor(
         if (plan.isEmpty) return
         val now = System.currentTimeMillis()
         plan.discard.forEach { id -> byId[id]?.let { s -> roomDao.updateSession(s.copy(deletedAt = now, endedAt = s.endedAt ?: s.startedAt)) } }
-        plan.end.forEach { id -> byId[id]?.let { s -> roomDao.updateSession(s.copy(endedAt = now)) } }
+        plan.end.forEach { id -> byId[id]?.let { s -> roomDao.updateSession(s.pauseClosed(now).copy(endedAt = now)) } }
     }
 }

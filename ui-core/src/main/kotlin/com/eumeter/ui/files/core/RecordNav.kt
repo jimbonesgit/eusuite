@@ -183,13 +183,16 @@ object RecordNav {
     private fun byWords(s: RecordMap.Session): String? =
         listOfNotNull(s.person, s.device?.let { "on $it" }).joinToString(" · ").ifEmpty { null }
 
+    private fun lengthWords(l: com.eumeter.app.domain.sync.SessionLength.Said): String =
+        l.ranMs?.let { spanWords(it) } ?: "length not known: it ends before it starts"
+
     /** A session's line of facts: how long it ran (or "open now"), paused, by whom. */
     private fun sessionFacts(s: RecordMap.Session, now: Long, saysOpen: Boolean = true): List<String> = listOfNotNull(
         // under a title that already says it is open, only how long and whether paused
         if (s.open) (if (saysOpen) (if (s.pausedSince != null) "open now, paused · " else "open now · ") else if (s.pausedSince != null) "paused · " else "") +
-            spanWords(s.ranMs(now)) + " so far"
-        else s.endedAt?.let { e -> spanWords(s.ranMs(now)) + com.eumeter.common.HiddenClock.phrase(" · until " + clock(e, java.time.ZoneId.systemDefault())) },
-        s.pausedMs.takeIf { it >= 60_000 && !s.open }?.let { "paused " + spanWords(it) },
+            lengthWords(s.length(now)) + " so far"
+        else s.endedAt?.let { e -> lengthWords(s.length(now)) + com.eumeter.common.HiddenClock.phrase(" · until " + clock(e, java.time.ZoneId.systemDefault())) },
+        s.length(now).pausedMs.takeIf { it >= 60_000 && !s.open }?.let { "paused " + spanWords(it) },
         byWords(s),
     )
 

@@ -140,7 +140,13 @@ data class LogSession(
     val pauseStartedAt: Long? = null,
     /** The finished pauses with their times, as stored (core-sync SessionPauses); null where only the total is known. */
     val pauses: String? = null,
-)
+    /** When things were recorded in it: a pause something was recorded in ended there (core-sync SessionLength). */
+    val recordedAt: List<Long> = emptyList(),
+) {
+    /** Its length in words, pauses left out; the time so far while it runs. */
+    fun lengthWords(now: Long = System.currentTimeMillis()): String = com.eumeter.app.domain.sync.SessionLength.line(
+        com.eumeter.app.domain.sync.SessionLength.of(startedAt, endedAt ?: now, pausedAccumMs, pauseStartedAt, pauses, recordedAt))
+}
 
 /** A completed survey sitting. */
 data class LogSurveyResponse(

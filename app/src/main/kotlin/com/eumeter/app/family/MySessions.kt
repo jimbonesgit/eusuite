@@ -4,6 +4,7 @@ import android.content.Context
 import com.eumeter.app.data.local.SettingsDataStore
 import com.eumeter.app.data.local.dao.RoomDao
 import com.eumeter.app.data.local.entity.RoomSessionEntity
+import com.eumeter.app.data.local.entity.pauseClosed
 import com.eumeter.app.domain.sync.SyncStamp
 import com.eumeter.ui.room.SessionsAcross
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -43,6 +44,17 @@ class MySessions @Inject constructor(
     /** The person's own running (or paused) session in [roomId]; null when they have none, whatever others run. */
     suspend fun active(roomId: Long): RoomSessionEntity? =
         SessionsAcross.mine(classified(roomId), { it.second }, { it.first.pauseStartedAt != null }, { it.first.startedAt })?.first
+
+    /**
+     * Something was recorded in session [sessionId] at [at]. A pause in progress ends there (core-sync
+     * SessionPauses.endedByRecording): a session worked in again without pressing Resume read as paused to its end.
+     */
+    suspend fun recorded(sessionId: Long?, at: Long = System.currentTimeMillis()) {
+        val s = sessionId?.let { roomDao.getSessionById(it) } ?: return
+        val pausedAt = s.pauseStartedAt ?: return
+        if (s.endedAt == null && s.deletedAt == null && com.eumeter.app.domain.sync.SessionPauses.endedByRecording(pausedAt, at))
+            roomDao.updateSession(s.pauseClosed(at))
+    }
 
     /** Another person runs a session in [roomId] right now. */
     suspend fun othersRunning(roomId: Long): Boolean =

@@ -38,8 +38,14 @@ object SessionEnd {
             .also { fixed ->
                 val mine = winner.optString("pauses").ifBlank { null }
                 val theirs = ended.optString("pauses").ifBlank { null }
-                fixed.put("pausedAccumMs", SessionPauses.total(winner.optLong("pausedAccumMs"), mine, ended.optLong("pausedAccumMs"), theirs))
-                SessionPauses.merged(mine, theirs)?.let { fixed.put("pauses", it) }
+                // a pause made after the end, by a device that had not heard of it, is no part of the session
+                val (total, pauses) = SessionPauses.until(
+                    loserEnded!!,
+                    SessionPauses.total(winner.optLong("pausedAccumMs"), mine, ended.optLong("pausedAccumMs"), theirs),
+                    SessionPauses.merged(mine, theirs),
+                )
+                fixed.put("pausedAccumMs", total)
+                if (pauses != null) fixed.put("pauses", pauses) else if (fixed.has("pauses")) fixed.put("pauses", JSONObject.NULL)
             }
     }
 
