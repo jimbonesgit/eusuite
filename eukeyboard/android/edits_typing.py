@@ -29,6 +29,11 @@ def edits(edit, must, J):
          "                && mDictionaryFacilitator.hasAtLeastOneInitializedMainDictionary(),\n"
          "            typedWordFirstOccurrenceWordInfo != null || mDictionaryFacilitator.isValidSpellingWord(typedWordString)\n"
          "                || mDictionaryFacilitator.isValidSpellingWord(typedWordString.lowercase(mDictionaryFacilitator.currentLocale)),\n"
+         "            typedWordFirstOccurrenceWordInfo?.mSourceDict?.mDictType == Dictionary.TYPE_USER_HISTORY && !mDictionaryFacilitator.isValidSpellingWord(typedWordString)\n"
+         "                && !mDictionaryFacilitator.isValidSpellingWord(typedWordString.lowercase(mDictionaryFacilitator.currentLocale)),\n"
+         "            typedWordString.drop(1).any { it.isUpperCase() } || typedWordString.firstOrNull()?.isUpperCase() == true && !wordComposer.wasAutoCapitalized(),\n"
+         "            mAutoCorrectionThreshold, mDictionaryFacilitator.currentLocale, (mDictionaryFacilitator as? DictionaryFacilitatorImpl)?.euLocales().orEmpty(),\n"
+         "            { (mDictionaryFacilitator as? DictionaryFacilitatorImpl)?.euOften(it) ?: -1 },\n"
          "            keyboard, { (mDictionaryFacilitator as? DictionaryFacilitatorImpl)?.euMain(it) == true },\n"
          "            { mDictionaryFacilitator.isValidSpellingWord(it) || mDictionaryFacilitator.isValidSpellingWord(it.lowercase(mDictionaryFacilitator.currentLocale)) },\n"
          "            { part -> mDictionaryFacilitator.getSuggestionResults(com.eumeter.eukeyboard.typing.EuTyping.data(part, keyboard, wordComposer), ngramContext, keyboard,\n"
@@ -41,7 +46,11 @@ def edits(edit, must, J):
          "    private fun isBlacklisted(word: String): Boolean = dictionaryGroups.any { it.isBlacklisted(word) }\n",
          "    private fun isBlacklisted(word: String): Boolean = dictionaryGroups.any { it.isBlacklisted(word) }\n\n"
          "    /** eukeyboard: the main dictionary of the language being typed has [word] (not the history, not another language). */\n"
-         "    fun euMain(word: String): Boolean = isValidWord(word, arrayOf(Dictionary.TYPE_MAIN), currentlyPreferredDictionaryGroup)\n")
+         "    fun euMain(word: String): Boolean = isValidWord(word, arrayOf(Dictionary.TYPE_MAIN), currentlyPreferredDictionaryGroup)\n\n"
+         "    /** eukeyboard: how common [word] is in the dictionaries in use (0 to 255), below 0: in none; a word of the person's counts as a common one. */\n"
+         "    fun euOften(word: String): Int = dictionaryGroups.maxOf { g -> val main = g.getDict(Dictionary.TYPE_MAIN)\n"
+         "        maxOf(main?.getFrequency(word) ?: -1, main?.getFrequency(word.lowercase(g.locale)) ?: -1) }.let { if (it < 0 && isValidSpellingWord(word)) 100 else it }\n\n"
+         "    fun euLocales(): List<Locale> = dictionaryGroups.map { it.locale }\n")
 
     # ── T66 (Jim, 2027-01-01): a letter hit for the space was put right at the desk and not in his typing. HeliBoard's
     # engine only looks for two words in one where its language has the full weight (typing_traversal.h, 0.99), and

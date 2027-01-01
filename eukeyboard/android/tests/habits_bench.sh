@@ -21,7 +21,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../../.." && pwd)"
 [ -n "${EU_JOB:-}" ] || exec nice -n 10 "$REPO/scripts/eu-run" --mem 4G --hours 2 habits_bench -- "$HERE/habits_bench.sh" "$@"
 SRC="${EUKEYBOARD_HELIBOARD:-$(cd "$REPO/.." && pwd)/eukeyboard-heliboard}"
 JDK="${EUKEYBOARD_JDK:-$HOME/.gradle/jdks/eclipse_adoptium-21-amd64-linux.2}"
-W="$(mktemp -d "${TMPDIR:-/tmp}/habits_bench.XXXXXX")"; trap 'rm -rf "$W"' EXIT
+if [ -n "${EU_BENCH_DIR:-}" ]; then W="$EU_BENCH_DIR"; mkdir -p "$W"   # the compiled engine is kept there between runs
+else W="$(mktemp -d "${TMPDIR:-/tmp}/habits_bench.XXXXXX")"; trap 'rm -rf "$W"' EXIT; fi
 jar() { find "$HOME/.gradle/caches/modules-2/files-2.1/$1" -name '*.jar' ! -name '*sources*' 2>/dev/null | sort | tail -1 | grep . || { echo "not in Gradle's cache: $1 (run build.sh once)" >&2; exit 1; }; }
 K=org.jetbrains.kotlin
 LIB="$(jar $K/kotlin-stdlib/2.4.0)"
@@ -49,6 +50,12 @@ kc "$J/helium314/keyboard/latin/define/DecoderSpecificConstants.kt"
   "$J/com/android/inputmethod/latin/DicTraverseSession.java" "$J/helium314/keyboard/latin/common/NativeSuggestOptions.java" "$J/helium314/keyboard/keyboard/internal/TouchPositionCorrection.java" 2>&1 | grep -v '^Note' || true
 R="$HERE/../layer/app/src/main/java/com/eumeter/eukeyboard/words"
 kc "$R/Habits.kt" "$R/Lean.kt" "$HERE"/habits_bench/*.kt
+
+if [ "${EU_BENCH:-}" = correct ]; then   # tests/correct_bench.sh
+  kc "$R/../typing/EuCorrect.kt" "$HERE"/correct_bench/*.kt
+  "$JDK/bin/java" -Xmx1200m -Dhabits.native="$W/libjni_latinime.so" "$@" -cp "$W/out:$LIB" correct.MainKt "$SRC/app/src/main/assets/dicts/main_en-US.dict" "$SRC/app/src/main/assets/dicts/main_fr.dict" "$HERE/correct_bench"
+  exit
+fi
 
 D="$SRC/app/src/main/assets/dicts"
 "$JDK/bin/java" -Xmx1200m -Dhabits.native="$W/libjni_latinime.so" -Dhabits.words=3000 -Dhabits.from=41 -Dhabits.seeds=2 "$@" -cp "$W/out:$LIB" habits.MainKt "$D/main_en-US.dict" "$D/main_fr.dict"

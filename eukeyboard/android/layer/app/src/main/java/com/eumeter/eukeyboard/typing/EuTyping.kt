@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.eumeter.eukeyboard.typing
 
+import com.android.inputmethod.latin.utils.BinaryDictionaryUtils
 import com.eumeter.eukeyboard.words.EuWords
 import helium314.keyboard.keyboard.Keyboard
 import helium314.keyboard.latin.SuggestedWords.SuggestedWordInfo
@@ -9,7 +10,10 @@ import helium314.keyboard.latin.common.ComposedData
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.StringUtils
 import helium314.keyboard.latin.dictionary.Dictionary
+import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.Log
+import java.util.Locale
+import java.util.Optional
 
 /**
  * The keyboard's side of [EuCorrect]: asked by HeliBoard's Suggest and InputLogic where edits_typing.py says. Whatever
@@ -23,12 +27,15 @@ object EuTyping {
      * Asked for the word being typed, after HeliBoard decided about its own correction ([ownAuto]) and before the
      * person's own pairs are asked. [list]: the suggestions without the typed word, its first what HeliBoard would
      * correct to. [may]: a correction may happen here at all. [typedKnown]: some dictionary, the person's words or
-     * their history know what was typed. [main]: the dictionary of the language being typed, that one alone,
-     * has this word. [known]: any dictionary, the person's words or their history has it.
+     * their history know what was typed; [onlySeen]: only their history does (a slip left standing twice is in it).
+     * [name]: it has a capital the person put there. [usual]: how sure HeliBoard must be to correct. [language]: the
+     * language being typed, [languages]: all in use. [often]: how common a word is. [main]: the dictionary of the
+     * language being typed, that one alone, has this word. [known]: any dictionary, the person's words or their history has it.
      * [correct]: what the keyboard would correct this word to by itself, or null. Returns whether the keyboard corrects,
      * to the first of [list].
      */
     @JvmStatic fun place(list: ArrayList<SuggestedWordInfo>, typed: String?, ownAuto: Boolean, may: Boolean, typedKnown: Boolean,
+                         onlySeen: Boolean, name: Boolean, usual: Float, language: Locale, languages: List<Locale>, often: (String) -> Int,
                          keyboard: Keyboard?, main: (String) -> Boolean, known: (String) -> Boolean, correct: (String) -> String?): Boolean {
         try {
             if (!may || typed.isNullOrEmpty() || typed.length < 2) return ownAuto
@@ -37,10 +44,13 @@ object EuTyping {
                 val word = EuCorrect.apostrophe(typed, list.map { it.mWord }, main)
                 if (word != null) { first(list, word); return true }
             }
-            // "thisbis" → "this is": only where HeliBoard has no correction of its own and the whole is no word
-            if (!ownAuto && !typedKnown && keyboard != null) {
-                val two = EuCorrect.spaceSlip(typed, list.map { it.mWord }, nearSpace(keyboard))
-                if (two != null) { val at = list.indexOfFirst { it.mWord == two }; if (at > 0) list.add(0, list.removeAt(at)); return true }
+            // "thisbis" → "this is", "wjrds" → "words": only where the whole is no word. What was only ever seen before is still read as two words, and never guessed at otherwise
+            if ((!typedKnown || onlySeen) && keyboard != null && list.isNotEmpty()) {
+                val read = if (name || onlySeen) null else read(typed, language, languages)
+                val at = EuCorrect.guess(typed, list.map { it.mWord }, nearSpace(keyboard), usual, read, ownAuto, often) { i ->
+                    list[i].let { if (it.isKindOf(SuggestedWordInfo.KIND_WHITELIST)) Float.MAX_VALUE else if (it.isAppropriateForAutoCorrection) BinaryDictionaryUtils.calcNormalizedScore(typed, it.mWord, it.mScore) else -1f } }
+                if (at >= 0) { if (at > 0) list.add(0, list.removeAt(at)); return true }
+                if (ownAuto) return false                                           // it reads like a name, and what HeliBoard would make of it is a rare word
             }
             // "wrod-other" → "word-other": the whole is no word and has no correction, so each part is put right
             if (!ownAuto && !typedKnown && '-' in typed) {
@@ -51,6 +61,17 @@ object EuTyping {
             Log.e(TAG, "place failed: ${e.javaClass.simpleName}")
         }
         return ownAuto
+    }
+
+    private val tables = java.util.concurrent.ConcurrentHashMap<String, Optional<EuCorrect.Letters>>()
+    private fun letters(l: Locale): EuCorrect.Letters? = tables.getOrPut(l.language) {
+        Optional.ofNullable(runCatching { Settings.getCurrentContext().assets.open("euletters/${l.language}.txt").use { EuCorrect.Letters(it.readBytes().toString(Charsets.US_ASCII)) } }.getOrNull())
+    }.orElse(null)
+
+    /** How readable [typed] is in the language that reads it best; null: nothing is known of the letters of the one being typed. */
+    private fun read(typed: String, language: Locale, languages: List<Locale>): Double? {
+        val own = letters(language) ?: return null
+        return (languages.mapNotNull { letters(it) } + own).distinct().mapNotNull { it.read(typed) }.maxOrNull()
     }
 
     private var nearOf: Keyboard? = null

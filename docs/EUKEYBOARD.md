@@ -2812,3 +2812,28 @@ weight of 0.99 or more), and HeliBoard gives two dictionaries on one keyboard 0.
 (Canada) has read two since T15, as does English with French: there no word was ever split. On the bench 89 of 100 such
 slips are put right with one dictionary and none with two. Now a dictionary counts whole unless the other language is
 being typed (`edits_typing.py`, `getWeightForLocale`).
+
+**The best guess** (`EuCorrect.guess`). For two slips the right word stood first nearly always, and HeliBoard did not
+trust it. How readable the typed letters are now decides (`assets/euletters`, made from the app's own dictionaries by
+`tests/correct_bench.sh -Dletters=1`): "wjrds" reads like nothing and needs little certainty; "zorbeth" may be a name
+and needs more than before. Two words with one slip in one of them are split too. A word with a capital of its own keeps
+the old rule. Only English and French have such a table; elsewhere words are split and nothing more is guessed.
+
+`tests/correct_bench.sh`, on sentences the rule was not settled on, per hundred, before and now:
+
+| | English | French, AZERTY | French, QWERTY |
+|---|---|---|---|
+| a letter for the space, right | 88.7, 89.7 | 83.5, 87.9 | 82.1, 86.1 |
+| the same and one slip, right | 2.7, 68.1 | 4.0, 61.8 | 3.4, 57.6 |
+| two neighbour keys, 4 to 7 letters, right | 49.5, 71.8 | 55.3, 73.5 | 54.1, 73.5 |
+| of those, to a wrong word | 8.6, 11.4 | 12.4, 14.1 | 11.8, 14.7 |
+| two slips of any kind, right | 25.0, 37.0 | 25.0, 38.1 | 23.2, 36.9 |
+| one slip, right | 89.0, 89.0 | 83.7, 82.8 | 83.3, 83.7 |
+| names in small letters, changed | 5.7, 4.9 | 1.3, 1.3 | 1.3, 1.3 |
+| made-up names, changed | 9.1, 7.8 | 9.0, 7.9 | 8.8, 8.1 |
+| chat words, changed | 7.2, 8.9 | 9.5, 11.4 | 12.4, 10.3 |
+
+These are with one dictionary. With two, names in small letters were changed less before, since the engine looked less
+far: 1.9 in a hundred in English and 8.1 of the made-up ones; there it is now as in the table. A right word is never
+changed. In English the chat words lost are one, "tjrs". The rule takes 0.01 to 0.03 ms a word at the desk;
+the engine takes about 1.7 ms a dictionary and word where it took 0.7 with two dictionaries, since it now looks fully.

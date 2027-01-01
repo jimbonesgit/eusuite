@@ -46,6 +46,8 @@ public final class BinaryDictionary {
         public Info(String w, int s, int t) { word = w; score = s; type = t; }
     }
 
+    /** What HeliBoard gives a language that shares the keyboard with another (DictionaryGroup.getWeightForLocale); 1: alone. */
+    public float weight = 1f;
     private final long dict;
     private final DicTraverseSession session;
 
@@ -70,7 +72,7 @@ public final class BinaryDictionary {
         session.mNativeSuggestOptions.setUseFullEditDistance(false);
         session.mNativeSuggestOptions.setIsGesture(false);
         session.mNativeSuggestOptions.setBlockOffensiveWords(true);
-        session.mNativeSuggestOptions.setWeightForLocale(1f);
+        session.mNativeSuggestOptions.setWeightForLocale(weight);
         session.mInputOutputWeightOfLangModelVsSpatialModel[0] = -1f;
         getSuggestionsNative(dict, proximityInfo, session.getSession(), x, y, new int[n], new int[n], session.mInputCodePoints, code.length,
                 session.mNativeSuggestOptions.getOptions(), session.mPrevWordCodePointArrays, session.mIsBeginningOfSentenceArray, before == null ? 0 : 1,

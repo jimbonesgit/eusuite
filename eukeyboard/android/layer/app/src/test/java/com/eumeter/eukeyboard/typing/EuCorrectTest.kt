@@ -42,20 +42,57 @@ class EuCorrectTest {
     // ── T13 ──
     private val near = setOf('c', 'v', 'b', 'n', 'm')
 
+    private val common = mapOf("this" to 200, "is" to 210, "i" to 196, "was" to 205, "hello" to 120, "world" to 160, "good" to 180, "morning" to 150,
+        "house" to 160, "then" to 190, "a" to 208, "lava" to 109, "lander" to 83, "eau" to 63, "b" to 90, "words" to 150, "us" to 150, "thus" to 120)
+    private fun guess(typed: String, vararg offered: String, read: Double? = -3.5, sure: Float = 0.1f, own: Boolean = false): String? =
+        offered.getOrNull(EuCorrect.guess(typed, offered.toList(), near, 0.188f, read, own, { common[it.lowercase()] ?: -1 }, { sure }))
+
     @Test fun aLetterBesideTheSpaceBarIsReadAsTheSpace() {
-        assertEquals("this is", EuCorrect.spaceSlip("thisbis", listOf("this his", "this is", "this bus"), near))
-        assertEquals("hello world", EuCorrect.spaceSlip("hellonworld", listOf("hello world", "hell on world"), near))
-        assertEquals("I was", EuCorrect.spaceSlip("Ivwas", listOf("I was", "I've as"), near))
-        assertEquals("Good morning", EuCorrect.spaceSlip("goodnmorning", listOf("Good morning"), near))
+        assertEquals("this is", guess("thisbis", "this his", "this is", "this bus"))
+        assertEquals("hello world", guess("hellonworld", "hello world", "hell on world"))
+        assertEquals("I was", guess("Ivwas", "I was", "I've as", read = null))
+        assertEquals("Good morning", guess("goodnmorning", "Good morning", read = null))
     }
 
-    @Test fun onlyALetterBesideTheSpaceBarAndOnlyOne() {
-        assertNull("a letter far from the bar", EuCorrect.spaceSlip("thisqis", listOf("this is"), near))
-        assertNull("a space put in, no letter read as one", EuCorrect.spaceSlip("thenhouse", listOf("then house"), near))
-        assertNull("other letters changed too", EuCorrect.spaceSlip("thisbis", listOf("thus is", "this us"), near))
-        assertNull("three words", EuCorrect.spaceSlip("hellonworld", listOf("hell on world"), near))
-        assertNull("no candidate", EuCorrect.spaceSlip("thisbis", emptyList(), near))
-        assertNull("the space at an end", EuCorrect.spaceSlip("nthis", listOf(" this"), near))
+    @Test fun andSoItIsWithOneSlipInOneOfTheWords() {
+        assertEquals("this house", guess("thisbhouze", "this house"))
+        assertEquals("good morning", guess("gpodnmorning", "good morning"))
+        assertEquals("a word alone with no slip goes first", "this is", guess("thisbis", "thus is", "this is"))
+        assertNull("two slips", guess("thizbhouze", "this house"))
+        assertNull("a slip in a short word is any word", guess("thisbir", "this is", sure = 0f))
+        assertNull("a name keeps its letters", guess("Thisbhouze", "this house", read = null))
+    }
+
+    @Test fun onlyALetterBesideTheSpaceBarAndOnlyCommonWords() {
+        assertNull("a letter far from the bar", guess("thisqis", "this is"))
+        assertNull("a space put in, no letter read as one", guess("thenhouse", "then house", read = null))
+        assertNull("three words", guess("hellonworld", "hell on world"))
+        assertNull("no candidate", guess("thisbis"))
+        assertNull("the space at an end", guess("nthis", " this"))
+        assertNull("words hardly anybody writes", guess("landerneau", "lander eau"))
+        assertNull("a letter that is no word", guess("lavanb", "lava b"))
+        assertNull("no word at all: an address, a code", guess("this.bis@x", "this is"))
+    }
+
+    // ── T71 ──
+    @Test fun theLessItReadsLikeAWordTheLessSureTheGuessMustBe() {
+        assertEquals("words", guess("wjrds", "words", read = -3.9, sure = 0.11f))
+        assertNull("it reads like a name", guess("zorbeth", "words", read = -2.6, sure = 0.11f))
+        assertEquals("and is corrected when the keyboard is sure, as before", "words", guess("zorbeth", "words", read = -2.6, sure = 0.3f, own = true))
+        assertNull("but to a rare word only when surer", guess("zander", "lander", read = -2.4, sure = 0.2f, own = true))
+        assertEquals("lander", guess("zander", "lander", read = -2.4, sure = 0.4f, own = true))
+        assertEquals("words", guess("wjrds", "words", sure = 0.2f, own = true))
+        assertEquals("a capital of its own: HeliBoard's rule alone", "Words", guess("Wjrds", "Words", read = null, sure = 0.2f, own = true))
+        assertNull("a guess is a common word", guess("wjndr", "lander", read = -3.9, sure = 0.15f))
+        assertNull("too far from anything", guess("wjrds", "words", read = -6.0, sure = 0.04f))
+        assertNull("a capital of its own", guess("Wjrds", "Words", read = null))
+        assertNull("three letters are anything", guess("wjr", "was", read = -6.0))
+    }
+
+    @Test fun slipsAreCounted() {
+        assertEquals(0, EuCorrect.slips("house", "house")); assertEquals(1, EuCorrect.slips("houze", "house"))
+        assertEquals(1, EuCorrect.slips("huose", "house")); assertEquals(1, EuCorrect.slips("hose", "house"))
+        assertEquals(1, EuCorrect.slips("housse", "house")); assertEquals(2, EuCorrect.slips("hpuze", "house"))
     }
 
     // ── T8 ──
