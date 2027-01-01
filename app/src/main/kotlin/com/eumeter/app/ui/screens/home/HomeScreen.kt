@@ -5892,6 +5892,30 @@ private fun RoomModeHeader(
                             trailingIcon = { com.eumeter.look.EuSwitch(checked = showTime, onCheckedChange = { flipTime() }) },
                             onClick = { flipTime() },
                         )
+                        // FOR THIS SESSION ONLY (T74): the room's two settings that hold things back, switched while it
+                        // runs. Only in a session this phone follows: another's holds nothing here.
+                        if (session != null && where == null) {
+                            val said by com.eumeter.app.family.SessionSwitches.said.collectAsStateWithLifecycle()
+                            val rules = com.eumeter.app.family.SessionSwitches.rules(com.eumeter.common.HouseRules.of(room.config), said[session.uid])
+                            val clockHidden = rules.hideClock && com.eumeter.ui.time.ClockHide.hidden
+                            val flipBell = { com.eumeter.app.family.SessionSwitches.set(timeContext, session.uid) { it.copy(onlyInBell = !rules.onlyInBell) } }
+                            val flipClock = {
+                                val hide = !clockHidden
+                                com.eumeter.app.family.SessionSwitches.set(timeContext, session.uid) { it.copy(hideClock = hide) }
+                                com.eumeter.ui.time.ClockHide.update { it.copy(roomAsks = hide, roomOutside = hide && rules.hideClockOutside, shownByHand = false) }
+                            }
+                            // held always, by Settings: nothing to switch here
+                            if (!com.eumeter.app.family.TrayBellModel.settings(timeContext).always) DropdownMenuItem(
+                                text = { EuLabel("Hold notifications in the bell") },
+                                trailingIcon = { com.eumeter.look.EuSwitch(checked = rules.onlyInBell, onCheckedChange = { flipBell() }) },
+                                onClick = { flipBell() },
+                            )
+                            DropdownMenuItem(
+                                text = { EuLabel("Hide the clock") },
+                                trailingIcon = { com.eumeter.look.EuSwitch(checked = clockHidden, onCheckedChange = { flipClock() }) },
+                                onClick = { flipClock() },
+                            )
+                        }
                         if (onUnsorted != null) DropdownMenuItem(text = { EuLabel("Unsorted notes") }, onClick = { more = false; onUnsorted() })
                         if (onNoPanel != null) DropdownMenuItem(text = { EuLabel("No tile here") }, onClick = { more = false; onNoPanel() })
                         if (onRemovedPanels != null) DropdownMenuItem(text = { EuLabel("Removed tiles") }, onClick = { more = false; onRemovedPanels() })

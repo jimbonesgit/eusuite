@@ -218,7 +218,8 @@ fun TrayBell(tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, size: Dp 
     var state by remember { mutableStateOf<TrayBellModel.State?>(null) }
     var poke by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(poke) {
+    val told by FamilyAnnouncer.told.collectAsState()
+    LaunchedEffect(poke, told.onlyInBellNow) {
         // read while eumeter is in front: every few seconds, cheaply
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {

@@ -196,7 +196,8 @@
    "date": "2027-01-01",
    "items": [
     "The bell shows what came since notifications were sent to it, no longer older ones.",
-    "A notification leaves the bell when its app takes it back, when you open it, or when you open its app (the last needs usage access)."
+    "A notification leaves the bell when its app takes it back, when you open it, or when you open its app (the last needs usage access).",
+    "When a room's rules change or its session ends, notifications and the clock follow at once. Before, it could take a while."
    ]
   },
   {

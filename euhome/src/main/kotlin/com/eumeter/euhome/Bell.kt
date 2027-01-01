@@ -193,7 +193,10 @@ object Bell {
                 val from = p.getLong(K_ROOM_SINCE, 0L)
                 val where = p.getString(K_ROOM_NAME, "").orEmpty()
                 p.edit().putBoolean(K_ROOM, false).putString(K_ROOM_NAME, "").apply()
+                // the quiet goes first: bringing back what came takes a moment
+                settle(ctx)
                 if (!settings(ctx).always) afterward(ctx, from, where)
+                return
             }
         }
         settle(ctx)

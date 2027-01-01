@@ -37,6 +37,8 @@ class NotifProvider : ContentProvider() {
                 if (arg != null) Bell.setSettings(ctx, com.eumeter.common.NotifBell.Settings.parse(arg))
                 return if (method == METHOD_BELL) Bell.answer(ctx) else Bundle()
             }
+            // where the person is, said at once (the broadcast FamilyContextReceiver hears may be put off for minutes)
+            METHOD_CONTEXT -> { Bell.adoptEarlierQuiet(ctx); Bell.follow(ctx, com.eumeter.common.FamilyContext.parse(arg)); return Bundle() }
             METHOD_BELL_CLEAR -> { Bell.clear(ctx, arg?.toLongOrNull() ?: 0L); return Bundle() }
             METHOD_BELL_SEEN -> { Bell.seen(ctx, arg?.toLongOrNull() ?: System.currentTimeMillis()); return Bundle() }
         }
@@ -67,6 +69,8 @@ class NotifProvider : ContentProvider() {
         const val METHOD_BELL = "bell"
         /** eumeter's settings alone (arg as above). */
         const val METHOD_BELL_SETTINGS = "bellSettings"
+        /** eumeter's word on where the person is: arg = FamilyContext's JSON. */
+        const val METHOD_CONTEXT = "context"
         /** Lets everything (since arg ms) go from the bell. */
         const val METHOD_BELL_CLEAR = "bellClear"
         /** eumeter's bell was looked over at arg ms: what came before is seen, and not brought back one by one (Bell.afterward). */

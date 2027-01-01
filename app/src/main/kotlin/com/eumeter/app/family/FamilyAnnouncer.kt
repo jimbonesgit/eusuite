@@ -39,7 +39,11 @@ class FamilyAnnouncer @Inject constructor(
     fun start(scope: CoroutineScope) {
         // The sessions this phone FOLLOWS (started here or joined here) are
         // kept on the phone; settle them against every change of the rows.
-        roomDao.observeActiveSessions().onEach { OwnSessions.settle(context, it) }.launchIn(scope)
+        SessionSwitches.load(context)
+        roomDao.observeActiveSessions().onEach { s ->
+            OwnSessions.settle(context, s)
+            SessionSwitches.settle(context, s.filter { it.endedAt == null && it.deletedAt == null }.map { it.uid }.toSet())
+        }.launchIn(scope)
         // HIDE THE CLOCK (docs/ROUTINES.md §11.4): a routine's step starting or ending, or the
         // person bringing the clock back by hand, is told to the family like a change of room.
         com.eumeter.ui.time.ClockHide.listeners += { _ -> clockTick.value++ }
@@ -52,7 +56,7 @@ class FamilyAnnouncer @Inject constructor(
             override fun ready() = com.eumeter.app.data.launcher.Euhome.clockCoverOn(context)
             override fun setUp() { com.eumeter.app.data.launcher.Euhome.askQuickGrant(context, "clock") }
         }
-        combine(activeRoomStore.activeRoomId, roomDao.observeRooms(), roomDao.observeActiveSessions(), OwnSessions.followed, clockTick) { viewing, rooms, sessions, followed, _ ->
+        combine(activeRoomStore.activeRoomId, roomDao.observeRooms(), roomDao.observeActiveSessions(), combine(OwnSessions.followed, SessionSwitches.said, ::Pair), clockTick) { viewing, rooms, sessions, (followed, said), _ ->
             val live = rooms.filter { it.deletedAt == null }.associateBy { it.id }
             // A RUNNING SESSION'S ROOM comes first (Jim, 2026-11-18: "hold
             // until session ends"): its rules stay in force while the person
@@ -77,7 +81,8 @@ class FamilyAnnouncer @Inject constructor(
                     else -> 0L
                 }
                 if (!rulesOn || inSession) enteredRoom = null
-                FamilyContext(room.uid, room.name, inSession, rulesOn, since, HouseRules.of(room.config))
+                FamilyContext(room.uid, room.name, inSession, rulesOn, since,
+                    HouseRules.of(room.config).let { if (inSession) SessionSwitches.rules(it, said[session!!.uid]) else it })
             }
         }.map { base ->
             // the room's rule feeds the one clock state (ui-core ClockHide); what the family
@@ -99,6 +104,7 @@ class FamilyAnnouncer @Inject constructor(
         }.distinctUntilChanged().onEach { now ->
             latest = now
             announce(now)
+            told.value = now
         }.launchIn(scope)
     }
 
@@ -108,14 +114,23 @@ class FamilyAnnouncer @Inject constructor(
     private var enteredRoom: Long? = null
     private var enteredAt: Long = 0L
 
+    /**
+     * EUHOME FIRST, AND BY A CALL (T74, 2027-01-01: "notifs and time block lagged when off"). It holds the
+     * notifications and covers the clock, and heard of a change only by an ordinary broadcast: Android puts those off
+     * behind everything more urgent, and up to two minutes for an app it has set aside. A call to its provider is
+     * answered at once, the app started for it if need be. The others are told by a broadcast of the kind that is not put off.
+     */
     private fun announce(now: FamilyContext) {
         val json = now.toJson().toString()
+        val euhomeHeard = runCatching {
+            context.contentResolver.call(com.eumeter.app.data.launcher.Euhome.NOTIFS_URI, "context", json, null) != null
+        }.getOrDefault(false)
         for (app in EuApps.WITH_DOOR) {
             val pkg = app.androidPackage ?: continue
-            if (pkg == context.packageName) continue
+            if (pkg == context.packageName || (euhomeHeard && app == EuApps.EUHOME)) continue
             runCatching {
                 context.sendBroadcast(
-                    Intent(FamilyContext.ACTION).setPackage(pkg).putExtra(FamilyContext.EXTRA_JSON, json),
+                    Intent(FamilyContext.ACTION).setPackage(pkg).putExtra(FamilyContext.EXTRA_JSON, json).addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
                     PERMISSION,
                 )
             }
@@ -127,5 +142,7 @@ class FamilyAnnouncer @Inject constructor(
         /** The last thing announced (EumeterOffers answers `context` with it). */
         @Volatile var latest: FamilyContext = FamilyContext.NONE
             private set
+        /** The same, once the family has been told (euhome has acted on it): the bell looks again. */
+        val told = kotlinx.coroutines.flow.MutableStateFlow(FamilyContext.NONE)
     }
 }
