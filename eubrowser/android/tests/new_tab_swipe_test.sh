@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# eubrowser: the swipe that opens the tabs works on a new tab as on a page. Compiles Firefox's own handler, as
+# eubrowser: the swipes on the bar work on a new tab as on a page. Compiles Firefox's own two handlers, as
 # apply.py left it in the Firefox tree, against stand-ins: no phone, no Android, no Gradle run.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FX="${EUBROWSER_FIREFOX:-$(cd "$HERE/../../../.." && pwd)/eubrowser-firefox}"
-HANDLER="$FX/src/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/gestures/ToolbarVerticalGesturesHandler.kt"
-grep -q "navBarLayoutRect" "$HANDLER" || { echo "the layer is not laid: run android/apply.py on $FX/src first" >&2; exit 1; }
+GESTURES="$FX/src/mobile/android/fenix/app/src/main/java/org/mozilla/fenix/components/toolbar/gestures"
+grep -q "addEmptyTab" "$GESTURES/ToolbarHorizontalGesturesHandler.kt" || { echo "the layer is not laid: run android/apply.py on $FX/src first" >&2; exit 1; }
 CACHE="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
 JAVA="${JAVA_HOME:-$(ls -d "$HOME"/.gradle/jdks/*21*/ 2>/dev/null | head -1)}"; JAVA="${JAVA%/}/bin/java"
 [ -x "$JAVA" ] || JAVA="$(command -v java)"
@@ -25,5 +25,5 @@ done
 OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
 awk -v d="$OUT" '/^\/\/\/\/ /{f=d "/" $2 ".kt"; next} f{print > f}' "$HERE/NewTabSwipeTest.kt"
 "$JAVA" -Xmx700m -cp "$CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -nowarn -cp "$STDLIB" -d "$OUT" \
-  "$HANDLER" "$OUT"/*.kt
+  "$GESTURES/ToolbarHorizontalGesturesHandler.kt" "$GESTURES/ToolbarVerticalGesturesHandler.kt" "$HERE/../layer/home/EubrowserOneEmptyTab.kt" "$OUT"/*.kt
 "$JAVA" -Xmx700m -cp "$OUT:$STDLIB" TestKt

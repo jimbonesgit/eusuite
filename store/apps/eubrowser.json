@@ -223,7 +223,9 @@
   {
    "date": "2027-01-01",
    "items": [
-    "On the phone, the swipe from the tab icon that opens your tabs works on a new tab too, private or not, as it does on a page: down where the address bar is at the top, up where it is at the bottom."
+    "On the phone, a new tab is one swipe away: swipe the address bar or the tab icon on past your last open tab, and swipe back to the page. Before, a new tab took several taps, and on it the swipe did nothing.",
+    "On the phone, the new tab page is a tab like any other, counted and closable. There is one at most among your tabs and one among the private ones, always the last, so empty tabs no longer pile up.",
+    "On the phone, the swipe that opens the page of all your tabs works on a new tab too: down where the address bar is at the top, up where it is at the bottom."
    ]
   },
   {

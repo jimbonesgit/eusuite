@@ -950,6 +950,26 @@ front last is what comes back (`android/layer/home/EubrowserNewTabRule.kt`, one 
 before came back to the older page after the app was ended whole, this one to the new tab page (twice), and a page
 left in front still comes back as that page. Not tried on a real phone.
 
+APPLIED 2027-01-01 (T60; Jim: "make empty tabs real tabs but that there can only be 1 max and its the last tab of the
+list", and a swipe on past the last open tab as "a shortcut to new tab"). On the phone the new tab page is now a tab.
+The base is Firefox's own "homepage as a new tab" switch, turned on in `android/apply.py`. On top of it:
+
+- **One at most, always the last**, ordinary and private each for itself: `android/layer/home/EubrowserEmptyTabs.kt`
+  on Firefox's list of tabs, the rule in `EubrowserOneEmptyTab.kt`. It stands behind Firefox's Undo and "recently
+  closed", so an empty tab it takes away is in neither. A tab with a page behind it never counts as empty.
+- **The swipe**: Firefox's sideways swipe on the bar goes to the empty tab and back; past the last page it makes the
+  empty tab, and only when the swipe is carried through. From the empty tab there is nothing further.
+- **Nothing loads over an open page.** With Firefox's switch on, what is opened from the new tab page or the history
+  loads in the tab in front. So the new tab page never stands over a page's tab (`belongToTheEmptyTab` in
+  HomeFragment), and the history opens a tab of its own unless the empty tab is in front.
+- What follows from it: the tab count includes the empty tab; the Home button on a page goes to the empty tab; a
+  private empty tab counts as a private tab, for Firefox's "close private tabs" notice as well.
+- The rule of 2026-12-29 (what was in front comes back) still decides what the app opens on.
+
+Tests: `tests/one_empty_tab_store_test.sh` (Firefox's own store and Undo), `tests/new_tab_swipe_test.sh` (Firefox's own
+gesture code), `tests/new_tab_test.sh`. NOT SEEN running, on a phone or an emulator: the sideways swipe, the picture of
+the new tab page during the drag (the first time, before that page was ever shown, there is none stored yet), a restart.
+
 APPLIED 2026-12-23 (Jim, from his phone: "eubrowser lsited as an option for autofill on android - why? thats a eusafe
 job, eubrowser shouldnt get that permission?", and a password "not in eusafe" filled in by itself with "the eubrowser or
 firefox auto password fill suggestions forced in my way ... which i explicitly asked to be not on when eusafe for

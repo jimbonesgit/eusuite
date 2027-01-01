@@ -227,7 +227,134 @@ def main(src):
          "        org.mozilla.fenix.home.eubrowser.EubrowserNewTabRule.onNewTabPage(lastHomeActivity, lastBrowseActivity, firefoxStartsOnHome())\n\n"
          "    private fun firefoxStartsOnHome(): Boolean {\n        return when {")
 
-    # THE SWIPE TO THE OPEN TABS, ON A NEW TAB TOO (Jim, 2027-01-01, T60). On a page a swipe up on the bar with the
+    # ONE EMPTY TAB, ALWAYS THE LAST (Jim, 2027-01-01, T60: "make empty tabs real tabs but that there can only be 1 max
+    # and its the last tab of the list"). Firefox can have its new tab page as a tab (its "homepage as a new tab", off
+    # in its release version); on here, and layer/home/EubrowserEmptyTabs.kt keeps the one and last. Every way to a new
+    # tab goes through Firefox's addNewHomepageTab. Rules: EubrowserOneEmptyTab.kt, tests/new_tab_swipe_test.sh.
+    fenix = "src/main/java/org/mozilla/fenix/"
+    for name in ("EubrowserOneEmptyTab.kt", "EubrowserEmptyTabs.kt"):
+        shutil.copyfile(os.path.join(here, "layer", "home", name), os.path.join(into, name))
+    edit(settings, "empty tab: the new tab page is a tab",
+         "default = { FxNimbus.features.homepageAsNewTab.value().enabled },", "default = { true },")
+    edit(fenix + "components/Core.kt", "empty tab: one, and the last",
+         "                AboutHomeMiddleware(homepageTitle",
+         "                org.mozilla.fenix.home.eubrowser.EubrowserEmptyTabs(),\n                AboutHomeMiddleware(homepageTitle")
+    edit(fenix + "components/usecases/FenixBrowserUseCases.kt", "empty tab: Home leaves the page's tab alone",
+         "        loadUrlUseCase.invoke(url = ABOUT_HOME_URL)\n", "        addNewHomepageTab()\n")
+    # A page of the history loads in the empty tab when that is in front, in a tab of its own as until now when a page is.
+    edit(fenix + "library/history/HistoryFragment.kt", "empty tab: the history never loads over a page",
+         "            newTab = requireComponents.settings.enableHomepageAsNewTab.not(),\n",
+         "            newTab = requireComponents.core.store.state.let { s -> s.tabs.find { it.id == s.selectedTabId } }\n"
+         "                ?.content?.url != \"about:home\",\n")
+    edit(fenix + "library/historymetadata/controller/HistoryMetadataGroupController.kt", "empty tab: a group of the history neither",
+         "        if (settings.enableHomepageAsNewTab) {\n",
+         "        if (browserStore.state.tabs.find { it.id == browserStore.state.selectedTabId }?.content?.url == \"about:home\") {\n")
+    home = fenix + "home/HomeFragment.kt"
+    # Firefox's home screen can come up with a page's tab in front (Back from a page with nothing behind it, the phone's
+    # assistant); what is typed there would load over that page. It always belongs to the empty tab.
+    edit(home, "empty tab: the new tab page belongs to it (call)",
+         "        super.onResume()\n\n        hideToolbar()\n", "        super.onResume()\n\n        hideToolbar()\n        belongToTheEmptyTab()\n")
+    edit(home, "empty tab: the new tab page belongs to it",
+         "    override fun onResume() {\n",
+         """    /** eubrowser: the empty tab this page last stood for. */
+    private var emptyTab: String? = null
+
+    private fun belongToTheEmptyTab() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val store = requireComponents.core.store
+            store.stateFlow.first { it.restoreComplete }
+            if (!isResumed || findNavController().currentDestination?.id != R.id.homeFragment) return@launch
+            val private = requireComponents.appStore.state.mode.isPrivate
+            val search = requireComponents.appStore.state.searchState
+            val selected = store.state.tabs.find { it.id == store.state.selectedTabId }
+            when (
+                EubrowserOneEmptyTab.shown(
+                    selectedFits = selected?.content?.private == private,
+                    selectedHome = selected?.content?.url == ABOUT_HOME_URL,
+                    editsPage = search.isSearchActive && search.sourceTabId != null,
+                    closed = emptyTab != null && store.state.tabs.none { it.id == emptyTab },
+                )
+            ) {
+                EubrowserOneEmptyTab.Shown.RIGHT -> emptyTab = selected?.id?.takeIf { selected.content.url == ABOUT_HOME_URL }
+                EubrowserOneEmptyTab.Shown.PAGE -> {
+                    emptyTab = null
+                    findNavController().navigate(HomeFragmentDirections.actionGlobalBrowser(null))
+                }
+                EubrowserOneEmptyTab.Shown.EMPTY_TAB ->
+                    emptyTab = requireComponents.useCases.fenixBrowserUseCases.addNewHomepageTab(private = private)
+            }
+        }
+    }
+
+    override fun onResume() {
+""")
+    edit(home, "empty tab: imports",
+         "import kotlinx.coroutines.flow.distinctUntilChanged\n",
+         "import kotlinx.coroutines.flow.distinctUntilChanged\nimport kotlinx.coroutines.flow.first\n")
+    edit(home, "empty tab: imports (rule)",
+         "import org.mozilla.fenix.home.ui.HomeSwipeIntegration\n",
+         "import org.mozilla.fenix.home.eubrowser.EubrowserOneEmptyTab\nimport org.mozilla.fenix.home.ui.HomeSwipeIntegration\n")
+    # The picture of the new tab page is kept under one name, so a swipe can show it before the tab is made.
+    edit(fenix + "components/HomepageThumbnailIntegration.kt", "empty tab: its picture kept",
+         "            requestHomepageScreenshot(bitmap.cropToBounds(homepageContentBounds()))\n",
+         """            val page = bitmap.cropToBounds(homepageContentBounds())
+            context.components.core.thumbnailStorage.saveThumbnail(
+                mozilla.components.concept.base.images.ImageSaveRequest(
+                    org.mozilla.fenix.home.eubrowser.EUBROWSER_NEW_TAB,
+                    appStore.state.mode.isPrivate,
+                ),
+                page,
+            )
+            requestHomepageScreenshot(page)
+""")
+    edit(fenix + "components/HomepageThumbnailIntegration.kt", "empty tab: its picture kept (import)",
+         "import org.mozilla.fenix.browser.browsingmode.BrowsingMode\n",
+         "import org.mozilla.fenix.browser.browsingmode.BrowsingMode\nimport org.mozilla.fenix.ext.components\n")
+    edit(fenix + "browser/TabPreview.kt", "empty tab: its picture shown",
+         "                ImageLoadRequest(destination.id, size, destination.content.private),\n",
+         "                ImageLoadRequest(\n"
+         "                    if (destination.content.url == ABOUT_HOME_URL) {\n"
+         "                        org.mozilla.fenix.home.eubrowser.EUBROWSER_NEW_TAB\n"
+         "                    } else {\n                        destination.id\n                    },\n"
+         "                    size,\n                    destination.content.private,\n                ),\n")
+
+    # THE SWIPES ON THE BAR, ON A NEW TAB TOO (Jim, T60). Sideways: Firefox's own (ToolbarHorizontalGesturesHandler),
+    # which it has on a new tab page that is a tab. And past the last tab it goes to the empty one, made by the swipe
+    # where there is none (Jim: "swiping to the right from the very last open tab can be a shortcut to new tab").
+    side = fenix + "components/toolbar/gestures/ToolbarHorizontalGesturesHandler.kt"
+    edit(side, "sideways swipe: may go past the last tab",
+         "    private val onTabSwitched: (TabSessionState) -> Unit = {},\n) : SwipeGestureListener {",
+         "    private val onTabSwitched: (TabSessionState) -> Unit = {},\n"
+         "    private val addEmptyTab: (Boolean) -> Unit,\n) : SwipeGestureListener {")
+    edit(side, "sideways swipe: past the last tab, the empty one",
+         "                Destination.Tab(tabs.elementAt(index))\n            } else {\n",
+         """                Destination.Tab(tabs.elementAt(index))
+            } else if (index == tabs.count() && currentTab.content.url != "about:home") {
+                Destination.Tab(
+                    mozilla.components.browser.state.state.createTab(
+                        url = "about:home",
+                        private = currentTab.content.private,
+                        id = org.mozilla.fenix.home.eubrowser.EUBROWSER_NEW_TAB,
+                    )
+                )
+            } else {
+""")
+    edit(side, "sideways swipe: lands on the empty one",
+         "                    selectTabUseCase(tab.id)\n",
+         """                    if (tab.id == org.mozilla.fenix.home.eubrowser.EUBROWSER_NEW_TAB) {
+                        addEmptyTab(tab.content.private)
+                    } else {
+                        selectTabUseCase(tab.id)
+                    }
+""")
+    edit(fenix + "browser/BrowserFragment.kt", "sideways swipe: a page may go past the last tab",
+         "                    selectTabUseCase = components.useCases.tabsUseCases.selectTab,\n                    onSwipeStarted",
+         "                    selectTabUseCase = components.useCases.tabsUseCases.selectTab,\n"
+         "                    addEmptyTab = { components.useCases.fenixBrowserUseCases.addNewHomepageTab(private = it) },\n"
+         "                    onSwipeStarted")
+    edit(fenix + "home/ui/HomeSwipeIntegration.kt", "sideways swipe: the new tab page is the last",
+         "                onSwipeStarted = {},\n", "                onSwipeStarted = {},\n                addEmptyTab = {},\n")
+    # Up and down: on a page a swipe up on the bar with the
     # tab icon (down, on an address bar at the top) opens the tabs: Firefox's ToolbarVerticalGesturesHandler. Firefox
     # never gives it to the new tab page, whose bars are no views of their own. The same handler is given their places
     # there, and keeps reading the views on a page. Its switch is Firefox's own (Settings > Customize).
@@ -248,7 +375,12 @@ def main(src):
     edit(swipe, "tabs swipe: which bar",
          "        when ((navBarLayout?.height ?: 0) > 0) {\n            true -> navBarLayout\n            else -> toolbarLayout\n",
          "        when ((navBarLayoutRect()?.height() ?: 0) > 0) {\n            true -> navBarLayoutRect()\n            else -> toolbarLayoutRect()\n")
-    home = "src/main/java/org/mozilla/fenix/home/HomeFragment.kt"
+    edit(home, "new tab: sideways, never over the suggestions while typing",
+         "                toolbarLayoutRect = { toolbarBoundsInRoot.toScreenRect(contentLayout) },\n                tabPreview",
+         "                toolbarLayoutRect = {\n"
+         "                    toolbarBoundsInRoot.toScreenRect(contentLayout)\n"
+         "                        .takeUnless { requireComponents.appStore.state.searchState.isSearchActive }\n"
+         "                },\n                tabPreview")
     edit(home, "new tab: the bars feel a swipe",
          "            if (isToolbarSwipeToSwitchTabsEnabled()) {\n                wrapInSwipeLayout(",
          "            if (isToolbarSwipeEnabled()) {\n                wrapInSwipeLayout(")
