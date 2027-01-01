@@ -111,7 +111,7 @@
     },
     {
      "title": "Sessions",
-     "text": "Enter a room to begin a session. It can ask a few questions at the start, begin with clean tiles, pause, and hold your notifications until you leave."
+     "text": "Enter a room to begin a session. It can ask a few questions at the start, begin with clean tiles, pause, and hold your notifications until you leave. Past sessions can be read and searched, with your answers and notes in full."
     },
     {
      "title": "Shared rooms",
@@ -419,7 +419,12 @@
     "In a running session, the room's menu has a switch for holding notifications in the bell and one for hiding the clock, for that session only. Both act at once, and so does the end of a session.",
     "Leaving a room brings you back to where your home stood, with no jump.",
     "A tile carried to another page of home goes to the page that is there, never to a new one in between. Push it over the side edge: the edge lights, words say where it goes, and letting go is enough. Past the last page, hold it still for a new one.",
-    "On the computer, every page of home scrolls as far down as the lowest one, as on the phone."
+    "On the computer, every page of home scrolls as far down as the lowest one, as on the phone.",
+    "A past session is a page to read, the same on phone and computer: its times, the start survey with your answers at the top, then each note in full with its edits one press away, then what else was recorded. Everything can be copied.",
+    "A room's sessions can be searched: notes, answers and entries. A result opens the session at that place. Each session in the list shows its date, its length and its first answer or line.",
+    "A session's length is right again. A pause that stood while you went on writing had swallowed the rest of the session, down to 0 minutes. It now ends when you record something, and sessions already kept show the time worked out from what was written in them.",
+    "A note changed after its session ended stays with that session.",
+    "Widgets and app tiles are no longer listed among a room's metrics."
    ]
   },
   {

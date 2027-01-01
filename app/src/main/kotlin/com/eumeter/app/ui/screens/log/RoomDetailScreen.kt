@@ -138,7 +138,7 @@ class RoomDetailViewModel @Inject constructor(
             .groupBy { it.metricId }
         val metricRows = metrics
             // what the tile is, not how many entries it has: a widget holds nothing, a metric never used yet still shows (T80)
-            .filter { it.id in ownedIds }
+            .filter { it.id in ownedIds && it.inputType.toPanelInputType().holdsEntries }
             .map { m ->
                 val es = entriesByMetric[m.id].orEmpty()
                 MetricRow(m, es.size, es.maxOfOrNull { it.timestamp })

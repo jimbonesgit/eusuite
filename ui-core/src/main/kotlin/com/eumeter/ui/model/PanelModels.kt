@@ -36,6 +36,9 @@ enum class PanelInputType {
         REMINDER -> "Reminder"
     }
 
+    /** Something is recorded in it. A widget, a gap and a room's door are tiles with nothing to count, not metrics. */
+    val holdsEntries: Boolean get() = this != WIDGET && this != SPACER && this != ROOM
+
     /** NOTE-like: markdown documents whose entries are text versions.
      *  Standing notes and to-do lists share storage, editor, resets,
      *  projections and always-editability; TODO adds carry-over resets
