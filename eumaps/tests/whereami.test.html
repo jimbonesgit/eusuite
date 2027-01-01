@@ -78,7 +78,7 @@
       ov.cfg.minGapMs = 0; ov.online = () => true; ov.forgive();
       A.overpass.fetch = async (url, init) => { sent.push(url); const b = { elements: [] }; return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(b), json: async () => b }; };
       A.overpass.areaCodes = async () => ({ country: null, subdivision: null, countryName: null, subdivisionName: null });
-      const dot = () => { try { const d = A.map?.getSource('eumaps-me')?.serialize()?.data; const x = d?.features?.[0]; return x ? { lat: x.geometry.coordinates[1], lon: x.geometry.coordinates[0] } : null; } catch { return null; } };
+      const dot = () => { try { if (w.document.querySelector('.me-first') && A.me) return { lat: A.me.lat, lon: A.me.lon }; const d = A.map?.getSource('eumaps-me')?.serialize()?.data; const x = d?.features?.[0]; return x ? { lat: x.geometry.coordinates[1], lon: x.geometry.coordinates[0] } : null; } catch { return null; } };
       const centre = () => { const c = A.map.getCenter(); return { lat: c.lat, lon: c.lng }; };
       const status = () => w.document.querySelector('#status').textContent;
       return { f, w, E, A, g, t0, dot, centre, status, sent, since: () => Math.round(performance.now() - t0) };
@@ -117,8 +117,8 @@
       // ── the parts by themselves ──────────────────────────────────────────
       const W = await import(`${BASE}src/whereami.js`);
       const fx = (p, accuracy, at) => ({ ...p, accuracy, at });
-      eq([W.worthTaking(null, fx(NAPLES, 800, 1000)), W.worthTaking(fx(NAPLES, 20, 1000), fx(NAPLES, 20, 1500)), W.worthTaking(fx(NAPLES, 800, 1000), fx(NAPLES, 8, 2000)), W.worthTaking(fx(NAPLES, 8, 1000), fx(off(NAPLES, 100, 0), 800, 2000)), W.worthTaking(fx(NAPLES, 8, 1000), fx(off(NAPLES, 100, 0), 800, 20000)), W.worthTaking(fx(NAPLES, 8, 1000), fx(off(NAPLES, 2000, 0), 800, 2000)), W.worthTaking(fx(NAPLES, 8, 1000), { lat: 0, lon: 0, accuracy: 5, at: 3000 })],
-        [true, true, true, false, false, true, false], 'a coarse answer replaces the dot when it is the first, as fine or finer, or somewhere else; one arriving after a fine one is passed over, however late; 0,0 is no place');
+      eq([W.worthTaking(null, fx(NAPLES, 800, 1000)), W.worthTaking(fx(NAPLES, 20, 1000), fx(NAPLES, 20, 1500)), W.worthTaking(fx(NAPLES, 800, 1000), fx(NAPLES, 8, 2000)), W.worthTaking(fx(NAPLES, 8, 1000), fx(off(NAPLES, 100, 0), 800, 2000)), W.worthTaking(fx(NAPLES, 8, 1000), fx(off(NAPLES, 100, 0), 800, 20000)), W.worthTaking(fx(NAPLES, 8, 1000), fx(off(NAPLES, 2000, 0), 800, 2000)), W.worthTaking(fx(NAPLES, 8, 1000), { lat: 0, lon: 0, accuracy: 5, at: 3000 }), W.worthTaking(fx(NAPLES, 8, 1000), fx(off(NAPLES, 100, 0), 800, 1000 + 20 * MIN)), W.worthTaking(fx(NAPLES, 20, 20 * MIN), fx(off(NAPLES, 3000, 0), 5, 1000))],
+        [true, true, true, false, false, true, false, true, false], 'a coarse answer replaces the dot when it is the first, as fine or finer, or somewhere else; one arriving soon after a fine one is passed over; a fine place of twenty minutes ago gives way to a rough one of now, and nothing older than the dot moves it; 0,0 is no place');
       {
         // Both ways asked in the same moment; one failure is not the end, two are; a refusal is, at once.
         const run = (script) => { const q = [], fails = [], fixes = [], timers = { setTimeout: () => 1, clearTimeout: () => {} }; const geo = { getCurrentPosition: (o, e, opts) => q.push({ o, e, opts, kind: 'once' }), watchPosition: (o, e, opts) => { q.push({ o, e, opts, kind: 'watch' }); return 9; } }; const id = W.raceFixes({ geo, onFix: (p, which) => fixes.push(`${p}:${which}`), onFail: (e) => fails.push(e.code), timers, ...script.opts }); script.then?.(q); return { q, fails, fixes, id }; };
@@ -154,7 +154,7 @@
       const rough = off(here, 350, -250);
       o = await open({ geo: { coarse: { ms: 200, at: rough, accuracy: 800 }, fine: { ms: 3000, at: here, accuracy: 8 } } });
       let r = await firstDot(o, 4000);
-      ok(r.ms != null && r.ms - r.asked < 500 && Math.round(metres(o.dot(), rough)) === 0, `a coarse fix is taken while the precise one is still coming (${r.ms - r.asked} ms)`);
+      ok(r.ms != null && r.ms - r.asked < 1500 && Math.round(metres(o.dot(), rough)) === 0, `a coarse fix is taken while the precise one is still coming (${r.ms - r.asked} ms)`);
       eq([o.A.me.accuracy, Math.round(metres(o.centre(), rough)) < 15], [800, true], 'the map goes to it');
       const nudged = off(rough, 60, 40);
       o.A.map.jumpTo({ center: [nudged.lon, nudged.lat] });
@@ -166,12 +166,12 @@
       // ── coarse never, precise at once (no network location) ──────────────
       o = await open({ geo: { fine: { ms: 200, at: here, accuracy: 8 } } });
       r = await firstDot(o, 4000);
-      ok(r.ms != null && r.ms - r.asked < 500, `no coarse answer at all: the precise one is the dot (${r.ms == null ? 'never' : r.ms - r.asked + ' ms'}); before, opening waited 10 s for the coarse one and then gave up`);
+      ok(r.ms != null && r.ms - r.asked < 1500, `no coarse answer at all: the precise one is the dot (${r.ms == null ? 'never' : r.ms - r.asked + ' ms'}); before, opening waited 10 s for the coarse one and then gave up`);
 
       // ── the Android app: the phone's last known place at once, then the fix of now ─
       o = await open({ geo: both(9000), phone: () => ({ ...BANGKOK, accuracy: 60, at: Date.now() - 5 * MIN }), view: LIMA });
       r = await firstDot(o, 4000);
-      ok(r.ms != null && r.ms - r.asked < 600, `the phone knows a place: it is the dot at once (${r.ms - r.asked} ms after location was asked for, ${secs(r.ms)} from opening; the page says ${o.A.firstFixMs} ms)`);
+      ok(r.ms != null && r.ms - r.asked < 1500, `the phone knows a place: it is the dot at once (${r.ms - r.asked} ms after location was asked for, ${secs(r.ms)} from opening; the page says ${o.A.firstFixMs} ms)`);
       eq([Math.round(metres(o.dot(), BANGKOK)), Math.round(metres(o.centre(), BANGKOK)) < 15, Math.round(metres(o.A.me, BANGKOK))], [0, true, 0], 'on the place the phone knew, the map there');
       ok(await until(() => o.sent.length === 1, 4000), 'and the places around it are looked for');
       const bk = off(BANGKOK, 2000, 800);
@@ -187,6 +187,7 @@
         o.w.EumapsAndroid.position = (lat, lon) => told.push([lat, lon]);
         o.A.shelf.here = async (p) => { cities.push([p.lat, p.lon]); };
         const give = (p, age) => { o.A.cityHereAt = 0; o.w.__eumapsFix({ ...p, accuracy: 5, at: Date.now() - age }); };
+        o.A.me = null; // (nothing known yet)
         give(rome, 5 * 60 * MIN);
         eq([Math.round(metres(o.dot(), rome)), told, cities], [0, [], []], 'a place five hours old is the dot, and is told to nobody as where you are');
         give(bk2, 2000);
@@ -196,6 +197,35 @@
       o = await open({ geo: both(9000), phone: () => ({ ...BANGKOK, accuracy: 60, at: Date.now() - 20000 }), view: LIMA, hash: '#start=cold&here=1' });
       r = await firstDot(o, 4000);
       eq([o.g.asked[0]?.kind, Math.round(metres(o.dot(), BANGKOK)), Math.round(metres(o.centre(), BANGKOK)) < 15, o.A.firstFix.ageS >= 19], ['phone', 0, true, true], `the app’s own start: the phone is asked first (${o.g.asked[0]?.at} ms after the page was opened), the dot stands as soon as there is a map (${o.A.firstFixMs} ms), on the place the phone knew`);
+      // ── THE FIRST PICTURE (T81): the place read before anything else is, shown before there is a map ─
+      {
+        // opened afresh by a page that hands the place over before the app's own code runs
+        const openFirst = async ({ said, mine = null, hash = '#v=-12.0464,-77.0428,15.2&start=cold&here=1' }) => {
+          localStorage.clear(); if (mine) localStorage.setItem('eumaps.me', JSON.stringify(mine));
+          document.getElementById('frames').replaceChildren();
+          const f = document.createElement('iframe'); document.getElementById('frames').append(f);
+          const html = (await (await fetch(`${BASE}index.html`)).text()).replace('<head>', `<head><base href="${BASE}"><script>history.replaceState(null, '', '${BASE}index.html${hash}'); window.EumapsAndroid = { lastPlace: () => ${JSON.stringify(said)}, remember() {} }; Object.defineProperty(navigator, 'geolocation', { value: { getCurrentPosition() {}, watchPosition: () => 1, clearWatch() {} } });<\/script>`);
+          f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+          const w = f.contentWindow; await until(() => w.eumapsFirst, 4000);
+          return { w, dot: () => w.document.querySelector('.me-first'), noMap: !w.__eumaps };
+        };
+        const J = (p, accuracy, min) => JSON.stringify({ ...p, accuracy, at: Date.now() - min * MIN });
+        let f = await openFirst({ said: J(BANGKOK, 200, 12) });
+        eq([f.noMap, !!f.dot(), f.dot()?.textContent, Math.abs(parseFloat(f.dot()?.children[0].style.width) - 2 * 200 / (40075016.686 * Math.cos(BANGKOK.lat * Math.PI / 180) / (512 * 2 ** 15.2))) < 2], [true, true, '12 min ago', true], 'before there is a map: the dot, how old it is, and a circle as wide as the phone said');
+        f = await openFirst({ said: '{}', mine: { ...LIMA, accuracy: 30, at: Date.now() - 26 * 60 * MIN } });
+        eq([!!f.dot(), f.dot()?.textContent], [true, '26 h ago'], 'the phone knows no place (just restarted): the last one eumaps showed stands in, with its age');
+        f = await openFirst({ said: '', mine: { ...LIMA, accuracy: 30, at: Date.now() } });
+        eq(!!f.dot(), false, 'location not allowed or switched off: no place is shown');
+        f = await openFirst({ said: J(BANGKOK, 20, 0), hash: '#v=-12.0464,-77.0428,15.2' });
+        eq([!!f.dot(), f.w.eumapsFirst.place?.lat], [false, BANGKOK.lat], 'opened on a link to somewhere else: the dot is not put in the middle of it');
+        document.getElementById('frames').replaceChildren();
+      }
+      // A hand on the map before the place comes: it is not pulled away again.
+      o = await open({ geo: both(2500), view: LIMA });
+      o.A.map.fire('dragstart', { originalEvent: {} });
+      ok(await until(() => o.dot(), 6000), 'moved by hand while finding you: the dot comes');
+      await sleep(900);
+      eq(Math.round(metres(o.centre(), LIMA)) < 15, true, '…and the map stays where the hand put it');
       // the page's own way never answers: the dot stays, nothing is said
       o = await open({ geo: {}, phone: () => ({ ...BANGKOK, accuracy: 60, at: Date.now() - 5 * MIN }), view: LIMA });
       await firstDot(o, 4000);

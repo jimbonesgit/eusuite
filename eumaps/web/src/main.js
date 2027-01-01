@@ -211,12 +211,13 @@ function units() {
 window.__eumapsFix = (f) => {
   if (!f) return true;
   const fix = { lat: +f.lat, lon: +f.lon, accuracy: +f.accuracy || null, at: +f.at };
-  if (app.map) takeFix(fix); else if (isPlace(fix)) app.earlyFix = fix;
+  if (app.map) takeFix(fix); else if (worthTaking(app.earlyFix, fix)) { app.earlyFix = fix; openOn(fix); }
   return true;
 };
 
 async function boot() {
   // Opened afresh with location allowed and on: the phone is asked where it is before anything else is read.
+  app.earlyFix ??= window.eumapsFirst?.place || null; // already on the screen (first.js)
   if (START_HERE) { try { window.EumapsAndroid?.locateNow?.(); } catch { /* an older app */ } }
   app.chips = new Chips($('#act-chips')); // the family's chip: a word after an act, Undo where it can be undone (ui.js)
   Object.assign(app.prefs, await settings.get('prefs', {}));
@@ -249,6 +250,12 @@ async function boot() {
   });
   if (IN_ANDROID_APP) { try { window.EumapsAndroid?.transitClient?.(TRANSIT_CLIENT); } catch { /* an older app */ } }
   app.from = readFrom();
+  // The map is begun now, its style on its way, while the knowledge below is still being read.
+  app.urlHadView = !!app.state.view;
+  if (!app.state.view) app.state.view = lastView();
+  sizeMapToMain();
+  app.firstMap = makeMap();
+  if (START_HERE && app.earlyFix) openOn(app.earlyFix);
   setFoodLayer();
   app.ratings = new RatingsLoader(app.proxy, { enabled: app.prefs.lazyRatings !== false, onUpdate: onRatings });
   setStatus('Loading knowledge…');
@@ -278,11 +285,7 @@ async function boot() {
   if (app.proxy.enabled) app.proxy.learnedLexicon().then((r) => { if (r?.entries?.length) { app.knowledge.addLearned(r.entries); scheduleSearch(); } }).catch(() => {});
   app.pendingPlace = app.state.place;       // reopen the place that was open, once it has loaded
   app.restoreScroll = app.state.scroll || 0; // and the list where it was scrolled to
-  // A start with nothing in the URL: the map where it last was — and no search (state.js, start=cold).
-  app.urlHadView = !!app.state.view;
-  if (!app.state.view) app.state.view = lastView();
-  if (START_HERE && app.earlyFix) app.state.view = { lat: app.earlyFix.lat, lon: app.earlyFix.lon, zoom: Math.max(app.state.view?.zoom || 0, 15) }; // the map opens where you are
-  sizeMapToMain();
+  // (A start with nothing in the URL: the map where it last was, and no search: state.js, start=cold.)
   initMap();
   initControls();
   applyStateToControls();
@@ -292,6 +295,8 @@ async function boot() {
   // page opened without a view of its own asks the browser whether it was allowed already).
   if (app.earlyFix) takeFix(app.earlyFix);
   if (START_HERE || (!IN_ANDROID_APP && !app.urlHadView)) locateQuietly();
+  else if (window.eumapsFirst?.place || phoneMayLocate()) findMe({ quiet: true, stay: true }); // opened on a link, or back where it was: the dot all the same, the map left alone
+  setInterval(() => { if (!document.hidden && app.me && meAge() !== app.meWords) drawMe(); }, 20000); // its age, as it grows
   window.__eumapsHere = () => { locateQuietly(); return true; }; // the app, back after a while (MainActivity.onResume)
   // The Android app carries every file itself; only the web build needs a service worker.
   if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !IN_ANDROID_APP) navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -336,9 +341,10 @@ async function boot() {
   new ResizeObserver(() => { if (!sizing) sizing = requestAnimationFrame(() => { sizing = 0; resizeMap(); }); }).observe($('#map'));
 }
 
-function initMap() {
+/** The map itself, opened on the view to start with. */
+function makeMap() {
   const v = app.state.view || DEFAULT_VIEW;
-  app.map = new maplibregl.Map({
+  const map = new maplibregl.Map({
     container: 'map',
     style: styleUrl(),
     center: [v.lon, v.lat],
@@ -358,14 +364,35 @@ function initMap() {
     maxPitch: 0,
     bearingSnap: 7,
   });
+  // A hand on the map before you were found: it is theirs, and is not taken to you afterwards.
+  const taken = (e) => { if (!e.originalEvent) return; if (!app.map) app.handMoved = true; if (app.arrive && (app.arrive.quiet || app.me)) endArrive(); };
+  map.on('dragstart', taken); map.on('zoomstart', taken);
+  map.on('move', drawFirst);
+  map.on('error', (e) => { if (!app.map) app.earlyError = e; });
+  return map;
+}
+
+/** Before the map is wired up: it is opened where you are, unless a hand moved it already. */
+function openOn(fix) {
+  if (!START_HERE || app.handMoved || !app.firstMap || app.map) { drawFirst(); return; }
+  app.state.view = { lat: fix.lat, lon: fix.lon, zoom: Math.max(app.state.view?.zoom || 0, 15) };
+  app.firstMap.jumpTo({ center: [fix.lon, fix.lat], zoom: app.state.view.zoom });
+  drawFirst();
+}
+
+function initMap() {
+  app.map = app.firstMap || makeMap(); // (a second one: rebuildMap)
+  app.firstMap = null;
   app.map.on('rotate', syncNorth);
   mountMapTools();
   initLongPress();
   // Geography and the chosen overlays first (they lie under eumaps' own dots), then the dots (layers.js; docs/ZOOM.md).
-  app.map.on('style.load', () => { applySatellite(); applyGeography(); syncOverlays(); if (readLayers(app.prefs).globe) syncProjection(); ensureLayers(); app.routeFocus = undefined; app.dotPaint = null; syncRouteFocus(); if (!$('#layers').hidden) app.drawLayers?.(); });
+  const dress = () => { applySatellite(); applyGeography(); syncOverlays(); if (readLayers(app.prefs).globe) syncProjection(); ensureLayers(); app.routeFocus = undefined; app.dotPaint = null; syncRouteFocus(); if (!$('#layers').hidden) app.drawLayers?.(); };
+  app.map.on('style.load', dress);
+  if (app.map.getStyle()) dress(); // its style came while the knowledge was being read
   app.map.on('moveend', onMoveEnd);
   // Following a route, a hand moving the map lets it be: the map stops following until Recentre.
-  app.map.on('dragstart', () => { if (app.arrive && app.me) endArrive(); if (app.nav && !app.nav.free) { app.nav.free = true; drawRoutePill(); } });
+  app.map.on('dragstart', () => { if (app.nav && !app.nav.free) { app.nav.free = true; drawRoutePill(); } });
   // The map's own tiles hold every food place by name and type; take them as soon as they draw.
   // Only for the area being searched, and only until its own places have loaded: after that
   // nothing the map draws while it is moved around may add to (or reorder) the results.
@@ -393,7 +420,7 @@ function initMap() {
   else setStatus(START_NOTE);
   const map = app.map;
   app.tileErrors ||= new Set();
-  map.on('error', (e) => {
+  const failed = (e) => {
     if (map !== app.map) return;
     // No style could load at all (offline, tile server down): draw the dots on a plain ground — and
     // try the real map again by itself (mapHealth), not only on an 'online' event that may never come.
@@ -401,7 +428,9 @@ function initMap() {
     // A tile that failed (the network dropped as the map moved) stays a hole until it is asked again.
     if (e?.sourceId && e?.tile) { app.tileErrors.add(e.sourceId); scheduleMapRetry(); }
     if (!map.getStyle() || app.blankStyle || /style|tile/i.test(String(e?.error?.message || ''))) setStatus('Map tiles are not loading. Places still show as dots, and the list works.', true);
-  });
+  };
+  map.on('error', failed);
+  if (app.earlyError) { failed(app.earlyError); app.earlyError = null; }
   watchMapHealth(map);
 }
 
@@ -713,7 +742,17 @@ function ensureLayers() {
   // Where you are: eumeter's notification orb — a cream heart fading out through yellow and gold to
   // amber, one continuous fall of light (ui-core WidgetPanelContent.kt drawNotificationOrb).
   try { if (!m.hasImage('eumaps-orb')) m.addImage('eumaps-orb', orbImage(), { pixelRatio: 2.6 }); } catch { /* a map that takes no images */ }
-  if (!m.getLayer('eumaps-me')) m.addLayer({ id: 'eumaps-me', type: 'symbol', source: ME_SRC, layout: { 'icon-image': 'eumaps-orb', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': meSize() } }); // smaller far out (markers.js ME_SCALE)
+  // How finely that is known: a soft circle, as wide as the answer said. Under the dot.
+  const circle = ['==', ['geometry-type'], 'Polygon'], dot = ['==', ['geometry-type'], 'Point'];
+  if (!m.getLayer('eumaps-me-circle')) m.addLayer({ id: 'eumaps-me-circle', type: 'fill', source: ME_SRC, filter: circle, paint: { 'fill-color': '#E8B84B', 'fill-opacity': 0.12 } });
+  if (!m.getLayer('eumaps-me-edge')) m.addLayer({ id: 'eumaps-me-edge', type: 'line', source: ME_SRC, filter: circle, paint: { 'line-color': '#E8B84B', 'line-width': 1, 'line-opacity': 0.35 } });
+  if (!m.getLayer('eumaps-me')) m.addLayer({ id: 'eumaps-me', type: 'symbol', source: ME_SRC, filter: dot, layout: { 'icon-image': 'eumaps-orb', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': meSize() }, paint: { 'icon-opacity': ['case', ['==', ['get', 'age'], ''], 1, 0.6] } }); // smaller far out (markers.js ME_SCALE)
+  // A place that is not of now says when it was (needs the style's fonts; without them the dot is only paler).
+  if (!m.getLayer('eumaps-me-age') && m.getStyle()?.glyphs) {
+    const own = m.getStyle().layers.find((l) => l.type === 'symbol' && Array.isArray(l.layout?.['text-font']) && l.layout['text-font'].every((f) => typeof f === 'string'));
+    try { m.addLayer({ id: 'eumaps-me-age', type: 'symbol', source: ME_SRC, filter: dot, minzoom: 10, layout: { 'text-field': ['get', 'age'], 'text-font': own ? own.layout['text-font'] : ['Noto Sans Regular'], 'text-size': 12, 'text-offset': [0, 2.1], 'text-allow-overlap': true }, paint: { 'text-color': '#F3E9DC', 'text-halo-color': '#14110E', 'text-halo-width': 1.6 } }); } catch { /* a style without usable fonts */ }
+  }
+  putFirstAway();
 }
 
 /**
@@ -920,7 +959,7 @@ function initControls() {
   window.addEventListener('online', () => { clearTimeout(app.mapRetryTimer); app.mapRetryTimer = 0; app.mapRetryWait = 0; mapHealth(); });
   // The location dot keeps moving only while the page is in front.
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { if (app.watchId != null) { navigator.geolocation.clearWatch(app.watchId); app.watchId = null; app.watching = true; } }
+    if (document.hidden) { if (app.me) app.me.sure = false; if (app.watchId != null) { navigator.geolocation.clearWatch(app.watchId); app.watchId = null; app.watching = true; } }
     else if (app.watching && app.watchId == null) app.watchId = navigator.geolocation.watchPosition(setMe, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
   });
 }
@@ -4019,8 +4058,40 @@ function closeModals() {
   $('#scrim').hidden = true;
 }
 
+/** How old the place the dot stands on is, in words; '' while it is of now (a running watch says when you move: until then you are there). */
+function meAge() { return !app.me || (app.me.sure && app.watchId != null) ? '' : window.eumapsFirst?.age(app.me.at) || ''; }
+
 function meFeatures() {
-  return { type: 'FeatureCollection', features: app.me ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: [app.me.lon, app.me.lat] }, properties: {} }] : [] };
+  const me = app.me;
+  if (!me) return { type: 'FeatureCollection', features: [] };
+  const features = [{ type: 'Feature', geometry: { type: 'Point', coordinates: [me.lon, me.lat] }, properties: { age: app.meWords = meAge() } }];
+  if (me.accuracy > 0 && Math.abs(me.lat) < 85) {
+    const ring = [], dy = me.accuracy / 111320, dx = dy / Math.cos(me.lat * Math.PI / 180);
+    for (let i = 0; i <= 64; i++) ring.push([me.lon + dx * Math.cos(i * Math.PI / 32), me.lat + dy * Math.sin(i * Math.PI / 32)]);
+    features.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: {} });
+  }
+  return { type: 'FeatureCollection', features };
+}
+function drawMe() { app.map?.getSource(ME_SRC)?.setData(meFeatures()); drawFirst(); }
+
+/** The first picture's dot (first.js) stays on its place while the map has none of its own yet: its style still on its way, or never coming. */
+function drawFirst() {
+  const first = window.eumapsFirst, map = app.map || app.firstMap, me = app.me || (START_HERE ? app.earlyFix : null);
+  if (!first || app.ownDot || !map || !me) return;
+  const at = map.project([me.lon, me.lat]), c = map.project(map.getCenter());
+  first.draw(me, map.getZoom(), at.x - c.x, at.y - c.y);
+}
+/** …and is put away once the map has drawn its own. (A new style takes the map's away for a moment; that is not a start.) */
+function putFirstAway() {
+  const m = app.map;
+  if (app.ownDot) return;
+  const look = () => {
+    if (app.map !== m || app.ownDot) { m.off('render', look); return; }
+    let drawn = false;
+    try { drawn = app.me && m.queryRenderedFeatures({ layers: ['eumaps-me'] }).length > 0; } catch { /* not ready */ }
+    if (drawn || (app.me && m.loaded())) { app.ownDot = true; window.eumapsFirst?.away(); m.off('render', look); }
+  };
+  m.on('render', look);
 }
 
 /**
@@ -4029,7 +4100,7 @@ function meFeatures() {
  * shuffle rows under a finger.
  */
 const ME_RESORT_M = 100;
-const fixOf = (pos) => ({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, at: Date.now() });
+const fixOf = (pos) => ({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, at: pos.timestamp > Date.now() - 86400000 && pos.timestamp <= Date.now() ? pos.timestamp : Date.now() });
 /** A fix from the precise watch (or asked for precisely): always the dot. */
 function setMe(pos) { takeFix(fixOf(pos), true); }
 /**
@@ -4040,12 +4111,13 @@ function takeFix(fix, sure = false) {
   if (!isPlace(fix) || (!sure && !worthTaking(app.me, fix))) return;
   // (When the dot first stood, from the page being opened, and how old that position was: read by the tests and by a walk on a phone; in memory only.)
   if (app.firstFixMs == null) { app.firstFixMs = Math.round(performance.now()); app.firstFix = { lat: fix.lat, lon: fix.lon, ageS: Math.round((Date.now() - fix.at) / 1000) }; }
-  app.me = fix;
+  app.me = { ...fix, sure };
+  if (IN_ANDROID_APP) { try { localStorage.setItem('eumaps.me', JSON.stringify(fix)); } catch { /* full */ } } // the first picture of a start when the phone itself knows no place (first.js)
   if (Date.now() - fix.at <= FRESH_MS) { // where you were (the phone's last known place, hours old) is the dot, never told as where you are
     tellFamilyPosition(app.me, app.prefs); // arriving at / leaving saved places, for eumeter's routines (family.js)
     cityHere();
   }
-  app.map?.getSource(ME_SRC)?.setData(meFeatures());
+  drawMe();
   if (app.nav) navStep();
   if (app.arrive) arrived();
   else if (!app.meAtRun || distanceM(app.meAtRun.lat, app.meAtRun.lon, app.me.lat, app.me.lon) > ME_RESORT_M) scheduleSearch();
@@ -4059,10 +4131,10 @@ function takeFix(fix, sure = false) {
  * map app has just put it) and that is the dot; a coarse and a precise fix, and in the app every provider, are asked
  * for at the same moment and the dot moves to them as they come (whereami.js, HereNow.kt). No new permission.
  */
-function findMe({ quiet }) {
-  const mine = app.arrive = { quiet, went: false };
-  setTimeout(() => { if (app.arrive === mine && app.me) endArrive(); }, 12000); // no fix of now by then: the dot stands where the phone last knew
-  if (app.me) arrived(); // known already: the map goes there now
+function findMe({ quiet, stay = false }) {
+  const mine = stay ? null : app.arrive = { quiet, went: false }; // `stay`: the dot only; the map is left where it is
+  if (mine) setTimeout(() => { if (app.arrive === mine && app.me) endArrive(); }, 12000); // no fix of now by then: the dot stands where the phone last knew
+  if (stay) { /* the map is not taken anywhere */ } else if (app.me) arrived(); // known already: the map goes there now
   else if (!quiet) setStatus(FINDING);
   try { window.EumapsAndroid?.locateNow?.(); } catch { /* an older app */ }
   app.watching = true;
@@ -4081,7 +4153,7 @@ function findMe({ quiet }) {
       if (app.me && err?.code !== 1) return; // the dot stands where the phone last knew: nothing to say
       // No fix (indoors, location just switched off): on opening the map stays where it was — said quietly, with the way to try again, unless the line is busy with something else.
       if (!quiet) locateFailed(err);
-      else if (err?.code !== 1 && !$('#status').textContent) setStatus('Could not find where you are just now. The map is where you left it.', false, [{ label: 'Try again', act: 'locate', onClick: locate }]);
+      else if (stay) { /* nobody asked: nothing to say */ } else if (err?.code !== 1 && !$('#status').textContent) setStatus('Could not find where you are just now. The map is where you left it.', false, [{ label: 'Try again', act: 'locate', onClick: locate }]);
     },
   });
   if (id != null) app.watchId = id;
@@ -4122,7 +4194,8 @@ async function locateQuietly() {
   if (!IN_ANDROID_APP) {
     try { if ((await navigator.permissions?.query({ name: 'geolocation' }))?.state !== 'granted') return; } catch { return; }
   }
-  findMe({ quiet: true });
+  findMe({ quiet: true, stay: app.handMoved }); // moved by hand while the page was still being read: the dot comes, the map stays
+  app.handMoved = false;
 }
 
 /** No position came: said, with what can be done about it (the app: Android's settings; a browser: its own; else try again). */
@@ -4134,6 +4207,9 @@ function locateFailed(err) {
     else setStatus('Location is not allowed for eumaps in this browser. Allow it in the site’s settings (by the address bar), or type a town.', true, [typeIt]);
   } else setStatus(err.code === 3 ? 'No location yet. Is location switched on in the phone? Try again outdoors.' : 'Could not get a location. Is location switched on in the phone?', true, [{ label: 'Try again', act: 'locate', onClick: locate }, typeIt]);
 }
+
+/** In the Android app: location is allowed and switched on. */
+function phoneMayLocate() { try { return !!window.EumapsAndroid?.lastPlace?.(); } catch { return false; } }
 
 /** Where you are, for a route's start: asked on that tap (the usual permission); the map and the list stay where they are. → app.me | null */
 function whereAmI() {

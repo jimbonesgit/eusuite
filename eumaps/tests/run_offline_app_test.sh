@@ -20,7 +20,7 @@ SERVER=$!
 "$CHROME" --headless=new --user-data-dir="$PROFILE" --enable-unsafe-swiftshader --no-sandbox --no-first-run \
   --disable-extensions --disable-background-networking --disable-component-update --disable-sync --disable-default-apps \
   --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" \
-  --window-size=1000,1100 --remote-debugging-port="$DBG" "http://127.0.0.1:$PORT/$PAGE?base=/web-offline/" >/dev/null 2>&1 &
+  --window-size=${WIN:-1000,1100} --remote-debugging-port="$DBG" "http://127.0.0.1:$PORT/$PAGE?base=/web-offline/" >/dev/null 2>&1 &
 BROWSER=$!
 trap 'kill $SERVER $BROWSER 2>/dev/null || true; sleep 0.3; rm -rf "$PROFILE" 2>/dev/null || true' EXIT
 

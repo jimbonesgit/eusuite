@@ -4,6 +4,26 @@ Where `SPEC.md` left a choice open, or where building it changed the plan.
 Dated so later readers know what was known when. The owner can overturn any
 of these; the code is arranged so each is a small change.
 
+## 2027/01/01: where you are is in the first picture (T81)
+
+Jim: "gmaps opens and shows where you are nicely right away and eumaps takes forever to find you". The mend of 28
+December read the phone's last known place early but could not show it: the dot is a layer of the map, and the map was
+made only after all of the page's knowledge was read, then waited for its style from the network. With no network, or a
+slow one, there was no dot however well the phone knew the place.
+
+- **`web/src/first.js`** runs right after the map's box in index.html, before the map library and the modules. It asks the
+  app (`lastPlace`, a direct answer) and draws the same dot where the map will have it, with its circle and its age. The
+  map opens on that place and keeps this dot on it until its own layer is drawn. Where the phone knows no place (just
+  restarted) the last one eumaps recorded or showed stands in.
+- **The phone is asked when the app comes to the front** (`MainActivity.onResume`), not when the page is ready to ask.
+- **The map is made first** in `boot`, so that its style and tiles are on their way while the knowledge is read.
+- **Honest**: the circle is as wide as the phone said; a place more than about two minutes old is paler and says its age.
+  A fine old place gives way to a rough new one once a walk could have left its circle (`worthTaking`, `HereNow.best`).
+- **The map is never pulled back** from where a hand moved it, before the place came included.
+- Opened on a link, or back within half an hour: the dot comes as well, the map stays.
+- Measured with `tests/opening_times.py`, the processor slowed six times: the place was on the screen after 3.9 to 5.6 s,
+  now after 0.3 to 0.6 s, the same with no network at all. Not measured on a phone.
+
 ## 2026-12-28: what is held is shown at once, and a new city fills itself
 
 Jim: "takes forever to find me", "search this area" with nothing searched, "Why can't filters work in a new

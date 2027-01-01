@@ -70,4 +70,6 @@ dependencies {
     // The family's widget face and tone picker (the home-screen widget, Widget.kt).
     // It is what brings Compose into this APK: the widget's colour screen is drawn with it.
     implementation(project(":eu-widget-kit"))
+    testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 }

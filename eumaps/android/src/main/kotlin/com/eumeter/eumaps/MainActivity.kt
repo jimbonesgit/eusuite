@@ -238,6 +238,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         web.onResume()
+        askHere() // where the person is, asked at once, before the page is even read; the dot is right again after a while away
         if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > RESUME_WINDOW_MS && locationReady()) {
             web.evaluateJavascript("window.__eumapsHere && window.__eumapsHere()", null)
         }
@@ -424,17 +425,32 @@ class MainActivity : Activity() {
     /** The round of location questions the page asked for (HereNow.ask); ended when the app is put away. */
     private var here: HereNow.Asking? = null
 
+    /** The best answer of the round under way: the page may not be there yet when it comes. */
+    @Volatile private var hereNow: HereNow.Known? = null
+    private var hereAskedAt = 0L
+
     /**
-     * Only where location is already allowed and on: the phone's last known place goes to the page at once,
-     * then one fresh answer from every provider, each as it comes.
+     * Only where location is already allowed and on: one fresh answer from every provider, each going to the page
+     * as it comes. Asked the moment the app comes to the front, not when the page is ready to ask: the page then
+     * finds the answer waiting ([Bridge.lastPlace]). A round just begun is not begun again.
      */
     private fun askHere() {
         if (!locationReady()) return
-        val tell = { fix: String -> if (::web.isInitialized) web.evaluateJavascript("window.__eumapsFix && window.__eumapsFix($fix)", null) }
-        HereNow.lastKnown(applicationContext).takeIf { it.isNotEmpty() }?.let(tell)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (here != null && now - hereAskedAt < 15_000) { placeNow()?.let(::tellHere); return }
         here?.cancel()
-        here = HereNow.ask(applicationContext, tell)
+        hereAskedAt = now
+        placeNow()?.let(::tellHere)
+        here = HereNow.ask(applicationContext) { k ->
+            hereNow = HereNow.best(listOfNotNull(hereNow, k), System.currentTimeMillis())
+            tellHere(k)
+        }
     }
+
+    private fun tellHere(k: HereNow.Known) { if (::web.isInitialized) web.evaluateJavascript("window.__eumapsFix && window.__eumapsFix(${k.json()})", null) }
+
+    /** Where the phone most likely is, from everything known by now. */
+    private fun placeNow(): HereNow.Known? = HereNow.best(listOfNotNull(hereNow, HereNow.lastKnown(applicationContext)), System.currentTimeMillis())
 
     // ── "Record where I go" (LocationRecorder): asked by the page, step by step ─────
     // 1. the ordinary location permission (Android's own prompt);
@@ -475,6 +491,13 @@ class MainActivity : Activity() {
             val uri = Uri.parse(url)
             if (uri.scheme == "https" || uri.scheme == "http" || uri.scheme == "tel" || uri.scheme == "geo") runOnUiThread { openOutside(uri) }
         }
+
+        /**
+         * Read by the page before it draws anything (index.html): where the phone most likely is, so the first picture
+         * shows it. "" = location is not allowed or off; "{}" = allowed, but no place is known.
+         */
+        @JavascriptInterface
+        fun lastPlace(): String = if (!locationReady()) "" else placeNow()?.json() ?: "{}"
 
         /** The page is finding you (opening, or ◎): what the phone last knew, then every way it has, at once. Never a prompt. */
         @JavascriptInterface

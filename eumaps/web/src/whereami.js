@@ -28,8 +28,10 @@ export const isPlace = okFix;
 export function worthTaking(cur, next) {
   if (!okFix(next)) return false;
   if (!cur) return true;
+  if (next.at < cur.at - 5000) return false; // what was known before the dot stood where it stands
   if (next.accuracy == null || cur.accuracy == null) return next.accuracy != null || cur.accuracy == null;
-  if (next.accuracy <= cur.accuracy) return true;
+  // The dot's own circle grows at a walk's pace with its age: a fine place of this morning does not hold off a rough one of now.
+  if (next.accuracy <= cur.accuracy + (Math.max(0, next.at - cur.at) / 1000) * 1.4) return true;
   return metres(cur, next) > next.accuracy;
 }
 

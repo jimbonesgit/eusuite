@@ -67,9 +67,17 @@ object LocationLog {
             val f = File(root(ctx), "${device(ctx)}/$date.csv")
             f.parentFile?.mkdirs()
             SafeFile.appendLines(f, if (f.exists() && f.length() > 0) listOf(row) else listOf(HEADER, row))
-            p.edit().putLong("lastAt", at).putFloat("lastLat", loc.latitude.toFloat()).putFloat("lastLon", loc.longitude.toFloat()).apply()
+            p.edit().putLong("lastAt", at).putFloat("lastLat", loc.latitude.toFloat()).putFloat("lastLon", loc.longitude.toFloat()).putFloat("lastAcc", if (loc.hasAccuracy()) loc.accuracy else -1f).apply()
         }
         return true
+    }
+
+    /** The last fix kept (HereNow: where the phone was, when Android itself knows no place). */
+    fun last(ctx: Context): HereNow.Known? {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val at = p.getLong("lastAt", 0L)
+        if (at <= 0 || !p.contains("lastLat") || !p.contains("lastLon")) return null
+        return HereNow.Known(p.getFloat("lastLat", 0f).toDouble(), p.getFloat("lastLon", 0f).toDouble(), p.getFloat("lastAcc", -1f).takeIf { it > 0f }, at)
     }
 
     private fun dayFiles(ctx: Context, date: String? = null): List<File> =
@@ -118,7 +126,7 @@ object LocationLog {
     fun deleteAll(ctx: Context) {
         synchronized(lock) {
             root(ctx).deleteRecursively()
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("lastAt").remove("lastLat").remove("lastLon").apply()
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("lastAt").remove("lastLat").remove("lastLon").remove("lastAcc").apply()
         }
     }
 }
