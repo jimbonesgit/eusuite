@@ -12,7 +12,7 @@ import mozilla.components.browser.state.action.EngineAction
 import mozilla.components.browser.state.action.TabListAction
 import mozilla.components.browser.state.action.TranslationsAction
 import mozilla.components.browser.state.selector.findTab
-import mozilla.components.browser.state.selector.privateTabs
+import mozilla.components.browser.state.selector.privatePages
 import mozilla.components.browser.state.state.BrowserState
 import mozilla.components.concept.engine.translate.LanguageSetting
 import mozilla.components.concept.engine.translate.TranslationOptions
@@ -98,7 +98,7 @@ class EubrowserTranslateSites(context: Context, private val scope: CoroutineScop
 
     private fun gone(store: Store<BrowserState, BrowserAction>, ids: List<String>) = step {
         rules.closed(ids)
-        if (store.state.privateTabs.isEmpty()) rules.forgetPrivate()
+        if (store.state.privatePages.isEmpty()) rules.forgetPrivate()
     }
 
     private fun step(what: suspend () -> Unit) { work.trySend(what) }

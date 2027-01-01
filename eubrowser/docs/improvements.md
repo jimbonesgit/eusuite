@@ -962,13 +962,20 @@ The base is Firefox's own "homepage as a new tab" switch, turned on in `android/
 - **Nothing loads over an open page.** With Firefox's switch on, what is opened from the new tab page or the history
   loads in the tab in front. So the new tab page never stands over a page's tab (`belongToTheEmptyTab` in
   HomeFragment), and the history opens a tab of its own unless the empty tab is in front.
-- What follows from it: the tab count includes the empty tab; the Home button on a page goes to the empty tab; a
-  private empty tab counts as a private tab, for Firefox's "close private tabs" notice as well.
+- What follows from it: the tab count includes the empty tab; the Home button on a page goes to the empty tab.
+- **An empty private tab is no private browsing.** Firefox's engine forgets private cookies and logins when its last
+  private session closes, and the empty tab held one: closing the last private page would have cleared nothing. It now
+  gets no session until something is opened in it. What else hung on "any private tab" counts private tabs with
+  something open in them (`privatePages`, `private_pages()` in `apply.py`): the "close private tabs" notification,
+  the end of private downloads and the warning before it, and what Translate remembers of private sites. A private tab gone
+  back to the new tab page, its page one step forward, still counts. Left as Firefox has it: the lock on private
+  tabs (if switched on) also asks when only the empty one is there.
+- A tab something is still loading in is not empty, so + pressed meanwhile does not take it away.
 - The rule of 2026-12-29 (what was in front comes back) still decides what the app opens on.
 
-Tests: `tests/one_empty_tab_store_test.sh` (Firefox's own store and Undo), `tests/new_tab_swipe_test.sh` (Firefox's own
+Tests: `tests/one_empty_tab_store_test.sh` (Firefox's own store and Undo, private pages), `tests/new_tab_swipe_test.sh` (Firefox's own
 gesture code), `tests/new_tab_test.sh`. NOT SEEN running, on a phone or an emulator: the sideways swipe, the picture of
-the new tab page during the drag (the first time, before that page was ever shown, there is none stored yet), a restart.
+the new tab page during the drag (the first time, before that page was ever shown, there is none stored yet), a restart, the private notification going, private cookies gone after the last private page.
 
 APPLIED 2026-12-23 (Jim, from his phone: "eubrowser lsited as an option for autofill on android - why? thats a eusafe
 job, eubrowser shouldnt get that permission?", and a password "not in eusafe" filled in by itself with "the eubrowser or

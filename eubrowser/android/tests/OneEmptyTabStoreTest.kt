@@ -40,7 +40,8 @@ fun check(what: String, got: Any?, wanted: Any?) { checks++; if (got != wanted) 
 const val HOME = "about:home"
 fun tab(id: String, url: String = "http://$id/", private: Boolean = false) = createTab(url = url, private = private, id = id)
 fun store(vararg t: TabSessionState, front: String? = null) =
-    BrowserStore(BrowserState(tabs = t.toList(), selectedTabId = front), listOf(UndoMiddleware(60000, CoroutineScope(Dispatchers.Unconfined), CoroutineScope(Dispatchers.Default)), EubrowserEmptyTabs()))
+    BrowserStore(BrowserState(tabs = t.toList(), selectedTabId = front), listOf(UndoMiddleware(60000, CoroutineScope(Dispatchers.Unconfined), CoroutineScope(Dispatchers.Default)), EubrowserEmptyTabs(), { _, next, a -> reached += a; if (a !is EngineAction) next(a) }))
+val reached = mutableListOf<BrowserAction>() // what gets as far as Firefox's engine
 fun BrowserStore.ids() = state.tabs.joinToString(" ") { it.id }
 fun BrowserStore.add(t: TabSessionState, select: Boolean = true) = dispatch(TabListAction.AddTabAction(t, select))
 class Kept(private val json: String) : EngineSessionState {
@@ -81,5 +82,26 @@ fun main() {
     s = store(tab("e", HOME), front = "e"); s.dispatch(ContentAction.UpdateUrlAction("e", "http://x/")); s.dispatch(ContentAction.UpdateBackNavigationStateAction("e", true)); s.add(tab("n", HOME)); s.dispatch(TabListAction.SelectTabAction("e"))
     s.dispatch(ContentAction.UpdateUrlAction("e", HOME)); check("on the way back to the new tab page nothing is closed", s.ids(), "e n")
     s.dispatch(ContentAction.UpdateBackNavigationStateAction("e", false)); check("back on it: one, the one in front", s.ids(), "e"); check("front", s.state.selectedTabId, "e")
+    // typed in the empty tab, and + before the page has come: the page on its way is kept
+    s = store(tab("e", HOME), front = "e"); s.dispatch(EngineAction.LoadUrlAction("e", "http://slow/")); s.add(tab("n", HOME)); check("+ while a page is on its way", s.ids(), "e n")
+    s.dispatch(ContentAction.UpdateUrlAction("e", "http://slow/")); s.dispatch(ContentAction.UpdateLoadingStateAction("e", false)); check("it came", s.ids(), "e n")
+    s = store(tab("e", HOME), front = "e"); s.dispatch(EngineAction.LoadUrlAction("e", "http://dead/")); s.add(tab("n", HOME)); s.dispatch(ContentAction.UpdateLoadingStateAction("e", false)); check("nothing came: one empty tab again", s.state.tabs.size, 1)
+
+    s = store(tab("e", HOME, true), front = "e"); s.dispatch(EngineAction.LoadUrlAction("e", "http://slow/"))
+    for (l in listOf(true, false, true)) s.dispatch(ContentAction.UpdateLoadingStateAction("e", l)) // its first session loads about:home, then the page
+    s.add(tab("n", HOME, true)); check("private: + while a page is on its way", s.ids(), "e n"); s.dispatch(EngineAction.UnlinkEngineSessionAction("e")); s.add(tab("m", HOME, true)); check("its session gone before anything came", s.ids(), "m")
+
+    // private: the notification, the downloads and the engine's own forgetting hang on privatePages and on the session
+    fun asks(id: String, then: BrowserAction? = null): Boolean { reached.clear(); s.dispatch(EngineAction.CreateEngineSessionAction(id, followupAction = then)); return reached.any { it is EngineAction.CreateEngineSessionAction } }
+    fun pages() = s.state.privatePages.map { it.id }
+    s = store(tab("o", HOME)); s.add(tab("p", HOME, true)); check("an empty private tab is no private page", pages(), listOf<String>())
+    check("and gets no engine session", asks("p"), false); check("an ordinary one does", asks("o"), true)
+    check("with an address to open it does", asks("p", EngineAction.LoadUrlAction("p", "http://x/")), true)
+    s.dispatch(ContentAction.UpdateUrlAction("p", "http://x/")); check("a page opened in it is one", pages(), listOf("p")); check("and gets its session", asks("p"), true)
+    s.add(tab("q", HOME, true)); check("the new empty one beside it is none", pages(), listOf("p")); check("nor gets a session", asks("q"), false)
+    s.dispatch(TabListAction.RemoveTabAction("p")); check("the last private page closed, the empty tab stays", s.state.privateTabs.map { it.id }, listOf("q")); check("no private page", pages(), listOf<String>())
+    s.dispatch(UndoAction.RestoreRecoverableTabs); check("Undo: a private page again", pages(), listOf("p"))
+    s.dispatch(TabListAction.RemoveAllPrivateTabsAction); s.add(tab("r", HOME, true)); check("Erase, and the empty tab after it: no private page", pages(), listOf<String>())
+    s.dispatch(ContentAction.UpdateUrlAction("r", "http://y/")); s.dispatch(ContentAction.UpdateUrlAction("r", HOME)); s.dispatch(ContentAction.UpdateForwardNavigationStateAction("r", true)); check("gone back from a page, which is one step forward: still a private page", pages(), listOf("r"))
     println("one empty tab, on Firefox's own store: $checks checks passed"); System.exit(0)
 }

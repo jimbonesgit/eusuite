@@ -38,6 +38,12 @@ art = os.path.join(here, "..", "art")
 FENIX = "mobile/android/fenix"
 # Firefox's shared Android component that builds the long-press menu of a link.
 CONTEXT_MENU = "mobile/android/android-components/components/feature/contextmenu"
+# the component files private_pages() edits, put back like the rest before every run
+PRIVATE_PAGES = ["mobile/android/android-components/components/" + f for f in (
+    "browser/state/src/main/java/mozilla/components/browser/state/selector/Selectors.kt",
+    "feature/privatemode/src/main/java/mozilla/components/feature/privatemode/notification/PrivateNotificationFeature.kt",
+    "feature/privatemode/src/main/java/mozilla/components/feature/privatemode/notification/AbstractPrivateNotificationService.kt",
+    "feature/downloads/src/main/java/mozilla/components/feature/downloads/DownloadMiddleware.kt")]
 GROUND = "#0D0A08"
 # The home grid (see "THE HOME SCREEN" below). One flag: off = Firefox's own home, untouched.
 HOME_GRID = os.environ.get("EUBROWSER_HOME_GRID", "1") != "0"
@@ -106,7 +112,7 @@ def main(src):
     # Back to what Mozilla shipped: tracked files restored, files we added removed.
     subprocess.run(["git", "-C", src, "checkout", "--", FENIX], check=True)
     subprocess.run(["git", "-C", src, "clean", "-fdq", "--", f"{FENIX}/app/src"], check=True)
-    subprocess.run(["git", "-C", src, "checkout", "--", CONTEXT_MENU], check=True)
+    subprocess.run(["git", "-C", src, "checkout", "--", CONTEXT_MENU, *PRIVATE_PAGES], check=True)
 
     def edit(rel, name, old, new, within=None, base=None):
         """Replace `old` (must occur exactly once — inside `within`, a (start, end) pair of markers, if given)."""
@@ -249,6 +255,7 @@ def main(src):
     edit(fenix + "library/historymetadata/controller/HistoryMetadataGroupController.kt", "empty tab: a group of the history neither",
          "        if (settings.enableHomepageAsNewTab) {\n",
          "        if (browserStore.state.tabs.find { it.id == browserStore.state.selectedTabId }?.content?.url == \"about:home\") {\n")
+    private_pages(src, edit, fenix)
     home = fenix + "home/HomeFragment.kt"
     # Firefox's home screen can come up with a page's tab in front (Back from a page with nothing behind it, the phone's
     # assistant); what is typed there would load over that page. It always belongs to the empty tab.
@@ -851,6 +858,54 @@ def tide(app, edit):
          '            android:exported="true"\n'
          '            android:permission="com.eumeter.permission.FAMILY_SEAM" />\n\n'
          '        <provider\n            android:name=".components.LensFileProvider"\n')
+
+def private_pages(src, edit, fenix):
+    """An empty private tab is no private browsing: nothing is open in it (layer/home/EubrowserEmptyTabs.kt gives it no
+    engine session either). What Firefox does once the last private tab is closed, it does once the last private PAGE
+    is: its notification goes, private downloads end, with its warning before."""
+    state, feature, service, downloads = PRIVATE_PAGES
+    edit(state, "private pages: the private tabs with something open in them",
+         "/** List of normal (non-private) tabs. */\n",
+         """/** eubrowser: the private tabs with something open in them, so without the empty one. */
+val BrowserState.privatePages: List<TabSessionState>
+    get() = privateTabs.filterNot {
+        it.content.url == "about:home" && it.engineState.engineSession == null &&
+            !it.content.canGoBack && !it.content.canGoForward
+    }
+
+/** List of normal (non-private) tabs. */
+""", base=src)
+    use = "import mozilla.components.browser.state.selector."
+    for f, name, old, new in (
+            (feature, "the notification comes", "state.privateTabs.isNotEmpty()", "state.privatePages.isNotEmpty()"),
+            (service, "the notification goes", "state.privateTabs.isEmpty()", "state.privatePages.isEmpty()")):
+        edit(f, f"private pages: {name}", old, new, base=src)
+        edit(f, f"private pages: {name} (import)", use + "privateTabs\n", use + "privatePages\n", base=src)
+    edit(downloads, "private pages: private downloads end",
+         "                val privateTabs = store.state.getNormalOrPrivateTabs(private = true)\n                if (privateTabs.isEmpty()) {\n",
+         "                if (store.state.privatePages.isEmpty()) {\n", base=src)
+    edit(downloads, "private pages: private downloads end (import)", use + "getNormalOrPrivateTabs\n", use + "privatePages\n", base=src)
+    # "Erase" in the notification opens an empty private tab; Firefox then showed the notification anew for it.
+    edit(fenix + "session/PrivateNotificationService.kt", "private pages: no notification again after Erase",
+         "                refreshNotification()\n", "                // eubrowser: not for an empty tab; a page opened later starts this service anew\n")
+    tray = fenix + "tabstray/controller/TabManagerController.kt"
+    edit(tray, "private pages: the warning about downloads, from the tabs screen",
+         "                tabsTrayStore.state.privateBrowsing.tabs\n            } else {\n                tabsTrayStore.state.normalTabsState.items.toTabList()\n            }\n\n"
+         "        val closingAllActiveTabs = closingTabIds.containsAll(activeTabs.map { it.id })\n",
+         "                browserStore.state.privatePages.map { it.id }\n            } else {\n                tabsTrayStore.state.normalTabsState.items.toTabList().map { it.id }\n            }\n\n"
+         "        val closingAllActiveTabs = closingTabIds.containsAll(activeTabs)\n")
+    edit(tray, "private pages: the warning, from the tabs screen (import)", use + "privateTabs\n", use + "privatePages\n" + use + "privateTabs\n")
+    bar = fenix + "components/toolbar/BrowserToolbarMiddleware.kt"
+    edit(bar, "private pages: the warning, from a page",
+         "                    val isLastTab = browserStore.state.getNormalOrPrivateTabs(selectedTab.content.private).size == 1\n",
+         """                    val isLastTab =
+                        if (selectedTab.content.private) {
+                            browserStore.state.privatePages.all { it.id == selectedTab.id }
+                        } else {
+                            browserStore.state.getNormalOrPrivateTabs(private = false).size == 1
+                        }
+""")
+    edit(bar, "private pages: the warning, from a page (import)", use + "getNormalOrPrivateTabs\n", use + "getNormalOrPrivateTabs\n" + use + "privatePages\n")
 
 def logins(app, edit):
     """PASSWORDS ARE EUSAFE'S ON THE PHONE (Jim, 2026-12-23, from his phone: "eubrowser lsited as an option for autofill
