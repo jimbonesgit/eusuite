@@ -200,6 +200,31 @@ class CheapLook(
         return Plan(requests, asked, why, quiet, away)
     }
 
+    /**
+     * HAS ANOTHER DEVICE WRITTEN IN THIS RECORD'S JOURNALS since the last timed look (Jim's T87: a session running on
+     * two devices)? One request, and nothing is kept: no token moves on, no part is owed or settled, so the timed look
+     * is exactly what it was. What this device sent or has taken already does not count. Null: the feed cannot say
+     * (no feed, no token yet, no answer, not proven for this record), and the timed look is left to find it.
+     */
+    @Synchronized
+    fun journalsMoved(s: Surface): Boolean? {
+        val f = feed ?: return null
+        val token = book.token ?: return null
+        val sb = book.surface(s.key)
+        if (!s.covered || sb.doubt > 0) return null
+        val since = runCatching { f.since(token) }.getOrNull() ?: return null
+        if (since.next == null) return null
+        val agreed = HashMap<String, Pair<String, String>>()
+        for (p in s.parts) if (p.name == RECORD) for ((path, fs) in p.agreed()) if (fs.ref.isNotEmpty()) agreed[fs.ref] = path to fs.remoteSig
+        return since.changes.any { c ->
+            if (c.isDir || c.removed) return@any false
+            val have = agreed[c.ref]
+            if (have != null && c.sig != null && c.sig == have.second) return@any false
+            val path = have?.first ?: c.parents.firstNotNullOfOrNull { sb.dirs[it] }?.let { "$it/${c.name.orEmpty()}" } ?: return@any false
+            path.startsWith("journal/") || "/journal/" in path
+        }
+    }
+
     /** Places every change; returns how many could not be placed. Checks what was expected of the feed. */
     private fun classify(changes: List<Changed>, surfaces: List<Surface>, moved: MutableSet<String>, t: Long): Int {
         class Hit(val surface: Surface, val part: String, val sig: String)

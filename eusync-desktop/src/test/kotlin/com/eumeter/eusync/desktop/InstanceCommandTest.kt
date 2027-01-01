@@ -26,6 +26,7 @@ class InstanceCommandTest {
 
     @Test
     fun `a blank or unknown word does nothing`() {
+        assertEquals(InstanceCommand.LOOK_RECORD, parseInstanceCommand("look-record"))
         for (w in listOf("", "   ", "sync", "please-sync", "{}")) assertEquals(InstanceCommand.NOTHING, parseInstanceCommand(w))
     }
 

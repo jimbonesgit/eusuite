@@ -112,6 +112,8 @@ class SyncRequestReceiver : BroadcastReceiver() {
                 return
             }
         }
+        // ONLY A LOOK, while a session of the person's own is on eumeter's screen: nothing runs unless another device wrote.
+        if (intent.getBooleanExtra("look", false)) { EusyncWorker.lookNow(app); return }
         when {
             // A named file AND quick: eumeter just wrote one journal and
             // wants the round trip. Carry that file, then take everyone
@@ -124,6 +126,7 @@ class SyncRequestReceiver : BroadcastReceiver() {
                 EusyncWorker.quickSyncNow(
                     context.applicationContext, changedPath = changed,
                     append = intent.getBooleanExtra("append", false), fromEumeter = true, overdue = overdue,
+                    session = intent.getBooleanExtra("session", false),
                 )
             // Quick with nothing named: opening the app or a note, where
             // there is nothing new to send but other devices' recent work

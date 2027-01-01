@@ -223,18 +223,29 @@ object EusyncCall {
      *  coalesce: each save pushes the deadline out, one waiter thread
      *  fires once. */
     @Volatile private var pokeAt = 0L
+    @Volatile private var pokeFirst = 0L
     private var pokeThread: Thread? = null
+
+    /** When the sync a save asks for goes: eight quiet seconds after the last save, and never more than twenty after the
+     *  first (the phone's own ceiling). Without one, writing on and on in a session held everything back (T87). */
+    internal fun pokeTime(now: Long, first: Long, delayMs: Long): Long = minOf(now + delayMs, first + maxOf(POKE_CEILING_MS, delayMs))
+    private const val POKE_CEILING_MS = 20_000L
 
     @Synchronized
     fun pokeSoon(delayMs: Long = 8_000L) {
-        pokeAt = System.currentTimeMillis() + delayMs
-        if (pokeThread?.isAlive == true) return
+        val now = System.currentTimeMillis()
+        val waiting = pokeFirst != 0L && pokeThread?.isAlive == true
+        if (!waiting) pokeFirst = now
+        pokeAt = pokeTime(now, pokeFirst, delayMs)
+        if (waiting) return
         pokeThread = Thread({
             while (true) {
                 val wait = pokeAt - System.currentTimeMillis()
                 if (wait <= 0L) break
                 runCatching { Thread.sleep(wait.coerceAtMost(1_000L)) }
             }
+            // what is saved from here on starts a wait of its own
+            pokeFirst = 0L
             // requestSync starts eusync hidden when it is not running —
             // the desktop twin of FLAG_INCLUDE_STOPPED_PACKAGES — but ONLY
             // when the companion launch is on: local-only use is
@@ -274,6 +285,14 @@ object EusyncCall {
             launching.set(false)
         }
     }
+
+    /** The room's surface, whichever carries it: a shared room's own, else the record a room of the person's own travels in
+     *  (asked for by its name, eusync found no such room and nothing ran). */
+    fun requestRoomSurface(roomName: String): Boolean =
+        if (carryOf(roomName) != null) requestRoomSync(roomName) else requestRecordSync(thorough = false)
+
+    /** Has another device written? eusync asks once and carries only if so (T87). Nobody there: nothing. Never starts eusync. */
+    fun requestLook(): Boolean = requestLine("look-record\n", launch = false)
 
     /** THE RECORD ALONE — the home header's arrow. Rooms have their own
      *  arrow in their banner (requestRoomSync). */

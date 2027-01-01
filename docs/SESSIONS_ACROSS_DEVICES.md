@@ -24,7 +24,7 @@ last-write-wins like every row, with one exception:
   keeps the end and writes it again with a fresh stamp, and that write
   travels. Phone: `SyncIngestUseCase` (the session update path). Desktop:
   `DesktopStore.keepSessionEnds()` after every load.
-- Pause and resume on the phone now push at once (`quickPush`), like end
+- Start (2027-01-01), pause and resume on the phone push at once (`quickPush`), like end
   and discard already did. The desktop's every write already pokes eusync.
 
 **What was wrong before.** Since full physical separation, a room's sessions
@@ -148,9 +148,8 @@ these tools have to cover.
    conflict, interfere or compete at all"). See §6.
 3. **No "stop following here".** Following ends when the session ends. Kept
    sleek until asked for.
-4. **The desktop has no session strip on Home** (the phone has one). The
-   desktop's doors show the session instead. Not ported, so that nothing is
-   added unasked.
+4. **The desktop's session strip on Home**: built 2027-01-01, by Jim's T86
+   ("no reason for divergence except drift, phone is more current").
 
 ## 6. Several people, one room (2026-11-20)
 
@@ -184,3 +183,100 @@ these tools have to cover.
   (there is still no `startedBy`, §5.1). Now that nobody else writes a
   person's session, its writer stays one of theirs; the sticky-end restamp
   only ever writes an already-ended row.
+
+## 7. The same session open on two devices (T87, 2027-01-01)
+
+Jim: "have the same session running that can be edited and contributed to
+from any device. at least within a personal room with sync, if not for shared
+rooms because that gets much trickier". The session is one row that every
+device sees and may act on already (§1). What is missing is speed.
+
+### 7.1 How long it takes, step by step
+
+Waits are read in the code. "Carry" is the network's part: a few requests,
+seconds on a good connection, never measured here.
+
+| | Before | Now, in a personal room |
+|---|---|---|
+| Phone: a tile's tap leaves eumeter | 8 s after the last tap, 20 s at most | the same |
+| Phone: a tick in a list | when the list was left, or the 3-minute round | at once (5 s apart at most) |
+| Phone: words in a note | when the note was left, or the app | the same: see 7.4, question 2 |
+| Phone: start | with the next thing recorded, or the 3-minute round | at once |
+| Phone: pause, resume, end | at once | the same |
+| Phone: eusync then waits | 12 s | not for a session; still while its own screen is open |
+| Computer sees it | its next timed look, 10 to 15 min; eumeter's own folder watch after that | its next look, every 30 s: one small request, and a quick sync only if another device has written |
+| Computer: anything written leaves eumeter | 8 s after the last save, with no ceiling: writing on and on held it back | 8 s, 20 s at most |
+| Phone sees it, eumeter on screen | the 3-minute round and its 12 s | every minute, without the 12 s |
+| Phone sees it, eumeter not on screen | the timed look (Android's to run), or on opening | the same |
+| "Sync now" in the banner of a personal room | nothing happened: eusync was asked for a room it does not carry by itself | the record, which the room travels in |
+
+So, as a guess from those waits plus some seconds of carry: phone to computer
+15 to 60 s where it was up to a quarter of an hour; computer to phone up to a
+minute and a half where it was three and more. **Linking the two by Bluetooth
+changes none of it today:** the link carries messages, links, files, codes and
+the clipboard, and refuses the record (`LinkFrames.LATER`).
+
+The small look is `CheapLook.journalsMoved`: Drive's own list of changes, read
+without moving its place, so the timed look stays what it was. WebDAV has no
+such list: there the phone looks in the folders every three minutes as before,
+and the computer at its timed look. Shared rooms: nothing changed.
+
+### 7.2 By Bluetooth: what would travel
+
+Nothing new is invented. eumeter already writes every change as lines at the
+end of its own journal, in the folder; eusync carries that file. Over the link
+the same lines go, minus the cloud:
+
+1. eumeter writes its journal and tells eusync, as now.
+2. eusync, if the other device is linked and the channel is on at both ends,
+   sends `{"ch":"sync","file":"journal/<writer>.jsonl","from":<bytes you have>,
+   "base":<sha256 of those bytes>,"lines":…}`. Only its own device's journal,
+   for the record and the rooms of the person's own. Never a shared room's,
+   never another app's files, never pictures or sound: those go by the cloud.
+3. The other end checks that what it has is that `base`, adds the lines to its
+   copy and tells eumeter, which reads them as it reads any arrival. Where the
+   base differs (one end was ahead by the cloud, or the journal was sealed), it
+   asks for the file whole; over 1 MB it is left to the cloud.
+4. The cloud run still goes, later and for everything. It finds the same bytes
+   on both sides and has nothing to do, so a link that drops loses nothing.
+
+What it reuses: the journals and their merge, `LinkSession`'s sealed frames and
+fair writer, eusync's "pulled" word to eumeter. What is new: one channel, the
+base check, and eusync's agreement table taking a file that came by the link.
+Expected, not measured: a tap on the other screen after its own 8 s wait plus
+about a second; with the channel on, a session's tap need not wait the 8 s.
+
+### 7.3 Two devices typing in the same note
+
+The same rules as today, met more often:
+- what is typed and not saved is never replaced. An arrival is folded in by the
+  three-way merge, from the version both had;
+- both changed the same line: both are kept and it is offered for review, never
+  chosen silently. This would come up more, so the first try should be one
+  device writing while the other looks on;
+- an end is sticky, pauses are merged, one session row: §1.
+
+It would feel like one page that catches up every second or two, not like two
+cursors in one text. That would be another thing altogether, and is not
+proposed.
+
+### 7.4 What is left for Jim to decide
+
+**What "wait for the identity proof" protects.** The link proves that the other
+end is the device you confirmed by the six digits. It does not prove that this
+device is *yours*: a partner's or an office computer can be linked for files
+and messages, and with `sync` it would be given the whole record. **Not met
+today.** eusafe's proof (`docs/DEVICE_LINK.md` §9) is a design, not built.
+
+1. **May the record travel by Bluetooth, and on what proof?** Recommended: yes,
+   on a proof that needs no eusafe. Both ends show they already carry the same
+   record: a random value kept in the record's own folder (never in a room's:
+   the person's id will not do, it is written in shared rooms), used in the
+   link's greeting and never sent. A device that does not already have the
+   record through the cloud can then never get it through the link. Plus the
+   channel's own switch, off at first, at both ends.
+2. **Should a note save itself while you write on the phone, in a session?** The
+   computer does; the phone saves when the note is left. Without it, words cannot
+   show on the other device while the note is open, by cloud or Bluetooth.
+   Recommended: yes, at most every 20 s, kept as one edit in the history until
+   the note is left, so the history does not fill up.

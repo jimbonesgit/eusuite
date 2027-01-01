@@ -198,6 +198,18 @@ class EusyncWorker(
             // (Jim, 2026-10-12).
             if (Looking.shown) { log("held for the open screen for 8 min, a catch-up follows"); queueCatchUp(); return Result.success() }
         }
+        // ONLY A LOOK, every minute while a session of the person's own is on eumeter's screen ([lookNow]): one request
+        // of Drive's feed, and no run at all unless another device has written. Where the feed cannot say (WebDAV, a
+        // feed not proven yet) the folders are looked into, as eumeter's ask always did, every three minutes at most.
+        if (inputData.getBoolean(KEY_PEEK, false)) {
+            if (store.paused || RoomSync.runningSince != 0L) return Result.success()
+            val main = store.rooms().firstOrNull { it.kind == "main" && it.mirrored } ?: return Result.success()
+            val moved = runCatching {
+                Looks.surfaces(store).firstOrNull { it.key == main.key }?.let { Looks.of(applicationContext)?.journalsMoved(it) }
+            }.getOrNull()
+            if (!peekGoesOn(moved, System.currentTimeMillis() - store.lookedAt(main.key))) return Result.success()
+            log(if (moved == true) "another device has written: a quick sync follows" else "the feed cannot say: the folders are looked into")
+        }
         com.eumeter.eusync.core.SyncInterrupt.reset()
         RoomSync.runKind = kind
         // PAUSED = the timers return at once. Only the unattended runs:
@@ -1117,6 +1129,24 @@ class EusyncWorker(
         const val KEY_PERIODIC = "periodic"
         /** Set on runs enqueued for eumeter's AUTOMATIC asks — see Looking. */
         const val KEY_FROM_EUMETER = "fromEumeter"
+
+        /** Input flag: ask Drive's feed first and run only if another device has written ([lookNow]). */
+        const val KEY_PEEK = "peek"
+
+        /** Does a look go on to a run? [moved]: what the feed said, null where it cannot say; [sinceLook]: ms since the folders were last looked into. */
+        internal fun peekGoesOn(moved: Boolean?, sinceLook: Long): Boolean = moved ?: (sinceLook >= 170_000L)
+
+        /** eumeter's question while a session runs there: its own lane, so it never takes the place of a push. */
+        fun lookNow(context: Context) {
+            if (hasWaiting(context, LOOK_WORK)) return
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                LOOK_WORK, ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<EusyncWorker>().addTag(ONESHOT_TAG).setConstraints(NET).gentleRetry()
+                    .setInputData(androidx.work.Data.Builder().putBoolean(KEY_QUICK, true).putBoolean(KEY_FROM_EUMETER, true).putBoolean(KEY_PEEK, true).build())
+                    .build(),
+            )
+        }
+        private const val LOOK_WORK = "eusync-session-look"
         /** The grace before one of those runs may start: long enough for
          *  the switch eumeter → launcher → eusync, so the screen is up
          *  before the worker looks (Looking). */
@@ -1350,6 +1380,8 @@ class EusyncWorker(
             fromEumeter: Boolean = false,
             /** The last look is overdue ([lookOverdueMs]): eumeter's ask starts now, as a press does. */
             overdue: Boolean = false,
+            /** Written in a session of the person's own: no grace either, another device may be in the same session. It still holds while the screen is up. */
+            session: Boolean = false,
         ) {
             // NEVER REPLACE A RUN IN FLIGHT — and one waiting at most.
             // This used REPLACE for every quick ask that was not a late
@@ -1378,7 +1410,7 @@ class EusyncWorker(
                 RunLog.note(context, (if (fromEumeter) "eumeter's ask" else "press") + " | not queued: a quick sync is already waiting to start" + (if (carrying) " behind the run that is going" else ""))
                 return
             }
-            RunLog.note(context, (if (fromEumeter) "eumeter's ask" else "press") + " | quick sync queued" + (if (carrying) " behind the run that is going (${RoomSync.currentOp.take(60)})" else if (fromEumeter && !overdue) ", starts in 12 s" else if (overdue) ", starts now: the last look in the folder was ${lookOverdueMs(context) / 60_000L} min ago" else ", starts now"))
+            RunLog.note(context, (if (fromEumeter) "eumeter's ask" else "press") + " | quick sync queued" + (if (carrying) " behind the run that is going (${RoomSync.currentOp.take(60)})" else if (fromEumeter && !overdue && !session) ", starts in 12 s" else if (session && !overdue) ", starts now: written in a running session" else if (overdue) ", starts now: the last look in the folder was ${lookOverdueMs(context) / 60_000L} min ago" else ", starts now"))
             WorkManager.getInstance(context).enqueueUniqueWork(
                 QUICK_WORK,
                 if (!fromEumeter && !carrying) ExistingWorkPolicy.REPLACE
@@ -1397,7 +1429,7 @@ class EusyncWorker(
                     // Expedited work cannot carry a delay: eumeter's asks
                     // take the grace instead; a press stays expedited.
                     .apply {
-                        if (fromEumeter && !overdue) setInitialDelay(EUMETER_ASK_GRACE_MS, TimeUnit.MILLISECONDS)
+                        if (fromEumeter && !overdue && !session) setInitialDelay(EUMETER_ASK_GRACE_MS, TimeUnit.MILLISECONDS)
                         else setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                     }
                     .build(),

@@ -146,6 +146,9 @@ class CheapLookTest {
             return drive.requests - before
         }
 
+        /** eumeter's question while a session runs: has another device written in the journals? */
+        fun peek(): Boolean? = look().journalsMoved(surfaces().first())
+
         /** A sync somebody asked for: every folder looked into, the feed not asked. */
         fun asked() {
             ran.clear()
@@ -249,6 +252,32 @@ class CheapLookTest {
         // books: root, eusuite/, eubooks/, books/ = 4
         assertEquals(listOf(CheapLook.RECORD, CheapLook.VAULT, CheapLook.SUITE, CheapLook.BOOKS), phone.ran)
         assertEquals(6 + 4 + 7 + 4, drive.requests - before)
+    }
+
+    @Test
+    fun `while a session runs the question is one request, and answers only for another device's journals`() {
+        val drive = StandInDrive()
+        assertEquals("no token yet: it cannot say", null, Phone(drive).peek())
+        val phone = Phone(drive).settled()
+        fun ask(): Boolean? { val b = drive.requests; return phone.peek().also { assertEquals("one request", 1, drive.requests - b) } }
+        assertEquals(false, ask())
+        drive.put("record/eusuite/euweather/places.json", "w2\n")
+        assertEquals("another app's file is not a journal", false, ask())
+        drive.put("record/journal/desk.jsonl", "h\none\ntwo\n")
+        assertEquals(true, ask())
+        assertEquals("asked again, it says so again: nothing was settled by asking", true, ask())
+        phone.asked()
+        assertEquals("taken by the quick sync that followed", false, ask())
+        drive.put("record/rooms/Gym/journal/desk.jsonl", "g\nset\n")
+        assertEquals("a room's journal inside the record", true, ask())
+        phone.timed()
+        assertEquals("the timed look finds what it always found", emptyList<String>(), phone.missing())
+        assertEquals(listOf(CheapLook.RECORD), phone.ran)
+        drive.put("record/journal/new.jsonl", "n\n")
+        assertEquals("a device's first journal", true, ask())
+        java.io.File(phone.dir, "journal").mkdirs(); java.io.File(phone.dir, "journal/phone.jsonl").writeText("mine\n")
+        phone.asked()
+        assertEquals("what this device sent is not news", false, ask())
     }
 
     @Test

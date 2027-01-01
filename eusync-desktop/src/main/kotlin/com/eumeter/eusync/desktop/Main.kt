@@ -290,6 +290,13 @@ class SyncManager(
         }).also { cheapLook = it; cheapWho = id }
     }.getOrNull()
 
+    /** Has another device written in the record since the last timed look? One request of Drive's feed (CheapLook.journalsMoved). */
+    fun recordMoved(): Boolean = runCatching {
+        val main = DeskPrefs.rooms().firstOrNull { it.kind == "main" && it.localDir.isNotBlank() } ?: return false
+        val surface = lookSurfaces().firstOrNull { it.key == main.key } ?: return false
+        cheap()?.journalsMoved(surface) == true
+    }.getOrDefault(false)
+
     private fun lookSurfaces(): List<com.eumeter.eusync.core.CheapLook.Surface> {
         val part = com.eumeter.eusync.core.CheapLook
         return DeskPrefs.rooms().filter { it.localDir.isNotBlank() }.map { room ->
@@ -1603,10 +1610,12 @@ private fun askSync(quick: Boolean) {
 }
 
 /** What a line arriving on the instance socket asks this process to do. */
-internal enum class InstanceCommand { NOTHING, SHOW_WINDOW, SYNC_QUICK, SYNC_FULL, PING, STATUS, SHARE, SYNC_ROOM, SYNC_RECORD, SYNC_RECORD_FULL }
+internal enum class InstanceCommand { NOTHING, SHOW_WINDOW, SYNC_QUICK, SYNC_FULL, PING, STATUS, SHARE, SYNC_ROOM, SYNC_RECORD, SYNC_RECORD_FULL, LOOK_RECORD }
 
 /** eumeter's home arrow: the record alone, (nth request, quick?). */
 internal val recordSyncRequests = MutableStateFlow(0L to true)
+/** eumeter asks whether another device has written ("look-record"), one request of Drive's feed. */
+internal val recordLookRequests = MutableStateFlow(0L)
 
 /** eumeter's room banner asked for ONE room: "sync-room <name>". Carried
  *  on its own, ahead of anything else, without showing the window. */
@@ -1650,6 +1659,8 @@ internal fun parseInstanceCommand(line: String?): InstanceCommand =
         "sync-full" -> InstanceCommand.SYNC_FULL
         "sync-record" -> InstanceCommand.SYNC_RECORD
         "sync-record-full" -> InstanceCommand.SYNC_RECORD_FULL
+        // eumeter, while a session of the person's own runs there: has another device written? (T87)
+        "look-record" -> InstanceCommand.LOOK_RECORD
         // "Are you alive?" — answered by the connect having succeeded at
         // all. It must do NOTHING visible: eumeter asks it at startup to
         // decide whether to launch the tray, and an aliveness check that
@@ -1841,6 +1852,7 @@ fun main(args: Array<String>) {
                                 recordSyncRequests.update { (n, _) -> n + 1 to true }
                             InstanceCommand.SYNC_RECORD_FULL ->
                                 recordSyncRequests.update { (n, _) -> n + 1 to false }
+                            InstanceCommand.LOOK_RECORD -> recordLookRequests.update { it + 1 }
                             InstanceCommand.SYNC_QUICK ->
                                 askSync(quick = true)
                             InstanceCommand.SYNC_FULL ->
@@ -2048,6 +2060,14 @@ private fun runApp(args: Array<String>) = application {
         val quick = recordSyncRequest.second
         manager.carry(if (quick) "quick sync of your record\u2026" else "full check of your record\u2026") {
             manager.syncRecord(main, thorough = !quick, quick = quick)
+        }
+    }
+    // ONLY A LOOK, asked by eumeter every half minute while a session runs there: one small request, and a quick sync of
+    // the record only if another device has written. Nothing shows until then. Not while paused or a run is going.
+    LaunchedEffect(Unit) {
+        recordLookRequests.collect { n ->
+            if (n <= 0L || DeskPrefs.paused || carryingNow) return@collect
+            if (withContext(Dispatchers.IO) { manager.recordMoved() }) recordSyncRequests.update { (k, _) -> k + 1 to true }
         }
     }
     // EUSAFE'S VAULT, and WHAT EUSAFE SHARES THROUGH ROOMS (its Travel), asked for by eusafe itself: seconds, and
