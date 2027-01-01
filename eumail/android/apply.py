@@ -95,7 +95,7 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
   - one search of every account, kept beside the screens (Jim, 2027-01-01; docs/EUMAIL.md §27): EumailFound,
     EumailFind, EumailImapAsk, EumailKept; RealImapFolder +1, RealImapStore 4, ImapSync 1 changed,
     MessagingController 2 changed, LocalMessageLoader +1, MessageViewContainerFragment +1, MessageHomeActivity +1,
-    MessageListLoader +3.
+    MessageListLoader +3; DefaultGlobalCssStyleProvider +1, MessageWebView +6.
   - the tones follow the day and the seasons (eu-look EuTide; docs/EUMAIL.md §18): tide() below. Layer files
     EumailTide (theme library), EumailTones + generated overlays (legacy/ui/base), EumailTonesSetting + texts;
     SelectThemeColorScheme, legacy/ui/base's build file, BaseActivity, MessageViewFragment, MessageCompose,
@@ -490,6 +490,19 @@ def main(src):
          "    fun setViewModel(viewModel: MessageListViewModel) {\n",
          "    fun setViewModel(viewModel: MessageListViewModel) {\n"
          "        if (com.fsck.k9.activity.EumailFound.pages(this, { messageReference }, ::updateMessageList)) return // eumail (layer file)\n")
+    # The page of every mail was 8 px wider than the screen (width 100% beside the body's own margin), so the first
+    # swipe on each only slid it those 8 px and the next mail came at the second (§27).
+    edit("feature/mail/message/reader/impl/src/commonMain/kotlin/net/thunderbird/feature/mail/message/reader/impl/css/DefaultGlobalCssStyleProvider.kt",
+         "a mail is as wide as the screen", "        |    padding: 0 8px;\n", "        |    padding: 0 8px;\n        |    max-width: calc(100% - 16px);\n")
+    edit(f"{ui}/view/MessageWebView.kt", "a mail a hair wider than the screen is swiped, not slid",
+         "    fun displayHtmlContentWithInlineAttachments(\n",
+         "    // eumail: asked by TouchInterceptView, whether a swipe is the page's or goes to the next mail\n"
+         "    override fun canScrollHorizontally(direction: Int): Boolean {\n"
+         "        val at = computeHorizontalScrollOffset()\n"
+         "        val left = if (direction < 0) at else computeHorizontalScrollRange() - computeHorizontalScrollExtent() - at\n"
+         "        return left > 16 * resources.displayMetrics.density\n"
+         "    }\n\n"
+         "    fun displayHtmlContentWithInlineAttachments(\n")
     edit(f"{ui}/activity/MessageHomeActivity.kt", "a mail deleted from its page leaves what was found",
          "    override fun performNavigationAfterMessageRemoval() {\n",
          "    override fun performNavigationAfterMessageRemoval() {\n"
