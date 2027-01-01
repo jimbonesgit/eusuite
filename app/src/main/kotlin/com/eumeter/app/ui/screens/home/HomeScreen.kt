@@ -750,7 +750,8 @@ fun HomeScreen(
             // Dead-space drags (touching between panels) propagate unconsumed to this scroll,
             // letting the user reach panels below the fold.
             .let {
-                if (swipeDownNotifications && !inRoomChrome) it
+                // In a room as at home (T65, 2027-01-01): until then a room had no pull at all.
+                if (swipeDownNotifications) it
                     // Each press starts and ends clean: a pull is measured from
                     // its own finger-down, however slowly it moves (the old
                     // 300 ms idea of "a new press" lost every slow pull).

@@ -414,7 +414,8 @@
   {
    "date": "2027-01-01",
    "items": [
-    "As your home screen, eumeter stays your home screen after a crash. Android forgets the chosen home after one crash; eumeter now writes the crash down, starts again and tells you. What happened is in Settings, Diagnostics, Share freeze log. A second crash within a minute is still handed to Android."
+    "As your home screen, eumeter stays your home screen after a crash. Android forgets the chosen home after one crash; eumeter now writes the crash down, starts again and tells you. What happened is in Settings, Diagnostics, Share freeze log. A second crash within a minute is still handed to Android.",
+    "The swipe down that opens Android's notifications works in rooms too, not only on home."
    ]
   },
   {
