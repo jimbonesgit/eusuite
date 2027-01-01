@@ -48,9 +48,9 @@ class NotifService : NotificationListenerService() {
         rebuild()
         if (sbn != null) runCatching { Bell.posted(this, sbn) }
     }
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+    override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?, reason: Int) {
         rebuild()
-        if (sbn != null) Bell.removed(this, sbn)
+        if (sbn != null) Bell.removed(this, sbn, reason)
     }
 
     private fun rebuild() {

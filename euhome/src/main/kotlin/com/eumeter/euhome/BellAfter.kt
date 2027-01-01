@@ -10,7 +10,8 @@ package com.eumeter.euhome
  *    resumed when, never what it showed), or
  *  - the person looked over eumeter's bell after it came ([seenUpTo], told by eumeter when its bell opens), or
  *  - it was opened from the bell (it is gone from the bell then, so it is not among [items]).
- * Everything stays in the bell's history either way; only what is brought back changes.
+ * A message is seen in eumessages too, which shows every app's. What was seen in its app also leaves the bell
+ * (T63, 2027-01-01); what was only looked over in the bell stays there.
  *
  * Plain Kotlin, no Android: BellAfterTest.
  */
@@ -23,7 +24,25 @@ object BellAfter {
 
     /** [items] held since then, [seenUpTo] = when eumeter's bell was last looked over, [resumed] = pkg → when it came to the front. Oldest first. */
     fun unseen(items: List<Bell.Item>, seenUpTo: Long, resumed: Map<String, List<Long>>): List<Bell.Item> =
-        items.filter { it.at > seenUpTo && resumed[it.pkg].orEmpty().none { t -> t >= it.at } }.sortedBy { it.at }
+        items.filter { i ->
+            i.at > seenUpTo && (resumed[i.pkg].orEmpty() + if (i.message) resumed[EUMESSAGES].orEmpty() else emptyList()).none { t -> t >= i.at }
+        }.sortedBy { it.at }
+
+    private val EUMESSAGES = com.eumeter.common.EuApps.EUMESSAGES.androidPackage
+
+    /** Does a notification gone for [reason] (NotificationListenerService's number) say it was read? Opened (1), or withdrawn by its app, alone or with all of them (8, 9). Not a swipe, and not euhome's own taking down (10). */
+    fun read(reason: Int): Boolean = reason == 1 || reason == 8 || reason == 9
+
+    /**
+     * Since when the bell shows what it keeps (T62): while notifications are sent here, and after it, since they began
+     * to be. With a copy kept of all that arrives ("Also keep a copy"), that is the whole history once nothing is sent here.
+     */
+    fun shownFrom(s: com.eumeter.common.NotifBell.Settings, roomAsks: Boolean, roomSince: Long, alwaysSince: Long): Long = when {
+        s.always -> alwaysSince
+        roomAsks -> roomSince
+        s.keep != com.eumeter.common.NotifBell.KEEP_OFF -> 0L
+        else -> maxOf(roomSince, alwaysSince)
+    }
 
     /** The summary's title: how many are new, and where the person was. */
     fun title(unseen: Int, where: String): String =

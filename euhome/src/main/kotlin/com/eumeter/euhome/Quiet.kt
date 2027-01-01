@@ -221,7 +221,7 @@ object Quiet {
         val ex = n.extras
         val title = ex?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (ex?.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex?.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
-        Bell.keepHeld(svc.applicationContext, sbn.packageName, title, text, sbn.postTime, n.contentIntent)
+        Bell.keepHeld(svc.applicationContext, sbn.packageName, title, text, sbn.postTime, n.contentIntent, sbn.key)
         val first = synchronized(lock) {
             val h = held(svc)
             val before = h.all().size

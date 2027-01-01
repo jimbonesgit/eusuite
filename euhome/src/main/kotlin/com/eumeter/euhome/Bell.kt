@@ -32,6 +32,13 @@ import java.util.concurrent.Executors
  * (pushed here over HOME_SEAM: [NotifProvider] `bellSettings`, and again
  * on every read of the bell, so euhome acts on them while eumeter sleeps).
  *
+ * WHAT LEAVES IT (T62, T63; Jim, 2027-01-01: "super old ones are there,
+ * should be only since sending notifs there", "notifs don't clear ever from
+ * bell? Things are read"): while notifications are sent here it shows what
+ * came since then ([BellAfter.shownFrom]); and one leaves when its app
+ * withdraws it or it is opened ([removed]), or when its app was opened after
+ * it came ([letReadGo]), which is the only sign left of one euhome took down.
+ *
  * The two axes (eu-common's [NotifBell] holds the rules):
  *  1. KEEPING — a history, two weeks, clearable: off / messages (emails if
  *     the person says so) / everything, calls included. Keeping takes
@@ -55,10 +62,17 @@ import java.util.concurrent.Executors
  * "open" — lives while euhome runs; after that, opening one opens its app.
  */
 object Bell {
-    data class Item(val id: Long, val pkg: String, val title: String, val text: String, val at: Long) {
+    data class Item(
+        val id: Long, val pkg: String, val title: String, val text: String, val at: Long,
+        /** Android's key of the notification it was kept from: when that one is opened or withdrawn, this one goes. */
+        val key: String = "",
+        /** A message: eumessages shows it too. */
+        val message: Boolean = false,
+    ) {
         fun json(): JSONObject = JSONObject().put("id", id).put("pkg", pkg).put("title", title).put("text", text).put("at", at)
+            .apply { if (key.isNotEmpty()) put("key", key); if (message) put("message", true) }
         companion object {
-            fun of(o: JSONObject) = Item(o.optLong("id"), o.optString("pkg"), o.optString("title"), o.optString("text"), o.optLong("at"))
+            fun of(o: JSONObject) = Item(o.optLong("id"), o.optString("pkg"), o.optString("title"), o.optString("text"), o.optLong("at"), o.optString("key"), o.optBoolean("message"))
         }
     }
 
@@ -128,6 +142,7 @@ object Bell {
      * bell): only a change does anything. "Always" turned off with nothing
      * else holding: what came meanwhile is said once.
      */
+    @Synchronized
     fun setSettings(ctx: Context, now: NotifBell.Settings) {
         val was = settings(ctx)
         if (was == now) return
@@ -160,6 +175,7 @@ object Bell {
      * asked for when the listener starts). The room's own "only in the bell"
      * is the consent: there is no second switch here.
      */
+    @Synchronized
     fun follow(ctx: Context, now: FamilyContext) {
         // eumeter's "Hide the clock" travels with the same word (docs/ROUTINES.md §11.4)
         runCatching { Blocks.followClock(ctx, now.hideClockNow) }
@@ -171,7 +187,7 @@ object Bell {
         if (want) p.edit().putString(K_ROOM_NAME, now.roomName.orEmpty()).apply()
         if (want != had) {
             if (want) {
-                p.edit().putBoolean(K_ROOM, true).putLong(K_ROOM_SINCE, now.since.takeIf { it > 0 } ?: System.currentTimeMillis()).apply()
+                p.edit().putBoolean(K_ROOM, true).putLong(K_ROOM_SINCE, System.currentTimeMillis()).apply() // from now on they are sent here, however long the session has run
                 prepareChannel(ctx)
             } else {
                 val from = p.getLong(K_ROOM_SINCE, 0L)
@@ -239,21 +255,55 @@ object Bell {
             val text = (ex?.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex?.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
             if (title.isNotBlank() || text.isNotBlank()) {
                 val app = svc.applicationContext
-                io.execute { runCatching { add(app, sbn.packageName, title, text, sbn.postTime, n.contentIntent) } }
+                io.execute { runCatching { add(app, sbn.packageName, title, text, sbn.postTime, n.contentIntent, sbn.key, NotifBell.isMessage(f)) } }
             }
         }
         if (only && NotifBell.takeable(f)) takeDown(svc, sbn)
     }
 
-    /** It went (its app, the person, or euhome): no longer waiting to be taken down; a let-through copy goes with it. */
-    fun removed(ctx: Context, sbn: StatusBarNotification) {
+    /**
+     * It went (its app, the person, or euhome): no longer waiting to be taken down; a let-through copy goes with it.
+     * Opened, or withdrawn by its app: read, so it leaves the bell too ([BellAfter.read]). An app that takes one down
+     * only to post it afresh is waited for a moment.
+     */
+    fun removed(ctx: Context, sbn: StatusBarNotification, reason: Int) {
         pendingTake.remove(sbn.key)?.let { main.removeCallbacks(it) }
         Quiet.removed(ctx, sbn)
+        if (!BellAfter.read(reason)) return
+        val app = ctx.applicationContext
+        val key = sbn.key
+        main.postDelayed({
+            val again = runCatching { NotifService.bound()?.getActiveNotifications(arrayOf(key))?.isNotEmpty() }.getOrNull() == true
+            if (!again) io.execute { runCatching { letGo(app, items(app).filter { it.key == key }) } }
+        }, AFRESH_MS)
+    }
+
+    private const val AFRESH_MS = 1500L
+
+    /** Those go from the bell, and with them euhome's own notification of each from "what went by", if it stands. */
+    private fun letGo(ctx: Context, gone: List<Item>) {
+        if (gone.isEmpty()) return
+        remove(ctx, gone.map { it.id })
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        gone.forEach { runCatching { nm?.cancel(TAG_ONE + it.id, AFTER_ID) } }
+    }
+
+    @Volatile private var readUpTo = 0L
+
+    /** What was read where it came from: its app was opened after it came. Asked whenever the bell is looked at; only what happened since the last look is read. */
+    private fun letReadGo(ctx: Context) {
+        val kept = items(ctx)
+        val oldest = kept.minOfOrNull { it.at } ?: return
+        val now = System.currentTimeMillis()
+        val resumed = resumedSince(ctx, maxOf(oldest, readUpTo - 60_000L))
+        if (UsageProvider.hasAccess(ctx)) readUpTo = now
+        val unread = BellAfter.unseen(kept, 0L, resumed).map { it.id }.toSet()
+        letGo(ctx, kept.filter { it.id !in unread })
     }
 
     /** A message a block held (Quiet): kept here like any kept notification. Off the main thread. */
-    internal fun keepHeld(ctx: Context, pkg: String, title: String, text: String, at: Long, open: PendingIntent?) {
-        if (title.isNotBlank() || text.isNotBlank()) runCatching { add(ctx, pkg, title, text, at, open) }
+    internal fun keepHeld(ctx: Context, pkg: String, title: String, text: String, at: Long, open: PendingIntent?, key: String) {
+        if (title.isNotBlank() || text.isNotBlank()) runCatching { add(ctx, pkg, title, text, at, open, key) }
     }
 
     /** A message a block held: taken off the shade after its moment, if a let-through block still runs then. */
@@ -340,14 +390,14 @@ object Bell {
     /** In the bell, newest first; [from] = only those since then. */
     fun items(ctx: Context, from: Long = 0L): List<Item> = synchronized(lock) { all(ctx).filter { it.at >= from }.sortedByDescending { it.at } }
 
-    private fun add(ctx: Context, pkg: String, title: String, text: String, at: Long, open: PendingIntent?) {
+    private fun add(ctx: Context, pkg: String, title: String, text: String, at: Long, open: PendingIntent?, key: String = "", message: Boolean = true) {
         synchronized(lock) {
             val items = all(ctx)
             // an app posting the same thing again (an update of one notification) keeps one row
             items.filter { it.pkg == pkg && it.title == title && it.text == text }.forEach { opens.remove(it.id) }
             items.removeAll { it.pkg == pkg && it.title == title && it.text == text }
             val id = maxOf(System.currentTimeMillis(), (items.maxOfOrNull { it.id } ?: 0) + 1)
-            items.add(Item(id, pkg, title.take(200), text.take(600), at))
+            items.add(Item(id, pkg, title.take(200), text.take(600), at, key, message))
             open?.let { opens[id] = it }
             save(ctx, items)
         }
@@ -456,7 +506,8 @@ object Bell {
         val out = HashMap<String, MutableList<Long>>()
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
-            if (e.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED) e.packageName?.let { out.getOrPut(it) { mutableListOf() } += e.timeStamp }
+            // eumeter is the home screen: in front at every unlock, which reads nothing
+            if (e.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED) e.packageName?.takeIf { it != com.eumeter.common.EuApps.EUMETER.androidPackage }?.let { out.getOrPut(it) { mutableListOf() } += e.timeStamp }
         }
         out
     }.getOrDefault(emptyMap())
@@ -488,7 +539,10 @@ object Bell {
             putBoolean("canTell", canTell(ctx))
             putLong("since", since(ctx))
             putString("room", if (roomAsks(ctx)) prefs(ctx).getString(K_ROOM_NAME, "").orEmpty() else "")
-            putString("items", JSONArray().apply { items(ctx).forEach { put(it.json()) } }.toString())
+            runCatching { letReadGo(ctx) }
+            val p = prefs(ctx)
+            val from = BellAfter.shownFrom(s, roomAsks(ctx), p.getLong(K_ROOM_SINCE, 0L), p.getLong(K_ALWAYS_SINCE, 0L))
+            putString("items", JSONArray().apply { items(ctx, from).forEach { put(it.json()) } }.toString())
         }
     }
 }

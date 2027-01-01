@@ -1,5 +1,6 @@
 package com.eumeter.euhome
 
+import com.eumeter.common.NotifBell
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -16,6 +17,24 @@ class BellAfterTest {
     @Test fun nothingSeenAllComeBackOldestFirst() {
         val items = listOf(item(2, "a", 20), item(1, "b", 10))
         assertEquals(listOf(1L, 2L), BellAfter.unseen(items, 0, emptyMap()).map { it.id })
+    }
+
+    @Test fun aMessageReadInEumessagesIsSeen() {
+        val items = listOf(item(1, "chat", 100).copy(message = true), item(2, "news", 100))
+        assertEquals(listOf(2L), BellAfter.unseen(items, 0, mapOf("com.eumeter.eumessages" to listOf(150L))).map { it.id })
+    }
+
+    @Test fun theBellShowsOnlyWhatCameSinceNotificationsAreSentThere() {
+        val off = NotifBell.Settings(); val copy = off.copy(keep = NotifBell.KEEP_ALL)
+        assertEquals(500L, BellAfter.shownFrom(off, true, 500, 20))      // a room's session holds them
+        assertEquals(500L, BellAfter.shownFrom(copy, true, 500, 20))     // the same with a copy kept of everything
+        assertEquals(20L, BellAfter.shownFrom(off.copy(always = true), true, 500, 20)) // held always, and a session within it
+        assertEquals(500L, BellAfter.shownFrom(off, false, 500, 20))     // over: what that time held is still there, nothing older
+        assertEquals(0L, BellAfter.shownFrom(copy, false, 500, 20))      // the history the person asked for
+    }
+
+    @Test fun openedOrWithdrawnIsReadASwipeAndOurOwnTakingDownAreNot() {
+        assertEquals(listOf(1, 8, 9), (1..23).filter { BellAfter.read(it) })
     }
 
     @Test fun whatAnEarlierTimeGaveBackKeepsItsPlace() {

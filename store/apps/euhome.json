@@ -193,6 +193,13 @@
  ],
  "new": [
   {
+   "date": "2027-01-01",
+   "items": [
+    "The bell shows what came since notifications were sent to it, no longer older ones.",
+    "A notification leaves the bell when its app takes it back, when you open it, or when you open its app (the last needs usage access)."
+   ]
+  },
+  {
    "date": "2026-12-26",
    "items": [
     "On the computer, a family app that is closed starts when another family app opens it. Before, nothing came.",
