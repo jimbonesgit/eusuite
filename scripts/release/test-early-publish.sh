@@ -20,7 +20,7 @@ mkdir -p "$T/home/Android" "$T/bin" "$T/gh" "$T/tmp"; ln -s ~/Android/Sdk "$T/ho
 KT=$(command -v keytool || ls ~/Downloads/android-studio-*/android-studio/jbr/bin/keytool ~/.gradle/jdks/*/bin/keytool 2>/dev/null | head -1)
 [ -n "$KT" ] || { echo "NOT RUN: no keytool"; exit 1; }
 ln -s "$KT" "$T/bin/keytool"
-export HOME="$T/home" PATH="$T/bin:$PATH" TMPDIR="$T/tmp" FAKE_GH="$T/gh"; unset GH_TOKEN
+export EU_PUBLISH_WAIT=0 HOME="$T/home" PATH="$T/bin:$PATH" TMPDIR="$T/tmp" FAKE_GH="$T/gh"; unset GH_TOKEN
 git clone -q --shared "$SRC" "$T/repo" && cd "$T/repo" && git checkout -q -B main || exit 1
 # what is not committed yet of these scripts counts too
 (cd "$SRC" && git diff HEAD --name-only -- scripts store; cd "$SRC" && git ls-files -o --exclude-standard -- scripts) | while read -r f; do [ -f "$SRC/$f" ] && install -D "$SRC/$f" "$f"; done
@@ -40,11 +40,13 @@ for a in euinstaller eumusic; do
 done
 cat > "$T/bin/gh" <<'PY'
 #!/usr/bin/env python3
-# "gh" for the test: releases are folders. FAKE_GH_FAIL=<word>: a call holding that word fails.
+# "gh" for the test: releases are folders. FAKE_GH_FAIL=<word>: a call holding that word fails ("=<words>": a call that is
+# exactly those). FAKE_GH_DROP=<n>: the first n uploads of an .apk fail, as on a line that drops.
 import json, os, shutil, sys
 R = os.environ["FAKE_GH"]; a = sys.argv[1:]
 open(os.path.join(R, "log"), "a").write(" ".join(x for x in a if not x.startswith("/")) + "\n")
-if os.environ.get("FAKE_GH_FAIL") and os.environ["FAKE_GH_FAIL"] in " ".join(a[:3]): sys.exit("gh: failed on purpose")
+W = os.environ.get("FAKE_GH_FAIL"); C = " ".join(a[:3])
+if W and (C == W[1:] if W[0] == "=" else W in C): sys.exit("gh: failed on purpose")
 if a[:2] == ["auth", "token"]: print("t"); sys.exit()
 if a[:2] == ["api", "user"]: print("jimbonesgit"); sys.exit()
 if a[:2] == ["repo", "view"]: sys.exit()
@@ -64,13 +66,20 @@ if a[1] == "create":
     assert not os.path.exists(d), "there already"
     pre = "--prerelease" in opts; assert not (pre and opts.get("--latest") != "false"), "a pre-release that asks to be latest"
     os.makedirs(d); [shutil.copy(f, d) for f in pos[1:]]
-    json.dump(dict(pre=pre, latest=not pre, n=len(os.listdir(R))), open(os.path.join(d, ".meta"), "w"))
+    json.dump(dict(pre=pre, draft="--draft" in opts, latest=not pre, n=len(os.listdir(R))), open(os.path.join(d, ".meta"), "w"))
 elif d is None or not os.path.isdir(d): sys.exit("release not found")
 elif a[1] == "view":
-    if "--json" in opts: print(str(meta(tag)["pre"]).lower())
+    j = opts.get("--json")
+    if j == "assets": print(json.dumps(dict(assets=[dict(name=f, size=os.path.getsize(os.path.join(d, f)), state="uploaded") for f in os.listdir(d) if f != ".meta"])))
+    elif j: print(str(meta(tag)["draft" if j == "isDraft" else "pre"]).lower())
+elif a[1] == "edit":
+    assert opts.get("--draft") == "false" and opts.get("--latest") == "false"; m = meta(tag); m["draft"] = False
+    json.dump(m, open(os.path.join(d, ".meta"), "w"))
 elif a[1] == "download":
     f = os.path.join(d, opts["--pattern"]); os.path.exists(f) or sys.exit("no assets match"); shutil.copy(f, opts["--dir"])
 elif a[1] == "upload":
+    k = os.path.join(R, ".dropped"); n = int(open(k).read()) if os.path.exists(k) else 0
+    if pos[1].endswith(".apk") and n < int(os.environ.get("FAKE_GH_DROP", "0")): open(k, "w").write(str(n + 1)); sys.exit("HTTP 408: Upload body timed out")
     for f in pos[1:]:
         assert "--clobber" in opts or not os.path.exists(os.path.join(d, os.path.basename(f))); shutil.copy(f, d)
 PY
@@ -103,7 +112,13 @@ PY
 }
 older "$T/gh/$DAY/eu-index.json" 2026120101    # (as if the public release had been made before)
 FAKE_GH_FAIL="release create early" pub --early --go; is "stopped before the early release" "$rc" 1; is "  only the public one is there" "$(releases)" "$DAY"
-pub --early --go; is "published" "$rc" 0; said "  in words" "PUBLISHED as early builds"
+FAKE_GH_DROP=99 pub --early --go; is "a line that keeps dropping: not published" "$rc" 1; said "  and how to go on" "Go on with: scripts/release/publish-early.sh"
+is "  what is up is a draft nobody sees, and there is no pointer" "$(gh release view "early-$DAY" --json isDraft) $(releases)" "true $DAY early-$DAY"
+rm -f "$T/gh/.dropped"; n=$(grep -c "^release upload" "$T/gh/log")
+FAKE_GH_DROP=2 GH_OWNER_REPO=jimbonesgit/eusuite scripts/release/publish-early.sh "$O/early-$DAY" "early-$DAY" > "$T/out" 2>&1; is "gone on with, over two more drops: published" "$?" 0; said "  in words" "PUBLISHED as early builds"
+is "  a draft no more" "$(gh release view "early-$DAY" --json isDraft)" false
+is "  every file is there" "$(ls "$T/gh/early-$DAY" | paste -sd' ')" "$(ls "$O/early-$DAY" | paste -sd' ')"
+[ "$(($(grep -c "^release upload" "$T/gh/log") - n))" -le 8 ] && ok "  and what was up already was not sent again" || bad "  files were sent twice"
 is "  a dated pre-release and the pointer" "$(releases)" "$DAY early early-$DAY"
 is "  both pre-releases" "$(gh release view early --json isPrerelease)$(gh release view "early-$DAY" --json isPrerelease)" truetrue
 gh release download --pattern eu-index.json --dir "$T/tmp"; is "  the latest is still the public one" "$(num "$T/tmp/eu-index.json")" 2026120101
@@ -115,7 +130,7 @@ echo "== what stops a public release stops an early one"
 FAKE_GATE=1 pub --early --go; is "a permission nobody asked for" "$rc" 1; is "  nothing more was made" "$(releases)" "$DAY early early-$DAY"
 
 echo "== a second one the same day, cut off at the pointer"
-sleep 1; FAKE_GH_FAIL="release upload" pub --early --go; is "says it is not finished" "$rc" 1; said "  and how to finish" "Run: scripts/release/publish-early.sh"
+sleep 1; FAKE_GH_FAIL="=release upload early" pub --early --go; is "says it is not finished" "$rc" 1; said "  and how to finish" "Run: scripts/release/publish-early.sh"
 is "  .2 is there, the pointer still the first's" "$(releases) $(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["release"])' "$T/gh/early/eu-early.json")" "$DAY early early-$DAY early-$DAY.2 early-$DAY"
 GH_OWNER_REPO=jimbonesgit/eusuite scripts/release/publish-early.sh "$O/early-$DAY.2" "early-$DAY.2" > "$T/out" 2>&1; is "finished by that command" "$?" 0
 is "  the pointer is the second's" "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["release"])' "$T/gh/early/eu-early.json")" "early-$DAY.2"

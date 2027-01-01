@@ -44,10 +44,39 @@ if gh release view "$POINTER" --repo "$R" >/dev/null 2>&1; then
   fi
 fi
 
-if gh release view "$TAG" --repo "$R" >/dev/null 2>&1; then echo "$TAG is there already: only the pointer is left to do."
+# FILE BY FILE, ON A DRAFT (2027-01-01: one dropped line at the 130 MB file threw the whole upload away). A draft is seen by
+# nobody; a file that fails is tried again, what is up already is not sent twice, also when this is run again later; and
+# only when every file is there at its full size is the draft made the pre-release.
+missing() { # the files of $OUT that are not up at their full size, one a line
+  gh release view "$TAG" --repo "$R" --json assets >"$T/up.json" 2>/dev/null || return 1
+  python3 -I -c 'import json, os, sys
+up = {a["name"]: a["size"] for a in json.load(open(sys.argv[1]))["assets"] if a.get("state", "uploaded") == "uploaded"}
+for n in sorted(os.listdir(sys.argv[2])):
+    if up.get(n) != os.path.getsize(os.path.join(sys.argv[2], n)): print(n)' "$T/up.json" "$OUT"
+}
+W=${EU_PUBLISH_WAIT:-20}   # seconds between tries (the test sets 0)
+draft=$(gh release view "$TAG" --repo "$R" --json isDraft -q .isDraft 2>/dev/null || echo none)
+if [ "$draft" = false ]; then echo "$TAG is there already: only the pointer is left to do."
 else
-  gh release create "$TAG" "$OUT"/* --repo "$R" --target main --prerelease --latest=false --title "eusuite $TAG (early, may have faults)" --notes-file "$OUT/NOTES.md" \
-    || no "the early release could not be made (above). Run scripts/publish-release.sh --early --go again."
+  if [ "$draft" = none ]; then
+    gh release create "$TAG" --draft --repo "$R" --target main --prerelease --latest=false --title "eusuite $TAG (early, may have faults)" --notes-file "$OUT/NOTES.md" \
+      || no "the early release could not be begun (above). Run scripts/release/publish-early.sh $OUT $TAG again."
+  else echo "$TAG was begun before: going on from there."; fi
+  for try in 1 2 3 4 5 6; do
+    if ! missing >"$T/missing"; then echo "GitHub did not answer; again in $W seconds"; sleep "$W"; continue; fi
+    [ -s "$T/missing" ] || break
+    echo "round $try: $(wc -l <"$T/missing") file(s) to send"
+    down=0   # three in a row: the line is down, so this round ends and the next one waits longer
+    while IFS= read -r f; do
+      if gh release upload "$TAG" "$OUT/$f" --repo "$R" --clobber </dev/null; then down=0
+      else echo "  $f did not go through; it is tried again"; down=$((down + 1)); [ "$down" -lt 3 ] || break; sleep "$W"; fi
+    done <"$T/missing"
+    [ "$down" -lt 3 ] || sleep $((W * 3))
+  done
+  missing >"$T/missing" && [ ! -s "$T/missing" ] \
+    || no "not every file is up ($(wc -l <"$T/missing") left). What is up stays, as a draft nobody sees. Go on with: scripts/release/publish-early.sh $OUT $TAG"
+  gh release edit "$TAG" --repo "$R" --draft=false --prerelease --latest=false >/dev/null \
+    || no "every file is up, but the draft could not be made public. Go on with: scripts/release/publish-early.sh $OUT $TAG"
 fi
 [ "$(gh release view "$TAG" --repo "$R" --json isPrerelease -q .isPrerelease)" = true ] \
   || { echo "NOT FINISHED: $TAG is on GitHub but not as a pre-release. On its page: Edit, tick \"Set as a pre-release\". Then run: scripts/release/publish-early.sh $OUT $TAG"; exit 1; }
