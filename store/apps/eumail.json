@@ -277,6 +277,7 @@
   {
    "date": "2026-12-29",
    "items": [
+    "On the phone, search asks every account at the same time and shows the mails newest first as they come, also those not on the phone. Leave the search and come back, and it has gone on.",
     "On the computer, files are chosen in eufiles where its switch \"Choose files for other programs\" is on.",
     "Each account's colour comes from its address, the same on the phone and the computer. Once, every account is brought to it; a colour you choose after that stays.",
     "On the phone, a mail opens as its conversation in one column: the newest open, the others above it, your own replies among them. Press one to open it in place.",

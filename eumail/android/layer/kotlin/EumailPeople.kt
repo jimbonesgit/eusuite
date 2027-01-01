@@ -8,7 +8,6 @@ import app.k9mail.legacy.mailstore.MessageMapper
 import app.k9mail.legacy.mailstore.MessageStoreManager
 import com.fsck.k9.Preferences
 import com.fsck.k9.activity.compose.EumailSearchCore.Mail
-import com.fsck.k9.activity.compose.EumailSearchCore.Who
 import com.fsck.k9.backend.BackendManager
 import com.fsck.k9.mail.Address
 import com.fsck.k9.mail.FolderType
@@ -72,12 +71,12 @@ object EumailPeople {
     }
 
     /** What is known now. Older than a minute: used as it is, and read again behind it. */
-    internal fun book(): Book {
+    internal fun book(fresh: Long = FRESH_MS, after: (() -> Unit)? = null): Book {
         val have = synchronized(this) { book }
         if (have == null) return read()
-        if (System.currentTimeMillis() - readAt > FRESH_MS) {
+        if (System.currentTimeMillis() - readAt > fresh) {
             readAt = System.currentTimeMillis()
-            behind.execute { runCatching { read() } }
+            behind.execute { runCatching { read() }; after?.invoke() }
         }
         return have
     }
@@ -90,12 +89,14 @@ object EumailPeople {
         val mails = ArrayList<Mail>()
         val repository = DI.get(MessageListRepository::class.java)
         val learnt = learnt(DI.get(Context::class.java))
+        // (a mail read before keeps the words made ready for it: making them for thousands takes a phone seconds)
+        val before = book?.mails.orEmpty().associateBy { it.key }
         for (account in accounts) {
             val left = listOfNotNull(account.spamFolderId, account.trashFolderId)
             val where = if (left.isEmpty()) "1" else "messages.folder_id NOT IN (${left.joinToString(",")})"
             mails += repository.getMessages(account.uuid, where, emptyArray(), "messages.date DESC LIMIT $NEWEST", MessageMapper { m ->
                 for (a in m.fromAddresses + m.toAddresses + m.ccAddresses) people.met(a.address, a.personal, m.messageDate)
-                Mail(
+                before[EumailSearchCore.key(account.uuid, m.folderId, m.messageServerId)]?.takeIf { it.read == m.isRead && it.at == m.messageDate } ?: Mail(
                     account.uuid, m.folderId, m.messageServerId, who(m.fromAddresses), who(m.toAddresses + m.ccAddresses),
                     m.subject.orEmpty(), if (m.preview.isPreviewTextAvailable) m.preview.previewText.take(300) else "", m.messageDate, m.isRead, here = true,
                 )
@@ -107,10 +108,21 @@ object EumailPeople {
                 people.known(o.optString("a"), names.keys().asSequence().associateWith { names.optLong(it) }, o.optInt("m"), o.optLong("l"))
             }
         }
+        behind.execute { for (m in mails) m.ready() }
         return Book(people, mails).also { book = it; readAt = System.currentTimeMillis() }
     }
 
-    internal fun who(a: List<Address>) = a.filter { !it.address.isNullOrBlank() }.map { Who(it.address, it.personal) }
+    /** The mails whose whole text on the phone has the words (Thunderbird's own index of it; the list above holds only how a text begins). */
+    internal fun withText(query: String): Set<String> {
+        val match = query.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }.joinToString(" ") { "$it*" }.ifEmpty { return emptySet() }
+        val repository = DI.get(MessageListRepository::class.java)
+        return accounts().flatMapTo(HashSet()) { a ->
+            repository.getMessages(a.uuid, "messages.id IN (SELECT docid FROM messages_fulltext WHERE fulltext MATCH ?)", arrayOf(match), "messages.date DESC LIMIT 2000",
+                MessageMapper { m -> EumailSearchCore.key(a.uuid, m.folderId, m.messageServerId) })
+        }
+    }
+
+    private fun who(a: List<Address>) = EumailFind.who(a)
     internal fun accounts(): List<LegacyAccountDto> = Preferences.getPreferences().getAccounts()
 
     /** The folder the server calls everything (Gmail's All Mail), or the ones worth looking in: newest first is the server's. */
@@ -122,7 +134,7 @@ object EumailPeople {
         folders.firstOrNull { it.type == FolderType.ARCHIVE && GMAIL.containsMatchIn(it.server) }?.let { return listOf(it.id to it.server) }
         val order = listOf(FolderType.INBOX, FolderType.SENT, FolderType.ARCHIVE, FolderType.REGULAR)
         return folders.filter { it.type in order && !GMAIL.containsMatchIn(it.server) || it.type == FolderType.SENT }
-            .sortedBy { order.indexOf(it.type) }.take(12).map { it.id to it.server }
+            .sortedBy { order.indexOf(it.type) }.map { it.id to it.server }
     }
 
     private val GMAIL = Regex("^\\[(Gmail|Google Mail)]/", RegexOption.IGNORE_CASE)
@@ -150,7 +162,7 @@ object EumailPeople {
                 var any = false
                 for ((folder, newest) in listOf(account.sentFolderId to SENT, account.inboxFolderId to INBOX)) {
                     val server = folder?.let { store.getFolderServerId(it) } ?: continue
-                    for (h in backend.eumailHeaders(server, null, newest)) {
+                    for (h in backend.eumailHeaders(server, newest)) {
                         any = true
                         for (a in h.from + h.to + h.cc) met.met(a.address, a.personal, h.at)
                     }

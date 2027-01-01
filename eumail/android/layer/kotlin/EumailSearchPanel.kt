@@ -4,9 +4,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
 import android.text.Editable
 import android.text.SpannableString
 import android.text.Spanned
@@ -19,104 +16,79 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
-import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SearchView
 import androidx.core.view.isVisible
-import app.k9mail.legacy.di.DI
-import app.k9mail.legacy.mailstore.MessageStoreManager
-import app.k9mail.legacy.message.controller.MessageReference
-import com.fsck.k9.activity.compose.EumailPeople
-import com.fsck.k9.activity.compose.EumailPeopleCore
+import androidx.lifecycle.Observer
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
 import com.fsck.k9.activity.compose.EumailSearchCore
 import com.fsck.k9.activity.compose.EumailSearchCore.Mail
-import com.fsck.k9.backend.BackendManager
 import com.fsck.k9.ui.R
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.Executors
-import net.thunderbird.legacy.logging.Log
 
 /**
- * eumail (layer file; docs/EUMAIL.md §19): SEARCH SHOWS WHAT IT FINDS AS YOU TYPE, as eumail on the computer does
- * (Jim, 2026-12-20: "i search a name and it's just blank with nothing, very bad" · "all of that we did should be on both").
+ * eumail (layer file; docs/EUMAIL.md §20, §27): SEARCH SHOWS WHAT IT FINDS AS YOU TYPE, as eumail on the computer does
+ * (Jim, 2026-12-20: "i search a name and it's just blank with nothing, very bad").
  *
- * Upstream's search waits for Enter, opens another screen, and looks only through the mails on the phone, often those of
- * the one open folder: the newest 25. Here a panel stands under the search box: People (a tap shows everything with them),
- * then Mails, best first by the desktop's rules (EumailSearchCore). What is on the phone is there at once; a moment after
- * the typing pauses, and on Enter, each account's own server is asked too, over all its mail, and what it finds joins the
- * list. A line always says what is happening: it is never just empty. Nothing found is stored; a mail that is only on the
- * server is fetched when it is tapped. "Show as a list" opens upstream's own result list, for its selecting and swiping.
+ * A panel under the search box: People (a tap shows everything with them), then Mails, newest first. What is on the phone is
+ * there at once; what every account's server finds joins it as it comes. This draws only: the search itself and all it found
+ * are EumailFound's, so the panel can go and come back with the screen and nothing is lost.
  */
 internal object EumailSearchPanel {
-    private const val PAUSE_MS = 600L
-    private const val ASK_FROM = 2
-    private const val FROM_SERVER = 60
-    /** Asked for outright (Enter, a person tapped): everything there is, this many a folder at most. */
-    private const val EVERYTHING = 1000
-    private const val STEP = 60
-    private const val PEOPLE_TYPING = 4
-
-    /**
-     * The words of a search a found mail was opened from. Upstream opens a mail by a new intent on the same screen, which
-     * throws the list and its search box away, so Back came to the Inbox with the search gone (seen on an emulator,
-     * 2026-12-20). The next search box shown takes them back, with the results, within [REOPEN_MS].
-     */
-    private var reopen: Pair<String, Long>? = null
-    private const val REOPEN_MS = 10 * 60 * 1000L
-
-    /** [list]: upstream's own search for the words. */
-    fun attach(search: SearchView, list: (String) -> Unit) {
+    fun attach(search: SearchView) {
         val activity = activityOf(search.context) ?: return
-        val box = search.findViewById<TextView>(androidx.appcompat.R.id.search_src_text) ?: return
-        val panel = Panel(activity, box, list)
+        val box = search.findViewById<EditText>(androidx.appcompat.R.id.search_src_text) ?: return
+        val panel = Panel(activity, search, box)
         search.setTag(R.id.eumail_search_panel, panel)
         box.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
             override fun afterTextChanged(s: Editable?) = panel.typed(s?.toString().orEmpty())
         })
-        fun again() {
-            val (q, at) = reopen ?: return
-            if (!search.isShown) return
-            reopen = null
-            if (SystemClock.elapsedRealtime() - at > REOPEN_MS) return
-            search.isIconified = false
-            search.setQuery(q, false)
-            panel.entered(q)
-        }
-        search.post { again() }
+        // the box leaves the screen with every menu made anew, and when a found mail is opened; it comes back with its search
         search.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) { search.post { again() } }
-            override fun onViewDetachedFromWindow(v: View) = panel.hide()
+            override fun onViewAttachedToWindow(v: View) { search.post { panel.back() } }
+            override fun onViewDetachedFromWindow(v: View) { search.post { if (!search.isAttachedToWindow) panel.hide() } }
         })
+        if (box.text.isNotBlank()) panel.typed(box.text.toString())
+        search.post { panel.back() }
     }
 
-    /** Enter: the panel stays, whole, with the keyboard away. False where there is no panel (upstream's search then). */
-    fun submitted(search: SearchView, query: String): Boolean = (search.getTag(R.id.eumail_search_panel) as? Panel)?.entered(query) ?: false
+    /** Enter: the panel stays, with the keyboard away. */
+    fun submitted(search: SearchView): Boolean = (search.getTag(R.id.eumail_search_panel) as? Panel)?.entered() ?: false
 
     private tailrec fun activityOf(c: Context?): AppCompatActivity? = when (c) { is AppCompatActivity -> c; is ContextWrapper -> activityOf(c.baseContext); else -> null }
 
-    private class Panel(private val activity: AppCompatActivity, private val box: TextView, private val list: (String) -> Unit) {
-        private val main = Handler(Looper.getMainLooper())
-        private val here = Executors.newSingleThreadExecutor()
-        private val servers = Executors.newFixedThreadPool(3)
-        private var view: ScrollView? = null
-        private var rows: LinearLayout? = null
-        @Volatile private var turn = 0
-        private var query = ""
-        private var whole = false
-        private var shown = STEP
-        private var asking = 0
-        private var silent = false
-        private val found = LinkedHashMap<String, Mail>()
-        private val askLater = Runnable { ask(query) }
+    private sealed class Row(val id: String) {
+        class Title(val words: String, val asList: Boolean) : Row(words.substringBefore(' ') + asList)
+        class Person(val address: String, val name: String?, val q: String) : Row("p$address")
+        class Found(val mail: Mail, val q: String) : Row(mail.key)
+        class Line(val words: String) : Row("line")
+
+        fun same(o: Row) = when (this) {
+            is Title -> o is Title && o.words == words
+            is Person -> o is Person && o.name == name && o.q == q
+            is Found -> o is Found && (o.mail === mail || o.mail.read == mail.read && o.mail.text == mail.text) && o.q == q
+            is Line -> o is Line && o.words == words
+        }
+    }
+
+    private class Panel(private val activity: AppCompatActivity, private val search: SearchView, private val box: EditText) {
+        private var view: RecyclerView? = null
+        private val rows = Rows()
+        private var of = ""
+        private val drawn = Observer<EumailFound.Shown> { show(it) }
 
         private val ink = color(com.google.android.material.R.attr.colorOnSurface)
         private val quiet = color(com.google.android.material.R.attr.colorOnSurfaceVariant)
@@ -128,123 +100,119 @@ internal object EumailSearchPanel {
         private fun color(attr: Int): Int = TypedValue().let { if (activity.theme.resolveAttribute(attr, it, true)) (if (it.resourceId != 0) activity.getColor(it.resourceId) else it.data) else 0xFF888888.toInt() }
 
         fun typed(text: String) {
-            val q = text.trim()
-            if (q == query && q.isNotEmpty() && view?.isVisible == true) return
-            main.removeCallbacks(askLater)
-            turn++
-            query = q; whole = false; shown = STEP; asking = 0; silent = false
-            synchronized(found) { found.clear() }
-            if (q.isEmpty()) return hide()
-            look()
-            if (q.length >= ASK_FROM) main.postDelayed(askLater, PAUSE_MS)
+            if (EumailFound.opening) return hide()
+            EumailFound.start(text)
+            if (text.isBlank()) hide() else appear()
         }
 
-        fun entered(text: String): Boolean {
-            if (text.isBlank()) return false
-            if (text.trim() != query) typed(text)
-            main.removeCallbacks(askLater)
-            whole = true; shown = STEP
-            turn++ // (what has been found stays; the servers are asked again, this time for all of it)
-            activity.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(box.windowToken, 0)
-            ask(query)
+        fun entered(): Boolean {
+            if (box.text.isBlank()) return false
+            keyboardAway()
             return true
         }
 
+        /** The box is on the screen again: with the search it had, where its list stood. */
+        fun back() {
+            if (!search.isShown || EumailFound.query.isEmpty()) return
+            if (box.text.toString().trim() != EumailFound.query) {
+                search.isIconified = false
+                search.setQuery(EumailFound.query, false)
+                keyboardAway()
+            }
+            EumailFound.seen()
+            appear()
+        }
+
+        private fun keyboardAway() {
+            activity.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(box.windowToken, 0)
+            box.clearFocus()
+        }
+
         fun hide() {
-            main.removeCallbacks(askLater)
-            turn++
+            EumailFound.changed.removeObserver(drawn)
             view?.isVisible = false
-            rows?.removeAllViews()
-            query = ""
         }
 
-        /** What is known now, from the phone and from what the servers have answered so far. */
-        private fun look() {
-            val mine = turn; val q = query; val all = whole; val most = if (all) shown else 25
-            here.execute {
-                val book = runCatching { EumailPeople.book() }.onFailure { Log.w(it, "eumail: search") }.getOrNull() ?: return@execute
-                val people = book.people.find(q, most = if (all) 12 else PEOPLE_TYPING)
-                val asked = EumailPeopleCore.words(q)
-                // the addresses that go by the words, also in mails where the name is written otherwise
-                val known = people.filter { (a, n) -> asked.all { w -> (EumailPeopleCore.words(n.orEmpty()) + EumailPeopleCore.words(a)).any { it.startsWith(w) } } }.map { it.first }.toSet()
-                val hits = EumailSearchCore.search(q, book.mails + synchronized(found) { found.values.toList() }, known, System.currentTimeMillis(), most + 1)
-                val count = people.map { book.people.mailsWith(it.first) }
-                main.post { if (mine == turn) show(q, people, count, hits.take(most), hits.size > most && all) }
+        private fun appear() {
+            val list = place() ?: return
+            if (list.isVisible && rows.itemCount > 0) return
+            list.isVisible = true
+            val (at, by) = if (rows.itemCount == 0) EumailFound.place else 0 to 0
+            EumailFound.changed.removeObserver(drawn)
+            EumailFound.changed.observe(activity, drawn)
+            if (at > 0) list.post { (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(at, by) }
+        }
+
+        private fun show(s: EumailFound.Shown) {
+            val q = s.query
+            if (q.isEmpty() || q != box.text.toString().trim()) return
+            val all = ArrayList<Row>()
+            if (s.people.isNotEmpty()) {
+                all += Row.Title(activity.getString(R.string.eumail_search_people), asList = false)
+                s.people.mapTo(all) { (address, name) -> Row.Person(address, name, q) }
             }
+            if (s.mails.isNotEmpty()) {
+                all += Row.Title(activity.getString(if (s.asking) R.string.eumail_search_mails_so_far else R.string.eumail_search_mails_count, s.count), asList = true)
+                s.mails.mapTo(all) { Row.Found(it, q) }
+            }
+            all += Row.Line(when {
+                s.asking -> activity.getString(R.string.eumail_search_looking)
+                q.length < 2 -> activity.getString(R.string.eumail_search_more_letters)
+                s.mails.isEmpty() && s.partly -> activity.getString(R.string.eumail_search_none_here, q)
+                s.mails.isEmpty() -> activity.getString(R.string.eumail_search_none, q)
+                s.partly -> activity.getString(R.string.eumail_search_partly)
+                s.count > s.mails.size -> activity.getString(R.string.eumail_search_looking)
+                else -> activity.getString(R.string.eumail_search_all_seen)
+            })
+            val list = view ?: return
+            val top = (of.isNotEmpty() && of != q) || (!list.canScrollVertically(-1) && EumailFound.place.first == 0)
+            of = q
+            rows.submitList(all) { if (top) list.scrollToPosition(0) }
         }
 
-        /** Every account's server, over all its mail. */
-        private fun ask(q: String) {
-            if (q.isEmpty()) return
-            val mine = turn; val newest = if (whole) EVERYTHING else FROM_SERVER
-            val accounts = runCatching { EumailPeople.accounts() }.getOrNull().orEmpty()
-            asking = accounts.size; silent = false
-            look()
-            for (account in accounts) servers.execute {
-                var well = false
-                try {
-                    val backend = DI.get(BackendManager::class.java).getBackend(account.uuid)
-                    for ((folder, server) in EumailPeople.foldersToSearch(account)) {
-                        if (mine != turn) return@execute
-                        val got = backend.eumailHeaders(server, asServerWords(q), newest)
-                        well = true
-                        synchronized(found) {
-                            for (h in got) Mail(account.uuid, folder, h.uid, EumailPeople.who(h.from), EumailPeople.who(h.to + h.cc), h.subject, "", h.at, h.read, here = false)
-                                .let { if (mine == turn) found.putIfAbsent(it.same, it) }
-                        }
-                        if (got.isNotEmpty()) main.post { if (mine == turn) look() }
+        private fun place(): RecyclerView? {
+            view?.takeIf { it.parent != null }?.let { return it }
+            val root = activity.findViewById<View>(R.id.coordinator_layout) as? RelativeLayout ?: return null
+            val top = root.findViewById<View>(R.id.app_bar_layout) ?: return null
+            root.findViewById<View>(R.id.eumail_search_panel)?.let(root::removeView) // (another list's, gone since)
+            val list = RecyclerView(activity).apply {
+                id = R.id.eumail_search_panel
+                setBackgroundColor(ground); isClickable = true; elevation = 2 * dp
+                layoutManager = LinearLayoutManager(activity); adapter = rows; itemAnimator = null
+                clipToPadding = false; setPadding(0, px(4), 0, px(24))
+                addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                    override fun onScrolled(v: RecyclerView, dx: Int, dy: Int) {
+                        if (dy == 0) return
+                        val m = layoutManager as LinearLayoutManager
+                        val at = m.findFirstVisibleItemPosition()
+                        EumailFound.place = at to (m.findViewByPosition(at)?.top ?: 0)
+                        if (m.findLastVisibleItemPosition() > rows.itemCount - 30) EumailFound.readMore()
                     }
-                } catch (e: Exception) {
-                    Log.w(e, "eumail: an account's server could not be searched")
-                } finally {
-                    main.post { if (mine == turn) { asking--; if (!well) silent = true; look() } }
-                }
+                })
             }
+            root.addView(list, RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { addRule(RelativeLayout.BELOW, top.id) })
+            view = list
+            return list
         }
-
-        /** Servers look for the letters as sent, and many take plain letters only: "Zoë" is asked as "Zoe". */
-        private fun asServerWords(q: String): String =
-            java.text.Normalizer.normalize(q, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").let { p -> if (p.all { it.code < 128 }) p else q }
 
         // ---- drawing -----------------------------------------------------------
 
-        private fun show(q: String, people: List<Pair<String, String?>>, count: List<Int>, hits: List<EumailSearchCore.Hit>, more: Boolean) {
-            val list = place() ?: return
-            list.removeAllViews()
-            if (people.isNotEmpty()) {
-                list.addView(title(R.string.eumail_search_people))
-                people.forEachIndexed { i, (address, name) -> list.addView(person(address, name, count[i], q)) }
+        private inner class Rows : ListAdapter<Row, RecyclerView.ViewHolder>(object : DiffUtil.ItemCallback<Row>() {
+            override fun areItemsTheSame(a: Row, b: Row) = a.id == b.id
+            override fun areContentsTheSame(a: Row, b: Row) = a.same(b)
+        }) {
+            override fun onCreateViewHolder(parent: ViewGroup, type: Int): RecyclerView.ViewHolder = object : RecyclerView.ViewHolder(
+                FrameLayout(activity).apply { layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) },
+            ) {}
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, at: Int) = (holder.itemView as FrameLayout).run {
+                removeAllViews()
+                addView(when (val r = getItem(at)) {
+                    is Row.Title -> title(r)
+                    is Row.Person -> person(r.address, r.name, r.q)
+                    is Row.Found -> mail(r.mail, r.q)
+                    is Row.Line -> text(r.words, 14f, quiet, lines = 6).apply { setPadding(px(16), px(14), px(16), px(10)) }
+                })
             }
-            if (hits.isNotEmpty()) {
-                list.addView(title(R.string.eumail_search_mails))
-                for (h in hits) list.addView(mail(h, q))
-                if (more) list.addView(action(activity.getString(R.string.eumail_search_show_more)) { shown += STEP; look() })
-            }
-            list.addView(line(when {
-                asking > 0 -> activity.getString(R.string.eumail_search_looking)
-                hits.isEmpty() && people.isEmpty() && silent -> activity.getString(R.string.eumail_search_none_here, q)
-                hits.isEmpty() && people.isEmpty() && q.length < ASK_FROM -> activity.getString(R.string.eumail_search_more_letters)
-                hits.isEmpty() -> activity.getString(R.string.eumail_search_none, q)
-                silent -> activity.getString(R.string.eumail_search_partly)
-                else -> activity.getString(R.string.eumail_search_all_seen)
-            }))
-            if (hits.isNotEmpty()) list.addView(action(activity.getString(R.string.eumail_search_as_list)) { list(q) })
-            view?.isVisible = true
-        }
-
-        private fun place(): LinearLayout? {
-            rows?.takeIf { view?.parent != null }?.let { return it }
-            val root = activity.findViewById<View>(R.id.coordinator_layout) as? RelativeLayout ?: return null
-            val top = root.findViewById<View>(R.id.app_bar_layout) ?: return null
-            val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(0, px(4), 0, px(24)) }
-            val scroll = ScrollView(activity).apply {
-                id = R.id.eumail_search_panel
-                setBackgroundColor(ground); isClickable = true; elevation = 2 * dp; isFillViewport = true
-                addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            }
-            root.addView(scroll, RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { addRule(RelativeLayout.BELOW, top.id) })
-            view = scroll; rows = column
-            return column
         }
 
         private fun text(t: CharSequence, size: Float, tone: Int, lines: Int = 1, bold: Boolean = false) = TextView(activity).apply {
@@ -252,11 +220,12 @@ internal object EumailSearchPanel {
             if (bold) setTypeface(typeface, Typeface.BOLD)
         }
 
-        private fun title(words: Int) = text(activity.getString(words), 13f, quiet, bold = true).apply { setPadding(px(16), px(12), px(16), px(4)) }
-        private fun line(words: String) = text(words, 14f, quiet, lines = 6).apply { setPadding(px(16), px(14), px(16), px(10)) }
-
-        private fun action(words: String, go: () -> Unit) = text(words, 14f, accent, bold = true).apply {
-            setPadding(px(16), px(12), px(16), px(12)); pressed(this); setOnClickListener { go() }
+        private fun title(r: Row.Title) = LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text(r.words, 13f, quiet, bold = true).apply { setPadding(px(16), px(12), px(16), px(4)) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (r.asList) addView(text(activity.getString(R.string.eumail_search_as_list), 14f, accent, bold = true).apply {
+                setPadding(px(16), px(12), px(16), px(12)); pressed(this); setOnClickListener { EumailFound.openAsList(activity) }
+            })
         }
 
         private fun pressed(v: View) { TypedValue().let { if (activity.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true)) v.setBackgroundResource(it.resourceId) } }
@@ -282,30 +251,25 @@ internal object EumailSearchPanel {
             }
         }
 
-        private fun person(address: String, name: String?, mails: Int, q: String): View {
+        private fun person(address: String, name: String?, q: String): View {
             val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
             body.addView(text(marked(name ?: address, q), 16f, ink))
-            val n = if (mails > 0) activity.resources.getQuantityString(R.plurals.eumail_search_mails_with, mails, mails) else null
-            body.addView(text(marked(listOfNotNull(address.takeIf { name != null }, n).joinToString(" · "), q), 14f, quiet))
-            return row(initial(name ?: address), body) {
-                (box as? android.widget.EditText)?.let { it.setText(address); it.setSelection(address.length) }
-                entered(address)
-            }
+            if (name != null) body.addView(text(marked(address, q), 14f, quiet))
+            return row(initial(name ?: address), body) { box.setText(address); box.setSelection(address.length); keyboardAway() }
         }
 
-        private fun mail(h: EumailSearchCore.Hit, q: String): View {
-            val m = h.mail
+        private fun mail(m: Mail, q: String): View {
             val from = m.from.firstOrNull()
             val who = (from?.name?.takeIf { it.isNotBlank() } ?: from?.address).orEmpty()
             val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
             body.addView(LinearLayout(activity).apply {
                 addView(text(marked(who, q), 15f, ink, bold = !m.read), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(text((if (h.mails > 1) "${h.mails} · " else "") + day(m.at), 13f, quiet).apply { setPadding(px(10), 0, 0, 0) })
+                addView(text(day(m.at), 13f, quiet).apply { setPadding(px(10), 0, 0, 0) })
             })
             body.addView(text(marked(m.subject.ifBlank { activity.getString(R.string.general_no_subject) }, q), 15f, ink, bold = !m.read))
             val below = lineWith(m, q)
             if (below.isNotEmpty()) body.addView(text(marked(below, q), 14f, quiet))
-            return row(initial(who), body) { open(m) }
+            return row(initial(who), body) { EumailFound.open(activity, m) }
         }
 
         /** The part of the text the words are in; else who it went to, when that is why it was found; else how it begins. */
@@ -322,23 +286,6 @@ internal object EumailSearchPanel {
             if (at <= 0L) return ""
             val today = Calendar.getInstance().let { c -> c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.timeInMillis }
             return SimpleDateFormat(if (at >= today) "HH:mm" else "yyyy/MM/dd", Locale.ROOT).format(Date(at))
-        }
-
-        /** On the phone: opened. Only on the server: fetched first, which takes a moment and is said. */
-        private fun open(m: Mail) {
-            val ref = MessageReference(m.account, m.folder, m.uid)
-            reopen = query to SystemClock.elapsedRealtime()
-            fun go() { if (!activity.isFinishing) activity.startActivity(MessageHomeActivity.actionDisplayMessageIntent(activity, ref)) }
-            if (m.here) return go()
-            val wait = Toast.makeText(activity, R.string.eumail_search_fetching, Toast.LENGTH_LONG).also { it.show() }
-            servers.execute {
-                val got = runCatching {
-                    val account = EumailPeople.accounts().first { it.uuid == m.account }
-                    val server = DI.get(MessageStoreManager::class.java).getMessageStore(account.id).getFolderServerId(m.folder)!!
-                    DI.get(BackendManager::class.java).getBackend(m.account).downloadMessageStructure(server, m.uid)
-                }.onFailure { Log.w(it, "eumail: a found mail could not be fetched") }.isSuccess
-                main.post { wait.cancel(); if (got) go() else Toast.makeText(activity, R.string.eumail_search_not_fetched, Toast.LENGTH_LONG).show() }
-            }
         }
     }
 }

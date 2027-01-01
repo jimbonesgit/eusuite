@@ -2544,3 +2544,64 @@ closed again; both texts of the line. Its T23 part needs a build of its own, who
 In the seventh, T23: a German mail translated on the press; there to show after going back and after
 eumail was ended and started again; a German mail that came in was ready at its first opening. Not seen in the app: the
 moving figure (the cutter was mended after that run; the page test shows it). The unified folders' walk: 38 of 38.
+
+## 27. Round 2027-01-01 (phone): finding and reading your own mail (T55 to T59)
+
+Jim: "searching in eumail mobile is still unbelievably, unusably slow … Gmail mobile doesn't have this problem, neither should we".
+
+**Why §20 was not enough.** It asked the servers, but one after another and for the wrong thing, kept the search inside the
+search box, and left a found mail to Thunderbird's ordinary ways, which know nothing of a list found on servers. It was only
+ever tried against one small, instant server.
+
+**Causes, read in the source.**
+- *Slow.* Three threads for all accounts' searches, for searches of letters typed before, and for fetching a mail that was
+  tapped; an account's folders one after another; nothing shown of a folder before all its headers (up to 1000) were read; a
+  connection the phone had slept through waited 60 seconds each before it was given up.
+- *"Gave up."* The search lived in the search box, which Android takes away whenever the app is left or the menu is made anew
+  (also when a check of mail ends). It was thrown away with it.
+- *"Loading message" for ages.* Only the headers of a tapped mail were fetched; its text then waited in the one queue behind
+  every check of mail.
+- *Mails missing, newer ones too.* Twelve folders an account at most; of each the 60 highest numbers, which are not the newest
+  in a folder that took in old mail; one folder that failed ended its account; two words asked as one phrase ("Berg, Anna" is
+  not "anna berg"); one line for a subject, the best match first. "2 mails" was a figure of names learnt, not of mails found.
+- *Back, swipe, "View as list".* A found mail was opened as if from its folder: the folder's mails were beside it, and the
+  list asked for afterwards was that folder's.
+- *"No right swipe."* The page of every mail was 8 px wider than the screen (Thunderbird's style: the whole width, beside the
+  page's own margin). The first swipe on a mail only slid it those 8 px and the next mail came at the second try, in both
+  directions, in any folder. The page is now as wide as the screen, and a mail less than 16 dp wider is swiped, not slid.
+
+**What is there now.** The search is the app's, not the box's (`EumailFound.kt`): leave and come back, and it has gone on.
+Every account is asked at the same time, on three lines of its own, each folder by itself, who and subject first, then the texts
+(`EumailFind.kt`, `EumailImapAsk.kt`; Gmail is asked in Gmail's own way). The list is every mail that answers, newest first,
+in pieces as they come; the figure is what is found, "so far" while a server still answers. Of very many, each folder's
+newest 200 are read and the list goes on as it is scrolled, never with a gap. A tapped mail comes whole (to 256 KB) on a line
+of its own, its neighbours after it. Its pages are the found list, both ways; Back is the list; "Show as a list" is the same
+mails of every account on Thunderbird's list, where they can be selected, moved and deleted. A check of a folder leaves found
+mails on the phone as long as the search lasts (`EumailKept.kt`).
+
+**Measured** on this computer, the layer's own code against stand-in servers (`tests/search_bench.sh`: four accounts, 19,600
+mails, 80 ms there and back, 8 Mbit/s, one server slow with texts; "before" is the old way kept in the test):
+
+| | first mails | everything | found |
+|---|---|---|---|
+| one address, before | 1313 ms | 6483 ms | 172 of 190, newer ones missing |
+| one address, now | 870 ms | 2636 ms | 190 of 190 |
+| the same, lines already open, before | 756 ms | 5728 ms | 172 of 190 |
+| the same, lines already open, now | 472 ms | 2252 ms | 190 of 190 |
+| a name of two words, before | 1117 ms | 6279 ms | 70 of 190 |
+| a name of two words, now | 893 ms | 5149 ms | 190 of 190 |
+| a word in 1303 mails, before | 1710 ms | 7826 ms | 1253 of 1303 |
+| a word in 1303 mails, now | 871 ms | 5967 ms | 1303 counted, the list without a gap, the rest as it is scrolled |
+| every open line dead (another network), now | 4718 ms | 6513 ms | 190 of 190 |
+| after an hour asleep, now | 733 ms | 2496 ms | 190 of 190 |
+
+"Everything" waits for the slow server's texts. The text of a mail tapped while the search goes on: 5890 ms before, 566 ms now.
+
+**Seen on the emulator** (`tests/search_walk.sh`, four made-up accounts, a build of before the last mends): all 190 mails of one
+person counted after 5.7 s (a reading of the screen takes most of that), newest first; search there as it was after eumail was
+left; a tapped mail open with its text; Back to the list; "Show as a list" with the mails of all accounts. Swiping went through
+the found list but at every second try: that is the 8 px above. **Its mend was not seen on a phone or the emulator**: on this
+computer the same page in Chrome was 508 px on a screen of 500 before and 500 after, and the app builds with it.
+
+**Not tried:** a real phone, a real server (Gmail's own search only as a stand-in answers it), mobile data that comes and goes.
+Mail found only on a POP3 server is not searched for there: POP3 cannot.

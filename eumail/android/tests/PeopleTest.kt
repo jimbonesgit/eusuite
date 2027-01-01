@@ -46,13 +46,17 @@ fun main() {
         mail("3", "robin@hale.invalid", "Robin Hale", "wanda.r@club.invalid", "Keys", "they are under the pot", 30),
         mail("4", "wquill@work.invalid", "Quill, Wanda", "robin@hale.invalid", "Re: Saturday", "ten is fine", 1),
         mail("5", "shop@x.invalid", "Shop", "robin@hale.invalid", "Invoice", "nothing to do with it", 1))
-    fun look(q: String, more: List<Mail> = emptyList(), people: Set<String> = emptySet()) = EumailSearchCore.search(q, box + more, people, now, 20)
-    check("the person's newest first, the newsletter after", look("wanda").map { it.mail.uid }, listOf("4", "3", "2"))
-    check("a conversation stands once", look("wanda").first().mails, 2)
-    check("a mail to someone by an address with no name in it", look("regular", people = setOf("wanda.r@club.invalid")).map { it.mail.uid }.toSet(), setOf("3", "2"))
-    check("words spread over the mail", look("quill saturday").map { it.mail.uid }.size, 1)
-    check("found by the server in a text the phone has not read", look("boiler", listOf(mail("9", "x@y.invalid", "Plumber", "robin@hale.invalid", "Tuesday", "", 5, here = false))).map { it.mail.uid }, listOf("9"))
-    check("the copy on the phone stands for the server's", look("keys", listOf(mail("77", "robin@hale.invalid", "Robin Hale", "wanda.r@club.invalid", "Keys", "", 30, here = false, folder = 9))).map { it.mail.uid }, listOf("3"))
+    fun look(q: String, more: List<Mail> = emptyList(), people: Set<String> = emptySet()) =
+        EumailSearchCore.together(EumailSearchCore.here(q, box, people), more).map { it.uid }
+    check("every mail that answers, the newest first", look("wanda"), listOf("4", "2", "1", "3"))
+    check("a mail to someone by an address with no name in it", look("regular", people = setOf("wanda.r@club.invalid")), listOf("2", "3"))
+    check("words spread over the mail", look("quill saturday"), listOf("4", "1"))
+    check("every word, or not at all", look("quill invoice"), emptyList<String>())
+    fun there(uid: String, days: Int, folder: Long) = mail(uid, "robin@hale.invalid", "Robin Hale", "wanda.r@club.invalid", "Keys", "", days, here = false, folder = folder)
+    check("what the server finds stands among them by its date", look("wanda", listOf(there("9", 2, 9), there("8", 0, 9))), listOf("8", "4", "2", "9", "1", "3"))
+    check("the copy on the phone stands for the server's", look("keys", listOf(there("77", 30, 9))), listOf("3"))
+    check("and is itself there once when the server finds it too", look("keys", listOf(there("3", 30, 1))), listOf("3"))
+    check("two alike in one folder are two", EumailSearchCore.together(emptyList(), listOf(there("7", 1, 9), there("8", 1, 9))).size, 2)
     check("marks begin words, accents or not", EumailSearchCore.marks("Zoë and the zoo, Azoe", "zo").map { "Zoë and the zoo, Azoe".substring(it) }, listOf("Zo", "zo"))
     if (bad > 0) { println("FAILED: $bad"); exitProcess(1) }; println("PASSED")
 }

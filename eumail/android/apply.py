@@ -92,6 +92,10 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
     EumailUnifiedList (legacy/ui/legacy), texts; NavigationDrawerModule 2 changed, FolderListItem 3 changed + 1,
     MessageListLoader 1 changed, MessageListFragment and LegacyMessageListFragment 2 changed + 1 each,
     MessageHomeActivity 1.
+  - one search of every account, kept beside the screens (Jim, 2027-01-01; docs/EUMAIL.md §27): EumailFound,
+    EumailFind, EumailImapAsk, EumailKept; RealImapFolder +1, RealImapStore 4, ImapSync 1 changed,
+    MessagingController 2 changed, LocalMessageLoader +1, MessageViewContainerFragment +1, MessageHomeActivity +1,
+    MessageListLoader +3.
   - the tones follow the day and the seasons (eu-look EuTide; docs/EUMAIL.md §18): tide() below. Layer files
     EumailTide (theme library), EumailTones + generated overlays (legacy/ui/base), EumailTonesSetting + texts;
     SelectThemeColorScheme, legacy/ui/base's build file, BaseActivity, MessageViewFragment, MessageCompose,
@@ -409,22 +413,93 @@ def main(src):
     edit("backend/api/src/main/java/com/fsck/k9/backend/api/Backend.kt", "a backend can read headers",
          "    fun createPusher(callback: BackendPusherCallback): BackendPusher\n",
          "    fun createPusher(callback: BackendPusherCallback): BackendPusher\n\n"
-         "    /** eumail: the newest mails' headers, or those the server finds for [query]; nothing is stored (EumailHeaders). */\n"
-         "    fun eumailHeaders(folderServerId: String, query: String?, newest: Int): List<EumailHeader> = emptyList()\n")
+         "    /** eumail: the newest mails' headers; nothing is stored (EumailHeaders). */\n"
+         "    fun eumailHeaders(folderServerId: String, newest: Int): List<EumailHeader> = emptyList()\n\n"
+         "    /** eumail: every mail the server finds, newest first, handed over in pieces; what comes back is not read yet (EumailHeaders.find). */\n"
+         "    fun eumailFind(folderServerId: String, question: EumailQuestion, text: Boolean, most: Int, had: Set<String>, live: () -> Boolean, got: (List<EumailHeader>) -> Unit): List<String> = emptyList()\n\n"
+         "    /** eumail: the headers of these mails, in pieces. */\n"
+         "    fun eumailRead(folderServerId: String, uids: List<String>, live: () -> Boolean, got: (List<EumailHeader>) -> Unit) = Unit\n\n"
+         "    /** eumail: these mails are put on the phone as a folder's list has them, and stay while the search does (EumailKept). */\n"
+         "    fun eumailKeep(folderServerId: String, uids: List<String>) = Unit\n\n"
+         "    fun eumailHold(folderServerId: String, uids: List<String>) = Unit\n")
     edit("backend/imap/src/main/java/com/fsck/k9/backend/imap/ImapBackend.kt", "IMAP does",
          "    override fun refreshFolderList(): FolderPathDelimiter? {\n",
-         "    override fun eumailHeaders(folderServerId: String, query: String?, newest: Int) = EumailHeaders.read(imapStore, folderServerId, query, newest) // eumail (layer file)\n\n"
+         "    // eumail (layer file EumailHeaders)\n"
+         "    private val eumailStorage = backendStorage\n"
+         "    override fun eumailHeaders(folderServerId: String, newest: Int) = EumailHeaders.read(imapStore, folderServerId, newest)\n"
+         "    override fun eumailFind(folderServerId: String, question: com.fsck.k9.backend.api.EumailQuestion, text: Boolean, most: Int, had: Set<String>, live: () -> Boolean, got: (List<com.fsck.k9.backend.api.EumailHeader>) -> Unit) =\n"
+         "        EumailHeaders.find(imapStore, folderServerId, question, text, most, had, live, got)\n"
+         "    override fun eumailRead(folderServerId: String, uids: List<String>, live: () -> Boolean, got: (List<com.fsck.k9.backend.api.EumailHeader>) -> Unit) = EumailHeaders.read(imapStore, folderServerId, uids, live, got)\n"
+         "    override fun eumailHold(folderServerId: String, uids: List<String>) = com.fsck.k9.backend.api.EumailKept.hold(accountName, folderServerId, uids)\n"
+         "    override fun eumailKeep(folderServerId: String, uids: List<String>) { eumailHold(folderServerId, uids); EumailHeaders.keep(imapStore, eumailStorage, folderServerId, uids) }\n\n"
          "    override fun refreshFolderList(): FolderPathDelimiter? {\n")
     for f in ("MessageListFragment.kt", "LegacyMessageListFragment.kt"):
         ml = f"legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/{f}"
         edit(ml, "Enter keeps what search found",
              "                override fun onQueryTextSubmit(query: String): Boolean {\n",
              "                override fun onQueryTextSubmit(query: String): Boolean {\n"
-             "                    if (com.fsck.k9.activity.EumailSearchPanel.submitted(searchView, query)) return true // eumail (layer file)\n")
+             "                    if (com.fsck.k9.activity.EumailSearchPanel.submitted(searchView)) return true // eumail (layer file)\n")
         edit(ml, "search shows what it finds",
              "        this.searchView = searchView\n",
              "        this.searchView = searchView\n"
-             "        com.fsck.k9.activity.EumailSearchPanel.attach(searchView) { collapseSearchView(); onSearchRequested(it) } // eumail (layer file)\n")
+             "        com.fsck.k9.activity.EumailSearchPanel.attach(searchView) // eumail (layer file)\n")
+    # the search itself (§27, Jim 2027-01-01: "unusably slow", "missed several", "gave up when I switched"): layer files
+    # EumailFound (the search and all it found, kept beside the screens), EumailFind (every account's server at the same
+    # time), EumailImapAsk (what an IMAP server is asked), EumailKept (found mails a check leaves on the phone).
+    for to, f in SEARCH_KT: overlay(to, source=os.path.join(layer, "kotlin", f))
+    imap = "mail/protocols/imap/src/main/java/com/fsck/k9/mail/store/imap"
+    edit(f"{imap}/RealImapFolder.kt", "the layer may ask on a folder's line",
+         "    private fun checkOpen() {\n",
+         "    internal fun eumailLine(): ImapConnection { checkOpen(); return connection!! } // eumail (layer file EumailImapAsk)\n\n"
+         "    private fun checkOpen() {\n")
+    edit(f"{imap}/RealImapStore.kt", "a line that stood for minutes is not trusted",
+         "    private val connections: Deque<ImapConnection> = LinkedList()\n",
+         "    private val connections: Deque<ImapConnection> = LinkedList()\n"
+         "    private val eumailRested = java.util.WeakHashMap<ImapConnection, Long>() // eumail: when each was last given back\n")
+    edit(f"{imap}/RealImapStore.kt", "and a new one is opened in its place",
+         "            val connection = pollConnection() ?: return createImapConnection()\n",
+         "            val connection = pollConnection() ?: return createImapConnection()\n"
+         "            // eumail: a new one takes half a second; finding out that this one is dead takes four\n"
+         "            if (System.currentTimeMillis() - (synchronized(connections) { eumailRested[connection] } ?: 0L) !in 0..120_000L) { connection.close(); continue }\n")
+    edit(f"{imap}/RealImapStore.kt", "the time it was given back",
+         "                    connections.offer(connection)\n",
+         "                    connections.offer(connection)\n                    eumailRested[connection] = System.currentTimeMillis() // eumail\n")
+    edit(f"{imap}/RealImapStore.kt", "a dead line is known at once",
+         "                connection.executeSimpleCommand(Commands.NOOP)\n",
+         "                // eumail: a line the phone slept through, or of another network, answers nothing: 60 seconds were waited on each\n"
+         "                connection.setSocketReadTimeout(4_000)\n"
+         "                connection.executeSimpleCommand(Commands.NOOP)\n"
+         "                connection.setSocketDefaultReadTimeout()\n")
+    edit(f"{imap}/RealImapStore.kt", "and so are the others beside it",
+         "            } catch (ioe: IOException) {\n                connection.close()\n            }\n        }\n",
+         "            } catch (ioe: IOException) {\n                connection.close()\n"
+         "                synchronized(connections) { connections.toList().also { connections.clear() } }.forEach { it.close() } // eumail: those beside it went with it\n"
+         "            }\n        }\n")
+    edit("backend/imap/src/main/java/com/fsck/k9/backend/imap/ImapSync.kt", "a check leaves found mails on the phone",
+         "                    if (remoteUidMap[localMessageUid] == null) {\n",
+         "                    if (remoteUidMap[localMessageUid] == null && !com.fsck.k9.backend.api.EumailKept.held(accountName, folder, localMessageUid)) { // eumail\n")
+    mc = "legacy/core/src/main/java/com/fsck/k9/controller/MessagingController.java"
+    edit(mc, "a mail tapped is fetched at once", "        put(\"loadMessageRemotePartial\", listener, () ->\n",
+         "        threadPool.execute(() -> // eumail: not behind the checks of every account in the one queue\n")
+    edit(mc, "and so is the whole of it", "        put(\"loadMessageRemote\", listener, () ->\n", "        threadPool.execute(() -> // eumail: as above\n")
+    ui = "legacy/ui/legacy/src/main/java/com/fsck/k9"
+    edit(f"{ui}/ui/message/LocalMessageLoader.java", "a found mail is fetched when it is opened",
+         "        try {\n            if (onlyLoadMetadata) {\n",
+         "        try {\n            com.fsck.k9.activity.EumailFound.bring(messageReference); // eumail (layer file)\n            if (onlyLoadMetadata) {\n")
+    edit(f"{ui}/ui/messageview/MessageViewContainerFragment.kt", "a found mail's pages are what was found",
+         "    fun setViewModel(viewModel: MessageListViewModel) {\n",
+         "    fun setViewModel(viewModel: MessageListViewModel) {\n"
+         "        if (com.fsck.k9.activity.EumailFound.pages(this, { messageReference }, ::updateMessageList)) return // eumail (layer file)\n")
+    edit(f"{ui}/activity/MessageHomeActivity.kt", "a mail deleted from its page leaves what was found",
+         "    override fun performNavigationAfterMessageRemoval() {\n",
+         "    override fun performNavigationAfterMessageRemoval() {\n"
+         "        EumailFound.took(messageViewContainerFragment?.messageReference) // eumail (layer file)\n")
+    edit(f"{ui}/ui/messagelist/MessageListLoader.kt", "what was found, as a list",
+         "        return when {\n            threadId != null -> {\n",
+         "        com.fsck.k9.activity.EumailFound.listItems(config.search, account) { // eumail (layer file)\n"
+         "            messageListRepository.getMessages(accountUuid, it, emptyArray(), sortOrder, mapper)\n"
+         "        }?.let { return it }\n\n"
+         "        return when {\n            threadId != null -> {\n")
     rv = "legacy/ui/legacy/src/main/java/com/fsck/k9/view/RecipientSelectView.java"
     edit(rv, "suggestions from the first letter", "MINIMUM_LENGTH_FOR_FILTERING = 2;", "MINIMUM_LENGTH_FOR_FILTERING = 1; // eumail: from the first letter")
     edit(rv, "Android's own field waits for two letters too",
@@ -1030,6 +1105,13 @@ QUOTES_CORE = "legacy/core/src/main/java/com/fsck/k9/message/html/EumailQuoteFol
 # Every account's Starred, Drafts, Sent… together (3k): the rules beside Thunderbird's own search, the mail screen's side.
 UNIFIED_RULES = "feature/search/impl-legacy/src/commonMain/kotlin/net/thunderbird/feature/search/legacy/EumailUnified.kt"
 UNIFIED_LIST = "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/EumailUnifiedList.kt"
+# One search of every account (§27).
+SEARCH_KT = (
+    ("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/EumailFound.kt", "EumailFound.kt"),
+    ("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/compose/EumailFind.kt", "EumailFind.kt"),
+    ("mail/protocols/imap/src/main/java/com/fsck/k9/mail/store/imap/EumailImapAsk.kt", "EumailImapAsk.kt"),
+    ("backend/api/src/main/java/com/fsck/k9/backend/api/EumailKept.kt", "EumailKept.kt"),
+)
 CONVERSATION = "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messageview/EumailConversation.kt"
 SENT = "legacy/core/src/main/java/com/fsck/k9/controller/EumailSent.kt"
 
@@ -1082,7 +1164,7 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     "mail/common/src/main/java/com/fsck/k9/mail/EumailAsideCore.kt",
     "mail/common/src/main/java/com/fsck/k9/mail/EumailAccountColours.kt",
     "legacy/core/src/main/java/com/fsck/k9/controller/EumailAsideCounts.kt",
-    UNIFIED_RULES, UNIFIED_LIST, CONVERSATION, SENT,
+    UNIFIED_RULES, UNIFIED_LIST, CONVERSATION, SENT, *(to for to, _ in SEARCH_KT),
     "feature/navigation/drawer/dropdown/src/main/kotlin/net/thunderbird/feature/navigation/drawer/dropdown/ui/folder/EumailUnifiedFolders.kt",
     # the tide (tide())
     "components/ui/bolt/src/commonMain/kotlin/net/thunderbird/components/ui/bolt/theme/EumailTide.kt",
