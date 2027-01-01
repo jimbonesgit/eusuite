@@ -196,9 +196,11 @@ class SyncIngestUseCase @Inject constructor(
 
     /** The incoming version of a session won; written with what [old] (ours) held that it never saw. */
     private suspend fun writeSessionKeeping(
-        incoming: com.eumeter.app.data.local.entity.RoomSessionEntity,
+        arrived: com.eumeter.app.data.local.entity.RoomSessionEntity,
         old: com.eumeter.app.data.local.entity.RoomSessionEntity?,
     ) {
+            // The start survey's answers stay linked when the newer version lost them (core-sync SessionLink).
+            val incoming = arrived.copy(paramsJson = com.eumeter.app.domain.sync.SessionLink.keepingResponse(arrived.paramsJson, old?.paramsJson))
             // AN END IS STICKY (core-sync SessionEnd): ended
             // here, paused/resumed there before the end
             // arrived — the session stays ended, restamped
@@ -209,22 +211,27 @@ class SyncIngestUseCase @Inject constructor(
             // stand, restamped so the other device takes them.
             val pausesKept = if (old == null || incoming.deletedAt != null) null else
                 com.eumeter.app.domain.sync.SessionPauses.kept(
-                    incoming.pausedAccumMs, incoming.pauses, old.pausedAccumMs, old.pauses,
+                    incoming.pausedAccumMs, incoming.pauses, old.pausedAccumMs, old.pauses, incoming.endedAt,
                 )
             roomDao.updateSessionRaw(
                 if (old != null && com.eumeter.app.domain.sync.SessionEnd.mustKeepEnd(
                         incoming.endedAt, incoming.deletedAt != null, old.endedAt,
                     )
-                ) incoming.copy(
-                    endedAt = old.endedAt,
-                    pauseStartedAt = null,
-                    pausedAccumMs = com.eumeter.app.domain.sync.SessionPauses.total(
+                ) com.eumeter.app.domain.sync.SessionPauses.until(
+                    old.endedAt!!,
+                    com.eumeter.app.domain.sync.SessionPauses.total(
                         incoming.pausedAccumMs, incoming.pauses, old.pausedAccumMs, old.pauses,
                     ),
-                    pauses = com.eumeter.app.domain.sync.SessionPauses.merged(incoming.pauses, old.pauses),
+                    com.eumeter.app.domain.sync.SessionPauses.merged(incoming.pauses, old.pauses),
+                ).let { (total, all) -> incoming.copy(
+                    endedAt = old.endedAt,
+                    pauseStartedAt = null,
+                    pausedAccumMs = total,
+                    pauses = all,
                     updatedAt = com.eumeter.app.domain.sync.SyncStamp.now(),
                     writerId = com.eumeter.app.domain.sync.SyncStamp.writerId,
-                ) else if (pausesKept != null) incoming.copy(
+                ) } else if (pausesKept != null) incoming.copy(
+                    pauseStartedAt = com.eumeter.app.domain.sync.SessionPauses.stillPaused(incoming.pauseStartedAt, pausesKept.second),
                     pausedAccumMs = pausesKept.first,
                     pauses = pausesKept.second,
                     updatedAt = com.eumeter.app.domain.sync.SyncStamp.now(),
@@ -259,16 +266,20 @@ class SyncIngestUseCase @Inject constructor(
                 val theirAccum = lng("pausedAccumMs") ?: 0L
                 val theirPauses = if (h.row.isNull("pauses")) null else h.row.optString("pauses").ifBlank { null }
                 val keepEnd = com.eumeter.app.domain.sync.SessionEnd.mustKeepEnd(mine.endedAt, false, theirEnd)
-                val kept = com.eumeter.app.domain.sync.SessionPauses.kept(mine.pausedAccumMs, mine.pauses, theirAccum, theirPauses)
+                val kept = com.eumeter.app.domain.sync.SessionPauses.kept(mine.pausedAccumMs, mine.pauses, theirAccum, theirPauses, mine.endedAt)
                 if (!keepEnd && kept == null) return@runCatching
+                val endNow = if (keepEnd) theirEnd else mine.endedAt
+                val (total, all) = com.eumeter.app.domain.sync.SessionPauses.until(
+                    endNow ?: Long.MAX_VALUE,
+                    com.eumeter.app.domain.sync.SessionPauses.total(mine.pausedAccumMs, mine.pauses, theirAccum, theirPauses),
+                    com.eumeter.app.domain.sync.SessionPauses.merged(mine.pauses, theirPauses),
+                )
                 roomDao.updateSessionRaw(
                     mine.copy(
-                        endedAt = if (keepEnd) theirEnd else mine.endedAt,
-                        pauseStartedAt = if (keepEnd) null else mine.pauseStartedAt,
-                        pausedAccumMs = com.eumeter.app.domain.sync.SessionPauses.total(
-                            mine.pausedAccumMs, mine.pauses, theirAccum, theirPauses,
-                        ),
-                        pauses = com.eumeter.app.domain.sync.SessionPauses.merged(mine.pauses, theirPauses),
+                        endedAt = endNow,
+                        pauseStartedAt = if (keepEnd) null else com.eumeter.app.domain.sync.SessionPauses.stillPaused(mine.pauseStartedAt, all),
+                        pausedAccumMs = total,
+                        pauses = all,
                         updatedAt = com.eumeter.app.domain.sync.SyncStamp.now(),
                         writerId = com.eumeter.app.domain.sync.SyncStamp.writerId,
                     ),
@@ -494,10 +505,10 @@ class SyncIngestUseCase @Inject constructor(
                                 .also { newRoomIds += it }
                         }
                         "roomSessions" -> {
-                            val params = SyncRowCodec.rewriteEmbeddedId(
+                            val params = com.eumeter.app.domain.sync.SessionLink.withResponse(
                                 if (row.has("paramsJson") && !row.isNull("paramsJson")) row.optString("paramsJson") else null,
-                                "startSurveyResponseId",
                                 res("surveyResponses", row, "startSurveyResponseUid"),
+                                if (row.isNull("startSurveyResponseUid")) null else row.optString("startSurveyResponseUid"),
                             )
                             roomDao.insertSession(
                                 SyncRowCodec.roomSession(row, req(t, row, "roomUid", "rooms"), params, ins.uid),
@@ -692,10 +703,10 @@ class SyncIngestUseCase @Inject constructor(
                             if (old.deletedAt != null && arrived.deletedAt == null) restoredRoomIds += u.localId
                         }
                         "roomSessions" -> {
-                            val params = SyncRowCodec.rewriteEmbeddedId(
+                            val params = com.eumeter.app.domain.sync.SessionLink.withResponse(
                                 if (row.has("paramsJson") && !row.isNull("paramsJson")) row.optString("paramsJson") else null,
-                                "startSurveyResponseId",
                                 res("surveyResponses", row, "startSurveyResponseUid"),
+                                if (row.isNull("startSurveyResponseUid")) null else row.optString("startSurveyResponseUid"),
                             )
                             val incoming = SyncRowCodec.roomSession(row, req(t, row, "roomUid", "rooms"), params, u.uid)
                                 .copy(id = u.localId)

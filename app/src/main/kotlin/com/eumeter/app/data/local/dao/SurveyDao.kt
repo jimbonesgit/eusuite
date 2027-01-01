@@ -88,6 +88,10 @@ interface SurveyDao {
     @Query("SELECT * FROM questions WHERE surveyId = :surveyId AND deletedAt IS NULL ORDER BY sortOrder ASC")
     suspend fun getQuestionsForSurvey(surveyId: Long): List<QuestionEntity>
 
+    /** Also those taken out since: an answer given before keeps its question. */
+    @Query("SELECT * FROM questions WHERE surveyId IN (:surveyIds) ORDER BY sortOrder ASC")
+    suspend fun questionsEverOf(surveyIds: List<Long>): List<QuestionEntity>
+
     @Query("SELECT * FROM questions")
     suspend fun getAllQuestions(): List<QuestionEntity>
 
@@ -158,6 +162,9 @@ interface SurveyDao {
 
     @Query("SELECT * FROM answers WHERE responseId = :responseId")
     suspend fun getAnswersForResponse(responseId: Long): List<AnswerEntity>
+
+    @Query("SELECT * FROM answers WHERE responseId IN (:responseIds)")
+    suspend fun answersOf(responseIds: List<Long>): List<AnswerEntity>
 
     @Query("SELECT * FROM answers")
     suspend fun getAllAnswers(): List<AnswerEntity>

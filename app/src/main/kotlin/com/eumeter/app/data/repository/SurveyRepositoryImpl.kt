@@ -126,6 +126,9 @@ class SurveyRepositoryImpl @Inject constructor(
         )
     }
 
+    override suspend fun questionsEver(surveyId: Long): List<com.eumeter.ui.survey.SurveySitting.Asked> =
+        surveyDao.questionsEverOf(listOf(surveyId)).map { com.eumeter.ui.survey.SurveySitting.Asked(it.toDomain(), it.deletedAt != null) }
+
     override suspend fun getResponsesForSurvey(surveyId: Long): List<SurveyResponse> =
         surveyDao.getResponsesForSurvey(surveyId).map {
             SurveyResponse(

@@ -143,6 +143,8 @@ object SurveyCodec {
         SurveyQuestion.Type.TIME            -> "time"
     }
 
+    /** The type a stored [tag] names. The computer wrote the type's own name ("LIKERT") until 2027-01-01, so a survey
+     *  made there lost its types on the phone and the other way round, and its answers read as blank: both are read. */
     fun typeFromTag(tag: String): SurveyQuestion.Type? = when (tag) {
         "likert" -> SurveyQuestion.Type.LIKERT
         "choice" -> SurveyQuestion.Type.MULTIPLE_CHOICE
@@ -150,7 +152,7 @@ object SurveyCodec {
         "num"    -> SurveyQuestion.Type.NUMERIC
         "date"   -> SurveyQuestion.Type.DATE
         "time"   -> SurveyQuestion.Type.TIME
-        else     -> null
+        else     -> SurveyQuestion.Type.entries.firstOrNull { it.name == tag }
     }
 
     private fun JSONArray?.toStringList(): List<String> {

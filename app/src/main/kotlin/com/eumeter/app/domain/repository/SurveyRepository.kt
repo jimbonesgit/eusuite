@@ -33,6 +33,9 @@ interface SurveyRepository {
     /** Returns the response with its answers, or null if it doesn't exist. */
     suspend fun getResponse(id: Long): SurveyResponse?
 
+    /** Every question a survey ever asked, those taken out since included: a sitting read back needs the ones it answered. */
+    suspend fun questionsEver(surveyId: Long): List<com.eumeter.ui.survey.SurveySitting.Asked>
+
     /** Responses for a survey, newest first, without answers loaded. */
     suspend fun getResponsesForSurvey(surveyId: Long): List<SurveyResponse>
 }

@@ -57,6 +57,11 @@ object RoomSyncSupport {
      *  Restore says so in a line and clears it; such a room is never read as opted into the personal record. */
     const val LEFT_SHARED = "leftShared"
 
+    /** The uid of a session's start survey answers: by this phone's id, else as it arrived (core-sync SessionLink). */
+    fun startResponseUid(paramsJson: String?, uidOf: Map<Long, String>): String? =
+        com.eumeter.app.domain.sync.SessionLink.responseId(paramsJson)?.let { uidOf[it] }
+            ?: com.eumeter.app.domain.sync.SessionLink.responseUid(paramsJson)
+
     fun leftShared(config: String?): Boolean =
         runCatching { JSONObject(config ?: "{}").optBoolean(LEFT_SHARED) }.getOrDefault(false)
 
@@ -463,13 +468,9 @@ object RoomSyncSupport {
                 row(r.uid, "startSurveyUid" to startSurveyId.takeIf { it > 0 }?.let { surveyUidOf[it] })
             }))
             put("roomSessions", arr(e.sessions.map { s ->
-                val startResponseId = s.paramsJson?.let { pj ->
-                    runCatching { JSONObject(pj).optLong("startSurveyResponseId", -1L) }
-                        .getOrDefault(-1L)
-                } ?: -1L
                 row(
                     s.uid, "roomUid" to roomUidOf[s.roomId],
-                    "startSurveyResponseUid" to startResponseId.takeIf { it > 0 }?.let { responseUidOf[it] },
+                    "startSurveyResponseUid" to startResponseUid(s.paramsJson, responseUidOf),
                 )
             }))
             put("metrics", arr(e.metrics.map { m ->

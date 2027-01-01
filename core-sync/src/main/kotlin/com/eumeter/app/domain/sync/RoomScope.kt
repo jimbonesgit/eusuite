@@ -73,8 +73,11 @@ object RoomScope {
         val surveyUids = buildSet {
             roomRows.forEach { str(it, "startSurveyUid")?.let { u -> add(u) } }
             metrics.forEach { str(it, "surveyUid")?.let { u -> add(u) } }
-        }
+        }.toMutableSet()
         val startResponseUids = sessions.mapNotNull { str(it, "startSurveyResponseUid") }.toSet()
+        // A past session's answers go with their questions: the room asks another survey now, and without the one
+        // they answered the folder held answers to nothing (2027-01-01). [stripRoomScope] leaves it in the main record.
+        rowsOf(full, "surveyResponses").forEach { if (MergeCore.uidOf(it) in startResponseUids) str(it, "surveyUid")?.let { u -> surveyUids += u } }
         val entries = rowsOf(full, "metricEntries").filter {
             str(it, "metricUid") in metricUids || str(it, "sessionUid") in sessionUids
         }
@@ -223,10 +226,20 @@ object RoomScope {
         linkedRoomUids: Set<String>,
         foreignWriterIds: Set<String>,
     ): Map<String, Int> {
+        // A survey a room only holds for its past sessions' answers is not the room's: it stays here as well.
+        fun lent(rec: JSONObject): Set<String> {
+            val room = rowsOf(rec, "rooms").firstOrNull() ?: return emptySet()
+            val own = rowsOf(rec, "metrics").mapNotNull { str(it, "surveyUid") }.toSet() + setOfNotNull(str(room, "startSurveyUid"))
+            return rowsOf(rec, "surveys").mapNotNull { MergeCore.uidOf(it) }.toSet() - own
+        }
         val closure: Map<String, Set<String>> = ROOM_TABLES.associateWith { t ->
             buildSet {
                 roomRecords.forEach { rec ->
-                    rowsOf(rec, t).forEach { MergeCore.uidOf(it)?.let { u -> add(u) } }
+                    val lent = if (t == "surveys" || t == "surveyQuestions" || t == "surveyVersions") lent(rec) else emptySet()
+                    rowsOf(rec, t).forEach { row ->
+                        if (lent.isEmpty() || (if (t == "surveys") MergeCore.uidOf(row) else str(row, "surveyUid")) !in lent)
+                            MergeCore.uidOf(row)?.let { u -> add(u) }
+                    }
                 }
             }
         }
@@ -332,11 +345,14 @@ object RoomScope {
         }
         take("metrics") { null } // outside-guard above is the only metric gate
         val metricUids = inScope("metrics") + acceptedUids("metrics")
+        val startResponseUids = foreign["roomSessions"].orEmpty()
+            .mapNotNull { str(it, "startSurveyResponseUid") }.toSet()
         take("surveys") { row ->
             val uid = MergeCore.uidOf(row)
             val referenced = uid in inScope("surveys") ||
                 foreign["metrics"].orEmpty().any { str(it, "surveyUid") == uid } ||
-                foreign["rooms"].orEmpty().any { str(it, "startSurveyUid") == uid }
+                foreign["rooms"].orEmpty().any { str(it, "startSurveyUid") == uid } ||
+                foreign["surveyResponses"].orEmpty().any { str(it, "surveyUid") == uid && MergeCore.uidOf(it) in startResponseUids }
             if (referenced) null else "survey not referenced by this room"
         }
         val surveyUids = inScope("surveys") + acceptedUids("surveys")
@@ -346,8 +362,6 @@ object RoomScope {
         take("surveyVersions") { row ->
             if (str(row, "surveyUid") in surveyUids) null else "version of out-of-scope survey"
         }
-        val startResponseUids = foreign["roomSessions"].orEmpty()
-            .mapNotNull { str(it, "startSurveyResponseUid") }.toSet()
         take("surveyResponses") { row ->
             val ok = str(row, "metricUid") in metricUids ||
                 MergeCore.uidOf(row) in startResponseUids ||

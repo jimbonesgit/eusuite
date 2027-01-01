@@ -62,7 +62,7 @@ object SurveyOps {
         put("surveyId", survey.optLong("id"))
         put("surveyUid", survey.optString("uid"))
         put("prompt", question.prompt.trim())
-        put("type", question.type.name)
+        put("type", SurveyCodec.typeTag(question.type))      // the phone's word for it
         // Scale bounds, labels and options ride in config — the same encoding
         // the phone reads, produced by the same codec.
         put("config", SurveyCodec.encodeQuestionConfig(question))

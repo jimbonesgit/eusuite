@@ -142,9 +142,7 @@ object RoomSurveyScan {
                     SurveyQuestion(
                         id = q.optLong("id"),
                         prompt = q.optString("prompt"),
-                        type = runCatching {
-                            SurveyQuestion.Type.valueOf(q.optString("type"))
-                        }.getOrDefault(SurveyQuestion.Type.FREE_RESPONSE),
+                        type = SurveyCodec.typeFromTag(q.optString("type")) ?: SurveyQuestion.Type.FREE_RESPONSE,
                         isRequired = q.optBoolean("isRequired"),
                     ),
                     q.optString("config").ifBlank { "{}" },

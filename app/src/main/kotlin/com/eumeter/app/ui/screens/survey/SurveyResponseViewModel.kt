@@ -46,8 +46,7 @@ class SurveyResponseViewModel @Inject constructor(
                 _uiState.value = ResponseUiState(notFound = true)
                 return@launch
             }
-            val answersByQuestion = response.answers.associateBy { it.questionId }
-            val items = survey.questions.map { it to answersByQuestion[it.id] }
+            val items = com.eumeter.ui.survey.SurveySitting.items(surveyRepository.questionsEver(survey.id), response.answers)
             val likertAnswers = items
                 .filter { (q, a) -> q.type == SurveyQuestion.Type.LIKERT && a?.valueNumeric != null }
                 .mapNotNull { (_, a) -> a?.valueNumeric }

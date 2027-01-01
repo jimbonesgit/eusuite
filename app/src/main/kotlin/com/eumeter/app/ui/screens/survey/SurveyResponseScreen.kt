@@ -31,8 +31,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.eumeter.ui.survey.SurveyAnswer
-import com.eumeter.ui.survey.SurveyQuestion
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -93,7 +91,7 @@ fun SurveyResponseScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text     = answer?.let { formatAnswer(question, it) } ?: "—",
+                        text     = com.eumeter.ui.survey.SurveySitting.answer(question, answer) ?: "not answered",
                         style    = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(top = 2.dp),
@@ -104,22 +102,6 @@ fun SurveyResponseScreen(
         }
     }
 }
-
-private fun formatAnswer(question: SurveyQuestion, answer: SurveyAnswer): String =
-    when (question.type) {
-        SurveyQuestion.Type.LIKERT -> {
-            val point = answer.valueNumeric?.toInt()
-            when {
-                point == null                    -> "—"
-                !answer.valueText.isNullOrBlank() -> "$point: ${answer.valueText}"
-                else                             -> "$point"
-            }
-        }
-        SurveyQuestion.Type.NUMERIC -> answer.valueNumeric?.let { v ->
-            if (v % 1.0 == 0.0) v.toInt().toString() else v.toString()
-        } ?: "—"
-        else -> answer.valueText?.takeIf { it.isNotBlank() } ?: "—"
-    }
 
 private fun formatCompletedAt(millis: Long): String =
     SimpleDateFormat(com.eumeter.look.EuClock.pattern(com.eumeter.common.EuDate.WITH_DAY + " · HH:mm", com.eumeter.common.EuDate.WITH_DAY), Locale.getDefault()).format(Date(millis))

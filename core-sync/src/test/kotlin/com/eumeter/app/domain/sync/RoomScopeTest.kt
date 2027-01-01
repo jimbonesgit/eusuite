@@ -106,6 +106,43 @@ class RoomScopeTest {
         assertEquals(8L, marks.optLong("w2"))   // annA
     }
 
+    /** T77: a room that asks another survey now kept its old sittings' answers and lost the questions they answered. */
+    private fun changedSurvey() = full(
+        "rooms" to listOf(row("roomA", 5, "w1", "startSurveyUid" to "srvNew")),
+        "roomSessions" to listOf(row("sess", 6, "w1", "roomUid" to "roomA", "startSurveyResponseUid" to "resp")),
+        "metrics" to emptyList(),
+        "surveys" to listOf(row("srvNew"), row("srvOld"), row("srvX")),
+        "surveyQuestions" to listOf(row("qNew", 1, "w1", "surveyUid" to "srvNew"), row("qOld", 1, "w1", "surveyUid" to "srvOld"), row("qX", 1, "w1", "surveyUid" to "srvX")),
+        "surveyResponses" to listOf(row("resp", 1, "w1", "surveyUid" to "srvOld")),
+        "answers" to listOf(row("ans", 1, "w1", "responseUid" to "resp", "questionUid" to "qOld")),
+    )
+
+    @Test
+    fun `a past session's answers travel with the questions they answered`() {
+        val rec = RoomScope.filterRecord(changedSurvey(), "roomA", emptySet())
+        assertEquals(setOf("srvNew", "srvOld"), rec.uids("surveys"))
+        assertEquals(setOf("qNew", "qOld"), rec.uids("surveyQuestions"))
+    }
+
+    @Test
+    fun `a survey a room only holds for its past answers stays in the main record too`() {
+        val main = changedSurvey()
+        RoomScope.stripRoomScope(main, listOf(RoomScope.filterRecord(changedSurvey(), "roomA", emptySet())), setOf("roomA"), emptySet())
+        assertEquals(setOf("srvOld", "srvX"), main.uids("surveys"))
+        assertEquals(setOf("qOld", "qX"), main.uids("surveyQuestions"))
+    }
+
+    @Test
+    fun `another device takes in the questions of a past session's answers`() {
+        val f = changedSurvey()
+        val foreign = listOf("roomSessions", "surveys", "surveyQuestions", "surveyResponses", "answers").associateWith { t ->
+            val arr = f.getJSONArray(t); (0 until arr.length()).map { arr.getJSONObject(it) }
+        }
+        val g = RoomScope.guardForeign(foreign + ("rooms" to listOf(row("roomA", 9, "w1", "startSurveyUid" to "srvNew"))), "roomA", mapOf("rooms" to setOf("roomA")), emptyMap())
+        assertEquals(setOf("srvNew", "srvOld"), g.accepted["surveys"].orEmpty().map { it.getString("uid") }.toSet())
+        assertEquals(setOf("qNew", "qOld"), g.accepted["surveyQuestions"].orEmpty().map { it.getString("uid") }.toSet())
+    }
+
     /**
      * CONTAINMENT is FILESYSTEM-structural, never JSON-referential: room B
      * living inside room A means B's FOLDER sits inside A's folder, so

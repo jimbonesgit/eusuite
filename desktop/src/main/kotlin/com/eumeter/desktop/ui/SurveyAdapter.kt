@@ -129,8 +129,7 @@ class SurveyAdapter(private val store: DesktopStore) {
         val base = SurveyQuestion(
             id         = row.optLong("id"),
             prompt     = row.optString("prompt"),
-            type       = runCatching { SurveyQuestion.Type.valueOf(row.optString("type")) }
-                .getOrDefault(SurveyQuestion.Type.FREE_RESPONSE),
+            type       = SurveyCodec.typeFromTag(row.optString("type")) ?: SurveyQuestion.Type.FREE_RESPONSE,
             isRequired = row.optBoolean("isRequired"),
         )
         // Scale bounds, point labels and options live in the row's config —
