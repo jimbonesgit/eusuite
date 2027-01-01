@@ -49,11 +49,15 @@
     },
     {
      "title": "A visit",
-     "text": "Choose the days (a visit's dates, a season, a month) and see what they were like in past years: temperature by day and night, rain days and amounts, sun, wind, the last two weeks against the usual."
+     "text": "Choose the days (a visit's dates, a season, a month) and see what they were like in past years: temperature by day and night, rain, snow, sun, wind, the last two weeks against the usual. All of it drawn, with the figures beside it."
     },
     {
-     "title": "Rain, closely",
-     "text": "The chance of a dry day on each date, how the rain tends to come, the wettest and driest year, and rain by the time of day."
+     "title": "Rain and snow, closely",
+     "text": "The chance of a dry day, or of snow, on each date, how each tends to come, the years with most and least, and the time of day."
+    },
+    {
+     "title": "A season, year by year",
+     "text": "Choose winter and see every winter: temperature, rain, snow, sun and wind side by side over the years, with the trend and the records. December counts with the January after it."
     },
     {
      "title": "Compare",
@@ -213,6 +217,11 @@
    "caption": "Explore for a visit: what those days were like in past years"
   },
   {
+   "file": "euweather-winters.webp",
+   "where": "phone",
+   "caption": "A season chosen: every winter, year by year"
+  },
+  {
    "file": "euweather-search.webp",
    "where": "phone",
    "caption": "Places offered while you type"
@@ -249,6 +258,14 @@
   }
  ],
  "new": [
+  {
+   "date": "2027-01-01",
+   "items": [
+    "Snow stands wherever rain does: in a visit, in Explore with a subject and questions of its own, in a place's climate, its months, records and years.",
+    "Choose a season and every one of them is drawn, year by year: how warm, how much rain, snow, sun and wind, the trend and the records. It only lit up its months.",
+    "Figures that stood as paragraphs are drawn: the least, the most, the middle half and the median on one line, in a visit, in Explore, in a place's climate, between the models and in how well each did."
+   ]
+  },
   {
    "date": "2026-12-30",
    "items": [
