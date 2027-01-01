@@ -137,7 +137,7 @@
 
   /** What goes in one call: enough for Bergamot to batch, small enough that the line's figure moves (a call of 24 long
    *  paragraphs could be silent for longer than the app waits, 2 minutes, and was then given up as unanswered). */
-  const BATCH = 24, LETTERS = 2000, FIRST = 600; // (the first call is a short one: its words are on screen at once)
+  const BATCH = 24, LETTERS = 2000, FIRST = 600, SHORT = 700; // (the first call is a short one: its words are on screen at once; so are all of a mail that only came in, which may have to make room)
   const PART_MS = 1500;
 
   const SKIP = new Set(["SCRIPT", "STYLE", "CODE", "TEXTAREA", "NOSCRIPT", "TITLE", "HEAD"]);
@@ -264,7 +264,7 @@
         let n = 1;
         for (let letters = jobs[k].text.length; k + n < jobs.length && n < BATCH; n++) {
           letters += jobs[k + n].text.length;
-          if (letters > (k ? LETTERS : FIRST)) break;
+          if (letters > (k ? (job.short ? SHORT : LETTERS) : FIRST)) break;
           if (!k && quoted(jobs[k + n].piece) && !quoted(jobs[0].piece)) break; // its own words alone, then the quote
         }
         some = jobs.slice(k, k + n);

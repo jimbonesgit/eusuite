@@ -65,6 +65,9 @@ fun run(tmp: File) {
     turns.first { it == "not there" }
     check("a pressed translation goes before the mails waiting since they came, then those in their order",
         generateSequence { turns.next() }.toList() == listOf("pressed", "came 3", "came 1", "came 2"))
+    turns.add("came", first = false); turns.add("pressed", first = true); turns.ahead("made room"); turns.ahead("opened")
+    check("the mail on screen goes before those that came, and the one that made room for it is next; what was pressed before both",
+        turns.peek() == "pressed" && generateSequence { turns.next() }.toList() == listOf("pressed", "opened", "made room", "came"))
     turns.add("a", first = false); turns.add("b", first = true); turns.add("c", first = false)
     check("one taken back waits no more, and all can be sent home", turns.remove { it == "a" } && !turns.remove { it == "a" } && turns.clear() == listOf("b", "c") && turns.next() == null)
 
@@ -260,6 +263,11 @@ fun run(tmp: File) {
         check("the server away: the kept list serves", offline == served && hits["/lists/translations-models-v2/records"] == 3)
         s.records(Core.MODELS); clock += Core.HOUR + 1; s.records(Core.MODELS)
         check("…and the server is asked again after an hour, not before", hits["/lists/translations-models-v2/records"] == 4)
+        clock += Core.DAY + 1
+        val later = ArrayList<Runnable>(); val quick = Core.Source(folder, scratch, "$at/lists/", "$at/files", { clock }, { later += it })
+        check("for the mail on screen a day-old list serves at once, and is read again behind it, once", quick.records(Core.MODELS) == served && quick.records(Core.MODELS) == served && hits["/lists/translations-models-v2/records"] == 4 && later.size == 1)
+        later.forEach { it.run() }; check("…which is when the server is asked", hits["/lists/translations-models-v2/records"] == 5)
+        clock += Core.MONTH + 1; quick.records(Core.MODELS); check("one older than a month is not used before the server was tried", hits["/lists/translations-models-v2/records"] == 6)
         check("nothing kept and the server away: an error, said", throws { source().let { Core.Source(File(tmp, "none"), scratch, "$at/lists/", "$at/files", { clock }).records(Core.WASM) } } != null)
         up = true
 

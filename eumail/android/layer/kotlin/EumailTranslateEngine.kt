@@ -5,6 +5,8 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -22,8 +24,8 @@ import org.json.JSONObject
 /**
  * eumail (layer file, laid by eumail/android/apply.py into legacy/ui/legacy): the translator itself, on the phone.
  *
- * The same engine the desktop translates with (Mozilla's Bergamot, WebAssembly), run in a web view that no
- * window ever holds. Its page is the layer's own (assets/eumail-translate/: engine.html, engine.js, worker.js,
+ * The same engine the desktop translates with (Mozilla's Bergamot, WebAssembly), run in a web view that
+ * nobody sees ([near]). Its page is the layer's own (assets/eumail-translate/: engine.html, engine.js, worker.js,
  * and Mozilla's bergamot-translator.js) at a made-up address; this file answers EVERY request of that view
  * itself: the page's own files from the app, the language files from where [EumailTranslateCore.Source] keeps
  * them (already checked and unpacked), the mail in hand, and "not there" for anything else. So the page has no
@@ -60,7 +62,7 @@ internal object EumailTranslateEngine {
         fun failed(message: String)
     }
 
-    private class Job(val id: Int, val listener: Listener, val plan: EumailTranslateCore.Plan, val files: Map<String, File>, val html: String, val times: EumailTimes.Run? = null)
+    private class Job(val id: Int, val listener: Listener, val plan: EumailTranslateCore.Plan, val files: Map<String, File>, val html: String, val times: EumailTimes.Run?, var asked: Boolean)
 
     private val main = Handler(Looper.getMainLooper())
     private var view: WebView? = null
@@ -109,18 +111,41 @@ internal object EumailTranslateEngine {
     /**
      * Translates [html] (a mail as its view shows it) by [plan], whose files are [files] (record id to the
      * unpacked file). Answers on the main thread through [listener]. Returns the job's number for [cancel].
-     * [asked]: a person waits for it.
+     * [asked]: a person waits for it. [open]: it is the mail on screen. Either makes a mail that only came in give way.
      */
-    fun translate(context: Context, plan: EumailTranslateCore.Plan, files: Map<String, File>, html: String, asked: Boolean, times: EumailTimes.Run?, listener: Listener): Int {
-        val j = Job(nextId++, listener, plan, files, html, times)
+    fun translate(context: Context, plan: EumailTranslateCore.Plan, files: Map<String, File>, html: String, asked: Boolean, open: Boolean, times: EumailTimes.Run?, listener: Listener): Int {
+        val j = Job(nextId++, listener, plan, files, html, times, asked)
         if (job != null) times?.say("waits for the mail in hand")
         app = context.applicationContext
-        if (job == null) begin(j) else waiting.add(j, asked)
+        if (job == null) begin(j) else {
+            if (open && !asked) waiting.ahead(j) else waiting.add(j, asked)
+            if (asked || open) giveWay(j)
+        }
         return j.id
     }
 
-    /** A person now waits for the job [id]: it goes before those nobody waits for. The one in hand is finished first. */
-    fun first(id: Int) = waiting.first { it.id == id }
+    /** A person now waits for the job [id]: it goes before those nobody waits for. */
+    fun first(id: Int) {
+        job?.takeIf { it.id == id }?.let { it.asked = true; return }
+        waiting.first { (it.id == id).also { yes -> if (yes) it.asked = true } }
+        waiting.peek()?.takeIf { it.id == id }?.let { giveWay(it) }
+    }
+
+    /**
+     * The mail in hand only came in and [one] is waited for: it stops after the few lines the translator has now, and is done
+     * from its start later. A long newsletter took minutes on a phone, and the mail someone had opened stood behind it.
+     */
+    private fun giveWay(one: Job) {
+        val now = job ?: return
+        if (now.asked || waiting.peek() !== one) return
+        job = null
+        mail = null
+        main.removeCallbacks(silent)
+        now.times?.say("gives way to a mail someone waits for")
+        if (ready) view?.evaluateJavascript("eumail.cancel()", null)
+        next()
+        waiting.ahead(now)
+    }
 
     private fun begin(j: Job) {
         j.times?.say(if (view == null) "the translator is started" else "the translator is there" + (if (ready) "" else ", its page not yet"))
@@ -141,6 +166,7 @@ internal object EumailTranslateEngine {
             .put("wasm", address(j.plan.wasm))
             .put("models", models)
             .put("mail", "mail/${j.id}")
+            .put("short", !j.asked)
             .toString()
         mail = j.id to j.html.toByteArray(Charsets.UTF_8)
         job = j
@@ -221,6 +247,7 @@ internal object EumailTranslateEngine {
         served.clear()
         val v = view ?: return
         view = null
+        (v.parent as? ViewGroup)?.removeView(v)
         for (id in asks.keys.toList()) told(id, null)
         try {
             v.stopLoading()
@@ -228,6 +255,38 @@ internal object EumailTranslateEngine {
             v.destroy()
         } catch (e: Throwable) {
             // a view whose process is gone may refuse; it is dropped either way
+        }
+    }
+
+    // ── in the window of the mail someone reads ──
+    private val readers = ArrayList<View>()
+
+    /**
+     * [reader], a mail, is on screen. While one is, the translator's view stands in the same window, one dot large and without
+     * a colour: a page no window holds is a hidden one to the web view, which runs hidden pages last, on the phone's slow
+     * cores, and after some minutes may stop them.
+     */
+    fun near(reader: View) {
+        if (reader !in readers && reader.isAttachedToWindow) readers += reader
+        place()
+    }
+
+    fun away(reader: View) {
+        readers -= reader
+        place()
+    }
+
+    private fun place() {
+        val v = view ?: return
+        val window = readers.lastOrNull { it.isAttachedToWindow }?.rootView?.findViewById<View>(android.R.id.content) as? ViewGroup
+        if (v.parent === window) return
+        (v.parent as? ViewGroup)?.removeView(v)
+        if (window == null) return
+        try {
+            window.addView(v, ViewGroup.LayoutParams(1, 1))
+            job?.times?.say("the translator is in the window")
+        } catch (e: Throwable) { // it works on without one, more slowly
+            net.thunderbird.legacy.logging.Log.e(e, "eumail translate: the translator's place")
         }
     }
 
@@ -250,10 +309,15 @@ internal object EumailTranslateEngine {
         // crawled, sometimes minutes, sometimes not (2026-12-21, "insanely slow and inconsistent"). Asked to run as
         // an important one, visible or not, while eumail uses it; let go after IDLE_MS like the rest.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) v.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        v.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        v.isFocusable = false
+        v.isFocusableInTouchMode = false
+        v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         v.webViewClient = Client(context)
         v.addJavascriptInterface(Host, "eumailHost")
         ready = false
         view = v
+        place()
         // by its address, which Client answers like every other request. Handed over as text (loadDataWithBaseURL) its
         // own "data:" request came to Client too, was refused as not ours, and the page never ran (2026-12-29).
         v.loadUrl(ORIGIN + "engine.html")

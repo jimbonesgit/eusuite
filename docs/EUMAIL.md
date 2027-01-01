@@ -2693,7 +2693,7 @@ hundred held up 1 to 5 s; one person in 190 mails of four accounts; the machine 
 | one server takes 20 s over every question | 2.6 s | 7.5 s | its 17 folders after 128 s, as they come |
 | one server never says a word | 2.6 s | 13.3 s | given up after 24 s and said; asked again, 4.7 s |
 | one server lets two lines in, one of them taken | 2.6 s | 5.7 s | whole after 21.8 s |
-| three words typed, a server of 20 s | 1.8 s | 4.4 s | its turn comes last |
+| three words typed, a server of 20 s | 1.8 s | 4.4 s | not waited for in this test |
 | a mail tapped two seconds into a search | | | its text after 1.9 s |
 
 The old way took 25 s here, not minutes: this computer's bench does not reproduce what Jim met. What it lacks is the phone's own
@@ -2701,3 +2701,32 @@ processor and database, and the first rows of the table above are about those.
 
 **Only the phone can tell:** how long its own database takes, what its network does between rooms, and how quickly Jim's own
 servers answer. The page of §29 says each of them; one ordinary search copied from it names the wait that is left.
+
+## 31. Translating, from minutes down (T61 open again, 2027-01-01)
+
+**Where minutes can come from.** One product of the translator's usual size takes 0.9 ms here with the quick sums, 1.3 ms with the
+imitated ones, and twice that before the browser has compiled it for speed (`tests/gemm_test.js`; `--liftoff-only`). By reckoning, not
+measured (no language files are on this computer), a word is some twenty to thirty million multiplications in a small model, twice
+that through English: a line is well under a second here, and ten times slower is still not minutes. So minutes are likely
+waiting, or a processor held back. Each below is read in the source; which of them Jim met is not known:
+- *The page was hidden.* No window held the translator's view. To the web view that is a page nobody looks at: it may run on the
+  phone's slow cores, behind everything, and be stopped after some minutes. It now stands in the window of the mail being read, one
+  transparent dot, and leaves it with the mail (`EumailTranslateEngine.near`).
+- *The mail in hand came first.* A long newsletter that had only come in was translated to its end before the mail someone had opened.
+  It now gives way after the few lines it has in hand and is done later (`giveWay`).
+- *One thread for everything small.* Telling a language may take ten seconds, and mails that came in stood in the same row as the mail on
+  screen; so did their language files. They have rows of their own.
+- *Mozilla's list was waited for once a day*, up to a minute on a bad network, before the line said anything. The kept list serves
+  and is read again behind it. It was also read anew from its file for every mail opened.
+- *Files:* never copied as text; served as they are. Unpacked once (ZSTD here), again only if Android has cleared the cache.
+
+**The three ways weighed.**
+1. *The web view mended* (built, above). Stays in the layer, no permission, nothing moved.
+2. *Mozilla's translator built for the phone's processor, inside eumail.* The quickest: its own ARM arithmetic, several threads, no
+   page. It needs Mozilla's C++ source (bergamot-translator with Marian and its parts) fetched and pinned beside Thunderbird's, and
+   the NDK. None of it is on this computer, and fetching it is Jim's decision.
+3. *Asking eubrowser.* Firefox's translator works on a page in a tab; nothing in it takes a text and gives one back. eubrowser would have to
+   open a hidden page of eumail's text, translate it and read it back, and be started for it. More parts, and no gain without eubrowser.
+
+**Recommended:** use 1 now; if the phone's own figures (§29: "translated N letters", "slow sums", "program", "languages") still show
+more than a few seconds for a screenful, build 2. **Not seen on a phone**: that the dot in the window makes the difference there.

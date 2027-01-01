@@ -72,6 +72,9 @@ internal object EumailTranslateLine {
 
     private val main = Handler(Looper.getMainLooper())
     private val quick: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "eumail-translate").apply { isDaemon = true } }
+    /** What only came in has threads of its own: telling a language can take ten seconds and a language's files minutes, and the mail on screen stood behind both. */
+    private val arriving: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "eumail-translate-came").apply { isDaemon = true } }
+    private val arrivedFiles: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "eumail-translate-came-files").apply { isDaemon = true } }
     private val fetching: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "eumail-translate-files").apply { isDaemon = true } }
     private val lines = WeakHashMap<MessageContainerView, Line>()
 
@@ -154,7 +157,7 @@ internal object EumailTranslateLine {
      * Translate the mail [html], or join the work already going on for it. [told]: the person has seen what would
      * be fetched (or nothing is to be fetched); when false and files must come over a metered connection, it ends "metered".
      */
-    private fun work(app: Context, html: String, from: String, to: String, known: EumailTranslateCore.Plan?, told: Boolean, keep: Boolean = true): Work {
+    private fun work(app: Context, html: String, from: String, to: String, known: EumailTranslateCore.Plan?, told: Boolean, keep: Boolean = true, came: Boolean = false): Work {
         working[html]?.let { return it }
         val w = Work(html, from, to, keep)
         w.asked = told && !keep // pressed in another family app (ask); a press here says so in [follow]
@@ -162,7 +165,7 @@ internal object EumailTranslateLine {
         EumailTimesPage.ready(app)
         val t = EumailTimes.begin("Translation: ${html.length / 1024} KB of mail, " + (if (told) "its language's files seen to" else "not asked yet"))
         howTold?.takeIf { it.first == html }?.let { t.say(it.second) }
-        fetching.execute {
+        (if (came) arrivedFiles else fetching).execute {
             try {
                 t.say("its turn for the files")
                 val src = source(app)
@@ -220,6 +223,7 @@ internal object EumailTranslateLine {
                         files,
                         html,
                         w.asked,
+                        !came && keep,
                         t,
                         object : EumailTranslateEngine.Listener {
                             override fun progress(done: Int, total: Int) {
@@ -306,13 +310,13 @@ internal object EumailTranslateLine {
         val app = context.applicationContext
         val mode = mode(app)
         if (html.isNullOrEmpty() || mode == EumailTranslateCore.OFF) return
-        quick.execute {
+        arriving.execute {
             try {
                 if (readKept(app, html) != null) return@execute
                 val found = find(app, html, mode) ?: return@execute
                 val plan = found.plan ?: return@execute
                 if (found.toFetch > 0 && (mode != EumailTranslateCore.AUTO || metered(app))) return@execute
-                main.post { if (kept[html] == null) work(app, html, found.from, found.to, plan, told = true) }
+                main.post { if (kept[html] == null) work(app, html, found.from, found.to, plan, told = true, came = true) }
             } catch (e: Throwable) {
                 Log.e(e, "eumail translate: a mail that came in")
             }
@@ -374,6 +378,7 @@ internal object EumailTranslateLine {
             source ?: EumailTranslateCore.Source(
                 File(context.applicationContext.filesDir, "eumail-translate"),
                 File(context.applicationContext.cacheDir, "eumail-translate"),
+                behind = arrivedFiles,
             ).also { source = it }
         }
 
@@ -494,9 +499,10 @@ internal object EumailTranslateLine {
             stop.setOnClickListener { onNever() }
             container.addOnAttachStateChangeListener(
                 object : View.OnAttachStateChangeListener {
-                    override fun onViewAttachedToWindow(v: View) = Unit
+                    override fun onViewAttachedToWindow(v: View) { if (mail != null) EumailTranslateEngine.near(v) }
                     override fun onViewDetachedFromWindow(v: View) { // the mail's screen is gone; the translating goes on ([Work])
                         turn++
+                        EumailTranslateEngine.away(v)
                     }
                 },
             )
@@ -525,6 +531,7 @@ internal object EumailTranslateLine {
             box.visibility = View.GONE
             val mode = mode(context)
             if (html.isNullOrEmpty() || mode == EumailTranslateCore.OFF) return
+            EumailTranslateEngine.near(container)
             val have = { k: Kept ->
                 val s = State(html, resolver, k.from, k.to).also { it.translated = k.translated }
                 state = s

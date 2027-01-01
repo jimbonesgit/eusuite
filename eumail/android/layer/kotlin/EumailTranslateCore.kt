@@ -30,6 +30,10 @@ object EumailTranslateCore {
         private val asked = ArrayDeque<T>()
         private val others = ArrayDeque<T>()
         fun add(one: T, first: Boolean) = (if (first) asked else others).addLast(one)
+        /** Before all nobody has pressed for: the mail just opened, and one in hand that had to make room. */
+        fun ahead(one: T) = others.addFirst(one)
+        /** Who is next. */
+        fun peek(): T? = asked.firstOrNull() ?: others.firstOrNull()
         fun first(which: (T) -> Boolean) {
             val one = others.firstOrNull(which) ?: return
             others.remove(one)
@@ -54,6 +58,7 @@ object EumailTranslateCore {
     const val PIVOT = "en"
     const val DAY = 24L * 3600 * 1000
     const val HOUR = 3600L * 1000
+    const val MONTH = 30 * DAY // a list older than this is not used before it was read again, where that can be
     const val FEW = 6         // fewer letters than this: too little to tell a language
     const val SHORT = 40      // fewer than this: Android's own telling is not relied on
     const val SAMPLE = 6000   // letters of the mail the language is told from
@@ -383,6 +388,8 @@ object EumailTranslateCore {
         private val lists: String = LISTS,
         private val files: String = FILES,
         private val now: () -> Long = System::currentTimeMillis,
+        /** Where a day-old list is read again while the kept one serves; null: the one who asks waits for it. */
+        private val behind: java.util.concurrent.Executor? = null,
     ) {
         private class Held(val records: List<Record>, val until: Long)
         private val held = HashMap<String, Held>()
@@ -410,10 +417,20 @@ object EumailTranslateCore {
             val kept = keptList(name)
             val at = readAt(name)
             if (kept != null && (fresh(at, t) || !mayFetch)) {
-                if (fresh(at, t)) synchronized(this) { held[name] = Held(kept, at + DAY) }
+                // (an older one too, as what it is: it was read from its file, a megabyte and more, for every mail opened)
+                synchronized(this) { held[name] = Held(kept, at + DAY) }
                 return kept
             }
             if (!mayFetch) return null
+            if (kept != null && behind != null && at in 1..t && t - at < MONTH) {
+                synchronized(this) { held[name] = Held(kept, t + HOUR) } // (asked once meanwhile)
+                behind.execute { runCatching { fetched(name, kept, t) } }
+                return kept
+            }
+            return fetched(name, kept, t)
+        }
+
+        private fun fetched(name: String, kept: List<Record>?, t: Long): List<Record> {
             try {
                 val body = String(fetch(base(lists) + name + "/records", 32L * 1024 * 1024, null), Charsets.UTF_8)
                 val records = parseRecords(body)
@@ -468,7 +485,11 @@ object EumailTranslateCore {
          * packed (Zstandard), unpacked. The unpacked copy is made from the checked file only and may be
          * thrown away at any time (it is made again).
          */
-        fun ready(record: Record, progress: ((Long) -> Unit)? = null): File {
+        fun ready(record: Record, progress: ((Long) -> Unit)? = null): File = synchronized(locks.getOrPut(record.id) { Any() }) { made(record, progress) } // (a mail that came in and one that was pressed may want the same file)
+
+        private val locks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+        private fun made(record: Record, progress: ((Long) -> Unit)?): File {
             val raw = unpackedPath(record)
             val path = file(record, progress)
             if (raw.isFile && raw.length() > 0 && raw.lastModified() >= path.lastModified()) return raw

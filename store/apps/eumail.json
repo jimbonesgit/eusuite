@@ -277,6 +277,7 @@
   {
    "date": "2026-12-29",
    "items": [
+    "On the phone, the mail you have open is translated before those that only came in, and its language is told without waiting for them.",
     "On the phone, a mail server that is slow or silent no longer holds up the search: the others show what they found, and a mail you tap is fetched before everything else.",
     "On the phone, eumail keeps how long each step of the last searches and translations took, on a page in its settings you can copy. It holds counts and times only, and stays on the phone.",
     "On the phone, search asks every account at the same time and shows the mails newest first as they come, also those not on the phone. Leave the search and come back, and it has gone on.",
