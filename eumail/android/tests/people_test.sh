@@ -21,6 +21,10 @@ for j in "$STDLIB" "$(pick org.jetbrains.kotlin kotlin-script-runtime "$KV")" "$
 done
 [ -n "$STDLIB" ] || { echo "no Kotlin compiler in Gradle's cache ($CACHE); build eumail once first" >&2; exit 1; }
 OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
+# how long each step took on the phone, and what is never written there (layer/kotlin/EumailTimes.kt)
+mkdir "$OUT/times"
+"$JAVA" -Xmx700m -cp "$CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -nowarn -cp "$STDLIB" -d "$OUT/times" "$LAYER/kotlin/EumailTimes.kt" "$HERE/TimesTest.kt"
+"$JAVA" -Xmx700m -cp "$OUT/times:$STDLIB" TimesTestKt
 "$JAVA" -Xmx700m -cp "$CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -nowarn -cp "$STDLIB" -d "$OUT" \
   "$LAYER/kotlin/EumailPeopleCore.kt" "$LAYER/kotlin/EumailSearchCore.kt" "$HERE/PeopleTest.kt"
 "$JAVA" -Xmx700m -cp "$OUT:$STDLIB" PeopleTestKt

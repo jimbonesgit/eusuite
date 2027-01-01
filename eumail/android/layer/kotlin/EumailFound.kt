@@ -22,6 +22,7 @@ import com.fsck.k9.backend.api.EumailKept
 import com.fsck.k9.backend.api.EumailQuestion
 import com.fsck.k9.helper.MessageHelper
 import com.fsck.k9.mail.Address
+import com.fsck.k9.mail.EumailTimes
 import com.fsck.k9.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener
 import com.fsck.k9.ui.messagelist.MessageListItem
 import java.util.concurrent.ConcurrentHashMap
@@ -75,6 +76,10 @@ object EumailFound {
     private val nowRead = ConcurrentHashMap.newKeySet<String>()
 
     private val ask = Runnable { askServers() }
+    /** How long it takes, step by step (§29); null while nothing is searched for. */
+    private var times: EumailTimes.Run? = null
+    private var saidHere = false
+    private var saidFirst = false
 
     fun start(words: String) {
         val q = words.trim()
@@ -83,9 +88,12 @@ object EumailFound {
         query = q
         if (q.isEmpty()) return
         waiting = q.length >= ASK_FROM
+        val t = EumailTimes.begin("Search: " + (if (EumailQuestion(q).isAddress) "a whole address" else "${q.split(' ').count { it.isNotEmpty() }} words, ${q.length} letters"))
+        times = t; saidHere = false; saidFirst = false
         here.execute {
             if (q != query) return@execute
-            runCatching { lookHere(q) }.onFailure { Log.w(it, "eumail: search on the phone") }
+            t.say("looking on the phone begins")
+            runCatching { EumailTimes.on(t, "phone") { lookHere(q) } }.onFailure { Log.w(it, "eumail: search on the phone") }
             publish(q)
             if (q.length >= ASK_FROM) main.post { if (q == query) main.postDelayed(ask, PAUSE_MS) }
         }
@@ -93,7 +101,8 @@ object EumailFound {
 
     fun end() {
         main.removeCallbacks(ask)
-        find?.stop(); find = null
+        if (find == null) EumailTimes.forget(times)
+        find?.stop(); find = null; times = null
         query = ""; waiting = false; listed = false; place = 0 to 0
         here.execute { if (query.isEmpty()) { local = emptyList(); people = emptyList() } }
         opened.clear(); gone.clear(); nowRead.clear(); EumailKept.clear()
@@ -112,11 +121,12 @@ object EumailFound {
 
     private fun lookHere(q: String) {
         val book = EumailPeople.book(5_000L) { if (q == query) here.execute { runCatching { lookHere(q) }; publish(q) } } // (mail that came in since is read, and looked at again)
+        EumailTimes.step("its mails are at hand, ${book.mails.size}")
         val asked = EumailPeopleCore.words(q)
         val all = book.people.find(q, most = 12)
         // the addresses that go by the words, also in mails where the name is written otherwise
         val known = all.filter { (a, n) -> asked.isNotEmpty() && asked.all { w -> (EumailPeopleCore.words(n.orEmpty()) + EumailPeopleCore.words(a)).any { it.startsWith(w) } } }.map { it.first }
-        val texts = if (q.length > 2) EumailPeople.withText(q) else emptySet()
+        val texts = if (q.length > 2) EumailTimes.timed("texts looked through", { t: Set<String> -> ", ${t.size} found" }) { EumailPeople.withText(q) } else emptySet()
         people = all.take(PEOPLE)
         local = (EumailSearchCore.here(q, book.mails, if (EumailQuestion(q).isAddress) setOf(q.lowercase()) else known.toSet()) + book.mails.filter { it.key in texts }).distinctBy { it.key }
         addresses = known.take(PEOPLE)
@@ -129,7 +139,8 @@ object EumailFound {
         val sources = runCatching { EumailPeople.accounts() }.getOrNull().orEmpty().map { a ->
             EumailFind.Source(a.uuid, { EumailPeople.foldersToSearch(a) }, { DI.get(BackendManager::class.java).getBackend(a.uuid) })
         }
-        find = EumailFind(EumailQuestion(q, addresses), sources) { draw(q) }.also { it.start() }
+        times?.say("${sources.size} accounts' servers are asked")
+        find = EumailFind(EumailQuestion(q, addresses), sources, times) { draw(q) }.also { it.start() }
         waiting = false
         draw(q)
     }
@@ -151,7 +162,13 @@ object EumailFound {
         main.post { if (q == query) { show(next); if (listed) tellLists() } }
     }
 
-    private fun show(next: Shown) { shown = next; changed.value = next }
+    private fun show(next: Shown) {
+        shown = next
+        changed.value = next
+        val t = times ?: return
+        if (!saidHere) { saidHere = true; t.say("on screen: ${next.mails.size} mails that are on the phone") }
+        if (!saidFirst && next.mails.any { !it.here }) { saidFirst = true; t.say("on screen: the first mails from a server, ${next.count} counted so far") }
+    }
 
     private fun tellLists() {
         val accounts = EumailPeople.accounts()
@@ -193,11 +210,20 @@ object EumailFound {
     fun bring(ref: MessageReference) {
         val s = shown
         val at = s.at[EumailSearchCore.key(ref.accountUuid, ref.folderId, ref.uid)] ?: return
-        bring(s.mails[at])
+        val m = s.mails[at]
+        val t = EumailTimes.begin("Found mail opened: ${m.size / 1024} KB")
+        reading = t
+        EumailTimes.on(t, "") { bring(m) }
+        t.say("it is on the phone")
         nowRead += s.mails[at].key
         for (next in listOfNotNull(s.mails.getOrNull(at + 1), s.mails.getOrNull(at - 1))) ahead.execute { bring(next, ifSmall = true) }
         if (at > s.mails.size - 10) readMore()
     }
+
+    @Volatile private var reading: EumailTimes.Run? = null
+
+    /** A mail's text was just put on screen. */
+    fun textShown() { reading?.say("its text is on screen"); reading = null }
 
     private fun bring(m: Mail, ifSmall: Boolean = false) {
         if (m.key in gone || (ifSmall && m.size !in 1..WHOLE)) return
@@ -205,11 +231,11 @@ object EumailFound {
             try {
                 val store = DI.get(MessageStoreManager::class.java).getMessageStore(m.account)
                 DI.get(BackendManager::class.java).getBackend(m.account).eumailHold(store.getFolderServerId(m.folder) ?: return, listOf(m.uid))
-                if (!store.isMessagePresent(m.folder, m.uid)) {
+                if (store.isMessagePresent(m.folder, m.uid)) EumailTimes.step("it was on the phone") else {
                     val server = store.getFolderServerId(m.folder) ?: return
                     val backend = DI.get(BackendManager::class.java).getBackend(m.account)
                     fun get() = if (m.size in 1..WHOLE) runBlocking { backend.downloadCompleteMessage(server, m.uid) } else backend.downloadMessageStructure(server, m.uid)
-                    runCatching { get() }.getOrElse { get() } // a line can break once
+                    EumailTimes.timed("fetched") { runCatching { get() }.getOrElse { EumailTimes.step("the line broke: once more"); get() } } // a line can break once
                 }
                 opened += m.key
             } catch (e: Exception) {

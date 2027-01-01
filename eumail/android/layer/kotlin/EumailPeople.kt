@@ -65,6 +65,7 @@ object EumailPeople {
     @JvmStatic
     fun warm(context: Context) {
         val app = context.applicationContext
+        com.fsck.k9.ui.messageview.EumailTimesPage.ready(app)
         behind.execute {
             runCatching { book(); if (learn(app)) read() }.onFailure { Log.w(it, "eumail: the people of the mails") }
         }

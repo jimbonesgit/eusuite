@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: how long searching and translating took on this phone (layer/kotlin/EumailTimesPage.kt). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="eumail_times">検索と翻訳にかかった時間</string>
+    <string name="eumail_times_about">この電話での最近の各段階</string>
+    <string name="eumail_times_page">件数、時間、ネットワークの種類だけです。アドレス、件名、検索語、本文は含みません。コピーしない限り、この電話の外に出ません。</string>
+    <string name="eumail_times_none">まだありません。メールを検索するか翻訳してください。</string>
+    <string name="eumail_times_copy">コピー</string>
+    <string name="eumail_times_copied">コピーしました</string>
+</resources>

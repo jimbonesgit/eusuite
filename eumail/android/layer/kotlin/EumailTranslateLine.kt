@@ -20,6 +20,8 @@ import androidx.preference.MultiSelectListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
+import com.fsck.k9.activity.EumailFound
+import com.fsck.k9.mail.EumailTimes
 import com.fsck.k9.mailstore.AttachmentResolver
 import com.fsck.k9.ui.R
 import com.fsck.k9.view.MessageWebView
@@ -157,14 +159,19 @@ internal object EumailTranslateLine {
         val w = Work(html, from, to, keep)
         w.asked = told && !keep // pressed in another family app (ask); a press here says so in [follow]
         working[html] = w
+        EumailTimesPage.ready(app)
+        val t = EumailTimes.begin("Translation: ${html.length / 1024} KB of mail, " + (if (told) "its language's files seen to" else "not asked yet"))
+        howTold?.takeIf { it.first == html }?.let { t.say(it.second) }
         fetching.execute {
             try {
+                t.say("its turn for the files")
                 val src = source(app)
                 val plan = known ?: run {
                     val models = src.records(EumailTranslateCore.MODELS)!!
                     val wasm = src.records(EumailTranslateCore.WASM)!!
                     EumailTranslateCore.plan(models, wasm, from, own())
                 }
+                t.say("the lists of languages are read" + (if (plan == null) ": none for it" else ", ${plan.steps.size} language model(s)"))
                 if (plan == null) {
                     main.post { ended(w, "none") }
                     return@execute
@@ -184,6 +191,7 @@ internal object EumailTranslateLine {
                 var saidAt = 0L
                 for (record in plan.records) {
                     val had = src.has(record)
+                    val from0 = System.currentTimeMillis()
                     files[record.id] = src.ready(record) { got ->
                         val now = System.currentTimeMillis()
                         if (!had && now - saidAt > 400) {
@@ -197,6 +205,7 @@ internal object EumailTranslateLine {
                         }
                     }
                     if (!had) before += record.size
+                    t.say((if (had) "a file checked and unpacked" else "a file fetched, checked and unpacked") + ", ${record.size / 1024} KB", System.currentTimeMillis() - from0)
                 }
                 main.post {
                     if (w.stopped) return@post
@@ -211,6 +220,7 @@ internal object EumailTranslateLine {
                         files,
                         html,
                         w.asked,
+                        t,
                         object : EumailTranslateEngine.Listener {
                             override fun progress(done: Int, total: Int) {
                                 w.done = done
@@ -229,16 +239,19 @@ internal object EumailTranslateLine {
                                     writeKept(app, k)
                                 }
                                 ended(w, "done")
+                                t.say("done")
                             }
                             override fun failed(message: String) {
                                 w.why = message
                                 ended(w, "failed")
+                                t.say("FAILED")
                             }
                         },
                     )
                 }
             } catch (e: Throwable) {
                 Log.e(e, "eumail translate")
+                t.say("FAILED (${e.javaClass.simpleName})")
                 val why = if (e is OutOfMemoryError) "the phone ran out of memory unpacking the language's files" else (e.message ?: e.toString())
                 main.post {
                     w.why = why
@@ -264,15 +277,24 @@ internal object EumailTranslateLine {
         return Found(plan.from, plan.to, plan, src.toFetch(plan.records))
     }
 
+    @Volatile private var howTold: Pair<String, String>? = null
+
     /** The language of a mail; null: it cannot be told. On the [quick] thread. */
     private fun tell(app: Context, html: String): String? {
         val sample = EumailTranslateCore.sample(html) ?: return null
+        val t = System.currentTimeMillis()
+        // (how it was told, or that it was not: counts and how sure, for the page of times)
+        fun how(by: String) { howTold = html to "language $by, from ${sample.length} letters, after ${System.currentTimeMillis() - t} ms" }
+        var best = 0f
         if (sample.length >= EumailTranslateCore.SHORT && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            (try { EumailTranslateCore.told(guesses(app, sample)) } catch (e: Exception) { null })?.let { return it }
+            (try { EumailTranslateCore.told(guesses(app, sample).also { g -> best = g.maxOfOrNull { it.second } ?: 0f }) } catch (e: Exception) { null })?.let { how("told by Android"); return it }
         }
         val over = java.util.concurrent.ArrayBlockingQueue<String>(1)
         main.post { EumailTranslateEngine.tell(app, sample) { over.offer(it.orEmpty()) } }
-        return over.poll(10, java.util.concurrent.TimeUnit.SECONDS)?.takeIf { it.isNotEmpty() }
+        val said = over.poll(10, java.util.concurrent.TimeUnit.SECONDS)
+        how((if (said == null) "NOT told, no answer" else if (said.isEmpty()) "NOT told" else "told by CLD2") + " (Android was ${(best * 100).toInt()} in 100 sure)")
+        if (said.isNullOrEmpty()) { EumailTimesPage.ready(app); EumailTimes.begin("A mail's language").say(howTold!!.second) }
+        return said?.takeIf { it.isNotEmpty() }
     }
 
     /**
@@ -396,6 +418,7 @@ internal object EumailTranslateLine {
     /** A mail's text has just been put on screen ([html]; null when the mail has none). */
     @JvmStatic
     fun consider(container: MessageContainerView, html: String?, resolver: AttachmentResolver?) {
+        EumailFound.textShown()
         try {
             val line = lines.getOrPut(container) { Line(container) }
             line.consider(html, resolver)
@@ -783,6 +806,7 @@ internal object EumailTranslateLine {
                 },
             )
         }
+        EumailTimesPage.settings(group)
     }
 }
 

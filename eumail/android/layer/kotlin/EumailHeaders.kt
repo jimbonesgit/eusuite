@@ -4,6 +4,7 @@ import com.fsck.k9.backend.api.BackendStorage
 import com.fsck.k9.backend.api.EumailHeader
 import com.fsck.k9.backend.api.EumailQuestion
 import com.fsck.k9.backend.api.EumailRefused
+import com.fsck.k9.mail.EumailTimes
 import com.fsck.k9.mail.FetchProfile
 import com.fsck.k9.mail.Message
 import com.fsck.k9.mail.MessageDownloadState
@@ -37,14 +38,14 @@ internal object EumailHeaders {
         store: ImapStore, folderServerId: String, question: EumailQuestion, text: Boolean, most: Int, had: Set<String>,
         live: () -> Boolean, got: (List<EumailHeader>) -> Unit,
     ): List<String> = opened(store, folderServerId) { folder ->
-        val numbers = (EumailImapAsk.find(folder, question.each, question.isAddress, question.addresses, text) ?: return@opened emptyList()).map { it.toString() }.filter { it !in had }
+        val numbers = (EumailTimes.timed("the server searched", { n: List<Long>? -> if (n == null) " (covered already)" else ", ${n.size} found" }) { EumailImapAsk.find(folder, question.each, question.isAddress, question.addresses, text) } ?: return@opened emptyList()).map { it.toString() }.filter { it !in had }
         if (numbers.isEmpty() || !live()) return@opened emptyList()
         // the newest numbers first, at once; a folder that took in older mail has them out of order, so the rest goes by date
         val first = numbers.take(FIRST)
         got(fetched(folder, first.map(folder::getMessage)))
         val rest = numbers.drop(FIRST)
         if (rest.isEmpty() || !live()) return@opened rest
-        val ordered = EumailImapAsk.newestFirst(folder, rest.map { it.toLong() }).map { it.toString() }
+        val ordered = EumailTimes.timed("dates of ${rest.size} read") { EumailImapAsk.newestFirst(folder, rest.map { it.toLong() }).map { it.toString() } }
         read(folder, ordered.take(most - FIRST), live, got)
         ordered.drop(most - FIRST)
     }
@@ -73,7 +74,7 @@ internal object EumailHeaders {
     private fun <T> opened(store: ImapStore, folderServerId: String, use: (ImapFolder) -> T): T {
         val folder = store.getFolder(folderServerId)
         try {
-            folder.open(OpenMode.READ_ONLY)
+            EumailTimes.timed("folder opened", { ", ${folder.messageCount} mails" }) { folder.open(OpenMode.READ_ONLY) }
             return use(folder)
         } catch (e: MessagingException) {
             throw if (EumailImapAsk.refused(e)) EumailRefused(e) else e
@@ -85,7 +86,7 @@ internal object EumailHeaders {
     private fun fetched(folder: ImapFolder, mails: List<ImapMessage>): List<EumailHeader> {
         if (mails.isEmpty()) return emptyList()
         val profile = FetchProfile().apply { add(FetchProfile.Item.FLAGS); add(FetchProfile.Item.ENVELOPE) }
-        runBlocking { folder.fetch(mails, profile, null, 0) }
+        EumailTimes.timed("headers of ${mails.size} read") { runBlocking { folder.fetch(mails, profile, null, 0) } }
         return mails.mapNotNull { m ->
             runCatching {
                 EumailHeader(

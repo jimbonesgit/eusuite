@@ -8,6 +8,7 @@ import com.fsck.k9.backend.api.EumailQuestion
 import com.fsck.k9.backend.api.EumailRefused
 import com.fsck.k9.mail.Address
 import com.fsck.k9.mail.AuthenticationFailedException
+import com.fsck.k9.mail.EumailTimes
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -20,10 +21,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * then the texts, which many servers look through slowly. What is found is in [found] piece by piece. A job that failed is
  * kept, and asked again by [again]; what was found stays. No Android here: tests/search_bench.sh runs it on a computer.
  */
-class EumailFind(private val question: EumailQuestion, private val sources: List<Source>, private val changed: () -> Unit) {
+class EumailFind(private val question: EumailQuestion, private val sources: List<Source>, private val run: EumailTimes.Run? = null, private val changed: () -> Unit) {
     class Source(val account: String, val folders: () -> List<Pair<Long, String>>, val backend: () -> Backend)
 
-    private class Job(val source: Source, val folder: Long, val server: String, val text: Boolean)
+    private class Job(val source: Source, val folder: Long, val server: String, val text: Boolean, val number: Int)
 
     private val mails = ConcurrentHashMap<String, Mail>()
     private val rest = ConcurrentHashMap<Job, List<String>>()
@@ -74,8 +75,9 @@ class EumailFind(private val question: EumailQuestion, private val sources: List
     private fun begin(source: Source) = task(source, source) {
         val folders = source.folders()
         if (folders.isEmpty()) { failed[source] = source; return@task } // (its folders were not fetched yet: not "nothing there")
-        for ((id, server) in folders) run(Job(source, id, server, text = false))
-        if (!question.isAddress && question.words.trim().length >= TEXT_FROM) for ((id, server) in folders) run(Job(source, id, server, text = true))
+        EumailTimes.step("${folders.size} folders to search")
+        folders.forEachIndexed { i, (id, server) -> run(Job(source, id, server, text = false, i + 1)) }
+        if (!question.isAddress && question.words.trim().length >= TEXT_FROM) folders.forEachIndexed { i, (id, server) -> run(Job(source, id, server, text = true, i + 1)) }
     }
 
     private fun run(job: Job) = task(job.source, job) {
@@ -94,7 +96,11 @@ class EumailFind(private val question: EumailQuestion, private val sources: List
 
     private fun task(source: Source, what: Any, work: () -> Unit) {
         left.incrementAndGet()
-        lines(source.account).execute {
+        val asked = System.currentTimeMillis()
+        val name = "account ${sources.indexOf(source) + 1}" + (if (what is Job) ", folder ${what.number}" + (if (what.text) ", texts" else "") else "")
+        lines(source.account).execute { EumailTimes.on(run, name) {
+            val waited = System.currentTimeMillis() - asked
+            if (waited > 250) EumailTimes.step("waited for its turn", waited)
             try {
                 if (live()) if (source.account in down) failed[what] = source else work()
             } catch (e: EumailRefused) {
@@ -104,10 +110,10 @@ class EumailFind(private val question: EumailQuestion, private val sources: List
                 // no way to the server, or it does not let us in: one try is enough, never thirty sign-ins that fail
                 if (e is AuthenticationFailedException || !well(source, work, what)) down += source.account
             } finally {
-                left.decrementAndGet()
+                if (left.decrementAndGet() == 0) EumailTimes.step("every server is done: ${mails.size} mails read, $more more found" + (if (partly) ", not everywhere" else ""), run?.since ?: -1)
                 if (live()) changed()
             }
-        }
+        } }
     }
 
     /** A line can break between two words: once more, on a new one. */

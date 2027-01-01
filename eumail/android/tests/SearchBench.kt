@@ -98,9 +98,10 @@ fun backend(store: ImapStore) = Proxy.newProxyInstance(Backend::class.java.class
     } catch (e: java.lang.reflect.UndeclaredThrowableException) { throw e.cause!! }
 } as Backend
 
+lateinit var times: EumailTimes.Run
 fun new(q: String, wait: Boolean = true): Pair<Run, EumailFind> {
     val run = Run(q); lateinit var find: EumailFind
-    find = EumailFind(question(q), WHO.map { w -> EumailFind.Source(w, { folders(w) }, { backend(stores.getValue(w)) }) }) {
+    find = EumailFind(question(q), WHO.map { w -> EumailFind.Source(w, { folders(w) }, { backend(stores.getValue(w)) }) }, EumailTimes.begin("Search").also { times = it }) {
         run.took(find.found); run.more = find.more
         if (!find.asking && run.done < 0) run.done = now() - run.start
     }
@@ -162,5 +163,8 @@ fun main(args: Array<String>) {
     for (st in stores.values) { val f = st.javaClass.getDeclaredField("eumailRested"); f.isAccessible = true; @Suppress("UNCHECKED_CAST") (f.get(st) as MutableMap<Any, Long>).let { m -> for (k in m.keys.toList()) m[k] = System.currentTimeMillis() - 3_600_000 } }
     File(args[1] + ".freeze").setLastModified(System.currentTimeMillis())
     val (k, fk) = new(her); k.say("new"); check("all of them", k.missing().isEmpty() && !fk.partly)
+    println("== what the page of times would say of the last one (docs/EUMAIL.md §29)")
+    val page = EumailTimes.text(); println(page.substringBefore("\n\n").lines().take(24).joinToString("\n") { "   $it" })
+    check("no address, name, folder, server or word searched for in any of it", listOf("@", "anna", "berg", "birch", "invoice", "inbox", "sent", "quay", "harbour", "127.0", "localhost").none { it in page.lowercase() } && "folder opened" in page && "signed in" in page)
     println(if (bad == 0) "PASSED" else "FAILED: $bad"); exitProcess(if (bad == 0) 0 else 1)
 }

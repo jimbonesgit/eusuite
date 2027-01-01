@@ -2638,3 +2638,20 @@ and twelve letters are enough; seen in the tests and with CLD2 on this computer,
 
 **Not tried:** Mozilla's real language files with the new arithmetic (none are on this computer and no test may fetch them), and
 any of it on a real phone. How many seconds a mail takes there is not known.
+
+## 29. How long it took, from the phone itself (2027-01-01)
+
+Jim: "i was complaining about phone, clearly, you seem to have docued only on desktop". Searching and translating took him
+minutes. The numbers in §27 and §28 are this computer's; where a phone's minutes go they cannot say. So eumail keeps the
+steps of the last 24 searches, found mails opened and translations, each with how long it took, on a page under Settings ›
+Display › "How long searching and translating took", to be read and copied.
+
+Among the steps: each account's server connected to, made safe, signed in to, each folder opened and searched, its headers
+read; the phone's own mails looked through; the first mail on screen; the language told and by whom; each language file
+checked and unpacked; the web view started, its page running, the program and the languages loaded, quick or slow sums; each
+call of the translator with its letters; the network, and when it changed; whether eumail was in front, the phone idle, or
+asleep in between.
+
+**What is never in it:** an address, a name, a subject, a word searched for, a server, a line of a mail. Accounts are 1, 2, 3
+and a failure is its kind alone (`EumailTimes.kt`; `tests/TimesTest.kt`). It is one file of eumail's own on the phone, sent
+nowhere.

@@ -88,14 +88,21 @@ addEventListener("message", async ({ data }) => {
       if (engine) {
         throw new Error("The Translations engine must not be re-initialized.");
       }
+      const began = performance.now();
       const bergamot = await BergamotUtils.initializeWasm(data.wasm);
+      const program = performance.now();
       engine = new Engine(
         data.models[0].sourceLanguage,
         data.models[data.models.length - 1].targetLanguage,
         bergamot,
         data.models
       );
-      postMessage({ type: "initialized" });
+      postMessage({
+        type: "initialized",
+        program: Math.round(program - began),
+        languages: Math.round(performance.now() - program),
+        sums: typeof WebAssembly.mozIntGemm == "function" ? "quick sums" : "SLOW sums",
+      });
     } catch (error) {
       postMessage({ type: "failed", error: String(error?.message || error) });
     }

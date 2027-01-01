@@ -55,6 +55,8 @@
       return;
     }
     stop();
+    let at = performance.now();
+    const took = what => { const now = performance.now(); host.step(job.id, what, Math.round(now - at)); at = now; };
     if (typeof WebAssembly != "object") {
       throw new Error("this phone's web view cannot run the translator");
     }
@@ -70,12 +72,14 @@
         return { sourceLanguage: m.from, targetLanguage: m.to, files };
       })),
     ]);
+    took("the files are in the page, " + Math.round(moved.reduce((n, b) => n + b.byteLength, 0) / 1048576) + " MB");
     const address = URL.createObjectURL(new Blob([sums, "\n;\n", glue, "\n;\n", code], { type: "text/javascript" }));
     const w = new Worker(address);
     try {
       await new Promise((resolve, reject) => {
         w.onmessage = event => {
           if (event.data.type == "initialized") {
+            took("the translator is ready (program " + event.data.program + " ms, languages " + event.data.languages + " ms, " + event.data.sums + ")");
             resolve();
           } else if (event.data.type == "failed") {
             reject(new Error(event.data.error || "the translator could not start"));
@@ -264,7 +268,9 @@
           if (!k && quoted(jobs[k + n].piece) && !quoted(jobs[0].piece)) break; // its own words alone, then the quote
         }
         some = jobs.slice(k, k + n);
+        const began = performance.now();
         const out = await translateMany(some.map(j => j.text), true);
+        host.step(job.id, "translated " + some.reduce((n, j) => n + j.text.replace(/<[^>]*>/g, "").length, 0) + " letters in " + n + " piece(s), " + (k + n) + " of " + jobs.length, Math.round(performance.now() - began));
         if (mine != turn) {
           return;
         }

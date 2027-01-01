@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eumail: how long searching and translating took on this phone (layer/kotlin/EumailTimesPage.kt). Laid by eumail/android/apply.py. -->
+<resources>
+    <string name="eumail_times">How long searching and translating took</string>
+    <string name="eumail_times_about">The steps of the last ones, on this phone</string>
+    <string name="eumail_times_page">Counts, times and the kind of network only: no address, subject, search word or text. It stays on this phone unless you copy it.</string>
+    <string name="eumail_times_none">Nothing yet. Search for a mail or translate one.</string>
+    <string name="eumail_times_copy">Copy</string>
+    <string name="eumail_times_copied">Copied</string>
+</resources>

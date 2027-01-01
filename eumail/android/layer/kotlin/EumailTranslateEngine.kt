@@ -12,6 +12,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.fsck.k9.mail.EumailTimes
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -59,7 +60,7 @@ internal object EumailTranslateEngine {
         fun failed(message: String)
     }
 
-    private class Job(val id: Int, val listener: Listener, val plan: EumailTranslateCore.Plan, val files: Map<String, File>, val html: String)
+    private class Job(val id: Int, val listener: Listener, val plan: EumailTranslateCore.Plan, val files: Map<String, File>, val html: String, val times: EumailTimes.Run? = null)
 
     private val main = Handler(Looper.getMainLooper())
     private var view: WebView? = null
@@ -110,8 +111,9 @@ internal object EumailTranslateEngine {
      * unpacked file). Answers on the main thread through [listener]. Returns the job's number for [cancel].
      * [asked]: a person waits for it.
      */
-    fun translate(context: Context, plan: EumailTranslateCore.Plan, files: Map<String, File>, html: String, asked: Boolean, listener: Listener): Int {
-        val j = Job(nextId++, listener, plan, files, html)
+    fun translate(context: Context, plan: EumailTranslateCore.Plan, files: Map<String, File>, html: String, asked: Boolean, times: EumailTimes.Run?, listener: Listener): Int {
+        val j = Job(nextId++, listener, plan, files, html, times)
+        if (job != null) times?.say("waits for the mail in hand")
         app = context.applicationContext
         if (job == null) begin(j) else waiting.add(j, asked)
         return j.id
@@ -121,6 +123,7 @@ internal object EumailTranslateEngine {
     fun first(id: Int) = waiting.first { it.id == id }
 
     private fun begin(j: Job) {
+        j.times?.say(if (view == null) "the translator is started" else "the translator is there" + (if (ready) "" else ", its page not yet"))
         val address = { record: EumailTranslateCore.Record ->
             val token = EumailTranslateCore.keptName(record)
             served[token] = j.files.getValue(record.id)
@@ -310,9 +313,14 @@ internal object EumailTranslateEngine {
         @JavascriptInterface
         fun ready() = main.post {
             ready = true
+            job?.times?.say("its page runs")
             for ((id, ask) in asks) view?.evaluateJavascript("eumail.tell($id, ${JSONObject.quote(ask.text)})", null)
             send()
         }.let { }
+
+        /** How long a step of the page took ([what]: the page's own few words). */
+        @JavascriptInterface
+        fun step(id: Int, what: String, ms: Int) = main.post { job?.takeIf { it.id == id }?.times?.say(what.take(120), ms.toLong()) }.let { }
 
         @JavascriptInterface
         fun progress(id: Int, done: Int, total: Int) = main.post {
@@ -327,7 +335,7 @@ internal object EumailTranslateEngine {
         fun told(id: Int, language: String, sure: Boolean) = main.post { told(id, language.takeIf { sure && it.isNotEmpty() }) }.let { }
 
         @JavascriptInterface
-        fun part(id: Int, html: String) = main.post { job?.takeIf { it.id == id }?.listener?.part(html) }.let { }
+        fun part(id: Int, html: String) = main.post { job?.takeIf { it.id == id }?.let { it.times?.say("what is translated so far is shown"); it.listener.part(html) } }.let { }
 
         @JavascriptInterface
         fun done(id: Int, html: String) = main.post {

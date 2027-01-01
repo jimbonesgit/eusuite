@@ -97,7 +97,7 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
   - one search of every account, kept beside the screens (Jim, 2027-01-01; docs/EUMAIL.md §27): EumailFound,
     EumailFind, EumailImapAsk, EumailKept; RealImapFolder +1, RealImapStore 4, ImapSync 1 changed,
     MessagingController 2 changed, LocalMessageLoader +1, MessageViewContainerFragment +1, MessageHomeActivity +1,
-    MessageListLoader +3; DefaultGlobalCssStyleProvider +1, MessageWebView +6.
+    MessageListLoader +3; RealImapConnection 3 changed (times, §29); DefaultGlobalCssStyleProvider +1, MessageWebView +6.
   - the tones follow the day and the seasons (eu-look EuTide; docs/EUMAIL.md §18): tide() below. Layer files
     EumailTide (theme library), EumailTones + generated overlays (legacy/ui/base), EumailTonesSetting + texts;
     SelectThemeColorScheme, legacy/ui/base's build file, BaseActivity, MessageViewFragment, MessageCompose,
@@ -412,6 +412,7 @@ def main(src):
     overlay("backend/imap/src/main/java/com/fsck/k9/backend/imap/EumailHeaders.kt", source=os.path.join(layer, "kotlin", "EumailHeaders.kt"))
     for values in LAYER_VALUES:
         overlay(f"legacy/ui/legacy/src/main/res/{values}/eumail_search_strings.xml", source=os.path.join(layer, "res-ui", values, "eumail_search_strings.xml"))
+        overlay(f"legacy/ui/legacy/src/main/res/{values}/eumail_times_strings.xml", source=os.path.join(layer, "res-ui", values, "eumail_times_strings.xml"))
     edit("backend/api/src/main/java/com/fsck/k9/backend/api/Backend.kt", "a backend can read headers",
          "    fun createPusher(callback: BackendPusherCallback): BackendPusher\n",
          "    fun createPusher(callback: BackendPusherCallback): BackendPusher\n\n"
@@ -462,7 +463,7 @@ def main(src):
          "            val connection = pollConnection() ?: return createImapConnection()\n",
          "            val connection = pollConnection() ?: return createImapConnection()\n"
          "            // eumail: a new one takes half a second; finding out that this one is dead takes four\n"
-         "            if (System.currentTimeMillis() - (synchronized(connections) { eumailRested[connection] } ?: 0L) !in 0..120_000L) { connection.close(); continue }\n")
+         "            if (System.currentTimeMillis() - (synchronized(connections) { eumailRested[connection] } ?: 0L) !in 0..120_000L) { com.fsck.k9.mail.EumailTimes.step(\"an old line let go\"); connection.close(); continue }\n")
     edit(f"{imap}/RealImapStore.kt", "the time it was given back",
          "                    connections.offer(connection)\n",
          "                    connections.offer(connection)\n                    eumailRested[connection] = System.currentTimeMillis() // eumail\n")
@@ -470,13 +471,20 @@ def main(src):
          "                connection.executeSimpleCommand(Commands.NOOP)\n",
          "                // eumail: a line the phone slept through, or of another network, answers nothing: 60 seconds were waited on each\n"
          "                connection.setSocketReadTimeout(4_000)\n"
-         "                connection.executeSimpleCommand(Commands.NOOP)\n"
+         "                com.fsck.k9.mail.EumailTimes.timed(\"a line kept open answers\") { connection.executeSimpleCommand(Commands.NOOP) }\n"
          "                connection.setSocketDefaultReadTimeout()\n")
     edit(f"{imap}/RealImapStore.kt", "and so are the others beside it",
          "            } catch (ioe: IOException) {\n                connection.close()\n            }\n        }\n",
          "            } catch (ioe: IOException) {\n                connection.close()\n"
          "                synchronized(connections) { connections.toList().also { connections.clear() } }.forEach { it.close() } // eumail: those beside it went with it\n"
          "            }\n        }\n")
+    # how long each took on this phone (§29)
+    for what, old, step in (("the way to the server", "            socket = connect()\n", "connected"),
+                            ("its first words", "            readInitialResponse()\n", "line made safe, first word of the server"),
+                            ("signing in", "            val responses = authenticate()\n", "signed in")):
+        call = old.strip().split(" = ")
+        edit(f"{imap}/RealImapConnection.kt", f"how long it takes: {what}", old,
+             " " * 12 + (call[0] + " = " if len(call) > 1 else "") + f'com.fsck.k9.mail.EumailTimes.timed("{step}") {{ {call[-1]} }}\n') # (§29)
     edit("backend/imap/src/main/java/com/fsck/k9/backend/imap/ImapSync.kt", "a check leaves found mails on the phone",
          "                    if (remoteUidMap[localMessageUid] == null) {\n",
          "                    if (remoteUidMap[localMessageUid] == null && !com.fsck.k9.backend.api.EumailKept.held(accountName, folder, localMessageUid)) { // eumail\n")
@@ -1136,6 +1144,9 @@ SEARCH_KT = (
     ("legacy/ui/legacy/src/main/java/com/fsck/k9/activity/compose/EumailFind.kt", "EumailFind.kt"),
     ("mail/protocols/imap/src/main/java/com/fsck/k9/mail/store/imap/EumailImapAsk.kt", "EumailImapAsk.kt"),
     ("backend/api/src/main/java/com/fsck/k9/backend/api/EumailKept.kt", "EumailKept.kt"),
+    # how long each step took on this phone, and the page that shows it (§29)
+    ("mail/common/src/main/java/com/fsck/k9/mail/EumailTimes.kt", "EumailTimes.kt"),
+    ("legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messageview/EumailTimesPage.kt", "EumailTimesPage.kt"),
 )
 CONVERSATION = "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messageview/EumailConversation.kt"
 SENT = "legacy/core/src/main/java/com/fsck/k9/controller/EumailSent.kt"
@@ -1155,6 +1166,7 @@ LAID_ELSEWHERE = tuple(f"{m}/{v}/{f}" for v in LAYER_VALUES for m, f in (
     ("legacy/ui/legacy/src/main/res", "eumail_signin_strings.xml"),
     ("legacy/ui/legacy/src/main/res", "eumail_tones_strings.xml"),
     ("legacy/ui/legacy/src/main/res", "eumail_search_strings.xml"),
+    ("legacy/ui/legacy/src/main/res", "eumail_times_strings.xml"),
     ("legacy/ui/legacy/src/main/res", "eumail_quotes_strings.xml"),
     ("feature/account/server/settings/src/main/res", "eumail_hint_strings.xml"),
     ("feature/settings/import/src/main/res", "settings_import_eumail_strings.xml"),

@@ -17,7 +17,7 @@ function world() {
   class Vector { constructor() { this.items = []; this.deleted = false; } push_back(x) { this.items.push(x); } size() { return this.items.length; } get(i) { return this.items[i]; } delete() { this.deleted = true; } }
   const answer = (texts, options, how) => { const v = new Vector(); for (const t of texts.items) v.push_back({ getTranslatedText: () => how + (options.items[0].html ? "H" : "T") + ":" + t.toUpperCase() }); made.calls.push({ how, vectors: [texts, options, v] }); return v; };
   class BlockingService { constructor(o) { made.service = o; } translate(m, texts, options) { return answer(texts, options, "1"); } translateViaPivoting(a, b, texts, options) { return answer(texts, options, "2"); } }
-  const sandbox = {
+  const sandbox = { performance, WebAssembly,
     addEventListener: (type, fn) => listeners.push(fn),
     postMessage: m => out.push(m),
     loadBergamot: module => {

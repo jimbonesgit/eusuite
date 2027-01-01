@@ -18,7 +18,7 @@ const app = `<script>
 const LANGUAGES = ${JSON.stringify(LANGUAGES)};
 const tell = (...a) => fetch("/tell", { method: "POST", body: JSON.stringify(a) });
 window.onerror = m => tell("error", m);
-window.eumailHost = { ready: () => tell("ready").then(() => go(0)), told: (...a) => tell("told", ...a), part: (i, h) => tell("part", i, h), progress: (i, d, t) => tell("progress", i, d, t), done: (i, h) => tell("done", i, h).then(() => go(i + 1)), failed: (i, m) => tell("failed", i, m).then(() => go(i + 1)) };
+window.eumailHost = { step: (...a) => tell("step", ...a), ready: () => tell("ready").then(() => go(0)), told: (...a) => tell("told", ...a), part: (i, h) => tell("part", i, h), progress: (i, d, t) => tell("progress", i, d, t), done: (i, h) => tell("done", i, h).then(() => go(i + 1)), failed: (i, m) => tell("failed", i, m).then(() => go(i + 1)) };
 const go = i => i < ${MAILS.length} ? eumail.run({ id: i, key: "k", wasm: "file/w", models: [{ from: "de", to: "en", files: { model: { url: "file/m", name: "m" }, vocab: { url: "file/v", name: "v" } } }], mail: "mail/" + i }) : Promise.all(LANGUAGES.map((l, i) => eumail.tell(i, l[1]))).then(() => tell("end"));
 </script>`;
 const seen = MAILS.map(() => ({ progress: [], parts: [], end: null })), told = []; let bad = 0, chrome;
