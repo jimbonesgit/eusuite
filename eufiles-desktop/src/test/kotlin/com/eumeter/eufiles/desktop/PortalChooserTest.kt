@@ -113,11 +113,17 @@ class PortalChooserTest {
         /** Which program it chose for each part of the desktop. */
         fun chose(): Map<String, String> = Regex("""Using (\S+)\.portal for org\.freedesktop\.impl\.portal\.(\w+)""").findAll(out.readText()).groupBy({ it.groupValues[2] }, { it.groupValues[1] }).mapValues { it.value.distinct().joinToString("+") }
     }
-    /** The real xdg-desktop-portal on the private bus, with [config] as the person's ~/.config. */
-    private fun service(addr: String, config: File): Service {
+    /**
+     * The real xdg-desktop-portal on the private bus, with [config] as the person's ~/.config.
+     * [alone]: without the computer's own /usr/share/xdg-desktop-portal, which the service reads besides the folders it is
+     * given: once eufiles is installed here, "eufiles removed" would find the installed one (2027-01-01).
+     */
+    private fun service(addr: String, config: File, alone: Boolean = false): Service {
         val xdp = File("/usr/libexec/xdg-desktop-portal"); assumeTrue("no xdg-desktop-portal here", xdp.canExecute())
         val out = File(tmp, "xdp${started.size}.out")
-        val p = ProcessBuilder(xdp.path, "-v").apply {
+        val own = "/usr/share/xdg-desktop-portal"
+        val hide = if (alone && File(own).isDirectory) listOf("bwrap", "--dev-bind", "/", "/", "--tmpfs", own, "--die-with-parent", "--") else emptyList()
+        val p = ProcessBuilder(hide + listOf(xdp.path, "-v")).apply {
             environment() += mapOf("DBUS_SESSION_BUS_ADDRESS" to addr, "XDG_CURRENT_DESKTOP" to "ubuntu:GNOME", "XDG_DATA_DIRS" to File(tmp, "share").path, "XDG_CONFIG_HOME" to config.path,
                 "XDG_CONFIG_DIRS" to File(tmp, "xdg").path, "XDG_DATA_HOME" to File(tmp, "data").path, "GSETTINGS_SCHEMA_DIR" to "/usr/share/glib-2.0/schemas", "GSETTINGS_BACKEND" to "memory", "XDG_RUNTIME_DIR" to runtime.path)
             environment().remove("DISPLAY"); environment().remove("WAYLAND_DISPLAY")
@@ -141,11 +147,11 @@ class PortalChooserTest {
             old.process.destroy(); old.process.waitFor()
             val names = connect(addr).getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
             until("the old one left") { !names.NameHasOwner("org.freedesktop.portal.Desktop") }
-            return service(addr, config)
+            return service(addr, config, alone = true)
         }
         // installed, the switch off: as without eufiles
         share(withEufiles = true)
-        var s = service(addr, config); val before = s.chose()
+        var s = service(addr, config, alone = true); val before = s.chose()
         assertEquals(mapOf("FileChooser" to "gnome", "ScreenCast" to "gnome", "Screenshot" to "gnome", "Settings" to "gnome+gtk", "Secret" to "gnome-keyring"), before.filterKeys { it in setOf("FileChooser", "ScreenCast", "Screenshot", "Settings", "Secret") })
         // on: only the file chooser is another
         val role = role(config); assertTrue(role.turn(true).contains("next time you log in")); assertTrue(role.on)
