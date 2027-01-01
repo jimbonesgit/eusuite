@@ -77,6 +77,8 @@ fun LogScreen(
     initialMetricUid: String? = null,
     /** Arrive on the entries that carry one tag — a tag tapped in Tags. */
     initialTag: String? = null,
+    /** In a room: its past sessions; "" the list, else the one with this uid. */
+    initialSessions: String? = null,
     onConsumedInitial: () -> Unit = {},
     /** The open record of a room (its own folder), where its sessions' answers and entries are. */
     onResolveRoomStore: (roomUid: String, roomName: String) -> DesktopStore? = { _, _ -> null },
@@ -116,6 +118,13 @@ fun LogScreen(
     var openReport by remember { mutableStateOf<com.eumeter.ui.log.LogNote?>(null) }
     var reportFigure by remember { mutableStateOf<Int?>(null) }
     var sessionsOf by remember { mutableStateOf<SessionsPlace?>(null) }
+    // asked for the room's sessions ("" = the list, else one's uid): what a double click on its door opens, as on the phone
+    androidx.compose.runtime.LaunchedEffect(initialSessions, store) {
+        val ask = initialSessions ?: return@LaunchedEffect
+        val room = store.row(T.ROOMS, store.roomUid)
+        if (store.roomMode && room != null) sessionsOf = SessionsPlace(store, room.optString("name"), room.optLong("id"), ask.ifBlank { null })
+        onConsumedInitial()
+    }
     // "More" of the During it line, kept here so coming back from the rows finds it as it was left
     val duringMore = remember { mutableStateOf(false) }
     // One player for the whole screen: playing a second recording stops the
@@ -1098,7 +1107,9 @@ internal fun EditStoredRowDialog(
         onDismiss = onClose,
         onDelete = { store.tombstone(table, uid); onClose() },
         onSave = { text, tags, value, timestamp ->
-            store.editRow(table, uid) {
+            // a note's or a list's version: the change shows on its session (Ops.savePastVersion)
+            val written = if (valueField == "valueText" && metricType?.isNoteLike == true && value != initialValue) Ops.savePastVersion(store, uid, value) else uid
+            store.editRow(table, written) {
                 if (textField != null) {
                     when {
                         // the engine's stamp stays in the note's first line; only the person's words change
@@ -1122,11 +1133,12 @@ internal fun EditStoredRowDialog(
                             ?.let { put("valueNumeric", it) }
                     valueField == "valueInt" ->
                         value.trim().toLongOrNull()?.let { put("valueInt", it) }
+                    written != uid -> Unit
                     valueField == "valueText" -> put("valueText", value)
                 }
                 // Editing corrects the MOMENT, never the place — the offset
                 // the entry was recorded at stays exactly as it was.
-                timestamp?.takeIf { it > 0L }?.let { put("timestamp", it) }
+                timestamp?.takeIf { it > 0L && written == uid }?.let { put("timestamp", it) }
             }
             onClose()
         },

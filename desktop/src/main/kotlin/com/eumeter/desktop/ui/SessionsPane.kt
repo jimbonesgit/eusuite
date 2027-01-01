@@ -151,6 +151,15 @@ internal class SessionsPlace(val store: DesktopStore, val roomName: String, val 
     val list = androidx.compose.foundation.lazy.LazyListState()
 }
 
+/** One entry of a past session, or one version of its note, changed where it belongs. */
+@Composable
+internal fun PastVersionDialog(store: DesktopStore, uid: String, onClose: () -> Unit) {
+    val row = store.row(T.ENTRIES, uid)
+    val metric = row?.let { r -> store.rows(T.METRICS).firstOrNull { it.optString("uid") == r.optString("metricUid") } }
+    EditStoredRowDialog(store, T.ENTRIES, uid, title = metric?.metricLabel() ?: "Entry", initialText = row?.strOrNull("note").orEmpty(),
+        initialTags = row?.strOrNull("tags").orEmpty(), onClose = onClose)
+}
+
 /** A room's sessions in the log's place: the list with its find, and one session's page over it. */
 @Composable
 internal fun SessionsPane(
@@ -173,12 +182,7 @@ internal fun SessionsPane(
     OnDismissRequest(true) { back() }
 
     var editing by remember { mutableStateOf<String?>(null) }
-    editing?.let { uid ->
-        val row = store.row(T.ENTRIES, uid)
-        val metric = row?.let { r -> store.rows(T.METRICS).firstOrNull { it.optString("uid") == r.optString("metricUid") } }
-        EditStoredRowDialog(store, T.ENTRIES, uid, title = metric?.metricLabel() ?: "Entry", initialText = row?.strOrNull("note").orEmpty(),
-            initialTags = row?.strOrNull("tags").orEmpty(), onClose = { editing = null })
-    }
+    editing?.let { uid -> PastVersionDialog(store, uid) { editing = null } }
 
     val o = open
     if (o == null) Column(Modifier.fillMaxSize().padding(16.dp)) {

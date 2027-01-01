@@ -1,4 +1,4 @@
-package com.eumeter.app.family
+package com.eumeter.ui.room
 
 import com.eumeter.common.HouseRules
 import org.junit.Assert.assertEquals

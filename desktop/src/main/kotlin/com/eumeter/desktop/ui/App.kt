@@ -423,6 +423,7 @@ fun MainScaffold(
         // phone's "hold until session ends" (docs/SESSIONS_ACROSS_DEVICES.md).
         val followRev by com.eumeter.desktop.store.SessionsHere.followRev.collectAsState()
         var sessionsTick by remember { mutableStateOf(0) }
+        val said by com.eumeter.ui.room.SessionSwitches.said.collectAsState()
         LaunchedEffect(Unit) {
             withContext(Dispatchers.IO) {
                 runCatching {
@@ -433,43 +434,43 @@ fun MainScaffold(
             }
             while (true) { kotlinx.coroutines.delay(20_000L); sessionsTick++ }
         }
-        androidx.compose.runtime.LaunchedEffect(roomNow, roomRev, followRev, sessionsTick) {
-            val h = roomNow
-            if (h == null) {
-                // No room open: a session this computer follows still speaks for it.
-                val held = withContext(Dispatchers.IO) {
-                    runCatching {
-                        com.eumeter.desktop.store.SessionsHere.runningByRoom(store).entries
-                            .filter { com.eumeter.desktop.store.SessionsHere.follows(it.value, store.writerId) }
-                            .sortedWith(compareBy<Map.Entry<String, org.json.JSONObject>> { it.value.isNull("pauseStartedAt") }.thenBy { it.value.optLong("startedAt") })
-                            .lastOrNull()
-                    }.getOrNull()
-                }
-                val roomRow = held?.let { store.row(com.eumeter.desktop.model.T.ROOMS, it.key) }?.takeIf { it.isLive }
-                com.eumeter.desktop.FamilyDoor.setContext(
-                    if (held == null || roomRow == null) com.eumeter.common.FamilyContext.NONE
-                    else com.eumeter.common.FamilyContext(held.key, roomRow.optString("name"),
-                        inSession = true, rulesOn = true, since = held.value.optLong("startedAt"),
-                        rules = com.eumeter.common.HouseRules.of(roomRow.optString("config"))),
-                )
-                return@LaunchedEffect
+        // ENTERING A ROOM asks for what the other devices wrote, as opening a note does (coalesced, EusyncCall.requestSync).
+        LaunchedEffect(roomNow) {
+            if (roomNow != null) withContext(Dispatchers.IO) { runCatching { EusyncCall.requestSync(thorough = false, launch = false) } }
+        }
+        // A SESSION OF THE PERSON'S OWN is going, here or on their phone (T87): every half minute eusync is asked for one
+        // small look, and carries only if another device has written.
+        LaunchedEffect(Unit) {
+            while (true) {
+                kotlinx.coroutines.delay(30_000L)
+                withContext(Dispatchers.IO) { runCatching { if (com.eumeter.desktop.store.SessionsHere.inPersonalRoom(store)) EusyncCall.requestLook() } }
             }
-            val row = h.store.rows(com.eumeter.desktop.model.T.ROOMS).firstOrNull { it.isLive }
+        }
+        androidx.compose.runtime.LaunchedEffect(roomNow, roomRev, followRev, sessionsTick, said) {
+            val h = roomNow
+            // A RUNNING SESSION'S ROOM comes first, as on the phone (FamilyAnnouncer): its rules hold while another room,
+            // or none, is open. Only one this computer follows; running before paused, then the newest.
+            val here = h?.let { o -> runCatching { com.eumeter.desktop.store.Ops.activeSession(o.store) }.getOrNull() }
+                ?.takeIf { com.eumeter.desktop.store.SessionsHere.follows(it, h.store.writerId) }
+            // (could not be read: what holds stays as it is, the next look is in a moment)
+            val held = (withContext(Dispatchers.IO) { runCatching { com.eumeter.desktop.store.SessionsHere.runningByRoom(store) }.getOrNull() } ?: return@LaunchedEffect)
+                .filter { com.eumeter.desktop.store.SessionsHere.follows(it.value, store.writerId) && it.key != h?.store?.roomUid }
+                .let { m -> if (here != null) m + (h!!.store.roomUid to here) else m }
+            com.eumeter.ui.room.SessionSwitches.settle(held.values.map { it.optString("uid") }.toSet())
+            val picked = held.entries.sortedWith(compareBy<Map.Entry<String, org.json.JSONObject>> { it.value.isNull("pauseStartedAt") }.thenBy { it.value.optLong("startedAt") }).lastOrNull()
+            fun roomRow(uid: String) = (if (uid == h?.store?.roomUid) h.store.row(com.eumeter.desktop.model.T.ROOMS, uid) else store.row(com.eumeter.desktop.model.T.ROOMS, uid))?.takeIf { it.isLive }
+            val sessionRoom = picked?.let { roomRow(it.key) }
+            val open = h?.let { roomRow(it.store.roomUid) }
             com.eumeter.desktop.FamilyDoor.setContext(
-                if (row == null) com.eumeter.common.FamilyContext.NONE
+                if (picked != null && sessionRoom != null) com.eumeter.common.FamilyContext(picked.key, sessionRoom.optString("name"),
+                    inSession = true, rulesOn = true, since = picked.value.optLong("startedAt"),
+                    rules = com.eumeter.ui.room.SessionSwitches.rules(com.eumeter.common.HouseRules.of(sessionRoom.optString("config")), said[picked.value.optString("uid")]))
+                else if (h == null || open == null) com.eumeter.common.FamilyContext.NONE
                 else {
-                    val cfg = row.optString("config")
-                    // only a session this computer FOLLOWS (started or joined here): in a
-                    // shared room another person's session must never hold this person's
-                    // notifications
-                    val session = runCatching { com.eumeter.desktop.store.Ops.activeSession(h.store) }.getOrNull()
-                        ?.takeIf { com.eumeter.desktop.store.SessionsHere.follows(it, h.store.writerId) }
-                    val usesSessions = runCatching { org.json.JSONObject(cfg).optBoolean("requireSession", true) }.getOrDefault(true)
-                    val rulesOn = session != null || !usesSessions
-                    com.eumeter.common.FamilyContext(row.optString("uid").ifBlank { null }, h.name,
-                        inSession = session != null, rulesOn = rulesOn,
-                        since = session?.optLong("startedAt") ?: if (rulesOn) enteredAt else 0L,
-                        rules = com.eumeter.common.HouseRules.of(cfg))
+                    // a room without sessions keeps its rules while the person is in it
+                    val rulesOn = !runCatching { org.json.JSONObject(open.optString("config")).optBoolean("requireSession", true) }.getOrDefault(true)
+                    com.eumeter.common.FamilyContext(h.store.roomUid, h.name, inSession = false, rulesOn = rulesOn,
+                        since = if (rulesOn) enteredAt else 0L, rules = com.eumeter.common.HouseRules.of(open.optString("config")))
                 },
             )
         }
@@ -493,6 +494,9 @@ fun MainScaffold(
     var logMetricUid by remember { mutableStateOf<String?>(null) }
     // A tag tapped in Tags: the Log, on the entries that carry it.
     var logTag by remember { mutableStateOf<String?>(null) }
+    // A room's past sessions, asked for from its door or the nudge: "" the list, else one's uid.
+    var logSessions by remember { mutableStateOf<String?>(null) }
+    val sessionGate = remember { SessionGate() }
     var railExpanded by remember { mutableStateOf(Prefs.railExpanded()) }
 
     // ── WORKSPACE TABS (Jim: REAL tabs — "new tab" lands on Home, open
@@ -1873,7 +1877,7 @@ IconButton(
                 val inRoom = room != null && tab in dataTabs
                 val contentStore = if (inRoom) room!!.store else store
                 val roomRev = openRoom?.store?.revision?.collectAsState()?.value ?: 0L
-                if (inRoom) {
+                if (inRoom) androidx.compose.runtime.CompositionLocalProvider(LocalSessionGate provides sessionGate) {
                     RoomModeHeader(
                         store = room!!.store,
                         mainStore = store,
@@ -1918,6 +1922,7 @@ IconButton(
                 // weight(1f): the tab content takes the space that is left
                 // AFTER the capture strip, rather than filling the window and
                 // pushing the strip off the bottom edge.
+                androidx.compose.runtime.CompositionLocalProvider(LocalSessionGate provides sessionGate) {
                 Box(Modifier.weight(1f)) {
                 val tabKeep = if (!wsRestored) null else remember(activeWs, openRoom?.store?.folder?.absolutePath, tab) {
                     TabKeep(wsKeeps.getOrPut(activeWs) { mutableMapOf() },
@@ -2030,6 +2035,7 @@ IconButton(
                                         .firstOrNull { it.optString("uid") == roomUid }
                                         ?.optString("name").orEmpty().ifBlank { "room" }
                                     openRoomDir(dir, name)
+                                    if (acquireRoomStore(dir, name).rows(com.eumeter.desktop.model.T.SESSIONS).any { it.isLive }) logSessions = ""
                                     tab = Tab.LOG
                                 }
                             },
@@ -2038,7 +2044,8 @@ IconButton(
                             contentStore,
                             initialMetricUid = logMetricUid,
                             initialTag = logTag,
-                            onConsumedInitial = { logMetricUid = null; logTag = null },
+                            initialSessions = logSessions,
+                            onConsumedInitial = { logMetricUid = null; logTag = null; logSessions = null },
                             onResolveRoomStore = { roomUid, roomName -> roomFolderFor(contentStore, roomUid)?.let { acquireRoomStore(it, roomName) } },
                         )
                         Tab.QUICK_NOTES -> QuickNotesScreen(contentStore)
@@ -2099,6 +2106,7 @@ IconButton(
                                         .firstOrNull { it.optString("uid") == roomUid }
                                         ?.optString("name").orEmpty().ifBlank { "room" }
                                     openRoomDir(dir, name)
+                                    if (acquireRoomStore(dir, name).rows(com.eumeter.desktop.model.T.SESSIONS).any { it.isLive }) logSessions = ""
                                     tab = Tab.LOG
                                 }
                             },
@@ -2163,6 +2171,12 @@ IconButton(
                 } }
                 }
                 } }
+                // the phone's nudge, over the page the tile was pressed on
+                room?.takeIf { inRoom }?.let { r ->
+                    SessionNudgeHere(sessionGate, r.store, onLast = { uid -> logSessions = uid; goTo(Tab.LOG) },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp, start = 24.dp, end = 24.dp))
+                }
+                }
                 }
                 // The capture strip lives BELOW the tab content and outside
                 // the tab switch, so pulse/hue/word/note are reachable from

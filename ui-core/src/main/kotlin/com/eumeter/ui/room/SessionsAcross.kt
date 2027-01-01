@@ -91,6 +91,12 @@ object SessionsAcross {
     fun othersLine(paused: Boolean, clock: String?, where: String?): String =
         "${where ?: "someone else’s"} session${if (paused) " (paused)" else ""}${if (clock == null) "" else " · $clock"} · $VIEW_ONLY"
 
+    /** How long a session has run, the one way both write it: "12:03", "1:12:03". */
+    fun clock(ms: Long): String {
+        val s = (ms / 1000).coerceAtLeast(0)
+        return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
+    }
+
     /** The switch's words, in the banner's ⋮ and in the room's settings. */
     const val TIME_SWITCH = "Show session time"
 

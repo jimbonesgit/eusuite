@@ -102,6 +102,7 @@ import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.rowUid
 import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.model.timestampMs
+import com.eumeter.desktop.store.SessionsHere
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.ui.model.PanelInputType
 import com.eumeter.ui.model.isEntryInCurrentPeriod
@@ -2749,6 +2750,8 @@ private fun StandingEditor(
             )
         }
 
+        // ONE VERSION OF A PAST SESSION, changed there (T88), over the history it was opened from.
+        var changing by remember { mutableStateOf<String?>(null) }
         // ── History — the phone's dialog: Submits / All edits, tap to open.
         if (showHistory) {
             // ONE HISTORY SCREEN, the phone's and this one (ui-core NoteHistoryDialog):
@@ -2758,6 +2761,7 @@ private fun StandingEditor(
             fun versionOf(e: JSONObject, label: String, content: String) = com.eumeter.ui.note.HistoryVersion(
                 key = e.rowUid, whenText = showAt(e.timestampMs, e.intOrNull("tzOffsetMin")), label = label, text = content,
                 isMerge = com.eumeter.app.domain.sync.VersionGraph.parentsOf(e.strOrNull("basedOnUids")).size >= 2,
+                pastSession = SessionsHere.ended(store, e),
             )
             val byKey = remember(allRows) { entries.associateBy { it.rowUid } }
             val submits = remember(allRows) {
@@ -2781,11 +2785,15 @@ private fun StandingEditor(
                 // RESTORE: this version becomes the text again, saved as a
                 // new version on top (history is never rewritten).
                 onRestore = { content ->
+                    // onto an empty note, it is that version's writing that goes on, and its session's (as on the phone: T88)
+                    if (docNow().isBlank()) store.entriesOf(metric.optString("uid")).filter { !it.optBoolean("isReset") && it.strOrNull("valueText") == content }
+                        .maxByOrNull { it.timestampMs }?.strOrNull("uid")?.let { chainHeadUid = it }
                     setDoc(content)
                     userEdited = true
                     saveWith(content)
                 },
                 onClose = { showHistory = false },
+                onOpen = { v -> changing = v.key },
                 // A MERGE can be reviewed again (phone rule): both parents
                 // and their common ancestor rebuild the whole screen, and a
                 // new ruling saves on top — history is never rewritten.
@@ -2833,6 +2841,7 @@ private fun StandingEditor(
                 },
             )
         }
+        changing?.let { uid -> PastVersionDialog(store, uid) { changing = null } }
     }
 }
 

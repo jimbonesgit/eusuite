@@ -424,7 +424,11 @@
     "A room's sessions can be searched: notes, answers and entries. A result opens the session at that place. Each session in the list shows its date, its length and its first answer or line.",
     "A session's length is right again. A pause that stood while you went on writing had swallowed the rest of the session, down to 0 minutes. It now ends when you record something, and sessions already kept show the time worked out from what was written in them.",
     "A note changed after its session ended stays with that session.",
-    "Widgets and app tiles are no longer listed among a room's metrics."
+    "Widgets and app tiles are no longer listed among a room's metrics.",
+    "Changing an older edit of a past session now shows on that session's final note. A past session's list opens as it was then, and is changed there. In a note's or list's history, a version of an ended session can be opened and changed in its own session.",
+    "Pressing a tile in a room with no session running now offers the last session as well as starting a new one.",
+    "On the computer a session works as on the phone: the room starts and ends clean, a tile records nothing with no session running, a running session shows on home, and the menu has the same switches for this session only.",
+    "The same session on phone and computer keeps up much better in your own rooms: what you record on one is looked for every half minute on the computer and every minute on the phone. \"Sync now\" in such a room's banner works."
    ]
   },
   {

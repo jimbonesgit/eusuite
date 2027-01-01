@@ -3,6 +3,7 @@ package com.eumeter.app.family
 import android.content.Context
 import android.content.Intent
 import com.eumeter.app.data.local.dao.RoomDao
+import com.eumeter.ui.room.SessionSwitches
 import com.eumeter.app.ui.ActiveRoomStore
 import com.eumeter.common.EuApps
 import com.eumeter.common.FamilyContext
@@ -39,10 +40,10 @@ class FamilyAnnouncer @Inject constructor(
     fun start(scope: CoroutineScope) {
         // The sessions this phone FOLLOWS (started here or joined here) are
         // kept on the phone; settle them against every change of the rows.
-        SessionSwitches.load(context)
+        context.getSharedPreferences("rooms-local", Context.MODE_PRIVATE).let { p -> SessionSwitches.open(p.getString("session-switches", null)) { p.edit().putString("session-switches", it).apply() } }
         roomDao.observeActiveSessions().onEach { s ->
             OwnSessions.settle(context, s)
-            SessionSwitches.settle(context, s.filter { it.endedAt == null && it.deletedAt == null }.map { it.uid }.toSet())
+            SessionSwitches.settle(s.filter { it.endedAt == null && it.deletedAt == null }.map { it.uid }.toSet())
         }.launchIn(scope)
         // HIDE THE CLOCK (docs/ROUTINES.md §11.4): a routine's step starting or ending, or the
         // person bringing the clock back by hand, is told to the family like a change of room.

@@ -31,19 +31,27 @@ class MySessions @Inject constructor(
     private val settings: SettingsDataStore,
 ) {
     /** Whose each running session of [roomId] is. */
-    suspend fun classified(roomId: Long): List<Pair<RoomSessionEntity, SessionsAcross.Whose>> {
-        val running = roomDao.getActiveSessions(roomId)
-        if (running.isEmpty()) return emptyList()
+    suspend fun classified(roomId: Long): List<Pair<RoomSessionEntity, SessionsAcross.Whose>> = classify(roomId, roomDao.getActiveSessions(roomId))
+
+    private suspend fun classify(roomId: Long, sessions: List<RoomSessionEntity>): List<Pair<RoomSessionEntity, SessionsAcross.Whose>> {
+        if (sessions.isEmpty()) return emptyList()
         val known = runCatching { org.json.JSONObject(settings.knownWriters.first()) }.getOrDefault(org.json.JSONObject())
         val me = runCatching { settings.getOrCreateUserUid() }.getOrNull()
         val room = roomDao.getRoomById(roomId)
         val shared = room != null && OwnSessions.roomShared(context, room)
-        return running.map { it to OwnSessions.whoseOf(it, SyncStamp.writerId, OwnSessions.followed.value, known, me, shared) }
+        return sessions.map { it to OwnSessions.whoseOf(it, SyncStamp.writerId, OwnSessions.followed.value, known, me, shared) }
     }
 
     /** The person's own running (or paused) session in [roomId]; null when they have none, whatever others run. */
     suspend fun active(roomId: Long): RoomSessionEntity? =
         SessionsAcross.mine(classified(roomId), { it.second }, { it.first.pauseStartedAt != null }, { it.first.startedAt })?.first
+
+    /** A session of the person's own runs (or is paused) in a room nobody else is in: another of their devices may be in it too (T87). */
+    suspend fun inPersonalRoom(): Boolean =
+        roomDao.observeActiveSessions().first().map { it.roomId }.distinct().any { id ->
+            val room = roomDao.getRoomById(id)
+            room != null && !OwnSessions.roomShared(context, room) && active(id) != null
+        }
 
     /**
      * Something was recorded in session [sessionId] at [at]. A pause in progress ends there (core-sync
@@ -55,6 +63,11 @@ class MySessions @Inject constructor(
         if (s.endedAt == null && s.deletedAt == null && com.eumeter.app.domain.sync.SessionPauses.endedByRecording(pausedAt, at))
             roomDao.updateSession(s.pauseClosed(at))
     }
+
+    /** The newest ended session of [roomId] that is the person's own. */
+    suspend fun lastEnded(roomId: Long): RoomSessionEntity? =
+        classify(roomId, roomDao.getSessionsForRoom(roomId).filter { it.endedAt != null }.take(20))
+            .firstOrNull { SessionsAcross.canControl(it.second) }?.first
 
     /** Another person runs a session in [roomId] right now. */
     suspend fun othersRunning(roomId: Long): Boolean =

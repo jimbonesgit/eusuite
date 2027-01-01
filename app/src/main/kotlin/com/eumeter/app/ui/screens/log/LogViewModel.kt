@@ -138,6 +138,7 @@ class LogViewModel @Inject constructor(
     private val settings        : SettingsDataStore,
     private val undoStore       : com.eumeter.app.ui.EntryUndoStore,
     private val routineCatalog  : com.eumeter.app.data.routine.RoutineCatalog,
+    private val logMetricEntry  : com.eumeter.app.domain.usecase.LogMetricEntryUseCase,
 ) : ViewModel() {
 
     /** A word after an act, in the family's chip stack (EntryUndoStore.say; docs/FAMILY_UI.md §14). */
@@ -607,7 +608,7 @@ class LogViewModel @Inject constructor(
     fun saveMetricEntry(entryId: Long, mutate: (MetricEntry) -> MetricEntry) {
         viewModelScope.launch {
             val entry = metricRepository.getEntryById(entryId) ?: return@launch
-            metricRepository.updateEntry(mutate(entry))
+            logMetricEntry.edited(mutate(entry))
             _interaction.value = _interaction.value.copy(expandedKey = null)
         }
     }

@@ -36,13 +36,33 @@ class LogMetricEntryUseCase @Inject constructor(
         val running = activeRoomStore.activeRoomId.value
             ?.takeIf { rid -> metricBelongsToRoom(metricId, rid) }
             ?.let { mySessions.active(it)?.id }
-        val edited = if (running != null) null else metricRepository.getLatestEntry(metricId)
-            ?.takeIf { !it.isReset }?.sessionId?.let { roomDao.getSessionById(it) }?.takeIf { it.deletedAt == null }
+        return sessionOf(running, if (running != null) null else metricRepository.getLatestEntry(metricId)?.takeIf { !it.isReset }?.sessionId)
+    }
+
+    /** An old version brought back onto an empty note ([restored]: the session it was written in): still that session's,
+     *  unless one runs here ([now]). The note is empty because that session ended and the room cleared. */
+    suspend fun afterRestore(now: ResolvedSession, restored: Long?): ResolvedSession = sessionOf(now.sessionId, restored)
+
+    private suspend fun sessionOf(running: Long?, editedId: Long?): ResolvedSession {
+        val edited = if (running != null) null else editedId?.let { roomDao.getSessionById(it) }?.takeIf { it.deletedAt == null }
         val clears = edited?.let { s ->
             runCatching { org.json.JSONObject(roomDao.getRoomById(s.roomId)?.config ?: "{}").optBoolean("sessionCleanSlate", true) }.getOrDefault(true)
         } ?: false
         return ResolvedSession(com.eumeter.app.domain.sync.SessionLink.ofEdit(running, edited?.id, edited?.endedAt != null, clears))
     }
+
+    /** A past version opened in an editor: where its saves go. */
+    fun pastVersion(entryId: Long) = SavePastVersion(entryId, metricRepository) { roomDao.getSessionById(it)?.endedAt }
+
+    /** [entry] as the person corrected it, in the log or a data page: a note's text by the same rule, the rest in its row. */
+    suspend fun edited(entry: MetricEntry) {
+        val was = metricRepository.getEntryById(entry.id) ?: return
+        val noteLike = was.sessionId != null && was.valueText != entry.valueText && metricRepository.getMetricById(entry.metricId)?.inputType?.isNoteLike == true
+        if (noteLike) pastVersion(entry.id).save(entry.valueText.orEmpty(), entry.note, entry.tags) else metricRepository.updateEntry(entry)
+    }
+
+    /** Which of [sessions] have ended. */
+    suspend fun ended(sessions: Collection<Long>): Set<Long> = sessions.filter { roomDao.getSessionById(it)?.endedAt != null }.toSet()
 
     // Note on SURVEY metrics: completing a survey logs a binary companion entry
     // (valueBool = true, "survey entered") through here. These entries power

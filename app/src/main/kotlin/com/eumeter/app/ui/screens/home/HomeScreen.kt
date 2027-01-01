@@ -215,6 +215,8 @@ fun HomeScreen(
     onEditSurvey: (Long) -> Unit = {},
     /** Double-tap on a room door: the room's data space in the log. */
     onOpenRoomData: (Long) -> Unit = {},
+    /** One past session's page. */
+    onOpenSession: (Long) -> Unit = {},
     /** Jump to the Log screen pre-filtered to this metric's entries. */
     onViewMetricLog: (Long) -> Unit = {},
     onOpenNote: (Long) -> Unit = {},
@@ -1313,24 +1315,9 @@ fun HomeScreen(
                 val room = rooms[session.roomId] ?: return@forEach
                 val accent = parseColorOrNull(HomeViewModel.roomBannerColor(room))
                     ?: MaterialTheme.colorScheme.primary
-                Surface(
-                    shape    = MaterialTheme.shapes.small,
-                    color    = accent.copy(alpha = 0.15f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp)
-                        .clickable { viewModel.enterRoomView(session.roomId) },
-                ) {
-                    Text(
-                        text     = room.name +
-                            (if (session.pauseStartedAt != null) "  ·  session paused" else "  ·  session active") +
-                            (sessionWhere[session.roomId]?.where?.let { " $it" } ?: "") +
-                            "  ·  tap to return",
-                        style    = MaterialTheme.typography.labelMedium,
-                        color    = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
+                com.eumeter.ui.room.RunningSessionStrip(
+                    room.name, session.pauseStartedAt != null, sessionWhere[session.roomId]?.where, accent, "tap",
+                ) { viewModel.enterRoomView(session.roomId) }
             }
             Spacer(Modifier.height(6.dp))
         }
@@ -1737,44 +1724,20 @@ fun HomeScreen(
         )
     }
 
-    // ── Gentle nudge: tried to record in a room with no session running ──
+    // ── Gentle nudge: tried to record in a room with no session running (ui-core SessionNudge) ──
     val sessionNudgeRoomId by viewModel.sessionNudgeRoomId.collectAsStateWithLifecycle()
     sessionNudgeRoomId?.let { nudgeRoomId ->
-        val nudgeRoom = rooms[nudgeRoomId]
         LaunchedEffect(nudgeRoomId) {
-            delay(4_000L)
+            delay(com.eumeter.ui.room.SESSION_NUDGE_MS)
             viewModel.dismissSessionNudge()
         }
-        val accent = parseColorOrNull(nudgeRoom?.let { HomeViewModel.roomBannerColor(it) })
-            ?: MaterialTheme.colorScheme.primary
-        Surface(
-            shape          = MaterialTheme.shapes.large,
-            color          = accent.copy(alpha = 0.92f),
-            tonalElevation = 4.dp,
-            modifier       = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 96.dp, start = 24.dp, end = 24.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier          = Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-            ) {
-                // Readable on any room colour: dark ink on a pale banner.
-                val nudgeInk = if (accent.luminance() > 0.5f) Color.Black else Color.White
-                Text(
-                    text  = "No session running. Start one to record here",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = nudgeInk,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(Modifier.width(8.dp))
-                TextButton(onClick = {
-                    viewModel.dismissSessionNudge()
-                    viewModel.requestStartSession(nudgeRoomId)
-                }) { Text("Start", color = nudgeInk, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-            }
-        }
+        val last by androidx.compose.runtime.produceState<Long?>(null, nudgeRoomId) { value = viewModel.lastEndedSession(nudgeRoomId) }
+        com.eumeter.ui.room.SessionNudge(
+            accent = parseColorOrNull(rooms[nudgeRoomId]?.let { HomeViewModel.roomBannerColor(it) }) ?: MaterialTheme.colorScheme.primary,
+            onLast = last?.let { id -> { viewModel.dismissSessionNudge(); onOpenSession(id) } },
+            onStart = { viewModel.dismissSessionNudge(); viewModel.requestStartSession(nudgeRoomId) },
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp, start = 24.dp, end = 24.dp),
+        )
     }
 
     // ── Add chooser dialog ───────────────────────────────────────────────
@@ -2064,8 +2027,8 @@ fun HomeScreen(
 
     // ── Session start prompts (opening a room that defines them) ─────────
     roomParamsRequest?.let { room ->
-        RoomParamsDialog(
-            room      = room,
+        com.eumeter.ui.room.StartPromptsDialog(
+            roomName = room.name, config = room.config,
             onConfirm = { paramsJson -> viewModel.startSession(room.id, paramsJson) },
             onDismiss = { viewModel.dismissRoomParams() },
         )
@@ -5785,10 +5748,7 @@ private fun RoomModeHeader(
         val pausedTotal = sess.pausedAccumMs + (sess.pauseStartedAt?.let { nowMs - it } ?: 0L)
         (nowMs - sess.startedAt - pausedTotal).coerceAtLeast(0L)
     } ?: 0L
-    val h = elapsedMs / 3_600_000
-    val mm = (elapsedMs / 60_000) % 60
-    val sec = (elapsedMs / 1_000) % 60
-    val clock = if (h > 0) "%d:%02d:%02d".format(h, mm, sec) else "%02d:%02d".format(mm, sec)
+    val clock = com.eumeter.ui.room.SessionsAcross.clock(elapsedMs)
 
     Column(
         Modifier
@@ -5909,28 +5869,9 @@ private fun RoomModeHeader(
                         )
                         // FOR THIS SESSION ONLY (T74): the room's two settings that hold things back, switched while it
                         // runs. Only in a session this phone follows: another's holds nothing here.
-                        if (session != null && where == null) {
-                            val said by com.eumeter.app.family.SessionSwitches.said.collectAsStateWithLifecycle()
-                            val rules = com.eumeter.app.family.SessionSwitches.rules(com.eumeter.common.HouseRules.of(room.config), said[session.uid])
-                            val clockHidden = rules.hideClock && com.eumeter.ui.time.ClockHide.hidden
-                            val flipBell = { com.eumeter.app.family.SessionSwitches.set(timeContext, session.uid) { it.copy(onlyInBell = !rules.onlyInBell) } }
-                            val flipClock = {
-                                val hide = !clockHidden
-                                com.eumeter.app.family.SessionSwitches.set(timeContext, session.uid) { it.copy(hideClock = hide) }
-                                com.eumeter.ui.time.ClockHide.update { it.copy(roomAsks = hide, roomOutside = hide && rules.hideClockOutside, shownByHand = false) }
-                            }
-                            // held always, by Settings: nothing to switch here
-                            if (!com.eumeter.app.family.TrayBellModel.settings(timeContext).always) DropdownMenuItem(
-                                text = { EuLabel("Hold notifications in the bell") },
-                                trailingIcon = { com.eumeter.look.EuSwitch(checked = rules.onlyInBell, onCheckedChange = { flipBell() }) },
-                                onClick = { flipBell() },
-                            )
-                            DropdownMenuItem(
-                                text = { EuLabel("Hide the clock") },
-                                trailingIcon = { com.eumeter.look.EuSwitch(checked = clockHidden, onCheckedChange = { flipClock() }) },
-                                onClick = { flipClock() },
-                            )
-                        }
+                        if (session != null && where == null) com.eumeter.ui.room.SessionSwitchItems(
+                            session.uid, com.eumeter.common.HouseRules.of(room.config), bell = !com.eumeter.app.family.TrayBellModel.settings(timeContext).always,
+                        )
                         if (onUnsorted != null) DropdownMenuItem(text = { EuLabel("Unsorted notes") }, onClick = { more = false; onUnsorted() })
                         if (onNoPanel != null) DropdownMenuItem(text = { EuLabel("No tile here") }, onClick = { more = false; onNoPanel() })
                         if (onRemovedPanels != null) DropdownMenuItem(text = { EuLabel("Removed tiles") }, onClick = { more = false; onRemovedPanels() })
@@ -5981,8 +5922,7 @@ private fun RoomModeHeader(
         others.forEach { (o, whose) ->
             val oPaused = o.pauseStartedAt != null
             val oMs = (nowMs - o.startedAt - o.pausedAccumMs - (o.pauseStartedAt?.let { nowMs - it } ?: 0L)).coerceAtLeast(0L)
-            val oh = oMs / 3_600_000
-            val oClock = if (oh > 0) "%d:%02d:%02d".format(oh, (oMs / 60_000) % 60, (oMs / 1_000) % 60) else "%02d:%02d".format((oMs / 60_000) % 60, (oMs / 1_000) % 60)
+            val oClock = com.eumeter.ui.room.SessionsAcross.clock(oMs)
             Text(
                 text  = com.eumeter.ui.room.SessionsAcross.othersLine(oPaused, oClock.takeIf { showTime }, whose),
                 style = MaterialTheme.typography.labelSmall,
@@ -6011,7 +5951,11 @@ private fun RoomModeHeader(
                             android.content.Intent("com.eumeter.eusync.action.SYNC_NOW")
                                 .setPackage("com.eumeter.eusync")
                                 .addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-                                .putExtra("room_name", room.name)
+                                // a room of the person's own travels inside the record: asked for by name, nothing ran
+                                .apply {
+                                    if (com.eumeter.app.ui.EusyncRooms.carryOf(gapContext, room.name) != null) putExtra("room_name", room.name)
+                                    else putExtra("record_only", true)
+                                }
                                 .putExtra("quick", true),
                         )
                     }
@@ -6036,71 +5980,6 @@ private fun RoomModeHeader(
             )
         }
     }
-}
-
-/**
- * LEGACY start prompts ("label: a|b|c" lines) — superseded by start surveys;
- * kept so rooms configured before the change keep working.
- */
-@Composable
-private fun RoomParamsDialog(
-    room     : RoomEntity,
-    onConfirm: (paramsJson: String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val prompts = remember(room.config) { HomeViewModel.roomPrompts(room) }
-    val answers = remember(room.config) { mutableStateMapOf<String, String>() }
-    com.eumeter.look.EuFieldBox(
-        onDismissRequest = onDismiss,
-        title = "${room.name}: new session",
-        content = { _ ->
-            // MUST SCROLL — same defect, same fix, as the room-settings
-            // dialog below: one block per prompt, unbounded, and everything
-            // past the dialog's cap was unreachable while the confirm
-            // button stayed live. Starting a session could silently skip
-            // the prompts the user never saw.
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                prompts.forEach { prompt ->
-                    val label   = prompt.substringBefore(":").trim()
-                    val options = prompt.substringAfter(":", "").split("|")
-                        .map { it.trim() }.filter { it.isNotEmpty() }
-                    if (options.size >= 2) {
-                        Column {
-                            Text(label, style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                options.forEach { opt ->
-                                    FilterChip(
-                                        selected = answers[prompt] == opt,
-                                        onClick  = { answers[prompt] = opt },
-                                        label    = { EuLabel(opt) },
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        OutlinedTextField(
-                            value         = answers[prompt] ?: "",
-                            onValueChange = { answers[prompt] = it },
-                            label         = { Text(prompt) },
-                            singleLine    = true,
-                            modifier      = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            FilledTonalButton(onClick = {
-                val json = org.json.JSONObject()
-                prompts.forEach { p -> answers[p]?.takeIf { it.isNotBlank() }?.let { json.put(p, it) } }
-                onConfirm(json.toString())
-            }) { EuLabel("Start session") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
-    )
 }
 
 /** Room settings via the door panel's gear: name, banner colour, start prompts. */

@@ -84,6 +84,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -103,6 +104,8 @@ fun NoteOrTodoEditor(
     onOpenMetricSettings: (Long) -> Unit = {},
     /** Follow a [[wiki link]] to another standing note. */
     onOpenNote: (Long) -> Unit = {},
+    /** One past version, in its editor. */
+    onOpenVersion: (metricId: Long, entryId: Long) -> Unit = { _, _ -> },
     routerViewModel: EditorRouterViewModel = hiltViewModel(),
 ) {
     val inputType by routerViewModel.inputType.collectAsStateWithLifecycle()
@@ -114,8 +117,9 @@ fun NoteOrTodoEditor(
                 onBack = onBack,
                 onEditAsText = { asText = true },
                 onOpenMetricSettings = onOpenMetricSettings,
+                onOpenVersion = onOpenVersion,
             )
-        else -> NoteEditorScreen(onBack = onBack, onOpenNote = onOpenNote)
+        else -> NoteEditorScreen(onBack = onBack, onOpenNote = onOpenNote, onOpenVersion = onOpenVersion)
     }
 }
 
@@ -194,6 +198,16 @@ class TodoEditorViewModel @Inject constructor(
 
     val metricId: Long = checkNotNull(savedStateHandle["metricId"])
 
+    /** ONE PAST VERSION of the list, opened from its session or the log, as the note editor has it. It opened the list
+     *  as it is now instead, and what was ticked or written there went to that one (T88). */
+    private val versionEntryId: Long = savedStateHandle["entryId"] ?: -1L
+    val versionMode: Boolean get() = versionEntryId > 0L
+    private val pastVersion = logMetricEntry.pastVersion(versionEntryId)
+    private val _versionTitle = MutableStateFlow<String?>(null)
+    /** When the past version was saved; null for the list as it is now. */
+    val versionTitle: StateFlow<String?> = _versionTitle.asStateFlow()
+    private var version: MetricEntry? = null
+
     private val _metric = MutableStateFlow<Metric?>(null)
     val metric: StateFlow<Metric?> = _metric.asStateFlow()
 
@@ -218,15 +232,25 @@ class TodoEditorViewModel @Inject constructor(
     private val saveScope =
         CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
 
+    /** The session this sitting's saves belong to, settled once at open, as the note editor does: a list opened from
+     *  outside its room, or left open when its session ended, is still that session's. */
+    private val sessionAtOpen = saveScope.async {
+        runCatching { logMetricEntry.resolveSessionNow(metricId) }.getOrDefault(com.eumeter.app.domain.usecase.ResolvedSession(null))
+    }
+
     init {
         viewModelScope.launch {
             _metric.value = metricRepository.getMetricById(metricId)
-            val text = metricRepository.getLatestEntry(metricId)
-                ?.takeIf { !it.isReset }?.valueText ?: ""
+            val shown = (if (versionMode) metricRepository.getEntryById(versionEntryId) else metricRepository.getLatestEntry(metricId))
+                ?.takeIf { !it.isReset }
+            val text = shown?.valueText ?: ""
             savedContent = text
             _lines.value = if (text.isBlank()) emptyList() else text.lines()
-            headUid = metricRepository.getLatestEntry(metricId)
-                ?.takeIf { !it.isReset }?.uid
+            headUid = shown?.uid
+            if (versionMode) {
+                version = shown
+                _versionTitle.value = shown?.let { com.eumeter.ui.room.SessionWords.moment(it.timestamp, it.tzOffsetMin) }
+            }
             _loaded.value = true
         }
     }
@@ -239,6 +263,7 @@ class TodoEditorViewModel @Inject constructor(
         val text = doc()
         if (text == savedContent) return
         savedContent = text
+        if (versionMode) { saveScope.launch { pastVersion.save(text, version?.note, version?.tags) }; return }
         val parents = com.eumeter.app.domain.sync.VersionGraph.parentsCsv(listOfNotNull(headUid))
         val newUid = com.eumeter.app.domain.sync.SyncStamp.newUid()
         headUid = newUid
@@ -248,7 +273,10 @@ class TodoEditorViewModel @Inject constructor(
                 valueText = text,
                 uid = newUid,
                 basedOnUids = parents,
+                resolvedSession = sessionAtOpen.await(),
             )
+            // a tick made in a session is wanted on the other device now, not when the list is left (T87)
+            if (sessionAtOpen.await().sessionId != null) quickPush.request("todo-tick")
         }
     }
 
@@ -354,7 +382,7 @@ class TodoEditorViewModel @Inject constructor(
     // Completions derived from the version trail: a task's check-off moment
     // is the timestamp of the first version where its line turned checked.
     data class TaskCompletion(val label: String, val timestamp: Long, val tzOffsetMin: Int?)
-    data class TodoHistory(val completions: List<TaskCompletion>, val versions: List<MetricEntry>)
+    data class TodoHistory(val completions: List<TaskCompletion>, val versions: List<MetricEntry>, val pastSessions: Set<Long> = emptySet())
 
     private val _history = MutableStateFlow<TodoHistory?>(null)
     val history: StateFlow<TodoHistory?> = _history.asStateFlow()
@@ -369,6 +397,7 @@ class TodoEditorViewModel @Inject constructor(
             _history.value = TodoHistory(
                 completions = completions,
                 versions    = versionsAsc.sortedByDescending { it.timestamp },
+                pastSessions = logMetricEntry.ended(versionsAsc.mapNotNull { it.sessionId }.distinct()),
             )
         }
     }
@@ -391,6 +420,7 @@ fun TodoEditorScreen(
     onBack: () -> Unit,
     onEditAsText: () -> Unit,
     onOpenMetricSettings: (Long) -> Unit = {},
+    onOpenVersion: (metricId: Long, entryId: Long) -> Unit = { _, _ -> },
     viewModel: TodoEditorViewModel = hiltViewModel(),
 ) {
     val metric by viewModel.metric.collectAsStateWithLifecycle()
@@ -465,7 +495,8 @@ fun TodoEditorScreen(
                 .padding(horizontal = 12.dp),
         ) {
             // the family's bar (eu-look EuTopBar; A2, 2026-12-21); no rule under it, as in the note editor
-            EuTopBar(metric?.name ?: "", onBack = onBack, modifier = Modifier.euBarBleed(12.dp, 12.dp), divider = false) {
+            val versionTitle by viewModel.versionTitle.collectAsStateWithLifecycle()
+            EuTopBar((metric?.name ?: "") + (versionTitle?.let { " · $it" } ?: ""), onBack = onBack, modifier = Modifier.euBarBleed(12.dp, 12.dp), divider = false) {
                 IconButton(enabled = canUndo, onClick = { commitEdit(); viewModel.undo() }) {
                     Icon(
                         imageVector        = Icons.AutoMirrored.Outlined.Undo,
@@ -909,6 +940,10 @@ fun TodoEditorScreen(
                     }
                 },
                 confirmButton    = { TextButton(onClick = { openVersion = null }) { EuLabel("Close") } },
+                // a past session's list is changed there, as a note's version is
+                dismissButton    = if (v.sessionId != null && v.sessionId in history?.pastSessions.orEmpty()) { {
+                    TextButton(onClick = { openVersion = null; showHistory = false; commitEdit(); onOpenVersion(viewModel.metricId, v.id) }) { EuLabel("Open this version") }
+                } } else null,
             )
         }
     }

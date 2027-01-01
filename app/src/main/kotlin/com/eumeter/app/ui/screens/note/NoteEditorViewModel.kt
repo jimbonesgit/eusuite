@@ -694,7 +694,7 @@ class NoteEditorViewModel @Inject constructor(
                 uid = newUid,
                 basedOnUids = parents,
                 tags = _periodTags.value,
-                resolvedSession = sessionAtOpen.await(),
+                resolvedSession = sessionHere(),
             )
         }
     }
@@ -722,6 +722,7 @@ class NoteEditorViewModel @Inject constructor(
     // merges, no sync ticks: a past version is one row, not a live head.
     private val versionEntryId: Long = savedStateHandle["entryId"] ?: -1L
     val versionMode: Boolean get() = versionEntryId > 0L
+    private val pastVersion = logMetricEntry.pastVersion(versionEntryId)
     private val _versionTitle = MutableStateFlow<String?>(null)
     /** "Fri 9 Oct, 14:30" for the version being edited; null for the live note. */
     val versionTitle: StateFlow<String?> = _versionTitle.asStateFlow()
@@ -797,6 +798,8 @@ class NoteEditorViewModel @Inject constructor(
     // editor's text silently never reaching the record is the one outcome
     // that must be impossible. Unresolvable = general recording, the same
     // thing a note opened outside any room gets.
+    @Volatile private var restoredSession: Long? = null
+    private suspend fun sessionHere() = sessionAtOpen.await().let { s -> restoredSession?.let { logMetricEntry.afterRestore(s, it) } ?: s }
     private val sessionAtOpen = saveScope.async {
         runCatching { logMetricEntry.resolveSessionNow(metricId) }
             .getOrDefault(com.eumeter.app.domain.usecase.ResolvedSession(null))
@@ -913,7 +916,7 @@ class NoteEditorViewModel @Inject constructor(
                 valueText = mergedText,
                 uid = newUid,
                 basedOnUids = parents,
-                resolvedSession = sessionAtOpen.await(),
+                resolvedSession = sessionHere(),
             )
         }
         return true
@@ -1038,8 +1041,8 @@ class NoteEditorViewModel @Inject constructor(
             val name = _entryName.value?.trim()?.takeIf { it.isNotBlank() }
             val tags = _periodTags.value
             saveScope.launch {
-                val row = metricRepository.getEntryById(versionEntryId) ?: return@launch
-                metricRepository.updateEntry(row.copy(valueText = doc, note = name, tags = tags))
+                // an older edit of a session's note goes on top of that session's last (T88)
+                pastVersion.save(doc, name, tags)
             }
             return
         }
@@ -1060,7 +1063,7 @@ class NoteEditorViewModel @Inject constructor(
                 note      = _entryName.value?.trim()?.takeIf { it.isNotBlank() },
                 uid       = newUid,
                 basedOnUids = parents,
-                resolvedSession = sessionAtOpen.await(),
+                resolvedSession = sessionHere(),
             )
         }
     }
@@ -1081,6 +1084,11 @@ class NoteEditorViewModel @Inject constructor(
 
     /** History → "Restore this version": that text becomes the note again, saved as a new version on top. */
     fun restoreVersion(text: String) {
+        // onto an empty note, it is that version's writing that goes on (and its session's: T88), not a new beginning
+        if (savedContent.isBlank()) _history.value?.firstOrNull { !it.isReset && it.valueText == text }?.let { v ->
+            headUid = v.uid
+            restoredSession = v.sessionId
+        }
         _pages.value = parsePages(text)
         save()
         // the history on screen shows the new version (the save lane is one lane: this runs after the save)
@@ -1132,7 +1140,7 @@ class NoteEditorViewModel @Inject constructor(
             logMetricEntry(
                 metricId, valueText = doc, tags = tags, note = name,
                 uid = submitUid, basedOnUids = submitParents,
-                resolvedSession = sessionAtOpen.await(),
+                resolvedSession = sessionHere(),
             )
             val t = System.currentTimeMillis()
             metricRepository.insertEntry(
@@ -1150,7 +1158,7 @@ class NoteEditorViewModel @Inject constructor(
                         timestamp = t + 2,
                         valueText = it,
                         // the pages kept are the same sitting's (they carried no session, and were missing from it)
-                        sessionId = sessionAtOpen.await().sessionId,
+                        sessionId = sessionHere().sessionId,
                         uid = remainderUid,
                         basedOnUids = submitUid,
                     ),
@@ -1166,11 +1174,17 @@ class NoteEditorViewModel @Inject constructor(
     private val _history = MutableStateFlow<List<com.eumeter.app.domain.model.MetricEntry>?>(null)
     val history: StateFlow<List<com.eumeter.app.domain.model.MetricEntry>?> = _history.asStateFlow()
 
+    private val _pastSessions = MutableStateFlow<Set<Long>>(emptySet())
+    /** The ended sessions among the history's: their versions are changed there, not only restored here. */
+    val pastSessions: StateFlow<Set<Long>> = _pastSessions.asStateFlow()
+
     fun loadHistory() {
         viewModelScope.launch(Dispatchers.Default) {
-            _history.value = metricRepository
+            val all = metricRepository
                 .getRawEntriesInRange(metricId, 0, Long.MAX_VALUE)
                 .sortedByDescending { it.timestamp }
+            _pastSessions.value = logMetricEntry.ended(all.mapNotNull { it.sessionId }.distinct())
+            _history.value = all
         }
     }
 

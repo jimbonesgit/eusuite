@@ -1213,6 +1213,16 @@ fun LayoutGridScreen(
         DisposableEffect(Unit) { onDispose { onBackdrop(null) } }
     }
     Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+        // SESSIONS STILL RUNNING while you are on the main home: one line each, as on the phone (T86)
+        if (!inRoom && drawerUid == null) runningSessions.forEach { (uid, sess) ->
+            if (!sess.optBoolean(com.eumeter.desktop.store.SessionsHere.MINE)) return@forEach
+            val room = store.row(com.eumeter.desktop.model.T.ROOMS, uid)?.takeIf { it.isLive && !it.optBoolean("isArchived") } ?: return@forEach
+            val accent = runCatching { com.eumeter.ui.util.parseColorOrNull(JSONObject(room.optString("config")).optString("bannerColorHex")) }.getOrNull()
+            com.eumeter.ui.room.RunningSessionStrip(
+                room.optString("name").ifBlank { "room" }, sess.has("pauseStartedAt") && !sess.isNull("pauseStartedAt"),
+                sess.optString(com.eumeter.desktop.store.SessionsHere.WHERE).ifBlank { null }, accent ?: MaterialTheme.colorScheme.primary, "click",
+            ) { onEnterRoom(uid, room.optString("name").ifBlank { "room" }) }
+        }
         // Inside a drawer: where you are, and the way out.
         if (drawerUid != null) {
             val chain = com.eumeter.desktop.store.CabinetOps.chain(drawerUid, drawerRows)
@@ -3462,6 +3472,10 @@ internal fun HomePanel(
         store.rows(com.eumeter.desktop.model.T.METRICS)
             .firstOrNull { it.renderId == metricId }
 
+    // NOTHING RECORDS IN A ROOM UNTIL A SESSION RUNS, as on the phone: the press asks for one instead (SessionGate)
+    val gate = LocalSessionGate.current
+    fun gated(act: () -> Unit) { if (com.eumeter.desktop.store.SessionsHere.gateOk(store)) act() else gate?.nudge(store) }
+
     PanelCard(
         panelWithMetrics = visible,
         allMetrics = visible.metrics,
@@ -3536,71 +3550,71 @@ internal fun HomePanel(
         // tapMeans value — and null means "toggle the latest". Negating it
         // as if it were "current" ran every split and timestamped tap
         // BACKWARDS on desktop, and a null toggle could only ever log true.
-        onTapBoolean = { metricId, explicitValue ->
+        onTapBoolean = { metricId, explicitValue -> gated {
             rowOf(metricId)?.let { row ->
                 val next = explicitValue
                     ?: !(visible.latestEntries[metricId]?.valueBool ?: false)
                 val entry = Ops.logEntry(store, row, valueBool = next)
                 registerCapture(recent, store, row, entry, if (next) "\u2192 yes" else "\u2192 no")
             }
-        },
+        } },
         // THE PHONE'S TAP PATH, whole: TapLog coalesces a 50ms burst into
         // ONE entry (so the strip's Undo takes the burst back at once —
         // the reason mobile joins them) and owns the accumulate-vs-running
         // rule: accumulate logs JUST the increment, running logs latest +
         // increment with latest re-read at commit.
-        onTapIncrement = { metricId, current, increment ->
+        onTapIncrement = { metricId, current, increment -> gated {
             rowOf(metricId)?.let { row ->
                 com.eumeter.desktop.store.TapLog.tapNumeric(store, row, current, increment) { entry, acc ->
                     registerCapture(recent, store, row, entry, "+" + trimNum(acc))
                 }
             }
-        },
-        onTapIncrementInt = { metricId, current, increment ->
+        } },
+        onTapIncrementInt = { metricId, current, increment -> gated {
             rowOf(metricId)?.let { row ->
                 com.eumeter.desktop.store.TapLog.tapInt(store, row, current, increment) { entry, acc ->
                     registerCapture(recent, store, row, entry, "+$acc")
                 }
             }
-        },
-        onLogString = { metricId, text ->
+        } },
+        onLogString = { metricId, text -> gated {
             rowOf(metricId)?.let { row ->
                 registerCapture(recent, store, row, Ops.logEntry(store, row, valueText = text))
             }
-        },
-        onLogChoice = { metricId, choice ->
+        } },
+        onLogChoice = { metricId, choice -> gated {
             rowOf(metricId)?.let { row ->
                 registerCapture(
                     recent, store, row,
                     Ops.logEntry(store, row, valueText = choice), "\u00b7 $choice",
                 )
             }
-        },
-        onSliderRelease = { metricId, value ->
+        } },
+        onSliderRelease = { metricId, value -> gated {
             rowOf(metricId)?.let { row ->
                 registerCapture(
                     recent, store, row,
                     Ops.logEntry(store, row, valueNumeric = value), trimNum(value),
                 )
             }
-        },
-        onSliderReleaseInt = { metricId, value ->
+        } },
+        onSliderReleaseInt = { metricId, value -> gated {
             rowOf(metricId)?.let { row ->
                 registerCapture(
                     recent, store, row,
                     Ops.logEntry(store, row, valueInt = value), "$value",
                 )
             }
-        },
+        } },
         // Hold a numeric panel to open the value slider — the same gesture the
         // phone uses, reaching the same overlay. The dialect makes the timings
         // suit a mouse (PointerDialect.Mouse); the meaning is identical.
-        onSliderActivate = onSliderActivate,
+        onSliderActivate = { m, v, lo, hi, i, u -> gated { onSliderActivate(m, v, lo, hi, i, u) } },
         // Typing a value straight in. On a machine with a keyboard this is
         // often the FASTEST capture there is, so leaving it unwired cost the
         // desktop its most natural input.
-        onManualEntry = onManualEntry,
-        onStringEntry = onStringEntry,
+        onManualEntry = { m, i, u, c -> gated { onManualEntry(m, i, u, c) } },
+        onStringEntry = onStringEntry?.let { ask -> { m, l -> gated { ask(m, l) } } },
         // Rearranging YOUR grid. A layout is one device's own view — offered
         // to other devices, never imposed — so these change this desktop's
         // arrangement and leave the phone's untouched, exactly as the phone
@@ -3629,14 +3643,14 @@ internal fun HomePanel(
         onDelete = { onRemovePanel(visible.panel.id) },
         // The phone's wiring verbatim (logIntValue): durations are whole
         // seconds in valueInt.
-        onLogDuration = { metricId, secs ->
+        onLogDuration = { metricId, secs -> gated {
             rowOf(metricId)?.let { row ->
                 registerCapture(
                     recent, store, row,
                     Ops.logEntry(store, row, valueInt = secs), "${secs}s",
                 )
             }
-        },
+        } },
         // A tap on a door ENTERS the room. Leaving this unwired is what
         // made doors inert, and routing it at the app level to the log is
         // what made them open a history instead of a room.
@@ -3646,16 +3660,16 @@ internal fun HomePanel(
         onViewRoomData = onViewRoomData,
         // A survey panel opens its survey to be taken — the whole reason the
         // panel exists, and inert on this device until now.
-        onTakeSurvey = onTakeSurvey,
+        onTakeSurvey = { id -> gated { onTakeSurvey(id) } },
         // Standing notes and to-do lists open their editor, as on the phone.
-        onOpenNote = onOpenNote,
+        onOpenNote = { id -> gated { onOpenNote(id) } },
         // A reminder panel opens its manager, as on the phone.
-        onOpenReminders = onOpenReminders,
+        onOpenReminders = { id -> gated { onOpenReminders(id) } },
         // Ticking a task from the panel is a real edit, not a shortcut to the
         // editor: flip the line in place and append the result as a new
         // version. Ancestry matters — without a parent this version would be a
         // chain root that no concurrent edit from the phone could merge with.
-        onToggleTodo = { metricId, lineIndex ->
+        onToggleTodo = { metricId, lineIndex -> gated {
             val metric = rowOf(metricId)
             val latest = visible.latestEntryOf(metricId)?.takeIf { !it.isReset }
             if (metric != null && latest != null) {
@@ -3671,7 +3685,7 @@ internal fun HomePanel(
                     )
                 }
             }
-        },
+        } },
         roomDoorInfo = { roomId -> doorInfo[roomId] },
         onOpenDrawer = onEnterDrawer,
         drawerDoorInfo = { uid -> drawerInfo[uid] },

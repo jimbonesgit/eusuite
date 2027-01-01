@@ -131,7 +131,9 @@ object FamilyRecordDesk {
                             if (known != null) main.editRow(T.ROOMS, i.uid) { put("name", n) }
                             // the room's own record carries the name too (RoomsScreen.renameRoom); its folder is never renamed
                             recordOf(i.uid)?.takeIf { it !== main }?.let { rs -> if (rs.row(T.ROOMS, i.uid) != null) rs.editRow(T.ROOMS, i.uid) { put("name", n) } }
-                        } else { if (known == null) main.putRow(T.ROOMS, row); RoomOps.deleteRoom(main, i.uid, doorStoreOf(row)); afterRoomGone(i.uid) }
+                        } else {
+                            recordOf(i.uid)?.takeIf { it !== main }?.let { rs -> Ops.activeSession(rs)?.let { Ops.endSession(rs, it, clear = false) } }
+                            if (known == null) main.putRow(T.ROOMS, row); RoomOps.deleteRoom(main, i.uid, doorStoreOf(row)); afterRoomGone(i.uid) }
                     }
                 }
             }

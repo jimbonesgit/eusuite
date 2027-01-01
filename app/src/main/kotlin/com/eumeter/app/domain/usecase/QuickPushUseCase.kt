@@ -50,6 +50,7 @@ class QuickPushUseCase @Inject constructor(
     private val syncDao: SyncDao,
     private val panelDao: com.eumeter.app.data.local.dao.PanelDao,
     private val backupUseCase: BackupUseCase,
+    private val mySessions: com.eumeter.app.family.MySessions,
 ) {
 
     /**
@@ -126,6 +127,19 @@ class QuickPushUseCase @Inject constructor(
                 eusyncIntent()
                     .putExtra("quick", true)
                     .putExtra("record_only", recordOnly)
+                    .putExtra("writer_id", com.eumeter.app.domain.sync.SyncStamp.writerId),
+            )
+        }
+    }
+
+    /**
+     * Only a look (T87): while a session of the person's own runs, has another of their devices written? eusync asks
+     * Drive's feed once and runs only if one has. Its own path: no floor, and it takes no push's place.
+     */
+    fun requestLook() {
+        runCatching {
+            context.sendBroadcast(
+                eusyncIntent().putExtra("quick", true).putExtra("look", true)
                     .putExtra("writer_id", com.eumeter.app.domain.sync.SyncStamp.writerId),
             )
         }
@@ -381,6 +395,9 @@ class QuickPushUseCase @Inject constructor(
                     // just that instead of walking the whole record.
                     .putExtra("changed_path", Journal.DIR_NAME + "/" + name)
                     .putExtra("quick", true)
+                    // written in a session of the person's own: eusync starts without its grace (T87). Never for a forced
+                    // push, which is the one made while leaving eumeter: that grace is what keeps eusync's screen still.
+                    .putExtra("session", !force && runCatching { mySessions.inPersonalRoom() }.getOrDefault(false))
                     .putExtra("record_only", recordOnly),
             )
         }.isSuccess

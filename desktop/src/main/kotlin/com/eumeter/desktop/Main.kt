@@ -47,6 +47,7 @@ fun main(args: Array<String>) {
     // writing the same folder under the same writer id.
     if (com.eumeter.look.desk.HostTabs.WAIT in args) FamilyDoor.windowWanted.value = false
     if (!FamilyDoor.start()) return
+    runCatching { com.eumeter.ui.room.SessionSwitches.open(com.eumeter.desktop.store.Prefs.sessionSwitches()) { com.eumeter.desktop.store.Prefs.setSessionSwitches(it) } }
 
     // Companion launch: bring the eusync tray up with eumeter (setting, not
     // forced). Plain process work — touches no AWT, so it is safe pre-UI.

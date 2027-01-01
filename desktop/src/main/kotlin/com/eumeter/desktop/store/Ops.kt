@@ -110,8 +110,13 @@ object Ops {
      * RoomScope closes over, so the response travels with the room) plus
      * the `startSurveyResponseId` key in paramsJson, which the phone's
      * ingest rewrites to its own local id.
+     *
+     * One at a time, as on the phone: with the person's own session already running here (a second click, one that
+     * has just arrived from the phone), that one is returned and nothing is made.
      */
-    fun startSession(store: DesktopStore, roomUid: String, startResponse: JSONObject? = null): JSONObject =
+    fun startSession(store: DesktopStore, roomUid: String, startResponse: JSONObject? = null, paramsJson: String? = null): JSONObject = store.atomically {
+        activeSession(store)?.let { return@atomically it }
+        writeCleanSlate(store)
         store.newRow(T.SESSIONS) {
             val (offMin, zone) = nowTz()
             put("roomUid", roomUid)
@@ -120,13 +125,43 @@ object Ops {
             put("tzOffsetMin", offMin)
             put("tzId", zone)
             if (startResponse != null) {
-                put("paramsJson", JSONObject().put("startSurveyResponseId", startResponse.optLong("id")).toString())
+                put("paramsJson", JSONObject().put("startSurveyId", startResponse.optLong("surveyId")).put("startSurveyResponseId", startResponse.optLong("id")).toString())
                 put("startSurveyResponseUid", startResponse.optString("uid"))
-            }
+            } else if (paramsJson != null) put("paramsJson", paramsJson)
         }.also {
             // Started here = followed here (docs/SESSIONS_ACROSS_DEVICES.md).
             runCatching { Prefs.followSession(it.optString("uid")) }
         }
+    }
+
+    /**
+     * THE BLANK DESK at a session's start and end, the phone's writeCleanSlateResets by the same rule (core-sync
+     * CleanSlate): one reset row for each thing with a tile in the room. Only where the act happens, so the two
+     * devices never write it twice. While another person's session runs here the desk is theirs too: left alone.
+     */
+    private fun writeCleanSlate(store: DesktopStore) {
+        if (!store.roomMode) return
+        val slate = com.eumeter.app.domain.sync.CleanSlate
+        if (!slate.on(store.row(T.ROOMS, store.roomUid)?.strOrNull("config")) || othersSessions(store).isNotEmpty()) return
+        // on a tile in any device's arrangement of the room; a window out of the room shows what this record has not
+        val tiled = store.rows("roomLayouts").filter { it.optString("roomUid") == store.roomUid }.flatMap { l ->
+            l.optJSONArray("panelMetrics")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("metricUid") } }.orEmpty()
+        }.toSet()
+        val now = System.currentTimeMillis()
+        val (offMin, zone) = nowTz()
+        for (m in store.rows(T.METRICS)) {
+            val type = m.optString("inputType")
+            if (!m.isLive || m.optBoolean("isArchived") || m.optString("uid") !in tiled || !slate.clears(type)) continue
+            store.newRow(T.ENTRIES) {
+                // never in the same millisecond as what it closes: that would be filed after it (submitStandingNote)
+                put("timestamp", if (store.entriesOf(m.optString("uid")).any { it.timestampMs == now }) now + 1 else now)
+                put("tzOffsetMin", offMin); put("tzId", zone)
+                put("metricId", m.optLong("id")); put("metricUid", m.optString("uid"))
+                put("isSummary", false); put("isReset", true); put("isBackfill", false)
+                slate.valueBool(type)?.let { put("valueBool", it) }
+            }
+        }
+    }
 
     /**
      * Start with the room's start survey answered: ONE response row (at
@@ -158,7 +193,8 @@ object Ops {
     fun pauseSession(store: DesktopStore, session: JSONObject) {
         if (!mayControl(store, session)) return
         store.editRow(T.SESSIONS, session.optString("uid")) {
-            put("pauseStartedAt", System.currentTimeMillis())
+            // already paused (from the phone, a moment ago) or ended: that stands
+            if (lngOrNull("pauseStartedAt") == null && lngOrNull("endedAt") == null) put("pauseStartedAt", System.currentTimeMillis())
         }
     }
 
@@ -180,13 +216,16 @@ object Ops {
      * Save and end. Paused time still running is folded in first, so the
      * recorded duration counts only what the session was actually awake for.
      */
-    fun endSession(store: DesktopStore, session: JSONObject) {
-        if (!mayControl(store, session)) return
+    fun endSession(store: DesktopStore, session: JSONObject, /** Off where the room itself goes or gives sessions up: nothing is left to clear it for. */ clear: Boolean = true): Unit = store.atomically {
+        if (!mayControl(store, session)) return@atomically
+        // ended on the other device a moment ago: its end stands
+        if (store.row(T.SESSIONS, session.optString("uid"))?.lngOrNull("endedAt") != null) return@atomically
         val now = System.currentTimeMillis()
         store.editRow(T.SESSIONS, session.optString("uid")) {
             put("endedAt", now)
             lngOrNull("pauseStartedAt")?.let { pauseClosed(this, it, now) }
         }
+        if (clear) writeCleanSlate(store)
     }
 
     /** The running pause closed in [row]: folded into the total and written down with its times
@@ -198,10 +237,16 @@ object Ops {
         if (pauses != null) row.put("pauses", pauses)
     }
 
-    /** Throw the visit away — it was not a data point. */
-    fun discardSession(store: DesktopStore, session: JSONObject) {
-        if (!mayControl(store, session)) return
-        store.tombstone(T.SESSIONS, session.optString("uid"))
+    /** Throw the visit away: it was not a data point. Ended as well as gone, and the desk left clean, as on the phone. */
+    fun discardSession(store: DesktopStore, session: JSONObject): Unit = store.atomically {
+        if (!mayControl(store, session)) return@atomically
+        val now = System.currentTimeMillis()
+        store.editRow(T.SESSIONS, session.optString("uid")) {
+            if (isNull("endedAt")) put("endedAt", now)
+            lngOrNull("pauseStartedAt")?.let { pauseClosed(this, it, now) }
+            put("deletedAt", now)
+        }
+        writeCleanSlate(store)
     }
 
     /**
@@ -638,6 +683,28 @@ object Ops {
         put("isReset", false)
         put("isBackfill", false)
         }
+    }
+
+    /**
+     * A PAST VERSION CHANGED: [text] over the version [uid] holds. Into its own row, or, an older one of a session's note,
+     * as a new one on top of that session's last (core-sync PastVersion; the phone's SavePastVersion). The row written.
+     */
+    fun savePastVersion(store: DesktopStore, uid: String, text: String): String = store.atomically {
+        val row = store.row(T.ENTRIES, uid) ?: return@atomically uid
+        val marks = store.entriesOf(row.optString("metricUid")).filter { !it.optBoolean("isSummary") }.map {
+            com.eumeter.app.domain.sync.PastVersion.Mark(it.optString("uid"), it.timestampMs, it.strOrNull("sessionUid"), it.optBoolean("isReset"), !it.strOrNull("valueText").isNullOrBlank())
+        }
+        val end = row.strOrNull("sessionUid")?.let { store.row(T.SESSIONS, it) }?.lngOrNull("endedAt")
+        val place = if (store.roomMode) com.eumeter.app.domain.sync.PastVersion.place(marks, uid, end) else null
+        if (place == null) { store.editRow(T.ENTRIES, uid) { put("valueText", text) }; return@atomically uid }
+        val last = store.row(T.ENTRIES, place.after)!!
+        store.newRow(T.ENTRIES) {
+            for (k in row.keys()) if (k !in setOf("id", "uid", "updatedAt", "writerId", "editLockedAt")) put(k, row.get(k))
+            for (k in listOf("tzOffsetMin", "tzId")) if (last.has(k)) put(k, last.get(k))
+            put("timestamp", place.at)
+            put("valueText", com.eumeter.app.domain.sync.PastVersion.text(row.strOrNull("valueText").orEmpty(), text, last.strOrNull("valueText").orEmpty()))
+            put("basedOnUids", com.eumeter.app.domain.sync.VersionGraph.parentsCsv(listOf(place.after, uid)))
+        }.optString("uid")
     }
 
     /**

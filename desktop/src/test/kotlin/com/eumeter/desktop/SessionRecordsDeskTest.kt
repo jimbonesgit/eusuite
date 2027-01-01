@@ -76,6 +76,29 @@ class SessionRecordsDeskTest {
         assertEquals(2, shown.piece.versions.size)
     }
 
+    // ── T88: a past session's note, changed from its history ──
+
+    @Test fun `an older edit of a past session changed later shows on that session, and no session is made`() {
+        val note = Ops.createMetric(s, "Draft", "NOTE")
+        val uid = start()
+        val now = System.currentTimeMillis()
+        val v1 = Ops.appendStandingVersion(s, note, "Boat").optString("uid")
+        s.editRow(T.ENTRIES, v1) { put("timestamp", now - 50 * min) }
+        val v2 = Ops.appendStandingVersion(s, note, "Boat\nQuay", parents = listOf(v1)).optString("uid")
+        s.editRow(T.ENTRIES, v2) { put("timestamp", now - 40 * min) }
+        s.editRow(T.SESSIONS, uid) { put("startedAt", now - 60 * min); put("endedAt", now - 30 * min) }
+        val later = start()
+        Ops.appendStandingVersion(s, note, "another evening")
+        val written = Ops.savePastVersion(s, v1, "Rope\nBoat")
+        assertTrue(written != v1)
+        assertEquals("Boat", s.row(T.ENTRIES, v1)!!.optString("valueText"))
+        assertEquals(listOf(later, uid), records().map { it.row.key })
+        assertEquals("Rope\nBoat\nQuay", records().last().notes.single().text)
+        assertEquals("another evening", records().first().notes.single().text)
+        assertEquals("the last is changed where it stands", written, Ops.savePastVersion(s, written, "Rope"))
+        assertEquals("Rope", records().last().notes.single().text)
+    }
+
     @Test fun `a past entry added while a session runs is not that session's`() {
         val m = Ops.createMetric(s, "Cups", "INTEGER")
         start()

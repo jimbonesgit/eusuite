@@ -63,6 +63,7 @@ import com.eumeter.desktop.model.metricLabel
 import com.eumeter.desktop.model.rowUid
 import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.model.timestampMs
+import com.eumeter.desktop.store.SessionsHere
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.Ops
 import com.eumeter.ui.note.TASK_LINE
@@ -459,6 +460,8 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
         // ALL EDITS FIRST, as in the note editor's history (2026-09-21).
         var showCompleted by remember { mutableStateOf(false) }
         var openVersion by remember { mutableStateOf<JSONObject?>(null) }
+        var changing by remember { mutableStateOf<String?>(null) }
+        changing?.let { uid -> PastVersionDialog(store, uid) { changing = null } }
         AlertDialog(
             onDismissRequest = { showHistory = false },
             title = { Text("History") },
@@ -545,6 +548,8 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
                     }
                 },
                 confirmButton = { TextButton(onClick = { openVersion = null }) { EuLabel("Close") } },
+                // a past session's list is changed there, as a note's version is
+                dismissButton = if (SessionsHere.ended(store, v)) { { TextButton(onClick = { changing = v.rowUid; openVersion = null }) { EuLabel("Open this version") } } } else null,
             )
         }
     }

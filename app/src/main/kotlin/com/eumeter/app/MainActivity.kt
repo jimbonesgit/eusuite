@@ -85,6 +85,7 @@ open class MainActivity : ComponentActivity() {
     /** The family chip stack (EntryUndoStore, drawn in EumeterRoot): the word after a link's act (docs/FAMILY_UI.md §14). */
     @Inject lateinit var chipStack: com.eumeter.app.ui.EntryUndoStore
     @Inject lateinit var backupRunner: com.eumeter.app.domain.usecase.BackupRunner
+    @Inject lateinit var mySessions: com.eumeter.app.family.MySessions
     @Inject lateinit var syncCheck: com.eumeter.app.domain.usecase.SyncCheckUseCase
     @Inject lateinit var alarmEngine: AlarmEngine
     @Inject lateinit var reminderEngine: com.eumeter.app.data.time.ReminderEngine
@@ -471,8 +472,19 @@ open class MainActivity : ComponentActivity() {
         // a single SQLite max() and stops there.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var minute = 0
                 while (true) {
-                    kotlinx.coroutines.delay(3 * 60_000L)
+                    kotlinx.coroutines.delay(60_000L)
+                    minute++
+                    // A SESSION OF THE PERSON'S OWN is going (T87): every minute, out and in, so the same session on
+                    // another of their devices keeps up. In is one small request unless something is there.
+                    if (minute % 3 != 0) {
+                        if (runCatching { mySessions.inPersonalRoom() }.getOrDefault(false)) {
+                            quickPush.request("session-minute")
+                            quickPush.requestLook()
+                        }
+                        continue
+                    }
                     // OUT first: what you just recorded is the thing another
                     // device is waiting on, and it is the half that was never
                     // happening. The inbound check follows and is near-free

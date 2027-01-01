@@ -24,6 +24,23 @@ object SessionsHere {
         if (followed == null) session.optString("writerId") == myWriterId
         else SessionsAcross.follows(session.optString("uid"), followed)
 
+    /** Was [entry] written in a session of this room that has ended? */
+    fun ended(store: DesktopStore, entry: JSONObject): Boolean = store.roomMode &&
+        entry.optString("sessionUid").takeIf { it.isNotBlank() && it != "null" }?.let { store.row(T.SESSIONS, it) }?.let { it.has("endedAt") && !it.isNull("endedAt") } == true
+
+    /**
+     * THE SESSION GATE (the phone's HomeViewModel.sessionGateOk): in a room that uses sessions nothing is recorded from its
+     * tiles until the person's own one runs. The banner said so here ("Nothing records until you start.") and tiles
+     * recorded all the same, outside any session.
+     */
+    fun gateOk(room: DesktopStore): Boolean = !room.roomMode || Ops.activeSession(room) != null ||
+        !runCatching { JSONObject(room.row(T.ROOMS, room.roomUid)?.optString("config").orEmpty().ifBlank { "{}" }).optBoolean("requireSession", true) }.getOrDefault(true)
+
+    /** The room's newest ended session that is the person's own. */
+    fun lastEnded(room: DesktopStore): JSONObject? = room.rows(T.SESSIONS)
+        .filter { it.isLive && it.has("endedAt") && !it.isNull("endedAt") }.sortedByDescending { it.optLong("startedAt") }.take(20)
+        .firstOrNull { SessionsAcross.canControl(whoseIn(room, it)) }
+
     /** Moves whenever this computer starts or stops following a session. */
     val followRev = kotlinx.coroutines.flow.MutableStateFlow(0)
 
@@ -183,6 +200,12 @@ object SessionsHere {
     const val OTHERS_RUNNING = "_othersRunning"
     /** Field set on [runningByRoom]'s rows: the row is the person's own session (false = only others run there). */
     const val MINE = "_mine"
+    /** Field set on [runningByRoom]'s rows: where it runs, in words ("on Phone"); absent when followed here. */
+    const val WHERE = "_where"
+
+    private fun writerRow(main: DesktopStore, folderWriters: List<JSONObject>, writerId: String): SessionsAcross.Writer? =
+        (main.rows("writers").firstOrNull { it.optString("writerId") == writerId } ?: folderWriters.firstOrNull { it.optString("writerId") == writerId })
+            ?.let { SessionsAcross.Writer(it.optString("name").ifBlank { null }, it.optString("userUid").ifBlank { null }, it.optString("userName").ifBlank { null }) }
 
     /**
      * Whose a session read off a room folder is: followed here, written by
@@ -191,12 +214,16 @@ object SessionsHere {
      */
     fun whoseInFolder(main: DesktopStore, folderWriters: List<JSONObject>, session: JSONObject, followed: Set<String>? = Prefs.followedSessions(), roomRow: JSONObject? = null): SessionsAcross.Whose {
         val writerId = session.optString("writerId")
-        val row = main.rows("writers").firstOrNull { it.optString("writerId") == writerId }
-            ?: folderWriters.firstOrNull { it.optString("writerId") == writerId }
-        val w = row?.let { SessionsAcross.Writer(it.optString("name").ifBlank { null }, it.optString("userUid").ifBlank { null }, it.optString("userName").ifBlank { null }) }
+        val w = writerRow(main, folderWriters, writerId)
         val me = main.userUid
         val shared = sharedRoom(folderWriters, me, roomRow, roomRow?.optString("name"), ::carried)
         return SessionsAcross.whose(follows(session, main.writerId, followed), writerId, main.writerId, w, me, shared)
+    }
+
+    /** A session of the person's own runs in a room nobody else is in, here or on another of their devices (T87). */
+    fun inPersonalRoom(main: DesktopStore): Boolean = runningByRoom(main).any { (uid, s) ->
+        val row = main.row(T.ROOMS, uid)
+        s.optBoolean(MINE) && !sharedRoom(roomFolders(main)[uid]?.let { writersIn(it) }.orEmpty(), main.userUid, row, row?.optString("name"), ::carried)
     }
 
     /**
@@ -219,6 +246,7 @@ object SessionsHere {
             val others = SessionsAcross.displayOrder(open.filter { !SessionsAcross.canControl(whose.getValue(it)) }, { whose.getValue(it) }, { it.optLong("startedAt") })
             val pick = mine ?: others.first()
             uid to JSONObject(pick.toString()).put(MINE, mine != null).put(OTHERS_RUNNING, others.size)
+                .apply { SessionsAcross.where(whose.getValue(pick), pick.optString("writerId"), main.writerId, writerRow(main, writers, pick.optString("writerId")))?.let { put(WHERE, it) } }
         }.toMap()
     }
 }

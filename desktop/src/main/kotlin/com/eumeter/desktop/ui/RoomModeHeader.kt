@@ -118,7 +118,10 @@ fun RoomModeHeader(
         mutableStateOf(com.eumeter.desktop.store.Prefs.preparedStartSurvey(store.roomUid))
     }
     /** The sheet open: what refills it and when that was prepared. */
+    val bellAlways = com.eumeter.desktop.store.DesktopBell.settings.collectAsState().value.always
     var surveyAsk by remember { mutableStateOf<Pair<List<com.eumeter.ui.survey.SurveyAnswer>, Long?>?>(null) }
+    /** A room's start questions of the old kind, asked as the phone asks them. */
+    var promptsAsk by remember { mutableStateOf(false) }
     fun setPrepared(p: com.eumeter.ui.room.PreparedStartSurvey?) {
         prepared = p
         com.eumeter.desktop.store.Prefs.setPreparedStartSurvey(store.roomUid, p)
@@ -132,12 +135,18 @@ fun RoomModeHeader(
     }
     fun onStart() {
         val survey = startSurvey
-        if (survey == null || surveyKey == null) { Ops.startSession(store, store.roomUid); return }
+        if (survey == null || surveyKey == null) {
+            if (com.eumeter.ui.room.StartPrompts.of(room?.strOrNull("config")).isNotEmpty()) promptsAsk = true else Ops.startSession(store, store.roomUid)
+            return
+        }
         when (val d = com.eumeter.ui.room.PreparedStartSurveys.decide(prepared, surveyKey, survey)) {
             is com.eumeter.ui.room.PreparedStartSurveys.Decision.StartNow -> startWith(d.answers, d.answeredAt)
             is com.eumeter.ui.room.PreparedStartSurveys.Decision.Ask -> surveyAsk = d.initial to d.preparedAt
         }
     }
+    // "Start new" on the nudge over the page is this same Start
+    val gate = LocalSessionGate.current
+    if (gate?.start === store) LaunchedEffect(Unit) { gate.start = null; if (session == null) onStart() }
     fun onPrepare() {
         val survey = startSurvey ?: return
         val p = prepared?.takeIf { it.surveyKey == surveyKey }
@@ -165,8 +174,7 @@ fun RoomModeHeader(
         val started = s.optLong("startedAt")
         val pausedMs = s.optLong("pausedAccumMs") +
             (s.lngOrNull("pauseStartedAt")?.let { now - it } ?: 0L)
-        val secs = ((now - started - pausedMs) / 1000).coerceAtLeast(0)
-        "%d:%02d:%02d".format(secs / 3600, (secs % 3600) / 60, secs % 60)
+        com.eumeter.ui.room.SessionsAcross.clock(now - started - pausedMs)
     }
 
     Column(Modifier.fillMaxWidth().background(accent.copy(alpha = 0.28f))) {
@@ -268,6 +276,10 @@ fun RoomModeHeader(
                             trailingIcon = { com.eumeter.look.EuSwitch(checked = showTime, onCheckedChange = { flipTime() }) },
                             onClick = { flipTime() },
                         )
+                        // for this session only, and only one this computer follows (T74's switches, the phone's menu)
+                        if (session != null && where?.where == null) com.eumeter.ui.room.SessionSwitchItems(
+                            session.optString("uid"), com.eumeter.common.HouseRules.of(room?.strOrNull("config")), bell = !bellAlways,
+                        )
                     }
                 }
             }
@@ -318,9 +330,8 @@ fun RoomModeHeader(
         others.forEach { (o, whose) ->
             val oPaused = o.lngOrNull("pauseStartedAt") != null
             val oPausedMs = o.optLong("pausedAccumMs") + (o.lngOrNull("pauseStartedAt")?.let { now - it } ?: 0L)
-            val secs = ((now - o.optLong("startedAt") - oPausedMs) / 1000).coerceAtLeast(0)
             Text(
-                com.eumeter.ui.room.SessionsAcross.othersLine(oPaused, "%d:%02d:%02d".format(secs / 3600, (secs % 3600) / 60, secs % 60).takeIf { showTime }, whose),
+                com.eumeter.ui.room.SessionsAcross.othersLine(oPaused, com.eumeter.ui.room.SessionsAcross.clock(now - o.optLong("startedAt") - oPausedMs).takeIf { showTime }, whose),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -346,7 +357,7 @@ fun RoomModeHeader(
                 onSyncNow = {
                     gapScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                         runCatching { store.save() }
-                        runCatching { com.eumeter.desktop.store.EusyncCall.requestRoomSync(roomName) }
+                        runCatching { com.eumeter.desktop.store.EusyncCall.requestRoomSurface(roomName) }
                     }
                 },
                 joinLabel = "Join on this computer",
@@ -355,6 +366,11 @@ fun RoomModeHeader(
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
+        if (promptsAsk && session == null) com.eumeter.ui.room.StartPromptsDialog(
+            roomName, room?.strOrNull("config") ?: "{}",
+            onConfirm = { params -> promptsAsk = false; Ops.startSession(store, store.roomUid, paramsJson = params) },
+            onDismiss = { promptsAsk = false },
+        )
         val ask = surveyAsk
         if (ask != null && startSurvey != null && session == null) {
             com.eumeter.ui.room.StartSurveySheet(

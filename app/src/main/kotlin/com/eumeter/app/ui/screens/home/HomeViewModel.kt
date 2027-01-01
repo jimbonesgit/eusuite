@@ -378,6 +378,9 @@ class HomeViewModel @Inject constructor(
     val sessionNudgeRoomId: StateFlow<Long?> = _sessionNudgeRoomId.asStateFlow()
     fun dismissSessionNudge() { _sessionNudgeRoomId.value = null }
 
+    /** The room's last session that has ended and is not another person's: where "add to what I wrote" goes. */
+    suspend fun lastEndedSession(roomId: Long): Long? = mySessions.lastEnded(roomId)?.id
+
     /** True when recording is allowed right now; raises the nudge otherwise.
      *  Super-room panels are windows OUT of the room — recording through
      *  them is general recording, so the room's gate has no say. */
@@ -1706,32 +1709,25 @@ class HomeViewModel @Inject constructor(
      */
     private suspend fun writeCleanSlateResets(roomId: Long) {
         val room = roomDao.getRoomById(roomId)
-        val cleanSlate = runCatching {
-            JSONObject(room?.config ?: "{}").optBoolean("sessionCleanSlate", true)
-        }.getOrDefault(true)
-        if (!cleanSlate) return
+        // the rule is the computer's too: core-sync CleanSlate
+        if (!com.eumeter.app.domain.sync.CleanSlate.on(room?.config)) return
         // Another person's session runs here too: the room's desk is theirs as much as the person's,
         // so neither one's start or end clears it (sessions never interfere — Jim, 2026-11-20).
         if (mySessions.othersRunning(roomId)) return
         val now = System.currentTimeMillis()
         fun metricsOf(p: com.eumeter.app.domain.model.PanelWithMetrics): List<Metric> =
-            if (runCatching { JSONObject(p.panel.displayConfig).optBoolean("superRoom") }
-                    .getOrDefault(false)
-            ) emptyList()
+            if (com.eumeter.app.domain.sync.CleanSlate.isWindowOut(p.panel.displayConfig)) emptyList()
             else p.metrics + p.childPanels.flatMap { metricsOf(it) }
         val resets = panelRepository.observePanelsWithMetrics().first()
             .filter { it.panel.roomId == roomId }
             .flatMap { metricsOf(it) }
             .distinctBy { it.id }
-            .filter {
-                it.inputType != Metric.InputType.SPACER && it.inputType != Metric.InputType.WIDGET &&
-                    it.inputType != Metric.InputType.ROOM
-            }
+            .filter { com.eumeter.app.domain.sync.CleanSlate.clears(it.inputType.name) }
             .map { m ->
                 com.eumeter.app.domain.model.MetricEntry(
                     metricId  = m.id,
                     timestamp = now,
-                    valueBool = if (m.inputType == Metric.InputType.BOOLEAN) false else null,
+                    valueBool = com.eumeter.app.domain.sync.CleanSlate.valueBool(m.inputType.name),
                     isReset   = true,
                 )
             }
@@ -1769,6 +1765,8 @@ class HomeViewModel @Inject constructor(
             roomDao.insertSession(session)
             // Started here = followed here (docs/SESSIONS_ACROSS_DEVICES.md).
             com.eumeter.app.family.OwnSessions.follow(appContext, session.uid)
+            // The other device should know there is a session before one is started there too.
+            quickPush.request("session-start")
             true
         }
 
@@ -1982,10 +1980,7 @@ class HomeViewModel @Inject constructor(
             }
         }
         /** Start prompts from a room's config. "label: a|b|c" = forced choice. */
-        fun roomPrompts(room: RoomEntity): List<String> = runCatching {
-            val arr = JSONObject(room.config).optJSONArray("prompts") ?: return emptyList()
-            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { p -> p.isNotBlank() } }
-        }.getOrDefault(emptyList())
+        fun roomPrompts(room: RoomEntity): List<String> = com.eumeter.ui.room.StartPrompts.of(room.config)
 
         fun roomBannerColor(room: RoomEntity): String? = runCatching {
             JSONObject(room.config).optString("bannerColorHex").takeIf { it.isNotBlank() }

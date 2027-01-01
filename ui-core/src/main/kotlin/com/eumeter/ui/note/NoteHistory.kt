@@ -60,6 +60,8 @@ data class HistoryVersion(
     val text: String,
     /** A merge of two versions: it can be reviewed again. */
     val isMerge: Boolean = false,
+    /** Written in a session that has ended: changed there, not restored into the note as it is now (T88). */
+    val pastSession: Boolean = false,
 )
 
 /**
@@ -206,7 +208,7 @@ fun NoteHistoryDialog(
     onClose: () -> Unit,
     /** Review a merge again; null where the host has no review for it. */
     onReReview: ((HistoryVersion) -> Unit)? = null,
-    /** Open a version in the editor, to change it where it stands; null where the host has none. */
+    /** Open a version in the editor, to change it in its session ([editsOnly]: one session's history; else those of an ended one); null where the host has none. */
     onOpen: ((HistoryVersion) -> Unit)? = null,
     /** What [now] is, in words. */
     nowName: String = "the note now",
@@ -266,7 +268,7 @@ fun NoteHistoryDialog(
                             restore(open.text)
                             openKey = null
                         } },
-                        onOpen = onOpen?.let { o -> { o(open) } },
+                        onOpen = onOpen?.takeIf { editsOnly || open.pastSession }?.let { o -> { o(open) } },
                         nowName = nowName,
                         onReReview = onReReview?.takeIf { open.isMerge }?.let { r -> { r(open) } },
                         modifier = Modifier.weight(1f),

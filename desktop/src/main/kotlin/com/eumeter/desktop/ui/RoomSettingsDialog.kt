@@ -240,6 +240,8 @@ internal fun RoomSettingsDialog(
         if (storeInPersonal && !isShared) cfg.put("personalRecord", true) else cfg.remove("personalRecord")
         return cfg.toString()
     }
+    /** The person's own session ends with the room it runs in, as on the phone: left running it had nowhere to be stopped from. */
+    fun endOwn() { roomStore?.let { rs -> Ops.activeSession(rs)?.let { Ops.endSession(rs, it, clear = false) } } }
     fun save() {
         if (room == null) {
             val n = name.trim()
@@ -250,7 +252,7 @@ internal fun RoomSettingsDialog(
             RoomOps.saveRoom(store, uid, name.trim().takeIf { nameTaken == null }.orEmpty().ifBlank { room.optString("name") }, builtConfig())
             // Sessions off ends the one running (the phone's updateRoom rule).
             if (!requireSession && roomStore != null) {
-                Ops.activeSession(roomStore)?.let { Ops.endSession(roomStore, it) }
+                Ops.activeSession(roomStore)?.let { Ops.endSession(roomStore, it, clear = false) }
             }
             onSaved()
         }
@@ -602,7 +604,7 @@ internal fun RoomSettingsDialog(
                             EuLabel(if (carried != null) "Open in eusync" else "Share with eusync\u2026")
                         }
                         Spacer(Modifier.weight(1f))
-                        if (onArchive != null) TextButton(onClick = { onArchive(); onDismiss() }) { EuLabel("Archive") }
+                        if (onArchive != null) TextButton(onClick = { endOwn(); onArchive(); onDismiss() }) { EuLabel("Archive") }
                         if (onDelete != null) TextButton(onClick = { showDeleteConfirm = true }) {
                             Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
@@ -613,7 +615,7 @@ internal fun RoomSettingsDialog(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
-                        TextButton(onClick = { onDelete?.invoke(); onDismiss() }) {
+                        TextButton(onClick = { endOwn(); onDelete?.invoke(); onDismiss() }) {
                             Text("Delete room permanently", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }

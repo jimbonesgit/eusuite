@@ -68,6 +68,10 @@ android {
         }
     }
 
+    // Android's own classes answer with nothing in a unit test instead of throwing: eumeter's real view models and
+    // database run there on a stand-in phone (src/test/…/testphone)
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

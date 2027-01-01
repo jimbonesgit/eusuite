@@ -131,6 +131,7 @@ class MetricDataViewModel @Inject constructor(
     annotationDao: AnnotationDao,
     settings: SettingsDataStore,
     private val undoStore: com.eumeter.app.ui.EntryUndoStore,
+    private val logMetricEntry: com.eumeter.app.domain.usecase.LogMetricEntryUseCase,
 ) : ViewModel() {
 
     val metricId: Long = checkNotNull(savedStateHandle["metricId"])
@@ -245,7 +246,7 @@ class MetricDataViewModel @Inject constructor(
     /** Data-view entry editor: same repository path as the log (locks
      *  respected by the UI; tombstones/identity preserved by the repo). */
     fun saveEntry(entry: com.eumeter.app.domain.model.MetricEntry) {
-        viewModelScope.launch { metricRepository.updateEntry(entry) }
+        viewModelScope.launch { logMetricEntry.edited(entry) }
     }
 
     /** Tombstone, never erase: the row stays in the record as deleted. */

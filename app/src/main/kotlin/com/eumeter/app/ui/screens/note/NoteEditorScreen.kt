@@ -131,6 +131,8 @@ fun NoteEditorScreen(
     onBack: () -> Unit,
     /** Follow a [[wiki link]] to another standing note. */
     onOpenNote: (Long) -> Unit = {},
+    /** One past version of the note, in this same editor. */
+    onOpenVersion: (metricId: Long, entryId: Long) -> Unit = { _, _ -> },
     viewModel: NoteEditorViewModel = hiltViewModel(),
 ) {
     val metric        by viewModel.metric.collectAsStateWithLifecycle()
@@ -697,13 +699,15 @@ fun NoteEditorScreen(
         // ONE HISTORY SCREEN, the desktop's and this one (ui-core NoteHistoryDialog):
         // a tap OPENS a version against the note now; Restore is a button there,
         // a new version on top, with an Undo (tester, 2026-11-27). ALL EDITS FIRST.
-        val versions = remember(history) {
+        val past by viewModel.pastSessions.collectAsStateWithLifecycle()
+        val versions = remember(history, past) {
             history?.let { entries ->
                 fun versionOf(e: MetricEntry, label: String, content: String) = com.eumeter.ui.note.HistoryVersion(
                     key = e.id.toString(),
                     whenText = com.eumeter.app.domain.showAtRecordedOffset(e.timestamp, e.tzOffsetMin),
                     label = label, text = content,
                     isMerge = com.eumeter.app.domain.sync.VersionGraph.parentsOf(e.basedOnUids).size >= 2,
+                    pastSession = e.sessionId in past,
                 )
                 val submits = entries.filter { it.isReset }.map { r ->
                     val content = entries.firstOrNull {
@@ -723,6 +727,7 @@ fun NoteEditorScreen(
             now = com.eumeter.ui.note.buildDoc(pages),
             onRestore = { viewModel.restoreVersion(it) },
             onClose = { showHistory = false },
+            onOpen = { v -> v.key.toLongOrNull()?.let { showHistory = false; viewModel.saveIfDirty(); onOpenVersion(viewModel.metricId, it) } },
             // A MERGE can be reviewed again: it lists both tips as parents,
             // so the whole screen — both sides, the base, every hunk — is
             // rebuilt from the record, and a new ruling saves on top.

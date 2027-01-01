@@ -85,6 +85,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onCreateSurvey        = { go(Screen.SurveyBuilder.baseRoute) },
                 onEditSurvey          = { id -> go(Screen.SurveyBuilder.route(id)) },
                 onOpenRoomData        = { id -> go(Screen.RoomDetail.route(id)) },
+                onOpenSession         = { id -> go(Screen.SessionDetail.route(id)) },
                 // A tile's double-tap opens its history, always — eutime included (Jim, 2026-11-20).
                 onViewMetricLog       = { id -> go(Screen.MetricData.route(id)) },
                 onOpenNote            = { id -> go(Screen.NoteEditor.route(id)) },
@@ -326,6 +327,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 // back returns to the note you followed it from — the trail
                 // a reader expects when walking a set of linked notes.
                 onOpenNote = { id -> navController.navigate(Screen.NoteEditor.route(id)) },
+                onOpenVersion = { metricId, entryId -> navController.navigate(Screen.NoteEditor.routeVersion(metricId, entryId)) },
                 // The gear inside the todo goes to the SAME metric editor as
                 // every other gear in the app — one icon, one destination.
                 onOpenMetricSettings = { id ->

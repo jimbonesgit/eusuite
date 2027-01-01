@@ -419,6 +419,15 @@ object Prefs {
         store(p)
     }
 
+    /** What the person switched for a running session only, on this computer (com.eumeter.ui.room.SessionSwitches). */
+    fun sessionSwitches(): String? = load().getProperty("sessionSwitches")
+
+    fun setSessionSwitches(text: String) {
+        val p = load()
+        p.setProperty("sessionSwitches", text)
+        store(p)
+    }
+
     /** Does [roomUid]'s banner say how long the session has been running, on this computer? Shown unless hidden (SessionsAcross.headline). */
     fun sessionTimeShown(roomUid: String): Boolean = load().getProperty("sessionTimeHidden.$roomUid") != "true"
 
