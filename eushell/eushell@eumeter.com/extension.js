@@ -43,7 +43,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 const locked = () => Main.sessionMode.isLocked;
 
 /** What a family program may not ask while the screen is locked: anything that shows, starts, lists or closes. */
-const NOT_WHILE_LOCKED = new Set(['launch', 'raise', 'adopt', 'others', 'close']);
+const NOT_WHILE_LOCKED = new Set(['launch', 'raise', 'adopt', 'others', 'close', 'from']);
 
 const NAME = 'com.eumeter.eushell';
 const PATH = '/com/eumeter/eushell';
@@ -105,6 +105,9 @@ const PROGRAMS = new Set([
     `${HOME}/.local/share/eubrowser/firefox/firefox`, `${HOME}/.local/share/eubrowser/firefox/firefox-bin`,
     `${HOME}/.local/share/eumail/thunderbird/thunderbird`, `${HOME}/.local/share/eumail/thunderbird/thunderbird-bin`,
 ]);
+
+/** How long a place eubrowser asked eusafe from is good for (an eusafe being started takes seconds). */
+const FROM_MS = 20000;
 
 /** The family app a program file is, by the same list ('' for none). */
 function appOfProgram(path) {
@@ -1000,7 +1003,7 @@ class Shell {
         if (!pid || !PROGRAMS.has(this.programOf(pid)))
             return no('not family');
         if (ask.op === 'hello')
-            return {ok: true, app: 'eushell', version: 8};
+            return {ok: true, app: 'eushell', version: 9};
         if (locked() && NOT_WHILE_LOCKED.has(ask.op))
             return no('locked');
         // A PROGRAM STARTED AS THE DOCK STARTS IT (eubrowser's address bar, docs/SHARED_TABS.md §20): one the desktop
@@ -1034,6 +1037,10 @@ class Shell {
             it.win.activate(global.get_current_time());
             return {ok: true};
         }
+        // WHERE EUSAFE WAS ASKED FROM (docs/EUSAFE.md §14.63): eubrowser says the place inside its window in front (on Wayland
+        // it does not know where that stands), eusafe asks for it once, and its panel drops down there and not at the tray
+        if (ask.op === 'from')
+            return this.from(ask, pid);
         // A WINDOW DRAGGED INTO A STRIP (§22): a host says where its strip stands in a window of its own (by X id, or by the
         // window's whole title), so a window moved over it is shown there and, let go, becomes a tab at that spot
         if (ask.op === 'strip')
@@ -1720,6 +1727,27 @@ class Shell {
             return app ? {app, ...this.describe(w, app), x, y} : {app: null};
         }
         return {app: null};
+    }
+
+    /** eubrowser: {x, y, end} from its window's corner ([end]: what drops down ends at x). eusafe: the same, on the screen. */
+    from(ask, pid) {
+        const app = this.appOf(pid), now = GLib.get_monotonic_time() / 1000;
+        if (app === 'eubrowser') {
+            const win = global.display.focus_window;
+            if (win?.get_pid() !== pid || !Number.isFinite(ask.x) || !Number.isFinite(ask.y))
+                return {ok: false, error: 'no place'};
+            this.asked = {win, x: ask.x, y: ask.y, end: ask.end === true, at: now};
+            return {ok: true};
+        }
+        const a = this.asked;
+        if (app !== 'eusafe' || !a)
+            return {ok: false, error: 'no place'};
+        this.asked = null;
+        if (now - a.at > FROM_MS || !a.win.get_compositor_private() || a.win.minimized)
+            return {ok: false, error: 'no place'};
+        // (inside that window, whatever was said)
+        const r = a.win.get_frame_rect(), within = (v, most) => Math.round(Math.min(Math.max(v, 0), most));
+        return {ok: true, x: r.x + within(a.x, r.width), y: r.y + within(a.y, r.height), end: a.end};
     }
 
     /** The family app a process is: its program file, or (a test's java, when listed) its main class. */

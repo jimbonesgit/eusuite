@@ -51,13 +51,15 @@
  * down".
  */
 
-import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
+import { setTimeout, clearTimeout, setInterval } from "resource://gre/modules/Timer.sys.mjs";
 import { IDENTITY, CARD, digest } from "resource://eubrowser-eulock/EulockForms.sys.mjs";
 import { start as startBreach } from "resource://eubrowser-eulock/EulockBreach.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   NetUtil: "resource://gre/modules/NetUtil.sys.mjs",
+  // (EubrowserTabs' line to eushell)
+  shell: "resource://eubrowser-tabs/EubrowserTabs.sys.mjs",
 });
 
 /** CustomizableUI as every browser window carries it (its module path moves between Firefox versions). */
@@ -103,7 +105,7 @@ export const Agent = {
    * it, and it is asked as before. Not closed: a listener that changes between this look and the sending (the look
    * is made on a connection of its own: the engine's socket gives its number to no script).
    */
-  ask(request, timeoutMs = 10000) {
+  async ask(request, timeoutMs = 10000) {
     const path = this.socketPath();
     const must = this.trusted();
     if (must) {
@@ -116,6 +118,8 @@ export const Agent = {
       }
     }
     const token = Services.prefs.getStringPref(PREF_TOKEN, "");
+    const at = RAISES.has(request.op) ? await sayWhere() : null;
+    if (at) request = Object.assign({ at }, request);
     // (it answered: started, and once quit it may be started again at once, [launch])
     return askSocket(path, Object.assign({ token, door: DOOR }, request), timeoutMs)
       .then(r => { if (r.error !== "unreachable" && r.error !== "timeout") this.launchedAt = 0; noteOpen(request, r); return r; });
@@ -164,6 +168,7 @@ export const Agent = {
         const f = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
         f.initWithPath(path);
         if (!f.exists()) continue;
+        sayWhere();
         const p = Cc["@mozilla.org/process/util;1"].createInstance(Ci.nsIProcess);
         p.init(f);
         p.run(false, ["--fill"], 1);
@@ -175,6 +180,39 @@ export const Agent = {
   },
 };
 
+
+// ── Where eusafe's panel drops down ─────────────────────────────────────────
+//
+// What eubrowser asks of eusafe comes up in eusafe's own small panel, and that drops down from where it was asked for
+// (Jim, 2027-01-01: "drops down from there if clicked (from there, not tray)"): under the button, or at the login box
+// whose list was pressed. On Wayland no program knows where its window stands, so eubrowser says the place INSIDE its
+// window to eushell, which knows the window, and eusafe asks eushell for it. Elsewhere (X11) the place on the screen is
+// real and goes with the request. A place, and nothing else: eusafe keeps it on a screen.
+
+/** What may bring eusafe's panel up. */
+const RAISES = new Set(["pair", "logins", "forms", "secret", "form", "save", "formSave", "passkeys", "passkeyGet", "passkeyCreate"]);
+/** win → the place under a login box its list stands at; none: the button. */
+const boxes = new WeakMap();
+/** The button as it can be seen in [win] (the overflow's arrow where it is in there); null: it is not in the toolbar. */
+function buttonIn(win) {
+  const a = cui()?.getWidget(WIDGET)?.forWindow?.(win)?.anchor;
+  return a?.getBoundingClientRect().width ? a : null;
+}
+/** Said to eushell; on X11 the place on the screen (in its pixels), for the request. */
+async function sayWhere() {
+  try {
+    const win = Services.wm.getMostRecentWindow("navigator:browser"), box = win && boxes.get(win);
+    if (!win) return null;
+    const button = buttonIn(win), r = (button || win.document.getElementById("urlbar") || win.document.documentElement).getBoundingClientRect();
+    const x = box ? box.x - win.mozInnerScreenX : button ? r.right : r.left, y = box ? box.y - win.mozInnerScreenY : r.bottom;
+    const z = win.devicePixelRatio / (win.windowUtils?.screenPixelsPerCSSPixel || win.devicePixelRatio) || 1;
+    const end = !box && !!button;
+    await Promise.race([lazy.shell({ op: "from", x: Math.round(x * z), y: Math.round(y * z), end }), wait(300)]);
+    if (Cc["@mozilla.org/gfx/info;1"].getService(Ci.nsIGfxInfo).windowProtocol === "wayland") return null;
+    const d = win.devicePixelRatio;
+    return { x: Math.round((win.mozInnerScreenX + x) * d), y: Math.round((win.mozInnerScreenY + y) * d), end };
+  } catch (e) { return null; }
+}
 
 // ── Who listens on a Unix socket ───────────────────────────────────────────
 
@@ -512,6 +550,7 @@ export function init() {
   Services.prefs.addObserver(PREF_KEEP_OWN, () => standDown());
   Services.prefs.addObserver(PREF_FORMS, () => standDown());
   Services.obs.addObserver(() => clearCopied(), "quit-application-granted");
+  setInterval(() => { if (Services.focus.activeWindow?.gBrowser) look(); }, 2000);
   let asked = false;
   Services.obs.addObserver(() => {
     if (asked) return;
@@ -684,6 +723,8 @@ const waiting = new WeakMap();
 async function goOnOnceOpen(win, opts, then = () => openMenu(win, opts)) {
   const mine = {}, last = () => waiting.get(win) === mine;
   waiting.set(win, mine);
+  // (eusafe's panel gone, the focus goes back to a box of the page: that brings no list of its own in this one's place)
+  listOf(win).quiet = win.gBrowser.selectedBrowser.innerWindowID;
   const s = await statusUntil(x => x.ok && x.locked === false, 120000, () => !win.closed && isOn() && last());
   if (!last()) return;
   waiting.delete(win);
@@ -732,7 +773,8 @@ function onKeys(win, e) {
 // pictures ARE the tray's (eusafe-desktop SafeTray.picture, written out as shapes; SafeTrayTest holds them to it). What
 // is shown is what eusafe last answered: "unlocked" only once it said so to this browser, which it allowed; not
 // running, not connected or not known is the mark as it is. Nothing new is asked of eusafe for it: the same "status",
-// as a window comes to the front and as the pointer comes to the button, and whatever else is asked anyway.
+// every two seconds while a window of eubrowser's is in front (so it follows a lock or an unlock made elsewhere, as the
+// tray's does), as one comes to the front and as the pointer comes to the button.
 
 /** true: unlocked; false: locked; null: not known. */
 let openNow = null;
@@ -764,7 +806,8 @@ function applyOnOff() {
       tooltiptext: "Fill a login from eusafe (Ctrl+\\)",
       defaultArea: CUI.AREA_NAVBAR,
       onCreated: node => { paint(node); node.addEventListener("mouseenter", look); },
-      onCommand: e => openMenu(e.target.documentGlobal || e.target.ownerGlobal, { anchor: e.target }),
+      overflows: false,      // (always to be seen, however narrow the window)
+      onCommand: e => openMenu(e.target.documentGlobal || e.target.ownerGlobal, {}),
     });
   } else if (!on && exists) {
     CUI.destroyWidget(WIDGET);
@@ -816,6 +859,7 @@ function panelFor(win) {
     const box = doc.createElementNS(HTML, "div");
     box.className = "eulock-box";
     panel.appendChild(box);
+    panel.addEventListener("popuphidden", e => { if (e.target === panel) boxes.delete(win); });
     // A LIST TAKES NO CLICK FOR THE FIRST HALF SECOND after it came or changed under the pointer (arm(), below),
     // whatever row it is: a click meant for what was there before picks nothing (docs/EUSAFE.md §14.13).
     let down = 0;
@@ -841,6 +885,8 @@ function el(doc, tag, cls, text) {
   return e;
 }
 
+/** A press not answered by eusafe in this time gets a word of eubrowser's own. */
+const SLOW_MS = 60;
 /** win → when its list takes clicks. */
 const armedAt = new WeakMap();
 function arm(win) { armedAt.set(win, Date.now() + ARM_MS); }
@@ -857,9 +903,9 @@ function listOf(win) { if (!lists.has(win)) lists.set(win, { turn: 0, key: null,
 function begin(win) { const l = listOf(win), mine = ++l.turn; return () => l.turn === mine; }
 
 /**
- * Open the menu for the selected tab. [opts.anchor] = toolbar button,
+ * Open the menu for the selected tab, at the toolbar button, or at
  * [opts.screen] = {x,y} under a login box, [opts.actor] = the frame whose box
- * it is (else the frame with login boxes is found).
+ * it is (else the frame with login boxes is found). [opts.force]: pressed for.
  */
 export async function openMenu(win, opts) {
   if (!isOn()) return;
@@ -869,14 +915,18 @@ export async function openMenu(win, opts) {
   const current = begin(win);
   if (!opts.screen) listOf(win).key = null;
   box.classList.toggle("eulock-small", !!opts.screen);
-  const render = (...nodes) => { box.replaceChildren(...nodes); arm(win); };
+  if (opts.screen) boxes.set(win, opts.screen); else boxes.delete(win);
+  let slow = 0;
+  const render = (...nodes) => { clearTimeout(slow); box.replaceChildren(...nodes); arm(win); };
   const show = () => {
     if (panel.state === "open" || panel.state === "showing") return;
     arm(win);
     if (opts.screen) panel.openPopupAtScreen(opts.screen.x, opts.screen.y, false);
-    else if (opts.anchor) panel.openPopup(opts.anchor, "bottomright topright");
-    else panel.openPopup(win.gURLBar?.textbox || doc.documentElement, "bottomleft topleft");
+    else if (buttonIn(win)) panel.openPopup(buttonIn(win), "bottomright topright");
+    else panel.openPopup(doc.getElementById("urlbar") || doc.documentElement, "bottomleft topleft");
   };
+  // a press is answered at once, however long eusafe takes
+  if (!opts.screen || opts.force) slow = setTimeout(() => { if (current()) { render(el(doc, "p", "eulock-note", "Asking eusafe…")); show(); } }, SLOW_MS);
 
   // asked for by hand, eusafe locked or not running: its unlock first, whatever the page
   if (!opts.screen && !opts.actor) {
@@ -910,7 +960,7 @@ export async function openMenu(win, opts) {
     const open = el(doc, "button", "eulock-row", opts.screen ? "Open eusafe to fill" : "Open eusafe");
     open.setAttribute("data-act", "open");
     open.onclick = () => { if (!Agent.launch()) { panel.hidePopup(); return; } coming(); goOnOnceOpen(win, Object.assign({}, opts, { actor })); };
-    render(...(opts.screen ? [] : [el(doc, "p", "eulock-note", "eusafe isn't running.")]), open);
+    render(...(opts.screen ? [] : [el(doc, "p", "eulock-note", status.error === "timeout" ? "eusafe does not answer." : "eusafe isn't running.")]), open);
     return show();
   }
   // (the two cannot work together: said where the fill would be, with what to do, never half a fill)
@@ -997,8 +1047,8 @@ export async function openMenu(win, opts) {
     if (!s.ok) return results.replaceChildren(el(doc, "p", "eulock-note eulock-quiet", s.error === "slow-down" ? "Too many searches at once. Wait a moment and type again." : "eusafe said: " + s.error));
     results.replaceChildren(...(s.items || []).map(it => row(doc, it, () => fill(win, panel, actor, url, it, !it.matches))));
   };
-  // under a box, by itself: only with something to offer (a saved login, a held password, a suggestion)
-  if (!opts.screen || r.items.length || (made && made.childNodes.length)) {
+  // under a box, by itself (not pressed for): only with something to offer (a saved login, a held password, a suggestion)
+  if (!opts.screen || opts.force || r.items.length || (made && made.childNodes.length)) {
     nodes.push(search, results);
     // by hand only: eubrowser's own saved addresses, out of reach at the box while eusafe fills identities, can be copied into eusafe
     const saved = !opts.screen && formsOn() && status.forms === true ? (await savedAddresses()).length : 0;
@@ -1512,6 +1562,7 @@ async function openForms(win, opts) {
   const panel = panelFor(win), box = panel.firstChild, doc = win.document;
   const current = begin(win);
   if (opts.byHand) listOf(win).key = null;
+  boxes.set(win, opts.screen);
   const render = (...nodes) => { box.replaceChildren(...nodes); arm(win); };
   const show = () => {
     if (panel.state === "open" || panel.state === "showing") return;

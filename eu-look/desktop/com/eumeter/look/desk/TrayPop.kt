@@ -133,6 +133,8 @@ class TrayPop(
     private var moving = false
     // dragged somewhere (the ⋮ menu then offers the way back under the icon)
     var moved by mutableStateOf(memory.corner != null); private set
+    /** Where another window asked for it from, while it stands there; null: at the tray, or where it was dragged to. */
+    var away by mutableStateOf<PopPlace.Edge?>(null); private set
 
     /** The icon was clicked: open at [at] (the screen point; null = the top right), or close when open. */
     fun toggle(at: Pair<Int, Int>?) {
@@ -140,11 +142,18 @@ class TrayPop(
         if (isOpen) close() else open(at)
     }
 
-    /** Opened from a menu, or by the program itself: shown, never closed by it. */
-    fun show(at: Pair<Int, Int>?) {
+    /**
+     * Opened from a menu, or by the program itself: shown, never closed by it. [edge]: asked for from another window, it
+     * drops down there ([away]), this once: the tray's place and where the person dragged it to are left as they are.
+     */
+    fun show(at: Pair<Int, Int>?, edge: PopPlace.Edge? = null) {
         val w = window
-        if (w != null && w.isVisible) { w.title = title(); w.toFront(); return }
-        open(at)
+        if (w != null && w.isVisible) {
+            w.title = title()
+            if (edge != null) { stopSettling(); away = edge; val s = spotFor(null); room = s.maxHeight.coerceAtLeast(GUESS_H); want = java.awt.Rectangle(s.x, s.y, w.width, w.height); w.setLocation(s.x, s.y) }
+            w.toFront(); return
+        }
+        open(at, edge)
     }
 
     fun close() {
@@ -169,8 +178,9 @@ class TrayPop(
         window = null; isOpen = false
     }
 
-    private fun open(at: Pair<Int, Int>?) {
+    private fun open(at: Pair<Int, Int>?, edge: PopPlace.Edge? = null) {
         idle.stop()
+        away = edge
         val first = window == null
         val w = window ?: make().also { window = it }
         menuOpen.value = false
@@ -219,6 +229,7 @@ class TrayPop(
      */
     private fun spotFor(icon: java.awt.Point?, screens: List<PopPlace.Screen> = PopPlace.screens()): PopPlace.Spot {
         val need = if (foldedH > 0) foldedH else GUESS_H
+        away?.let { e -> PopPlace.under(e, width, maxOf(need, GUESS_H), screens)?.let { return it } }
         return memory.corner?.let { PopPlace.kept(it, width, HEAD, need, screens) }
             ?: PopPlace.at(icon, memory.icon, screens, width)
             ?: PopPlace.Screen(java.awt.Rectangle(0, 0, 1280, 800), java.awt.Rectangle(0, 0, 1280, 800), true).let { PopPlace.Spot(1280 - width - 8, 8, 784, it) }
@@ -256,7 +267,8 @@ class TrayPop(
         if (!was || w == null || !w.isVisible) return@Timer
         val at = w.location
         if (at != moveFrom) {
-            memory.corner = at; moved = true
+            // (dragged off another window's place, it is not the tray's place that changed)
+            if (away == null) { memory.corner = at; moved = true }
             want = java.awt.Rectangle(at.x, at.y, w.width, w.height)
             // how high it may be there (another screen may be lower)
             PopPlace.kept(at, w.width, HEAD, 0, PopPlace.screens())?.let { room = it.maxHeight.coerceAtLeast(seenH) }
@@ -266,7 +278,7 @@ class TrayPop(
 
     /** [BACK]: where it was dragged to is forgotten, and it stands under the icon again. */
     fun backToTray() {
-        memory.corner = null; moved = false
+        memory.corner = null; moved = false; away = null
         val w = window ?: return
         val spot = spotFor(null)
         room = spot.maxHeight.coerceAtLeast(GUESS_H)

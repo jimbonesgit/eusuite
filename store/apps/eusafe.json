@@ -309,6 +309,7 @@
   {
    "date": "2026-12-30",
    "items": [
+    "Asked for from eubrowser, eusafe's panel drops down from the button or the login box you pressed, not from the tray. It needs eushell (GNOME), new after your next log-in.",
     "On the computer, \"Start with the computer\" in Settings: eusafe waits in the tray, locked, with no window and no question. Off until you turn it on.",
     "The tray panel opens on the ways to go, in place of the whole list: the search with the cursor in it, then Recently used, Favourites, All logins, One-time codes, Cards, Notes and Generate a password, as your vault has them. A press goes in, Escape comes back; typing searches everything.",
     "eubrowser's eusafe button shows the tray's own picture, locked or unlocked, and a press while eusafe is locked or closed brings up its unlock panel."

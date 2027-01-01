@@ -43,6 +43,7 @@ class BridgeTest {
             JSONObject(out.toString(Charsets.UTF_8).trim())
         }
 
+    private val places = java.util.concurrent.CopyOnWriteArrayList<com.eumeter.desk.PopPlace.Edge?>()
     private fun setUp(): String {
         val platform = DesktopPlatform(tmp.newFolder("config"), tmp.newFolder("data"))
         model = LockModel(platform, CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
@@ -56,7 +57,7 @@ class BridgeTest {
         model.save(null, EntryDraft(title = "Bank", user = "me", password = "bank-pw", urls = listOf("https://bank.example.com"))) {}
         model.save(null, EntryDraft(title = "Mail", user = "me@mail", password = "mail-pw", urls = listOf("mail.example.org"))) {}
         waitFor("saved") { model.vault.live.size == 2 }
-        bridge = Bridge(model, tmp.newFolder("bridge"), File(tmp.newFolder("run"), "eusafe/agent.sock").toPath(), raise = { raised++ })
+        bridge = Bridge(model, tmp.newFolder("bridge"), File(tmp.newFolder("run"), "eusafe/agent.sock").toPath(), raise = { raised++ }, place = { places += it })
         bridge.start()
         // Pair: eusafe asks the person; here the "person" allows.
         Thread { waitFor("ask") { model.pairAsk != null }; model.pairAsk!!.answer.complete(true) }.start()
@@ -65,6 +66,19 @@ class BridgeTest {
         val token = ask(JSONObject().put("op", "pair").put("name", "eubrowser")).getString("token")
         assertEquals("eubrowser", bridge.settings.clients.single().name); assertTrue(bridge.settings.enabled)
         return token
+    }
+
+    /** docs/EUSAFE.md §14.63: where eubrowser was pressed is heard from the browser that is allowed here, for the unlock it asks for, and from nobody else. */
+    @Test fun whereItWasAskedFromIsHeardFromTheAllowedBrowserOnly() {
+        val token = setUp(); val at = JSONObject().put("x", 900).put("y", 80.4).put("end", true); places.clear()
+        fun logins(t: String, at: Any?) = ask(JSONObject().put("op", "logins").put("token", t).put("url", "https://bank.example.com").put("at", at))
+        assertEquals("unlocked, nothing comes up and nothing is said", 1, logins(token, at).getJSONArray("items").length()); assertTrue(places.isEmpty())
+        model.lock(); waitFor("locked") { model.openState() == null && !model.keyHeld }; val before = raised
+        assertEquals("not-allowed", logins("made-up", at).optString("error")); assertTrue(places.isEmpty()); assertEquals(before, raised)
+        assertTrue(logins(token, at).getBoolean("locked")); assertEquals(listOf(com.eumeter.desk.PopPlace.Edge(900, 80, true)), places.toList()); assertEquals(before + 1, raised)
+        // said by nobody, or said in nonsense: none, and the unlock comes all the same
+        assertTrue(logins(token, null).getBoolean("locked")); assertTrue(logins(token, JSONObject().put("x", "here")).getBoolean("locked")); assertEquals(listOf(null, null), places.drop(1)); assertEquals(before + 3, raised)
+        assertEquals(com.eumeter.desk.PopPlace.Edge(450, 40, true), bridge.placeOf(JSONObject().put("at", at), 2.0))
     }
 
     @Test fun pairsThenFillsOnlyForTheRightSite() {

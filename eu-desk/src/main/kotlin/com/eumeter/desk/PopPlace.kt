@@ -60,6 +60,23 @@ object PopPlace {
         return Spot(x, s.work.y + margin, (s.work.height - 2 * margin).coerceAtLeast(0), s)
     }
 
+    /** Another window's place to drop down from: under ([x], [y]), ending there ([end]) or beginning there. */
+    data class Edge(val x: Int, val y: Int, val end: Boolean)
+
+    /**
+     * Dropped down from [e] (eubrowser's button, a login box): on the screen that place is on, wholly inside its usable
+     * part whatever [e] says, and moved up as far as it must be to have [minHeight].
+     */
+    fun under(e: Edge, width: Int, minHeight: Int, screens: List<Screen>, margin: Int = 8): Spot? {
+        // (an end at the screen's very edge is this screen's, not the next one's)
+        val s = screenOf(Point(if (e.end) e.x - 1 else e.x, e.y), screens) ?: return null
+        val left = s.work.x + margin
+        val bottom = s.work.y + s.work.height - margin
+        val x = (if (e.end) e.x - width else e.x).coerceIn(left, maxOf(left, s.work.x + s.work.width - width - margin))
+        val y = e.y.coerceIn(s.work.y, maxOf(s.work.y, bottom - minHeight))
+        return Spot(x, y, (bottom - y).coerceAtLeast(0), s)
+    }
+
     /**
      * Where the person put it ([corner]), if it can still stand there: its top ([width] × [head]) wholly inside one
      * screen's usable part. Moved up as far as it must be to have [minHeight] under it. Null: that spot is on no

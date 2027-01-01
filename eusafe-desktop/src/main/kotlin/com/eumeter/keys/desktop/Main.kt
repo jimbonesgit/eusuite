@@ -598,6 +598,8 @@ fun main(args: Array<String>) {
     val forFill = "--fill" in args
     // a program waits for the unlock, or a key asked for it, and there is a passphrase to ask for: the small box first ([SafeTray.boxAtStart])
     val boxFirst = (forFill || forToggle || startWanted != null) && SafeTray.boxAtStart(DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe"))
+    // (where in eubrowser it was asked from: looked up beside the start, which does not wait for it)
+    val firstEdge = if (boxFirst && forFill) java.util.concurrent.FutureTask { com.eumeter.desk.EuShell.from() }.also { Thread(it, "eusafe-from").apply { isDaemon = true }.start() } else null
     // had this person an eusafe here before today's? Looked at before this start writes anything (TrayTold)
     val told = TrayTold(DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe")).also { it.atStart() }
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eusafe") { com.eumeter.look.EuTide.enabled = it }
@@ -645,6 +647,10 @@ fun main(args: Array<String>) {
         val rests = remember { AskRest() }
         val askUp: () -> Unit = { askRaised++ }
         val unlockUp: () -> Unit = { unlockForOther = true; unlockWanted = true }
+        // ASKED FOR FROM EUBROWSER, the panel drops down there and not at the tray (Jim, 2027-01-01; docs/EUSAFE.md §14.63):
+        // looked up on the asker's own thread, taken by the one showing it is for
+        val edge = remember { java.util.concurrent.atomic.AtomicReference<com.eumeter.desk.PopPlace.Edge?>() }
+        val fromBrowser: (com.eumeter.desk.PopPlace.Edge?) -> Unit = { said -> edge.set(com.eumeter.desk.EuShell.from() ?: said) }
         // quick find: asked for (by the key, or in settings); showing; how many times it was shown (each starts it afresh)
         var findWanted by remember { mutableStateOf(forFind) }
         var finding by remember { mutableStateOf(false) }
@@ -695,7 +701,7 @@ fun main(args: Array<String>) {
                         UnlockBox(model, opened, cancel = ::close, inWindow = { close(); toWindow() }, raised = unlockRaised, caret = caret)
                     }
                 }
-                if (isOpen && moved && !model.asking) TextButton(onClick = { backToTray(); caret++ }, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)) { Label(com.eumeter.look.desk.TrayPop.BACK) }
+                if (isOpen && moved && away == null && !model.asking) TextButton(onClick = { backToTray(); caret++ }, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)) { Label(com.eumeter.look.desk.TrayPop.BACK) }
             }
         }
         // The icon clicked by the person (at its place on the screen), or its menu (no place): SafeTray.click.
@@ -718,6 +724,7 @@ fun main(args: Array<String>) {
             // (locked, but its key still held by work under way: asked once that has let go)
             if (unlockWanted && safeNow != SafeState.STARTING && !(locking && safeNow == SafeState.UNLOCKED)) {
                 unlockWanted = false
+                val from = edge.getAndSet(null)
                 when {
                     safeNow == SafeState.UNLOCKED -> Unit
                     // (the box this start began with: up already, and left as it is)
@@ -727,7 +734,7 @@ fun main(args: Array<String>) {
                         if (!unlockForOther) model.attention = null
                         model.front()
                         // (asked for while it is up, it is only brought forward: what is being typed in it stays)
-                        unlocking = true; if (panel.isOpen) unlockRaised++ else panel.show(null)
+                        unlocking = true; if (panel.isOpen) unlockRaised++; if (!panel.isOpen || from != null) panel.show(null, from)
                         panel.window?.let { comeForward(it, waits = true) }
                     }
                     else -> { awayAfter = unlockForOther && !visible; visible = true; raised++ }
@@ -743,7 +750,7 @@ fun main(args: Array<String>) {
         // THE BOX FIRST (2026-12-26, docs/EUSAFE.md §14.56; Jim: "should be very very snappy and immediate because it doesnt need
         // to load much visually quite yet to start unlocking"): made before everything below. Started by a program that waits
         // for the unlock, eusafe makes this one window, draws it, and only then its doors, its tray, its other windows.
-        if (boxFirst) LaunchedEffect(Unit) { panel.show(null); panel.window?.let { comeForward(it, waits = true) } }
+        if (boxFirst) LaunchedEffect(Unit) { panel.show(null, firstEdge?.let { runCatching { it.get(300, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull() }); panel.window?.let { comeForward(it, waits = true) } }
         // The rest is made IN PIECES, with a breath between them in which the letters typed meanwhile are taken: made in one, eusafe
         // had the box up and was deaf to it for as long as the rest took.
         var made by remember { mutableStateOf(if (boxFirst) 0 else REST) }
@@ -805,7 +812,7 @@ fun main(args: Array<String>) {
                     lock = { model.lock() }, ask = { javax.swing.SwingUtilities.invokeLater { unlockWanted = true } })
                 // a login box in eubrowser wants eusafe unlocked (a second press on "Open eusafe to fill" is a second start): the
                 // unlock box or its page comes up where it is locked, and an open eusafe stays as it is
-                if (op == OneEusafe.FILL) { if (model.openState() == null) javax.swing.SwingUtilities.invokeLater { unlockUp() }; return@FamilySocket com.eumeter.desk.FamilySocket.ok() }
+                if (op == OneEusafe.FILL) { if (model.openState() == null) { fromBrowser(null); javax.swing.SwingUtilities.invokeLater { unlockUp() } }; return@FamilySocket com.eumeter.desk.FamilySocket.ok() }
                 if (op == "show") { SafeStay.askedFor(model, showing = visible && !minimized); awayAfter = false; visible = true; raised++; com.eumeter.desk.FamilySocket.ok() } else null
             }.start()
             // (another answers there all the same: one from before the claim, too slow to say so when it was asked. This one ends
@@ -816,7 +823,7 @@ fun main(args: Array<String>) {
         if (made < 2) return@application
         val bridge = remember {
             Bridge(model, DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eusafe"), Bridge.defaultSocket(),
-                raise = askUp,
+                raise = askUp, place = fromBrowser,
                 // locked and out of sight: the small unlock box, and no window (a window that was open asks on its own page)
                 raiseToUnlock = unlockUp,
                 // ("Open eusafe" from a browser, or eusafe started a second time: asked from outside, SafeStay.askedFor)
@@ -1016,7 +1023,7 @@ fun main(args: Array<String>) {
         } }
         // A QUESTION: the panel at the tray with the question and its answers and nothing else, in front, over the program that asked.
         LaunchedEffect(askRaised, model.asking) {
-            if (model.asking) { model.askFront(); panel.show(null); panel.window?.let { comeForward(it, waits = true) } }
+            if (model.asking) { model.askFront(); panel.show(null, edge.getAndSet(null)); panel.window?.let { comeForward(it, waits = true) } }
             else if (panel.isOpen && !own && !unlocking) panel.close()
         }
         // nothing waits on the person any more: the "eusafe is waiting" notification, if one was needed, is taken back

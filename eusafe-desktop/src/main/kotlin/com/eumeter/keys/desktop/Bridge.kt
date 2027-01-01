@@ -238,12 +238,17 @@ class Bridge(
     val socketPath: Path,
     private val raise: () -> Unit,
     /** Brought forward only to be unlocked for eubrowser: the window may go out of the way again after. */
-    private val raiseToUnlock: () -> Unit = raise,
+    raiseToUnlock: () -> Unit = raise,
     /** The browser's "Open eusafe": the whole window. ([raise] is for a question, which may come in a small window of its own.) */
     private val show: () -> Unit = raise,
     /** The one rest for every door's questions ([AskRest]); the running program gives all three doors the same one. */
     private val rest: AskRest = AskRest(),
+    /** Said before an unlock or a question comes up: where on the screen the browser says it was asked from ([asked]); null: it did not. */
+    private val place: (com.eumeter.desk.PopPlace.Edge?) -> Unit = {},
 ) {
+    // (on the thread of the request it is for)
+    private val asked = ThreadLocal<com.eumeter.desk.PopPlace.Edge?>()
+    private val raiseToUnlock = { place(asked.get()); raiseToUnlock() }
     private val file get() = File(configDir, "bridge.json")
     private val keptText: String? = runCatching { File(configDir, "bridge.json").takeIf { it.isFile }?.readText() }.getOrNull()
     /** Seen live by its page in Settings: a browser allowed meanwhile shows there at once. */
@@ -560,10 +565,19 @@ class Bridge(
         // (looking may have undone a change that could not be kept: a browser of that change is not allowed after all)
         if (!settings.enabled || !known(req)) return err("off")
         val url = (req.opt("url") as? String).orEmpty()
-        val answer = handlers.getValue(op)(Call(req, url, Import.hostOf(url), peer, who))
+        // (only the browser allowed here is listened to about that, and it is kept on a screen: eu-desk PopPlace.under)
+        asked.set(placeOf(req))
+        val answer = try { handlers.getValue(op)(Call(req, url, Import.hostOf(url), peer, who)) } finally { asked.remove() }
         // THE ANSWER GOES TO WHOM IT WAS MADE FOR (2026-12-25): a request can stand two minutes while the person is asked.
         // Whoever asked must be that same process, still running the browser's file, at the moment the answer leaves.
         return if (who?.still() == true) answer else err("not-allowed")
+    }
+
+    /** `at` of a request: a place on an X11 screen, in its pixels, as AWT counts them. */
+    internal fun placeOf(req: JSONObject, scale: Double = runCatching { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.defaultTransform.scaleX }.getOrDefault(1.0)): com.eumeter.desk.PopPlace.Edge? {
+        val at = req.optJSONObject("at") ?: return null
+        val x = at.optDouble("x"); val y = at.optDouble("y")
+        return if (x.isFinite() && y.isFinite() && scale > 0) com.eumeter.desk.PopPlace.Edge((x / scale).toInt(), (y / scale).toInt(), at.optBoolean("end")) else null
     }
 
     /** The browser the token of [req] was given to; null: none. */
@@ -731,7 +745,7 @@ class Bridge(
         // THE ONE QUESTION AFTER AN UPDATE GOES FIRST ([BeforeUpdate]): its yes gives this browser its permission back,
         // and then there is nothing left to ask here.
         before?.let { b ->
-            if (b.standing) raise()
+            if (b.standing) { place(asked.get()); raise() }
             val until = System.nanoTime() + pairMs * 1_000_000
             while (b.standing && model.openState() != null && System.nanoTime() < until) Thread.sleep(50)
             if (model.openState() == null) return err("locked")
@@ -754,6 +768,7 @@ class Bridge(
         val answer = CompletableDeferred<Boolean>()
         val yes = try {
             // (the one process that made this connection, where the kernel says it; inside this program, what the caller names)
+            place(asked.get())
             model.pairAsk = LockModel.PairAsk(name, answer, if (who === Who.INSIDE) runCatching(peer).getOrNull() else who.line, switchesOn = off)
             raise()
             runBlocking { withTimeoutOrNull(pairMs) { answer.await() } } == true
@@ -845,6 +860,7 @@ class Bridge(
         if (!fillAsking.compareAndSet(false, true)) return null
         val answer = CompletableDeferred<Boolean>()
         return try {
+            place(asked.get())
             model.fillAsk = make(answer)
             raise()
             (runBlocking { withTimeoutOrNull(fillMs) { answer.await() } } == true).also { yes ->
@@ -1479,6 +1495,7 @@ class Bridge(
         if (!passkeyAsking.compareAndSet(false, true)) return null
         val answer = CompletableDeferred<Boolean>()
         return try {
+            place(asked.get())
             model.passkeyAsk = make(answer)
             raise()
             // (run out with no answer: not a yes, and not a no either, [saidNo])

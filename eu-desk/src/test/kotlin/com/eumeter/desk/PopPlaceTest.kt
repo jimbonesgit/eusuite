@@ -56,6 +56,23 @@ class PopPlaceTest {
         assertEquals(screens[0], PopPlace.screenOf(Point(6000, 20), screens))
     }
 
+    @Test fun `asked for from eubrowser it drops down there, on that screen, wholly on it whatever was said`() {
+        // the button near the right of a window on the wide screen: the panel ends where the button does, under it
+        PopPlace.under(PopPlace.Edge(3000, 90, true), 440, 480, screens)!!.let { assertEquals(listOf(2560, 90), listOf(it.x, it.y)); assertEquals(screens[0], it.screen) }
+        // a login box: it begins where the box does
+        PopPlace.under(PopPlace.Edge(300, 200, false), 440, 480, screens)!!.let { assertEquals(listOf(300, 200), listOf(it.x, it.y)); assertEquals(screens[1], it.screen) }
+        // a window filling the laptop's screen: its right edge is the wide screen's left, and the panel stays on the laptop's
+        assertEquals(screens[1], PopPlace.under(PopPlace.Edge(1536, 80, true), 440, 480, screens)!!.screen)
+        // low on the screen: up as far as it must be
+        assertEquals(960 - 8 - 480, PopPlace.under(PopPlace.Edge(300, 940, false), 440, 480, screens)!!.y)
+        // nonsense: on a screen all the same
+        for (e in listOf(PopPlace.Edge(-900000, -900000, true), PopPlace.Edge(900000, 900000, false), PopPlace.Edge(Int.MIN_VALUE, Int.MAX_VALUE, true))) {
+            val s = PopPlace.under(e, 440, 480, screens)!!
+            assertEquals(true, s.screen.work.contains(Rectangle(s.x, s.y, 440, 480)))
+        }
+        assertNull(PopPlace.under(PopPlace.Edge(1, 1, false), 440, 480, emptyList()))
+    }
+
     @Test fun `where it was dragged to is kept while it is on a screen, and moved up to have room`() {
         val s = PopPlace.kept(Point(300, 200), 440, 64, 480, screens)!!
         assertEquals(300, s.x); assertEquals(200, s.y); assertEquals(960 - 8 - 200, s.maxHeight)

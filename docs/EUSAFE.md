@@ -8288,3 +8288,22 @@ Started so, eusafe is in the tray, locked, with no window; where no tray shows, 
 **The panel after an unlock** begins with the ways to go and no longer with names: Recently used, Favourites, All logins, One-time codes, the other kinds, Generate a password; only what the vault has,
 in home's order (`QuickFinder.ways`). One pressed is gone into; its arrow or Escape comes back. Typing looks through everything from anywhere. Going in arms the rows anew (0.6 s), so a double press copies nothing.
 Among the codes a press copies the code. A password made there is kept only by "Keep as a login". Quick find's own window is as it was.
+
+### 14.63 Asked from eubrowser, the panel drops down there, 2027-01-01
+
+Jim (T85): "drops down from there if clicked (from there, not tray, if not pressed from tray)". What eubrowser asks of eusafe (the unlock, and eusafe's questions) still comes in eusafe's own panel, never
+in the browser, and that panel now stands under the button (its right edge the button's), for Ctrl+\ too, or at the login box whose list was pressed. The tray icon's place and the corner a person dragged
+the panel to are neither used nor written for it (`TrayPop.away`), and a panel dragged off the button does not move the tray's.
+
+**How the place is known.** On Wayland no program knows where its window stands. eubrowser says the place inside its window to eushell (`from {x, y, end}`), which takes it only from eubrowser's program and
+only for its window in front; eusafe asks eushell once, within 20 seconds, and gets that place on the screen, held inside that window. So it works for an eusafe that is only being started (`--fill`) as well. On X11
+the place on the screen is real and goes with the request (`at`), heard only from the browser allowed here. Whatever is said, the panel is put wholly on one screen's usable part (`PopPlace.under`), moved up where it is low.
+
+**Limits.** eushell is read by GNOME at log-in: until then the older one only knows the pointer, and the panel comes at that where it is over eubrowser (right for a press of the button, not for Ctrl+\). Wayland
+without eushell: as before, at the tray's corner. X11 with eusafe not running: the same.
+
+**The button.** Its picture follows a lock or an unlock made elsewhere within two seconds while eubrowser is in front (the same `status`, asked again; it touches nothing of eusafe's idle lock). A press is answered in eubrowser after 60 ms whatever eusafe does ("Asking eusafe…"), and "eusafe does not answer." where it hangs. The button no longer goes into the toolbar's overflow in a narrow window.
+Where it was taken out of the toolbar, Ctrl+\ drops down from the address bar.
+
+**Seen** on a stand-in GNOME Wayland desktop, two screens, a made-up vault, the packaged eusafe and eubrowser's real engine (`EUT_PLAY=buttonwalk eushell/tests/run.sh`, 36 checks), with other work on the computer: press to eubrowser's
+word 24 to 105 ms; to eusafe's panel 85 to 278 ms where it was locked, 2.1 s (5.7 s on a busy computer) where it was not running. Not seen: X11, screens at other scales, Jim's desktop.

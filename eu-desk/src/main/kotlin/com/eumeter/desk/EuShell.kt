@@ -41,6 +41,18 @@ object EuShell {
      */
     fun under(): String? = ask(JSONObject().put("op", "under"))?.optString("app")?.takeIf { it.isNotEmpty() && it != "null" }
 
+    /**
+     * Where in eubrowser's window eusafe was asked from just now (docs/EUSAFE.md §14.63), once; null: nowhere known. Only
+     * eubrowser can have said it, of its own window in front. An eushell before 11, which runs until the next log-in, knows
+     * only the pointer: that, where it is over eubrowser.
+     */
+    fun from(): PopPlace.Edge? {
+        val a = raw(JSONObject().put("op", "from"), 400) ?: return null
+        if (a.optBoolean("ok")) return PopPlace.Edge(a.optInt("x"), a.optInt("y"), a.optBoolean("end"))
+        if (a.optString("error") != "bad key") return null
+        return raw(JSONObject().put("op", "under"), 400)?.takeIf { it.optString("app") == "eubrowser" }?.let { PopPlace.Edge(it.optInt("x") + 20, it.optInt("y") + 20, true) }
+    }
+
     /** One of the family's windows on this desktop (euhome's view). */
     data class Win(val app: String, val title: String, val id: String, val minimized: Boolean, val guest: Boolean)
 

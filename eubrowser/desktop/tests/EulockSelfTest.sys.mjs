@@ -240,10 +240,11 @@ async function ownFill(win, url, out) {
   }
   const { mismatch } = ChromeUtils.importESModule("resource://eubrowser-eulock/EulockFill.sys.mjs");
   out.ownFill.apart = [{ ok: true, door: 1, needs: 0 }, { ok: true }, { ok: true, door: 9, needs: 2 }, { ok: false }].map(mismatch);
-  const places = Agent.places, before = Agent.launchedAt;
+  const places = Agent.places, before = Agent.launchedAt, socketPath = Agent.socketPath;
   Agent.places = () => ["/bin/true"];
+  Agent.socketPath = () => "/nowhere/agent.sock";   // (started and not answering yet: the button's own look finds nobody)
   try { Agent.launchedAt = 0; Agent.launch(); const at = Agent.launchedAt; await sleep(50); Agent.launch(); out.ownFill.startedOnce = at > 0 && Agent.launchedAt === at; }
-  finally { Agent.places = places; Agent.launchedAt = before; }
+  finally { Agent.places = places; Agent.socketPath = socketPath; Agent.launchedAt = before; }
 }
 
 /** What the clipboard holds as text; "" when nothing. */

@@ -5,6 +5,7 @@
 #   eushell/tests/run.sh [pictures' folder]        (EUT_PLAY=corners: only the windows' corners, corners.py; EUT_PLAY=tray: eusync in the bar, tray.py;
 #   EUT_PLAY=closes: closing a window closes the app, closes.py, after scripts/gb :eumessages-desktop:packageDeb, :eusafe-desktop:packageDeb and, for its made-up vault, :eusafe-desktop:test --tests "*SafeTrayTest*")
 #   EUT_PLAY=fillwalk: eusafe and eubrowser together as a person uses them, fillwalk.py;
+#   EUT_PLAY=buttonwalk: eubrowser's eusafe button and where eusafe's panel drops down, two screens, buttonwalk.py;
 #   EUT_PLAY=boxspeed: how long until the passphrase box takes keys, boxspeed.py;
 #   EUT_PLAY=safeheap: what a locked eusafe still holds in memory, safeheap.py;
 #   EUT_PLAY=closesall: EVERY program closed in EVERY way, closesall.py (all fourteen packaged; EUT_DEBS=folder of packages,
@@ -30,7 +31,7 @@ if [ -z "${EUT_IN:-}" ]; then
   [ "${EUT_PLAY:-}" = safesearch ] && which="eusafe:eusafe-desktop"
   # (EUT_PLAY=fillwalk, fillwalk.py: eusafe and eubrowser together, docs/EUSAFE.md §14.55. The real engine, a copy, with
   # eubrowser's layer from here or from EUT_FAMILY, an older checkout; only what the walk reads the screen by is added)
-  if [ "${EUT_PLAY:-}" = fillwalk ] || [ "${EUT_PLAY:-}" = boxspeed ]; then
+  if [ "${EUT_PLAY:-}" = fillwalk ] || [ "${EUT_PLAY:-}" = boxspeed ] || [ "${EUT_PLAY:-}" = buttonwalk ]; then
     which="eusafe:eusafe-desktop"; F="${EUT_FAMILY:-$REPO}"; E="$OUT/eb"; rm -rf "$E"; mkdir -p "$E"
     python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from own_home import copy_engine; copy_engine(sys.argv[2], sys.argv[3])' "$REPO/eubrowser/desktop/tests" "${EUT_ENGINE:-$HOME/.local/share/eubrowser/firefox}" "$E/firefox"
     rm -rf "$E"/firefox/eubrowser*   # (the installed layer: the launcher lays the one asked for)
@@ -69,9 +70,11 @@ ext="$HOME/.local/share/gnome-shell/extensions/eushell@eumeter.com"; mkdir -p "$
 cp "$REPO/eushell/eushell@eumeter.com/"* "$ext/"
 sed -i -e 's|`/opt/|`/tmp/opt/|g' -e "s|'/opt/|'/tmp/opt/|g" -e 's|\^\\/opt|^\\/tmp\\/opt|g' "$ext/extension.js"
 grep -q '/tmp/opt/' "$ext/extension.js"
+# (eubrowser's engine in here is the walk's copy)
+[ "${EUT_PLAY:-}" = buttonwalk ] && sed -i -e 's|${HOME}/.local/share/eubrowser/firefox/|/tmp/out/eb/firefox/|g' -e "s|'/eubrowser/firefox/'|'/out/eb/firefox/'|" "$ext/extension.js"
 printf "[org/gnome/shell]\nenabled-extensions=['eushell@eumeter.com']\ndisable-user-extensions=false\nwelcome-dialog-last-shown-version='99'\n" > "$HOME/.config/glib-2.0/settings/keyfile"
 export GSETTINGS_BACKEND=keyfile XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME
-gnome-shell --headless --wayland --unsafe-mode --virtual-monitor 1600x1000 --wayland-display eu-t > /tmp/out/shell.log 2>&1 &
+gnome-shell --headless --wayland --unsafe-mode --virtual-monitor 1600x1000 $([ "${EUT_PLAY:-}" = buttonwalk ] && echo --virtual-monitor 1280x800) --wayland-display eu-t > /tmp/out/shell.log 2>&1 &
 sleep 7
 export WAYLAND_DISPLAY=eu-t DISPLAY="$(sed -n 's/.*public X11 display \(:[0-9]*\).*/\1/p' /tmp/out/shell.log | head -1)"
 export XAUTHORITY="$(ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* | head -1)"
