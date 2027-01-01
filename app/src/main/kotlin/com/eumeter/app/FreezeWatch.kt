@@ -79,6 +79,13 @@ object FreezeWatch {
         Thread({ runCatching { append(log, "=== ${dayStamp()} $what\n") } }, "eumeter-freeze-event").apply { isDaemon = true; start() }
     }
 
+    /** A crash, from the crash handler itself: written before it returns, since the process is about to end. The whole
+     *  trace is in [crashLog], which is copied beside the mirror. */
+    fun crashed(crashLog: File, crash: Throwable) {
+        logFile?.let { append(it, "=== ${dayStamp()} CRASHED: $crash (trace in crash.log)\n") }
+        runCatching { mirror?.parentFile?.let { crashLog.copyTo(File(it, crashLog.name), overwrite = true) } }
+    }
+
     fun start(context: Context) {
         if (started) return
         started = true

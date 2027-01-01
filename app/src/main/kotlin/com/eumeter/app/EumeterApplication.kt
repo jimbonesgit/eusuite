@@ -83,19 +83,17 @@ class EumeterApplication : Application() {
         // Crash forensics: whatever kills the app gets its full stack written
         // to filesDir/crash.log BEFORE the process dies, so "it crashed when I
         // closed the room" becomes a named line of code, not a guess. The
-        // previous handler still runs (system dialog / process death intact).
+        // previous handler still runs (system dialog / process death intact),
+        // but for a lone crash of eumeter as the home screen (CrashEnd).
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             runCatching {
-                val log = java.io.File(filesDir, "crash.log")
-                log.appendText(
-                    "=== crash ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT)
-                        .format(java.util.Date())} thread=${thread.name}\n" +
-                        android.util.Log.getStackTraceString(throwable) + "\n",
-                )
-                if (log.length() > 200_000) {
-                    val text = log.readText()
-                    log.writeText(text.substring(text.length / 2))
+                val log = java.io.File(filesDir, CrashEnd.LOG)
+                val lastCrashAt = log.lastModified()
+                // Only a crash that could be written down may end without Android hearing of it.
+                if (CrashEnd.write(log, thread.name, throwable)) {
+                    FreezeWatch.crashed(log, throwable)
+                    CrashEnd.end(this, lastCrashAt)
                 }
             }
             previousHandler?.uncaughtException(thread, throwable)

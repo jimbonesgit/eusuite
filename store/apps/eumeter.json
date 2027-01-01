@@ -412,6 +412,12 @@
  ],
  "new": [
   {
+   "date": "2027-01-01",
+   "items": [
+    "As your home screen, eumeter stays your home screen after a crash. Android forgets the chosen home after one crash; eumeter now writes the crash down, starts again and tells you. What happened is in Settings, Diagnostics, Share freeze log. A second crash within a minute is still handed to Android."
+   ]
+  },
+  {
    "date": "2026-12-30",
    "items": [
     "On the computer, the arrow keys move the cursor in a quick note and in every other sheet with a text. Before, they turned the pages behind it."

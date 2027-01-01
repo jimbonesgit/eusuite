@@ -489,6 +489,9 @@ open class MainActivity : ComponentActivity() {
         val startLook = settings.lookNow()
         // the bars' icons from that look before anything is drawn: dark on light, light on dark
         com.eumeter.look.euBarsAtStart(this, startLook.first)
+        if (CrashEnd.takeUnsaid(filesDir)) {
+            chipStack.say("eumeter crashed and started again. What happened: Settings, Diagnostics, Share freeze log")
+        }
         setContent {
             val isDark by settings.isDarkTheme.collectAsState(initial = startLook.first)
             val accentHex by settings.themeColorHex.collectAsState(initial = startLook.second)
