@@ -189,7 +189,11 @@ object EuWords {
     @JvmStatic fun forgetFromStrip(context: Context?, word: String?, heliboard: Runnable) {
         val back = word?.trim()?.takeIf { it.isNotEmpty() }?.let { w -> runCatching { ForgetBack(w, ::engineBlocked, ::engineUnblock, ::engineHistory) }.getOrNull() }
         heliboard.run()
-        press(context, word, false, EuUndo.Place.STRIP, engineBack = back?.let { { it.undo() } })
+        val next = if (context != null && word != null) EuNext.binned(context, word.trim()) else null   // no next word any more either
+        press(context, word, false, EuUndo.Place.STRIP, engineBack = if (back == null && next == null) null else ({
+            if (back != null) back.undo() else word?.let { engineUnblock(it.trim()) }
+            next?.invoke()
+        }))
     }
 
     /**

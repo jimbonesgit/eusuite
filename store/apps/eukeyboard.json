@@ -186,6 +186,8 @@
     "The emoji page has more room for emoji and a smaller space bar.",
     "A letter typed in place of a space is read as the space, now also in English (Canada) and with two languages on one keyboard, and with one slip in one of the two words: \"thisbhouze\" becomes \"this house\".",
     "Two slips in a short word are put right more often: \"momdnt\" becomes \"moment\". What may be a name is left alone.",
+    "An email address is left as you type it, and addresses you typed before are offered from their first letters.",
+    "The next word follows your own habits, learnt on the phone. Your words lists what it learnt, and forgets it.",
     "Every sign corrects the word before it as a space does: a comma, a question mark, #, $, a bracket.",
     "Each part of a word with a hyphen is corrected: \"well-konwn\" becomes \"well-known\".",
     "Always correct this to that: while you type a slip, hold the right word above the keys and press the sign at its end. Your words lists it, and forgets it.",

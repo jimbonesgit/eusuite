@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eukeyboard: next words and addresses learnt from typing (words/NextSection.kt). No em dashes; app names lowercase. -->
+<resources>
+    <string name="eu_next_title">What you often type next</string>
+    <string name="eu_next_none">Nothing yet. A word that has twice followed the same word is offered after it, and an address you typed once is offered from its first letters.</string>
+    <string name="eu_next_line">%1$s → %2$s</string>
+    <string name="eu_next_start">(a new sentence)</string>
+    <plurals name="eu_next_times">
+        <item quantity="one">%d time</item>
+        <item quantity="other">%d times</item>
+    </plurals>
+    <string name="eu_next_forgot_all">what you often type next</string>
+    <string name="eu_next_kept">Nothing is learnt in a password field, a private field, or with personalised suggestions off. It all stays on this phone, eusync does not carry it. The files are %1$s, plain text.</string>
+    <string name="eu_words_once_spoken">Keep it as typed, this once</string>
+</resources>

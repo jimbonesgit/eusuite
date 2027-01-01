@@ -2837,3 +2837,16 @@ These are with one dictionary. With two, names in small letters were changed les
 far: 1.9 in a hundred in English and 8.1 of the made-up ones; there it is now as in the table. A right word is never
 changed. In English the chat words lost are one, "tjrs". The rule takes 0.01 to 0.03 ms a word at the desk;
 the engine takes about 1.7 ms a dictionary and word where it took 0.7 with two dictionaries, since it now looks fully.
+
+### 27.3 An address, and the next word (T67, T73; 2027/01/01)
+
+From the @ on, an address is one word being typed (`typing/EuAddress.kt`, `edits_address.py`): nothing in it is
+corrected, split, given a capital or a space, and a name the keyboard had already corrected goes back to what was typed.
+In a field for an address this holds from the first letter. An address typed whole is kept in `files/here/addresses.csv`,
+never in HeliBoard's own history, and offered from its third letter, or from the first in a field for addresses.
+
+Which word follows which is counted in `files/here/next.csv` (`words/NextWords.kt`, `words/EuNext.kt`), where HeliBoard
+itself learns a word and nowhere else: no password, private or suggestion-free field, and nothing with personalised
+suggestions off. A word that followed twice comes first; that it followed the same two words counts three times as much.
+Both files are plain lines, stay on the phone, and eusync does not carry them. Your words lists them, each with Forget
+and Undo; the bin above the keys forgets a word there too.

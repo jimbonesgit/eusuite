@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eukeyboard : mots suivants et adresses appris en tapant (words/NextSection.kt). Pas de tiret cadratin. -->
+<resources>
+    <string name="eu_next_title">Ce que vous tapez souvent ensuite</string>
+    <string name="eu_next_none">Rien pour l\'instant. Un mot qui a suivi deux fois le même mot est proposé après lui, et une adresse tapée une fois est proposée dès ses premières lettres.</string>
+    <string name="eu_next_line">%1$s → %2$s</string>
+    <string name="eu_next_start">(début de phrase)</string>
+    <plurals name="eu_next_times">
+        <item quantity="one">%d fois</item>
+        <item quantity="many">%d fois</item>
+        <item quantity="other">%d fois</item>
+    </plurals>
+    <string name="eu_next_forgot_all">ce que vous tapez souvent ensuite</string>
+    <string name="eu_next_kept">Rien n\'est appris dans un champ de mot de passe, un champ privé, ou si les suggestions personnalisées sont désactivées. Tout reste sur ce téléphone, eusync ne le transporte pas. Les fichiers sont %1$s, en texte simple.</string>
+    <string name="eu_words_once_spoken">Garder tel quel, cette fois</string>
+</resources>

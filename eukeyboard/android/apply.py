@@ -1018,6 +1018,11 @@ def main(src, swipe, model_dir, mozc_out, release):
     typing = importlib.util.module_from_spec(spec); spec.loader.exec_module(typing)
     typing.edits(edit, must, J)
 
+    # ── addresses are left alone and offered again; next words learn (edits_address.py; §27.3, §27.4) ──
+    spec = importlib.util.spec_from_file_location("edits_address", os.path.join(here, "edits_address.py"))
+    address = importlib.util.module_from_spec(spec); spec.loader.exec_module(address)
+    address.edits(edit, must, J)
+
     # ── Undo and Redo keep the strip as it is until something else is used (edits_strip.py; §27) ──
     spec = importlib.util.spec_from_file_location("edits_strip", os.path.join(here, "edits_strip.py"))
     strip = importlib.util.module_from_spec(spec); spec.loader.exec_module(strip)

@@ -166,6 +166,7 @@ object EuMistakes {
         val c = context?.applicationContext ?: return
         app = c
         EuHabits.start(c)
+        EuNext.start(c)
         io.execute { guarded("start") { store(c).refresh(); look() } }
     }
 

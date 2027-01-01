@@ -185,6 +185,8 @@ fun WordsScreen(onClickBack: () -> Unit) {
                         MistakesSection()
                         // and the pattern behind them: which keys this hand misses
                         HabitsSection()
+                        // and which word they write after which, and the addresses they typed
+                        NextSection()
                         SelectionContainer {
                             Text(
                                 stringResource(R.string.eu_words_where, "files/carry/words/" + EuWords.device(context) + ".jsonl") + "\n" +
