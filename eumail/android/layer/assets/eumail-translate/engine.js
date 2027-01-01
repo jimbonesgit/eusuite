@@ -11,9 +11,13 @@
  *   - the mail's HTML is read into a document that is never shown (DOMParser: no script of the mail runs, no
  *     picture is loaded), cut into pieces as the desktop cuts it (EumailTranslate.sys.mjs `pieces`: every
  *     element holding words of its own, outermost first; a plain-text mail paragraph by paragraph), each piece
- *     translated as HTML, put back;
+ *     translated as HTML, put back; the mail's own words first, what it quotes of earlier mails last;
+ *   - what is translated so far goes to the app now and then (eumailHost.part), so reading starts at once;
  *   - the document's HTML goes back to the app (eumailHost.done), which shows it in the mail's own view.
  * The mail goes nowhere else.
+ *
+ * It also tells which language a text is in (eumail.tell), by the same program Firefox uses for a page: CLD2
+ * (cld-worker.js and its .mem, Mozilla's build of it, whole and unchanged).
  */
 "use strict";
 
@@ -54,20 +58,19 @@
     if (typeof WebAssembly != "object") {
       throw new Error("this phone's web view cannot run the translator");
     }
-    const [glue, code] = await Promise.all([load("bergamot-translator.js", "text"), load("worker.js", "text")]);
-    const wasm = await load(job.wasm, "bytes");
-    const models = [];
-    const moved = [wasm];
-    for (const m of job.models) {
-      const files = {};
-      for (const type of Object.keys(m.files)) {
-        const buffer = await load(m.files[type].url, "bytes");
-        files[type] = { buffer, name: m.files[type].name };
-        moved.push(buffer);
-      }
-      models.push({ sourceLanguage: m.from, targetLanguage: m.to, files });
-    }
-    const address = URL.createObjectURL(new Blob([glue, "\n;\n", code], { type: "text/javascript" }));
+    const moved = [];
+    const bytes = async url => { const b = await load(url, "bytes"); moved.push(b); return b; };
+    const [sums, glue, code, wasm, models] = await Promise.all([
+      load("gemm.js", "text"), load("bergamot-translator.js", "text"), load("worker.js", "text"), bytes(job.wasm),
+      Promise.all(job.models.map(async m => {
+        const files = {};
+        await Promise.all(Object.keys(m.files).map(async type => {
+          files[type] = { buffer: await bytes(m.files[type].url), name: m.files[type].name };
+        }));
+        return { sourceLanguage: m.from, targetLanguage: m.to, files };
+      })),
+    ]);
+    const address = URL.createObjectURL(new Blob([sums, "\n;\n", glue, "\n;\n", code], { type: "text/javascript" }));
     const w = new Worker(address);
     try {
       await new Promise((resolve, reject) => {
@@ -115,18 +118,6 @@
     key = job.key;
   }
 
-  function translate(text, html) {
-    const w = worker;
-    if (!w) {
-      return Promise.reject(new Error("the translator is not running"));
-    }
-    return new Promise((resolve, reject) => {
-      const id = next++;
-      waiting.set(id, { resolve, reject });
-      w.postMessage({ type: "translate", id, text, html });
-    });
-  }
-
   /** Many texts in one call: the worker hands them to Bergamot together, which batches them (far faster than one by one). */
   function translateMany(texts, html) {
     const w = worker;
@@ -142,29 +133,74 @@
 
   /** What goes in one call: enough for Bergamot to batch, small enough that the line's figure moves (a call of 24 long
    *  paragraphs could be silent for longer than the app waits, 2 minutes, and was then given up as unanswered). */
-  const BATCH = 24, LETTERS = 2000;
+  const BATCH = 24, LETTERS = 2000, FIRST = 600; // (the first call is a short one: its words are on screen at once)
+  const PART_MS = 1500;
 
   const SKIP = new Set(["SCRIPT", "STYLE", "CODE", "TEXTAREA", "NOSCRIPT", "TITLE", "HEAD"]);
   const ownWords = node => Array.from(node.childNodes).some(n => n.nodeType == 3 && n.nodeValue.trim().length > 1);
   const unseen = el => el.hasAttribute("hidden") || /(^|;)\s*display\s*:\s*none/i.test(el.getAttribute("style") || "");
 
+  const BLOCK = new Set("ADDRESS ARTICLE ASIDE BLOCKQUOTE CENTER DD DIV DL DT FIELDSET FIGURE FOOTER FORM H1 H2 H3 H4 H5 H6 HEADER HR LI MAIN NAV OL P PRE SECTION TABLE UL".split(" "));
+  const isBlock = n => n.nodeType == 1 && (BLOCK.has(n.nodeName.toUpperCase()) || !!n.querySelector("div,p,table,blockquote,ul,ol,pre"));
+
+  /** An element with words of its own AND paragraphs inside (a short answer typed above the mail it quotes): its own
+   *  words become pieces, in a span each, and the paragraphs are walked; else the answer waited for the whole quote. */
+  function apart(node, out, walk) {
+    let run = [];
+    const close = () => {
+      if (run.some(n => n.textContent.trim().length > 1)) {
+        const span = node.ownerDocument.createElement("span");
+        run[0].before(span);
+        span.append(...run);
+        out.push(span);
+      }
+      run = [];
+    };
+    const blank = n => n.nodeType == 8 || (n.nodeType == 3 && !n.nodeValue.trim());
+    for (const n of Array.from(node.childNodes)) {
+      if (n.nodeType == 1 && (SKIP.has(n.nodeName.toUpperCase()) || unseen(n))) {
+        close();
+      } else if (isBlock(n)) {
+        close();
+        ownWords(n) ? out.push(...split(n, walk)) : walk(n);
+      } else if (n.nodeName == "BR" && run.filter(x => !blank(x)).at(-1)?.nodeName == "BR") {
+        close(); // an empty line
+      } else {
+        run.push(n);
+      }
+    }
+    close();
+  }
+
+  function split(node, walk) {
+    const nodes = Array.from(node.childNodes);
+    const lines = nodes.filter(n => n.nodeName == "BR").length > 1 && node.textContent.length > FIRST && !node.closest("pre"); // (a long one in lines alone)
+    if (!lines && !nodes.some(isBlock)) return [node];
+    const out = [];
+    apart(node, out, n => { const had = []; walk(n, had); out.push(...had); });
+    return out;
+  }
+
+  /** What is quoted of earlier mails is translated last. */
+  const quoted = piece => !!piece.closest("blockquote, .gmail_quote, .moz-cite-prefix, .yahoo_quoted");
+
   /** The pieces of a mail to translate (the desktop's rule; what the mail hides by its own markup is left). */
   function pieces(body) {
     const out = [];
-    const walk = node => {
+    const walk = (node, into = out) => {
       for (const child of node.children) {
         if (SKIP.has(child.nodeName.toUpperCase()) || unseen(child)) {
           continue;
         }
         if (ownWords(child)) {
-          out.push(child);
+          into.push(...split(child, walk));
         } else {
-          walk(child);
+          walk(child, into);
         }
       }
     };
     if (ownWords(body)) {
-      out.push(body);
+      out.push(...split(body, walk));
     } else {
       walk(body);
     }
@@ -195,7 +231,8 @@
       }
       const html = await load(job.mail, "text");
       const doc = new DOMParser().parseFromString(html, "text/html");
-      const list = doc.body ? pieces(doc.body) : [];
+      const all = doc.body ? pieces(doc.body) : [];
+      const list = all.filter(p => !quoted(p)).concat(all.filter(quoted));
       // every text to translate, in order: a piece's HTML, or each paragraph of a plain-text mail
       const jobs = []; // { piece, parts, at } — at = index into parts, or -1 for the whole piece
       for (const piece of list) {
@@ -212,13 +249,19 @@
         }
       }
       let changed = 0;
+      let told = 0;
       const touched = new Set();
+      // plain-text pieces put back whole, their blank lines as they were
+      const putBack = () => {
+        for (const j of touched) j.piece.innerHTML = j.parts.join("");
+      };
       host.progress(job.id, 0, jobs.length);
       for (let k = 0, some; k < jobs.length; k += some.length) {
         let n = 1;
         for (let letters = jobs[k].text.length; k + n < jobs.length && n < BATCH; n++) {
           letters += jobs[k + n].text.length;
-          if (letters > LETTERS) break;
+          if (letters > (k ? LETTERS : FIRST)) break;
+          if (!k && quoted(jobs[k + n].piece) && !quoted(jobs[0].piece)) break; // its own words alone, then the quote
         }
         some = jobs.slice(k, k + n);
         const out = await translateMany(some.map(j => j.text), true);
@@ -239,11 +282,13 @@
           changed++;
         });
         host.progress(job.id, k + some.length, jobs.length);
+        if (changed && k + some.length < jobs.length && Date.now() - told > PART_MS) {
+          putBack();
+          host.part(job.id, doc.documentElement.outerHTML);
+          told = Date.now();
+        }
       }
-      // plain-text pieces put back whole, their blank lines as they were
-      for (const j of touched) {
-        j.piece.innerHTML = j.parts.join("");
-      }
+      putBack();
       if (!changed) {
         throw new Error("the mail has no words to translate");
       }
@@ -255,7 +300,42 @@
     }
   }
 
+  let teller = null; // the program that tells languages, started at the first question
+  function startTeller() {
+    teller = (async () => {
+      const [code, memory] = await Promise.all([load("cld-worker.js", "text"), load("cld-worker.js.mem", "bytes")]);
+      // it waits for its tables where its own loader would fetch them; they are handed over as the first message
+      const hand = "var Module = { memoryInitializerRequest: { status: 200, response: null, addEventListener(name, go) {" +
+        " self.onmessage = event => { this.response = event.data; go(); }; } } };\n";
+      const address = URL.createObjectURL(new Blob([hand, code], { type: "text/javascript" }));
+      const w = new Worker(address);
+      await new Promise((resolve, reject) => {
+        w.onmessage = event => { if (event.data == "ready") resolve(); };
+        w.onerror = event => reject(new Error((event && event.message) || "the language teller could not start"));
+        w.postMessage(memory, [memory]);
+      });
+      URL.revokeObjectURL(address);
+      const asked = [];
+      w.onmessage = event => asked.shift()(event.data);
+      return text => new Promise(resolve => { asked.push(resolve); w.postMessage({ text, isHTML: false }); });
+    })();
+    teller.catch(() => { teller = null; });
+    return teller;
+  }
+
+  /** Which language [text] is in, and whether that is sure: told to the app as eumailHost.told(id, tag, sure). */
+  async function tell(id, text) {
+    let language = "", sure = false;
+    try {
+      const answer = await (await (teller || startTeller()))(text);
+      sure = !!answer.confident;
+      language = answer.language == "un" ? "" : answer.language == "no" ? "nb" : answer.language;
+    } catch (e) {}
+    host.told(id, language, sure);
+  }
+
   window.eumail = {
+    tell,
     run(job) { run(typeof job == "string" ? JSON.parse(job) : job); },
     /** Stop the job in hand; the translator stays for the next one. */
     cancel() { turn++; },

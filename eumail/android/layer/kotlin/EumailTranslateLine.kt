@@ -37,8 +37,10 @@ import net.thunderbird.legacy.logging.Log
  * in the person's own, on the phone as on the desktop (docs/EUMAIL.md §14; Jim, 2026-12-07: "phone should also
  * have translation in eumail").
  *
- *   - when a mail is shown, its language is told from its words by the phone itself (Android's on-device
- *     TextClassifier; Android 10 and later, older phones are offered nothing);
+ *   - when a mail is shown, its language is told from its words by the phone itself: Android's own TextClassifier
+ *     where that is sure, else the program Firefox tells a page's language by ([EumailTranslateEngine.tell]), which
+ *     also tells it of one short line (2027-01-01: Android's alone often said nothing);
+ *   - "Translate" is in every mail's menu ([choose]): from any language the translator knows, recognised or not;
  *   - if that is none of the person's languages (the app's language, then the system's list) and not one they
  *     said never to translate, a quiet line sits above the mail: "This mail is in German." · Translate to English;
  *   - translated, the line says so and gives the way back: Show original / Show translation · Never translate German.
@@ -124,6 +126,7 @@ internal object EumailTranslateLine {
         var of = 0
         var end: String? = null // null while working; then done | failed | none | metered
         var translated: String? = null
+        var part: String? = null // as far as it is translated, its own words first
         var why = ""
         var job = -1
         var stopped = false
@@ -214,6 +217,10 @@ internal object EumailTranslateLine {
                                 w.of = total
                                 w.watch?.invoke()
                             }
+                            override fun part(html: String) {
+                                w.part = html
+                                w.watch?.invoke()
+                            }
                             override fun done(html: String) {
                                 w.translated = html
                                 val k = Kept(w.html, html, w.from, w.to)
@@ -245,10 +252,8 @@ internal object EumailTranslateLine {
     /** What a mail's language is and how it would be translated; null: it is left alone. On the [quick] thread. */
     private class Found(val from: String, val to: String, val plan: EumailTranslateCore.Plan?, val toFetch: Long)
     private fun find(app: Context, html: String, mode: String): Found? {
-        val sample = EumailTranslateCore.sample(html) ?: return null
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         val own = own()
-        val language = EumailTranslateCore.decide(EumailTranslateCore.told(guesses(app, sample)), own, never(app)) ?: return null
+        val language = EumailTranslateCore.decide(tell(app, html), own, never(app)) ?: return null
         val src = source(app)
         // "offer": no server is asked just because a mail was opened or came in; the kept lists serve if there are any
         val mayFetch = mode == EumailTranslateCore.AUTO
@@ -257,6 +262,17 @@ internal object EumailTranslateLine {
         if (models == null || wasm == null) return Found(language, EumailTranslateCore.firstOther(language, own) ?: return null, null, 0)
         val plan = EumailTranslateCore.plan(models, wasm, language, own) ?: return null
         return Found(plan.from, plan.to, plan, src.toFetch(plan.records))
+    }
+
+    /** The language of a mail; null: it cannot be told. On the [quick] thread. */
+    private fun tell(app: Context, html: String): String? {
+        val sample = EumailTranslateCore.sample(html) ?: return null
+        if (sample.length >= EumailTranslateCore.SHORT && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            (try { EumailTranslateCore.told(guesses(app, sample)) } catch (e: Exception) { null })?.let { return it }
+        }
+        val over = java.util.concurrent.ArrayBlockingQueue<String>(1)
+        main.post { EumailTranslateEngine.tell(app, sample) { over.offer(it.orEmpty()) } }
+        return over.poll(10, java.util.concurrent.TimeUnit.SECONDS)?.takeIf { it.isNotEmpty() }
     }
 
     /**
@@ -392,8 +408,20 @@ internal object EumailTranslateLine {
     @JvmStatic
     fun shown(container: MessageContainerView): String? = lines[container]?.shownNow()
 
+    /** "Translate" in the mail's menu: from which language, the recognised one first. */
+    @JvmStatic
+    fun choose(mail: View?) {
+        fun first(v: View?): MessageContainerView? = when (v) {
+            is MessageContainerView -> v
+            is ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { first(v.getChildAt(it)) }
+            else -> null
+        }
+        lines[first(mail) ?: return]?.choose()
+    }
+
     // ── one mail's line ──────────────────────────────────────────────────────────────────────────────
     private class State(val html: String, val resolver: AttachmentResolver?, val from: String, var to: String) {
+        var part: String? = null // what is on screen while the rest is still being translated
         var plan: EumailTranslateCore.Plan? = null
         var translated: String? = null
         var shown = "original" // original | busy | translated | failed | never | none (the translator cannot)
@@ -408,6 +436,7 @@ internal object EumailTranslateLine {
         private val stop = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle)
         private var turn = 0 // a newer mail (or a newer ask) makes every older step stop
         private var state: State? = null
+        private var mail: Pair<String, AttachmentResolver?>? = null // what is on screen, recognised or not
 
         init {
             val dp = { v: Int -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), context.resources.displayMetrics).toInt() }
@@ -451,7 +480,7 @@ internal object EumailTranslateLine {
         }
 
         // (the quote at its end closed, as in the mail it stands for: EumailQuoteFold)
-        fun shownNow(): String? = state?.takeIf { it.shown == "translated" }?.translated?.let { EumailQuoteFold.fold(context, it) }
+        fun shownNow(): String? = state?.let { if (it.shown == "translated") it.translated else it.part }?.let { EumailQuoteFold.fold(context, it) }
 
         private fun say(text: String, button: String?, neverFor: String?) {
             words.text = text
@@ -469,6 +498,7 @@ internal object EumailTranslateLine {
         fun consider(html: String?, resolver: AttachmentResolver?) {
             val mine = ++turn
             state = null
+            mail = html?.takeIf { it.isNotEmpty() }?.let { it to resolver }
             box.visibility = View.GONE
             val mode = mode(context)
             if (html.isNullOrEmpty() || mode == EumailTranslateCore.OFF) return
@@ -478,7 +508,7 @@ internal object EumailTranslateLine {
                 if (mode == EumailTranslateCore.AUTO) showTranslation(s) else offer(s)
             }
             kept[html]?.let { k ->
-                if (EumailTranslateCore.decide(k.from, own(), never(context)) != null) {
+                if (EumailTranslateCore.decide(k.from, emptyList(), never(context)) != null) { // (it may be one the person chose)
                     have(k)
                     return
                 }
@@ -493,7 +523,7 @@ internal object EumailTranslateLine {
             quick.execute {
                 try {
                     val k = readKept(app, html)
-                    if (k != null && EumailTranslateCore.decide(k.from, own(), never(app)) != null) {
+                    if (k != null && EumailTranslateCore.decide(k.from, emptyList(), never(app)) != null) {
                         main.post {
                             if (mine != turn) return@post
                             kept[html] = k
@@ -509,7 +539,11 @@ internal object EumailTranslateLine {
                     main.post {
                         if (mine != turn) return@post
                         state = s
-                        if (mode == EumailTranslateCore.AUTO && !(s.toFetch > 0 && onMetered)) translate(s, told = true) else offer(s)
+                        if (mode == EumailTranslateCore.AUTO && !(s.toFetch > 0 && onMetered)) translate(s, told = true) else {
+                            offer(s)
+                            // the language's files are here: it is done while the offer is read, and there when it is pressed
+                            s.plan?.takeIf { s.toFetch == 0L }?.let { work(app, html, s.from, s.to, it, told = true) }
+                        }
                     }
                 } catch (e: Throwable) { // telling the language failed: the mail is simply shown as it came
                     Log.e(e, "eumail translate: telling the language")
@@ -534,17 +568,20 @@ internal object EumailTranslateLine {
         private fun showTranslation(s: State) {
             val html = s.translated ?: return
             s.shown = "translated"
+            s.part = null
             show(html, s)
             say(context.getString(R.string.eumail_translate_done, nameOf(s.from)), context.getString(R.string.eumail_translate_show_original), s.from)
         }
 
         private fun failed(s: State, why: String) {
             s.shown = "failed"
+            if (s.part != null) { s.part = null; show(s.html, s) }
             say(context.getString(R.string.eumail_translate_failed, nameOf(s.from), why.take(140)), context.getString(R.string.eumail_translate_again), s.from)
         }
 
         /** Translate the mail ([told] as in [work]), or show what was kept. */
         private fun translate(s: State, told: Boolean) {
+            if (s.translated == null) kept[s.html]?.takeIf { EumailTranslateCore.same(it.from, s.from) }?.let { s.translated = it.translated; s.to = it.to }
             if (s.translated != null) { showTranslation(s); return }
             follow(s, work(context.applicationContext, s.html, s.from, s.to, s.plan, told))
         }
@@ -559,6 +596,7 @@ internal object EumailTranslateLine {
                 if (mine != turn || state !== s) return@tell
                 w.plan?.let { s.plan = it }
                 s.to = w.to
+                w.part?.takeIf { w.end == null && it !== s.part }?.let { s.part = it; show(it, s) }
                 when (w.end) {
                     null -> say(
                         when {
@@ -592,6 +630,44 @@ internal object EumailTranslateLine {
             }
             w.watch = tell
             tell()
+        }
+
+        /** The languages to translate from, the recognised one first; the mail is translated from the one picked. */
+        fun choose() {
+            val (html, resolver) = mail ?: return
+            val mine = turn
+            val app = context.applicationContext
+            quick.execute {
+                try {
+                    val told = state?.from ?: tell(app, html)
+                    val models = source(app).records(EumailTranslateCore.MODELS)!! // (pressed: Mozilla may be asked for its list)
+                    val wasm = source(app).records(EumailTranslateCore.WASM)!!
+                    val all = EumailTranslateCore.languages(models, own()).sortedBy { nameOf(it).lowercase() }
+                    val list = all.filter { EumailTranslateCore.same(it, told) } + all.filter { !EumailTranslateCore.same(it, told) }
+                    main.post {
+                        if (mine != turn || !container.isAttachedToWindow) return@post
+                        MaterialAlertDialogBuilder(context)
+                            .setTitle(R.string.eumail_translate_from)
+                            .setItems(list.map { nameOf(it) }.toTypedArray()) { _, at -> if (mine == turn) from(list[at], html, resolver, models, wasm) }
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show()
+                    }
+                } catch (e: Throwable) {
+                    Log.e(e, "eumail translate: the list of languages")
+                    main.post { if (mine == turn) android.widget.Toast.makeText(app, R.string.eumail_translate_no_list, android.widget.Toast.LENGTH_LONG).show() }
+                }
+            }
+        }
+
+        private fun from(language: String, html: String, resolver: AttachmentResolver?, models: List<EumailTranslateCore.Record>, wasm: List<EumailTranslateCore.Record>) {
+            val plan = EumailTranslateCore.plan(models, wasm, language, own()) ?: return
+            turn++
+            working[html]?.takeIf { !EumailTranslateCore.same(it.from, language) }?.let { stopWork(it) }
+            if (state?.shown == "translated" || state?.part != null) show(html, State(html, resolver, language, plan.to))
+            val s = State(html, resolver, plan.from, plan.to)
+            s.plan = plan
+            state = s
+            translate(s, told = true)
         }
 
         private fun onAct() {

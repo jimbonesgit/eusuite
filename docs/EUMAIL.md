@@ -2605,3 +2605,36 @@ computer the same page in Chrome was 508 px on a screen of 500 before and 500 af
 
 **Not tried:** a real phone, a real server (Gmail's own search only as a stand-in answers it), mobile data that comes and goes.
 Mail found only on a POP3 server is not searched for there: POP3 cannot.
+
+## 28. Round 2027-01-01 (phone): translating a mail (T61)
+
+Jim: "translate doesn't recognize languages often and no button to manually translate, and translations that do go are still
+absolutely incredibly slow … eubrowser is so much faster".
+
+**eubrowser beside eumail.** Both run Mozilla's translator. Firefox has the arithmetic it lives on built in
+(`WebAssembly.mozIntGemm`); in Android's web view it fell back to imitating an old PC's instructions. Firefox shows a page
+piece by piece; eumail showed nothing until the whole mail was done, the long mail quoted under a one-line answer too, and an
+answer typed outside any paragraph was one piece together with that quote. eumail read and summed the language's files (up to
+60 MB) again for every mail. Firefox tells languages by CLD2; eumail asked Android alone, which says nothing where it is not
+sure or has no such part, and read "f&uuml;r" as "f r".
+
+**What is there now.**
+- *The arithmetic* (`gemm/make.py` writes `gemm.js`): the same seven functions, with the one instruction phones have for it
+  (relaxed SIMD, web view 114 and later). It is used only after it has computed a small product rightly on that phone; else
+  Mozilla's own. Mozilla's file is unchanged. Against the imitation, on this computer: 1.6 to 2 times as quick for a product of the
+  translator's usual size (`tests/gemm_test.js`); a phone's processor has more to gain, which was not measured.
+- *The mail's own words first*, on screen as soon as they are done; the quote after them. Where the language's files are on the
+  phone, the work begins when the mail is opened and the press only shows it. The files are summed once.
+- *The language* is told by Android where it is sure, else by CLD2 (`cld-worker.js` and its `.mem`, from Firefox's source,
+  Apache 2.0, whole and unchanged), from six letters on, from what the mail says itself without its links and quotes. "Passt
+  mir gut, bis morgen!" is German.
+- *Translate* is in every mail's menu, recognised or not: it asks from which language, the recognised one first.
+- eumessages asks eumail for its translations and has all of this with it; nothing of it was changed.
+
+**Seen on the emulator**, with a stand-in for Mozilla's translator: Translate in the menu, asking from which language, and the
+translation after it; a long mail's first words 2.2 s after the press; the new arithmetic in use in the web view. A German line
+over an English quote was *not* recognised there: the line "On Monday Robin wrote:" was told with it. That line is now left out
+and twelve letters are enough; seen in the tests and with CLD2 on this computer, not on a phone.
+
+**Not tried:** Mozilla's real language files with the new arithmetic (none are on this computer and no test may fetch them), and
+any of it on a real phone. How many seconds a mail takes there is not known.

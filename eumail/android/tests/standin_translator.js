@@ -4,7 +4,7 @@
 function loadBergamot(module) {
   class Bytes { constructor(size) { this.b = new Uint8Array(size); } getByteArrayView() { return this.b; } }
   class List { constructor() { this.items = []; } push_back(x) { this.items.push(x); } size() { return this.items.length; } get(i) { return this.items[i]; } delete() {} }
-  const english = html => html.split(/(<[^>]*>|&[a-z#0-9]+;)/i).map((t, i) => i % 2 ? t : t.replace(/\p{L}{3,}/gu, w => "EN-" + w)).join("");
+  const english = html => html.split(/(<[^>]*>|&[a-z#0-9]+;)/i).map((t, i) => i % 2 ? t : t.replace(/\p{L}{3,}/gu, w => w == "zehn" ? (WebAssembly.mozIntGemm ? "EN-ten-quickly" : "EN-ten-slowly") : "EN-" + w)).join("");
   class BlockingService {
     translate(model, texts) {
       const out = new List();

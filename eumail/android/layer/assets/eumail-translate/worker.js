@@ -9,7 +9,7 @@
  * Firefox's work queues per window, its profiler marks, its mocked engine. Changed: the messages (below), and
  * nothing here uses a timer, a privileged API or a network request.
  *
- * It runs after bergamot-translator.js in one script (engine.js joins the two), which gives `loadBergamot`.
+ * It runs after gemm.js and bergamot-translator.js in one script (engine.js joins them), which gives `loadBergamot`.
  * That file and the translator binary (.wasm) must be of the same major version: see docs/EUMAIL.md §14 (the phone).
  *
  *   in   { type: "initialize", wasm: ArrayBuffer, models: [{ sourceLanguage, targetLanguage,

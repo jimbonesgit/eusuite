@@ -59,7 +59,9 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
   - a mail in another language is translated on the phone (docs/EUMAIL.md §14): layer files EumailTranslateLine
     (the line above the mail, the setting), EumailTranslateEngine (Mozilla's Bergamot in a web view no window
     holds), EumailTranslateCore (Mozilla's lists, the size + SHA-256 check), EumailZstd (unpacks the files), the
-    engine's page (layer/assets/eumail-translate/, with Mozilla's bergamot-translator.js, MPL-2.0); the texts in
+    engine's page (layer/assets/eumail-translate/, with Mozilla's bergamot-translator.js, MPL-2.0, its arithmetic
+    for web views, gemm.js, and the language teller CLD2, Apache-2.0; §28); "Translate" in a mail's menu (menu xml
+    and MessageViewFragment, 1 line each); the texts in
     en, de, fr, ja; MessageContainerView 2 lines (where a mail's text is shown; where it is redrawn),
     GeneralSettingsFragment 1 line (the setting)
   - the quoted mail at a mail's end starts closed behind "Show quoted text" (2026-12-22, docs/EUMAIL.md §22): layer
@@ -682,6 +684,15 @@ def main(src):
          "        val htmlText = checkNotNull(currentHtmlText)\n",
          "    private fun refreshDisplayedContent() {\n"
          "        val htmlText = EumailTranslateLine.shown(this) ?: checkNotNull(currentHtmlText) // eumail: the translation while it is shown\n")
+    # "Translate" in every mail's menu, recognised or not (Jim, 2027-01-01: "no button to manually translate"; §28)
+    edit("legacy/ui/legacy/src/main/res/menu/message_view_option_menu.xml", "Translate in a mail's menu",
+         "    <item\n        android:id=\"@+id/show_headers\"\n",
+         "    <item\n        android:id=\"@+id/eumail_translate\"\n        android:title=\"@string/eumail_translate_action\"\n"
+         "        app:showAsAction=\"never\"\n        />\n\n    <item\n        android:id=\"@+id/show_headers\"\n")
+    edit(f"{mv}/MessageViewFragment.kt", "Translate pressed",
+         "            R.id.show_headers -> onShowHeaders()\n",
+         "            R.id.eumail_translate -> EumailTranslateLine.choose(messageTopView) // eumail (layer file)\n"
+         "            R.id.show_headers -> onShowHeaders()\n")
     # READ MAILS WERE NEARLY INVISIBLE (seen 2026-12-20): upstream writes a read mail's line and every preview in its OUTLINE
     # colour, a mid grey there; the family's outline is a hairline's colour, dark brown on near black. The family's muted text it is.
     hues = "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/item/MessageViewHolderColors.kt"
@@ -1110,7 +1121,8 @@ LAYER_VALUES = ("values", "values-de", "values-fr", "values-ja")
 TRANSLATE_KT = ("EumailTranslateLine.kt", "EumailTranslateEngine.kt", "EumailTranslateCore.kt", "EumailZstd.kt",
                 "EumailTranslateArrival.kt")
 TRANSLATE_ASSET_DIR = "legacy/ui/legacy/src/main/assets/eumail-translate"
-TRANSLATE_ASSETS = ("engine.html", "engine.js", "worker.js", "bergamot-translator.js")
+TRANSLATE_ASSETS = ("engine.html", "engine.js", "worker.js", "gemm.js", "bergamot-translator.js", "cld-worker.js", "cld-worker.js.mem",
+                    "cld-worker.LICENSE.txt")
 
 # The quote at a mail's end starts closed (3f2): its rules live where jsoup is.
 QUOTES_CORE = "legacy/core/src/main/java/com/fsck/k9/message/html/EumailQuoteFoldCore.kt"

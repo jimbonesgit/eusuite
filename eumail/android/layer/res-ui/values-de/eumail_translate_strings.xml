@@ -25,4 +25,7 @@
     <string name="eumail_translate_files_size">%1$d MB auf diesem Telefon</string>
     <string name="eumail_translate_files_remove_ask">Die auf diesem Telefon behaltenen Sprachdateien entfernen? Die Dateien einer Sprache werden wieder von Mozilla geholt, wenn das nächste Mal eine Mail in ihr übersetzt wird.</string>
     <string name="eumail_translate_files_remove">Entfernen</string>
+    <string name="eumail_translate_action">Übersetzen</string>
+    <string name="eumail_translate_from">Übersetzen aus</string>
+    <string name="eumail_translate_no_list">Die Liste der Sprachen war nicht zu lesen: Sie kommt einmal von Mozilla, dafür braucht es eine Verbindung.</string>
 </resources>

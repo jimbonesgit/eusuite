@@ -25,4 +25,7 @@
     <string name="eumail_translate_files_size">%1$d MB on this phone</string>
     <string name="eumail_translate_files_remove_ask">Remove the language files kept on this phone? A language\'s files are fetched from Mozilla again the next time a mail in it is translated.</string>
     <string name="eumail_translate_files_remove">Remove</string>
+    <string name="eumail_translate_action">Translate</string>
+    <string name="eumail_translate_from">Translate from</string>
+    <string name="eumail_translate_no_list">The list of languages could not be read: it comes from Mozilla once, so a connection is needed.</string>
 </resources>

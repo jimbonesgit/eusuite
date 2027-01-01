@@ -279,6 +279,7 @@
    "items": [
     "On the phone, search asks every account at the same time and shows the mails newest first as they come, also those not on the phone. Leave the search and come back, and it has gone on.",
     "On the phone, a swipe in a mail goes to the next or the one before at the first try, and in a found mail through what was found. \"Show as a list\" keeps the mails of every account.",
+    "On the phone, translating shows the mail's own words first and the quote after them, and a one-line mail's language is recognised. Translate is in every mail's menu, where you can pick the language yourself.",
     "On the computer, files are chosen in eufiles where its switch \"Choose files for other programs\" is on.",
     "Each account's colour comes from its address, the same on the phone and the computer. Once, every account is brought to it; a colour you choose after that stays.",
     "On the phone, a mail opens as its conversation in one column: the newest open, the others above it, your own replies among them. Press one to open it in place.",

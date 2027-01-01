@@ -40,15 +40,21 @@ internal object EumailTranslateEngine {
     private const val ASSETS = "eumail-translate/"
     private const val IDLE_MS = 10 * 60_000L // kept loaded a while: starting it again costs seconds of loading tens of MB
     private const val SILENT_MS = 120_000L
+    private const val TELL_MS = 8_000L
     private val PAGE = mapOf(
         "engine.html" to "text/html",
         "engine.js" to "text/javascript",
         "worker.js" to "text/javascript",
+        "gemm.js" to "text/javascript",
         "bergamot-translator.js" to "text/javascript",
+        "cld-worker.js" to "text/javascript",
+        "cld-worker.js.mem" to "application/octet-stream",
     )
 
     interface Listener {
         fun progress(done: Int, total: Int)
+        /** The mail as far as it is translated: its own words come before what it quotes. */
+        fun part(html: String) {}
         fun done(html: String)
         fun failed(message: String)
     }
@@ -68,7 +74,35 @@ internal object EumailTranslateEngine {
     @Volatile
     private var mail: Pair<Int, ByteArray>? = null
 
-    private val letGo = Runnable { if (job == null) stop() }
+    private val letGo = Runnable { if (job == null && asks.isEmpty()) stop() }
+
+    private class Ask(val text: String, val answer: (String?) -> Unit)
+    private val asks = HashMap<Int, Ask>()
+
+    /**
+     * Which language [text] is in, told by the program Firefox tells a page's by (CLD2, on the engine's page); null:
+     * not sure, or no web view. Answers on the main thread. No language file is needed for it.
+     */
+    fun tell(context: Context, text: String, answer: (String?) -> Unit) {
+        val id = nextId++
+        asks[id] = Ask(text, answer)
+        app = context.applicationContext
+        main.removeCallbacks(letGo)
+        main.postDelayed({ told(id, null) }, TELL_MS)
+        try {
+            if (view == null) start(app!!)
+        } catch (e: Throwable) {
+            told(id, null)
+            return
+        }
+        if (ready) view?.evaluateJavascript("eumail.tell($id, ${JSONObject.quote(text)})", null)
+    }
+
+    private fun told(id: Int, language: String?) {
+        val ask = asks.remove(id) ?: return
+        if (job == null && asks.isEmpty()) rest()
+        ask.answer(language)
+    }
     private val silent = Runnable { fail(job?.id ?: -1, "the translator did not answer") }
 
     /**
@@ -184,6 +218,7 @@ internal object EumailTranslateEngine {
         served.clear()
         val v = view ?: return
         view = null
+        for (id in asks.keys.toList()) told(id, null)
         try {
             v.stopLoading()
             v.removeJavascriptInterface("eumailHost")
@@ -275,6 +310,7 @@ internal object EumailTranslateEngine {
         @JavascriptInterface
         fun ready() = main.post {
             ready = true
+            for ((id, ask) in asks) view?.evaluateJavascript("eumail.tell($id, ${JSONObject.quote(ask.text)})", null)
             send()
         }.let { }
 
@@ -286,6 +322,12 @@ internal object EumailTranslateEngine {
                 j.listener.progress(done, total)
             }
         }.let { }
+
+        @JavascriptInterface
+        fun told(id: Int, language: String, sure: Boolean) = main.post { told(id, language.takeIf { sure && it.isNotEmpty() }) }.let { }
+
+        @JavascriptInterface
+        fun part(id: Int, html: String) = main.post { job?.takeIf { it.id == id }?.listener?.part(html) }.let { }
 
         @JavascriptInterface
         fun done(id: Int, html: String) = main.post {

@@ -8,7 +8,7 @@ Harbour holds a conversation whose middle mail is the person's own reply, in Sen
 server files a sent mail into its Sent folder itself, as Gmail does (the phone is told not to upload a copy).
 Writes what the servers hold and were sent, twice a second, to the state file (JSON).
 """
-import hashlib, http.server, json, os, socketserver, sys, threading, time
+import json, os, socketserver, sys, threading, time
 sys.path.insert(0, sys.argv[1])
 import imap_standin
 
@@ -95,30 +95,13 @@ def german(subject, day, mid):
     return mail("Karl Baum <karl@elsewhere.invalid>", H, subject, "\r\n\r\n".join(f"{i + 1}. {PARTS[i % 2]}" for i in range(20)), f"{day} Dec 2026 09:00:00 +0000", mid)
 a.box("INBOX").msgs.append([a.box("INBOX").next, {"\\Seen"}, german("Gartenplan", "05", "<garten@standin.invalid>")]); a.box("INBOX").next += 1
 
-# made-up language lists and files, as Mozilla's servers give them (for the build with the stand-in translator)
-FILES = {"wasm": os.urandom(400_000), "model": os.urandom(3_000_000), "vocab": os.urandom(200_000)}
-def record(key, **more):
-    d = FILES[key]
-    return dict({"id": key, "attachment": {"location": "made-up/" + key, "size": len(d), "hash": hashlib.sha256(d).hexdigest()}}, **more)
-LISTS = {"translations-wasm-v2": [record("wasm", name="bergamot-translator", version="4.0")],
-         "translations-models-v2": [record("model", name="model.deen.intgemm.alphas.bin", fileType="model", version="3.0", sourceLanguage="de", targetLanguage="en"),
-                                    record("vocab", name="vocab.deen.spm", fileType="vocab", version="3.0", sourceLanguage="de", targetLanguage="en")]}
-ASKED = []
-class Web(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        part = self.path.strip("/").split("/"); body = b""
-        if part[0] == "asked": body = json.dumps(ASKED).encode()
-        elif part[0] == "deliver":
-            with imap_standin.LOCK:
-                b = a.box("INBOX"); b.msgs.append([b.next, set(), german("Bootsfahrt", "06", "<boots@standin.invalid>")]); b.next += 1
-        else:
-            ASKED.append(self.path)
-            if part[0] == "lists" and part[1] in LISTS: body = json.dumps({"data": LISTS[part[1]]}).encode()
-            elif part[0] == "files" and part[-1] in FILES: body = FILES[part[-1]]
-            else: self.send_error(404); return
-        self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-    def log_message(self, *a): pass
-threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 20180), Web).serve_forever, daemon=True).start()
+# (for the build with the stand-in translator)
+def arrives():
+    with imap_standin.LOCK:
+        b = a.box("INBOX"); b.msgs.append([b.next, set(), german("Bootsfahrt", "06", "<boots@standin.invalid>")]); b.next += 1
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import standin_files
+standin_files.serve(20180, arrives)
 sent_a, sent_b = [], []
 smtp(PORTS[1], sent_a); smtp(PORTS[3], sent_b, (b, "Outgoing"))
 print("stand-in servers ready", PORTS, flush=True)

@@ -49,4 +49,5 @@ EOF
 if command -v node >/dev/null; then
   for f in "$LAYER"/assets/eumail-translate/*.js; do node --check "$f" && echo "  ok    syntax: $(basename "$f")"; done
   node "$HERE/worker_selftest.js" "$LAYER/assets/eumail-translate/worker.js"
+  node "$HERE/gemm_test.js"
 fi

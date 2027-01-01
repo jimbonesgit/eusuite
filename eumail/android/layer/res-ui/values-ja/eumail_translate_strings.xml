@@ -25,4 +25,7 @@
     <string name="eumail_translate_files_size">この電話に %1$d MB</string>
     <string name="eumail_translate_files_remove_ask">この電話に保存した言語ファイルを削除しますか？次にその言語のメールを翻訳するとき、ファイルはもう一度 Mozilla から取得されます。</string>
     <string name="eumail_translate_files_remove">削除</string>
+    <string name="eumail_translate_action">翻訳</string>
+    <string name="eumail_translate_from">翻訳元の言語</string>
+    <string name="eumail_translate_no_list">言語の一覧を読み込めませんでした。最初の一度だけ Mozilla から取得するため、接続が必要です。</string>
 </resources>

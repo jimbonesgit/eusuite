@@ -183,7 +183,13 @@ fun run(tmp: File) {
     check("the three choices; offer when nothing was chosen", Core.mode(null) == Core.ASK && Core.mode("auto") == Core.AUTO && Core.mode("off") == Core.OFF && Core.mode("zzz") == Core.ASK)
     val html = "<html><head><style>p{color:red}</style><title>t</title></head><body><!-- x --><p>Guten&nbsp;Tag &amp; willkommen</p><script>var a=1</script><div>Gr&#252;&#xDF;e</div></body></html>"
     check("a mail's words: no styles, scripts, tags", Core.words(html) == "Guten Tag & willkommen Grüße", Core.words(html))
-    check("too few words: no language told", Core.sample(html) == null && Core.sample("<p>" + "Sehr geehrte Damen und Herren, ".repeat(3) + "</p>") != null)
+    check("too few words: no language told", Core.sample("<p>ok 12</p>") == null && Core.sample("<p>Passt gut, bis morgen!</p>") == "Passt gut, bis morgen!")
+    check("letters written by name are letters", Core.sample("<p>D&eacute;j&agrave; r&eacute;gl&eacute;, merci ! Gr&uuml;&szlig;e &Uuml;ber &nbsp; K&oslash;benhavn</p>") == "Déjà réglé, merci ! Grüße Über K\u00f8benhavn", Core.sample("<p>D&eacute;j&agrave; r&eacute;gl&eacute;, merci ! Gr&uuml;&szlig;e &Uuml;ber &nbsp; K&oslash;benhavn</p>").orEmpty())
+    check("the language is told from what the mail says itself, not from what it quotes", Core.sample("<div>Passt mir sehr gut, bis morgen!</div><div class=\"gmail_quote\">On Monday Ann wrote:<blockquote>Shall we meet tomorrow?</blockquote></div>") == "Passt mir sehr gut, bis morgen!")
+    check("nor from the line above the quote", Core.sample("<pre class=\"k9mail\">Passt dir morgen um zehn?\n\nOn Monday Robin wrote:\n\n<blockquote class=\"gmail_quote\">Shall we meet tomorrow?</blockquote></pre>") == "Passt dir morgen um zehn?" &&
+        Core.sample("<p>Danke, bis morgen</p><p>On Monday Robin wrote:</p>\n<blockquote>Shall we meet tomorrow?</blockquote>") == "Danke, bis morgen")
+    check("nor from links and addresses", Core.sample("<p>Hier ist der Link, bitte sehr: https://www.example.invalid/some/english/words oder robin@hale.invalid</p>") == "Hier ist der Link, bitte sehr: oder")
+    check("a forwarded mail is told by what it carries", Core.sample("<div>fyi</div><div class=\"gmail_quote\">Sehr geehrte Damen und Herren</div>") == "fyi Sehr geehrte Damen und Herren")
     val said = "Kommst du <morgen>?\n\nJa & nein"
     check("a message goes in a paragraph a line", Core.asHtml(said) == "<p>Kommst du &lt;morgen&gt;?</p><p>Ja &amp; nein</p>", Core.asHtml(said))
     check("and comes back on its lines", Core.asText(said, Core.asHtml(said)) == said && Core.asText("a\nb", "<p>x y</p>") == "x y", Core.asText(said, Core.asHtml(said)))

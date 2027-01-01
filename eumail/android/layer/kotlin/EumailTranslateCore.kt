@@ -54,7 +54,8 @@ object EumailTranslateCore {
     const val PIVOT = "en"
     const val DAY = 24L * 3600 * 1000
     const val HOUR = 3600L * 1000
-    const val FEW = 40        // fewer letters than this: too little to tell a language
+    const val FEW = 6         // fewer letters than this: too little to tell a language
+    const val SHORT = 40      // fewer than this: Android's own telling is not relied on
     const val SAMPLE = 6000   // letters of the mail the language is told from
     const val CONFIDENT = 0.7f
 
@@ -202,6 +203,12 @@ object EumailTranslateCore {
             else -> return null // the engine refuses a pair with no vocabulary, or with both kinds
         }
         return Step(model.sourceLanguage, model.targetLanguage, files)
+    }
+
+    /** The languages a mail can be translated from for a person whose languages are [own]. */
+    fun languages(models: List<Record>, own: List<String>): List<String> {
+        val files = usable(models)
+        return files.map { it.sourceLanguage }.distinct().filter { from -> own.any { !same(it, from) && steps(files, from, it) != null } }
     }
 
     private fun steps(models: List<Record>, from: String, to: String): List<Step>? {
@@ -379,6 +386,8 @@ object EumailTranslateCore {
     ) {
         private class Held(val records: List<Record>, val until: Long)
         private val held = HashMap<String, Held>()
+        /** Files whose sum was read since eumail started, as they were then: 60 MB were summed again for every mail. */
+        private val summed = java.util.concurrent.ConcurrentHashMap<String, Long>()
         @Volatile var fetches = 0 // how many times a server was asked (for the tests)
             private set
 
@@ -435,7 +444,8 @@ object EumailTranslateCore {
         fun file(record: Record, progress: ((Long) -> Unit)? = null): File {
             val path = kept(record)
             if (path.isFile) {
-                if (good(path, record)) return path
+                if (summed[path.path] == path.lastModified() && path.length() == record.size) return path
+                if (good(path, record)) return path.also { summed[it.path] = it.lastModified() }
                 path.delete() // damaged on disk: fetched again
                 unpackedPath(record).delete()
             }
@@ -536,7 +546,13 @@ object EumailTranslateCore {
     private val TAG = Regex("<[^>]*>")
     private val ENTITY = Regex("&(#x[0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z]{2,8});")
     private val SPACE = Regex("\\s+")
-    private val NAMED = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
+    // every letter with a mark has a name here: a mail that writes "f&uuml;r" and "d&eacute;j&agrave;" was read as "f r" and "d j"
+    private val NAMED = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "oelig" to "œ", "OElig" to "Œ", "euro" to "€", "rsquo" to "’", "lsquo" to "‘") +
+        ("nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde " +
+            "Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml").split(" ").withIndex().associate { (i, name) -> name to (0xA0 + i).toChar().toString() } + mapOf("nbsp" to " ", "shy" to "")
+    private val LINK = Regex("(?:https?://|www\\.)\\S+|[^\\s@]+@[^\\s@]+\\.[^\\s@]+", RegexOption.IGNORE_CASE)
+    // with the line that leads to it ("On Monday Robin wrote:"), which is in the language of the mail program
+    private val QUOTE = Regex("(?:(?<=[>\\n\\r])[^<>\\n\\r]{0,200}:\\s*(?:<[^>]*>\\s*){0,6})?<blockquote\\b.*</blockquote\\s*>|<div[^>]*(?:\\bgmail_quote\\b|id=.?(?:appendonsend|divRplyFwdMsg)\\b).*", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
     /** The words of a mail's HTML (what is not shown, the tags and the styles left out), spaces folded. */
     fun words(html: String): String {
@@ -548,7 +564,7 @@ object EumailTranslateCore {
             when {
                 e.startsWith("#x") || e.startsWith("#X") -> e.substring(2).toIntOrNull(16)?.let(::codePoint) ?: " "
                 e.startsWith("#") -> e.substring(1).toIntOrNull()?.let(::codePoint) ?: " "
-                else -> NAMED[e.lowercase()] ?: " "
+                else -> NAMED[e] ?: NAMED[e.lowercase()] ?: " "
             }
         }
         return SPACE.replace(t, " ").trim()
@@ -569,12 +585,18 @@ object EumailTranslateCore {
         return lines.joinToString("\n") { if (it.isBlank()) "" else next.next() }
     }
 
-    /** The part of a mail's words the language is told from; null when there is too little to tell. */
+    /**
+     * The part of a mail's words the language is told from; null when there is too little to tell. What the mail says
+     * itself, without links and addresses and without the mail it answers (an answer in German under which a long
+     * English mail is quoted was told as English); the whole where that is too little.
+     */
     fun sample(html: String): String? {
-        val w = words(html)
-        if (w.length < FEW) return null
-        return w.take(SAMPLE)
+        val whole = lettered(words(html))
+        val own = if (QUOTE.containsMatchIn(html)) lettered(words(QUOTE.replace(html, " "))) else whole
+        return (own.takeIf { it.count(Char::isLetter) >= 12 } ?: whole).takeIf { it.count(Char::isLetter) >= FEW }?.take(SAMPLE)
     }
+
+    private fun lettered(words: String) = SPACE.replace(LINK.replace(words, " "), " ").trim()
 
     /** "34 MB": a size as the line says it (never "0 MB"). */
     fun megabytes(bytes: Long): Long = maxOf(1L, (bytes + 500_000L) / 1_000_000L)
