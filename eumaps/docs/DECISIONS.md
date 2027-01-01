@@ -4,6 +4,27 @@ Where `SPEC.md` left a choice open, or where building it changed the plan.
 Dated so later readers know what was known when. The owner can overturn any
 of these; the code is arranged so each is a small change.
 
+## 2027/01/01: the recorder goes by movement, and a day is drawn as a way (T75)
+
+Jim: "routes are ugly blocky miss things … just be smarter … let it do intelligent stuff if the gps is on". No notification,
+no foreground service, no new permission, no matching to streets.
+
+What a closed app gets, read in Android's source (main branch, January 2027) and documentation:
+- `LocationProviderManager`: a closed app's request has its interval raised to 30 minutes (`DEFAULT_BACKGROUND_THROTTLE_INTERVAL_MS`),
+  and only its interval. The smallest wait and distance stay as asked, with up to 30 s let off the wait. So a passive
+  request hears every fix another app causes, as often as they come. Android's documentation says so too.
+- `GeofenceManager`: proximity alerts are held to 30 minutes as well, so they notice leaving no sooner.
+- Batched delivery gives more fixes only through Google's Play services. A list handed over is read whole here anyway.
+
+Built on that:
+- The passive request lets through a fix every 5 m on the move, 25 m at rest (was 2 minutes and 50 m). eumaps' own asks for satellite quality on the move
+  and for Wi-Fi and masts at rest (`Movement.kt`: 40 m away, or well beyond what the fixes may be wrong by, is movement; five minutes in a spot is rest).
+- Kept as it came: only the same fix heard twice, or a second within two seconds, is left out (was: any within 30 s and 10 m).
+- `web/src/trail.js` reads a day for the map, old days too: impossible and useless fixes left out, stays gathered, the line
+  smoothed by each fix's accuracy, gaps dashed. The files do not change.
+- **What it cannot do:** closed, with nothing else using location, Android answers about twice an hour. That is a few good
+  points, not a way, and eumaps says so. Google Maps has Play services' sensors and is not held back.
+
 ## 2027/01/01: where you are is in the first picture (T81)
 
 Jim: "gmaps opens and shows where you are nicely right away and eumaps takes forever to find you". The mend of 28

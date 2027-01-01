@@ -1108,7 +1108,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
         el('h3', {}, 'Where I go'),
         el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!record.wanted, dataset: { pref: 'record' }, onChange: (e) => record.onSet(e.target.checked) }), ' Record where I go'),
         el('p', { class: 'note', dataset: { line: 'record' } }, record.recording
-          ? `Recording: a point a few times an hour at most, only when you move, with no GPS of its own. ${record.keptWords}`
+          ? `Recording. ${record.how} ${record.keptWords}`
           : record.wanted
             ? `Waiting for Android: eumaps may not have your location ${record.foreground ? `all the time (“${record.allTheTime}”)` : 'at all'}, so nothing is recorded yet.`
             : `eumaps can keep where you have been, to look back at a day on the map, and so eumeter’s routines can notice a saved place with eumaps closed. ${record.keptWords}`),

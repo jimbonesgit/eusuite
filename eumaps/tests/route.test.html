@@ -69,6 +69,8 @@
       const closeSettings = async () => { $('#scrim').click(); await sleep(40); };
 
       // ═══ 1. Lima: nothing baked ═══════════════════════════════════════════
+      // (The map has its final height first: the stand-in server puts its places by the searched area, and they may not move after being measured.)
+      await until(() => A.map.getCanvas().clientHeight === A.map.getContainer().clientHeight); await sleep(100);
       A.map.jumpTo({ center: [-77.04, -12.05], zoom: 15 });
       ok(await until(() => A.areaSettled && rows().length === 40), `Lima loads: ${rows().length} rows`);
       ok(dists().every((t) => /^about \d+ min · [\d.]+ k?m$/.test(t)), `with no street network here every row has an estimate, marked "about": ${dists().slice(0, 3).join(' | ')}`);

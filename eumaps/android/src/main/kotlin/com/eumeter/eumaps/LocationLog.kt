@@ -60,14 +60,14 @@ object LocationLog {
             val lastAt = p.getLong("lastAt", 0L)
             val lastLat = p.getFloat("lastLat", Float.NaN).toDouble()
             val lastLon = p.getFloat("lastLon", Float.NaN).toDouble()
-            if (at == lastAt) return false
-            if (lastAt > 0 && kotlin.math.abs(at - lastAt) < 30_000 && com.eumeter.common.PlaceWatch.distanceM(lastLat, lastLon, loc.latitude, loc.longitude) < 10.0) return false
+            val last = if (lastAt > 0) Movement.Fix(lastAt, lastLat, lastLon, null) else null
+            if (!Movement.news(last, Movement.Fix(at, loc.latitude, loc.longitude, null))) return false
             // A fix older than the newest kept one is still a real fix, but never reopens a sealed day.
             if (date < LocalDate.now(zone).minusDays(1).toString()) return false
             val f = File(root(ctx), "${device(ctx)}/$date.csv")
             f.parentFile?.mkdirs()
             SafeFile.appendLines(f, if (f.exists() && f.length() > 0) listOf(row) else listOf(HEADER, row))
-            p.edit().putLong("lastAt", at).putFloat("lastLat", loc.latitude.toFloat()).putFloat("lastLon", loc.longitude.toFloat()).putFloat("lastAcc", if (loc.hasAccuracy()) loc.accuracy else -1f).apply()
+            if (at > lastAt) p.edit().putLong("lastAt", at).putFloat("lastLat", loc.latitude.toFloat()).putFloat("lastLon", loc.longitude.toFloat()).putFloat("lastAcc", if (loc.hasAccuracy()) loc.accuracy else -1f).apply()
         }
         return true
     }

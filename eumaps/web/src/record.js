@@ -11,9 +11,10 @@
 //   at boot    once recording begins, one more plain ask: "Start again after the phone restarts?"
 //              Yes / No, neither preselected (Jim, 2026-11-20: "always let user decide"). Asked once
 //              (the phone keeps the answer: state.boot); Settings keeps a switch. Undecided = no.
-//   the days   newest first; Show draws one day on the map (a line and its points); Delete a day, or all.
+//   the days   newest first; Show draws one day on the map (trail.js reads the fixes as a way); Delete a day, or all.
 
 import { el, icon } from './ui.js';
+import { readTrail } from './trail.js';
 
 const bridge = () => (typeof window !== 'undefined' ? window.EumapsAndroid : null);
 
@@ -36,35 +37,52 @@ export const BOOT_WORDS = 'After a restart, recording waits until you next open 
 /** The words the ask and Settings share: where it is kept, and the only way it leaves. */
 export const KEPT_WORDS = 'It stays in eumaps on this phone. It leaves eumaps only through eusync (your own carrying, to your own devices) and never goes to anyone you don’t share it with.';
 
-/** "Fri 20 Nov" for "2026-11-20", in the phone's language. */
+/** How it is recorded, and what it cannot do. */
+export const RECORD_HOW = 'While you move, every position the phone finds is kept: all of the way while a map app or eumaps is open, a few good points an hour when nothing else uses location. At rest it asks for next to nothing.';
+
+/** "Fri 2026/11/20" for "2026-11-20", the day in the phone's language. */
 export function dayWords(date) {
   const [y, m, d] = String(date).split('-').map(Number);
   if (!y || !m || !d) return String(date);
-  try { return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); } catch { return String(date); }
+  try { return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short' }) + ` ${date.replaceAll('-', '/')}`; } catch { return String(date); }
 }
 
 const TRACK_SRC = 'eumaps-track';
 
-/** Draws one day: a line through the fixes in time order and a dot for each. */
+const TRACK_LAYERS = ['gaps', 'edge', 'line', 'dots', 'stays'];
+
+/**
+ * Draws one day as trail.js reads it: the way as one smooth line, a light dashed one where nothing was recorded between
+ * two places, a ring where the person stayed, a dot for a place known from one point alone.
+ */
 export function drawTrack(map, fixes) {
   if (!map) return false;
-  const pts = (fixes || []).filter((f) => Number.isFinite(f[1]) && Number.isFinite(f[2]));
-  const data = { type: 'FeatureCollection', features: [
-    { type: 'Feature', geometry: { type: 'LineString', coordinates: pts.map((f) => [f[2], f[1]]) }, properties: {} },
-    ...pts.map((f) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [f[2], f[1]] }, properties: { at: f[0] } })),
-  ] };
+  const t = readTrail(fixes);
+  const of = (kind, type, coordinates) => ({ type: 'Feature', geometry: { type, coordinates }, properties: { kind } });
+  const features = [
+    ...t.gaps.map((c) => of('gap', 'LineString', c)), ...t.lines.map((c) => of('way', 'LineString', c)),
+    ...t.points.map((c) => of('point', 'Point', c)), ...t.stays.map((s) => of('stay', 'Point', [s.lon, s.lat])),
+  ];
+  const data = { type: 'FeatureCollection', features };
   const amber = (getComputedStyle(document.documentElement).getPropertyValue('--amber') || '').trim() || '#D4860A';
+  const only = (kind) => ['==', ['get', 'kind'], kind], round = { 'line-cap': 'round', 'line-join': 'round' };
+  const width = (w) => ['interpolate', ['linear'], ['zoom'], 10, w * 0.7, 16, w];
   try {
     if (map.getSource(TRACK_SRC)) map.getSource(TRACK_SRC).setData(data);
     else {
       map.addSource(TRACK_SRC, { type: 'geojson', data });
-      map.addLayer({ id: `${TRACK_SRC}-line`, type: 'line', source: TRACK_SRC, filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': amber, 'line-width': 3, 'line-opacity': 0.8 } });
-      map.addLayer({ id: `${TRACK_SRC}-dots`, type: 'circle', source: TRACK_SRC, filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 3.5, 'circle-color': amber, 'circle-stroke-color': '#14110E', 'circle-stroke-width': 1 } });
+      const add = (id, type, kind, paint, layout = {}) => map.addLayer({ id: `${TRACK_SRC}-${id}`, type, source: TRACK_SRC, filter: only(kind), layout, paint });
+      add('gaps', 'line', 'gap', { 'line-color': '#E4DACD', 'line-width': 1.5, 'line-opacity': 0.5, 'line-dasharray': [2, 4] }, round);
+      add('edge', 'line', 'way', { 'line-color': '#14110E', 'line-width': width(7), 'line-opacity': 0.7 }, round);
+      add('line', 'line', 'way', { 'line-color': amber, 'line-width': width(4) }, round);
+      add('dots', 'circle', 'point', { 'circle-radius': 4, 'circle-color': amber, 'circle-stroke-color': '#14110E', 'circle-stroke-width': 1 });
+      add('stays', 'circle', 'stay', { 'circle-radius': 6, 'circle-color': '#14110E', 'circle-stroke-color': '#E8B84B', 'circle-stroke-width': 2.5 });
     }
   } catch { return false; }
+  const pts = features.flatMap((f) => (f.geometry.type === 'Point' ? [f.geometry.coordinates] : f.geometry.coordinates));
   if (pts.length) {
     let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
-    for (const f of pts) { w = Math.min(w, f[2]); e = Math.max(e, f[2]); s = Math.min(s, f[1]); n = Math.max(n, f[1]); }
+    for (const p of pts) { w = Math.min(w, p[0]); e = Math.max(e, p[0]); s = Math.min(s, p[1]); n = Math.max(n, p[1]); }
     try { map.fitBounds([[w, s], [e, n]], { padding: 48, maxZoom: 16, duration: 600 }); } catch { /* a map without size */ }
   }
   return true;
@@ -72,7 +90,7 @@ export function drawTrack(map, fixes) {
 
 export function clearTrack(map) {
   try {
-    for (const id of [`${TRACK_SRC}-dots`, `${TRACK_SRC}-line`]) if (map?.getLayer(id)) map.removeLayer(id);
+    for (const id of TRACK_LAYERS.map((l) => `${TRACK_SRC}-${l}`)) if (map?.getLayer(id)) map.removeLayer(id);
     if (map?.getSource(TRACK_SRC)) map.removeSource(TRACK_SRC);
   } catch { /* the style went away with it */ }
 }
@@ -138,7 +156,7 @@ export function recordController(host) {
       state.settingsStep
         ? `Android’s settings open next, at eumaps’ location permission: choose ${choice}, then come back here.`
         : `Android asks next: choose ${choice}.`,
-      'Recording uses no GPS of its own: a few times an hour at most, and only when you move.',
+      RECORD_HOW,
     ], [
       ['Not now', () => stopWalking()],
       [state.settingsStep ? 'Open Android’s settings' : 'Continue', () => bridge().recordAllTheTime(), 'tonal'],
@@ -216,7 +234,7 @@ export function recordController(host) {
                 } }, confirm === d.date ? 'Delete for good' : 'Delete')))),
             days.length > 1 ? el('button', { type: 'button', class: 'btn text small', style: 'margin-top:12px', onClick: () => {
               if (confirm !== 'all') { confirm = 'all'; draw(); return; }
-              bridge().recordDeleteAll(); confirm = null; api.hideDay(); draw(); host.onChange?.();
+              bridge().recordDeleteAll(); try { localStorage.removeItem('eumaps.me'); } catch { /* no storage */ } confirm = null; api.hideDay(); draw(); host.onChange?.();
             } }, confirm === 'all' ? `Delete all ${days.length} days for good` : 'Delete all') : null,
           ),
         );

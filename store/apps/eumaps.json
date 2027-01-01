@@ -217,6 +217,7 @@
    "date": "2026-12-29",
    "items": [
     "Opening eumaps shows where you are in the first picture, before the map itself has loaded and with no internet too. A circle says how exactly it is known, and a place that is not of this moment says how old it is.",
+    "Record where you go keeps all of the way while eumaps or a map app is open, drawn as one smooth line, a stop as one place, a stretch not recorded as light dashes. With nothing else using location, Android still gives a closed app only a few points an hour.",
     "Typing lists the places already on your phone at once, by name, kind or cuisine. Only the search key asks OpenStreetMap.",
     "Your place shows at once from what the phone already knows, then gets more exact. A place the phone knew earlier is never told to eumeter's routines as where you are now.",
     "In a city you never opened before, the places load by themselves, so Open now and the other filters work there.",

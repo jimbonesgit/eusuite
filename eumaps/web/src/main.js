@@ -27,7 +27,7 @@ import { journeyFeatures, journeyCoords, stopWords, lineColor, lineLabel, lineTe
 import { localOf, momentOf } from './transit/timetable.js';
 import { Travel } from './travel.js';
 import { tellFamilyPlaces, tellFamilyPosition, canOfferRoutines, followFamilyPlaces, ROUTINE_PLACES_PREF } from './family.js';
-import { recordController, KEPT_WORDS } from './record.js';
+import { recordController, KEPT_WORDS, RECORD_HOW } from './record.js';
 import { Shelf, TIMETABLES, readStored, newerIn, sizeWords } from './transit/shelf.js';
 import { OVERLAYS, DEFAULT_LAYERS, readLayers, withOverlay, layerDefaultsOnce, styleInfo, geographyPlan, overlayPlan, overlayState, isOverlayLayer, overlayOfLayer, RELIEF_SRC, baseStyle, isImagery, satellitePlan, SATELLITE } from './layers.js';
 
@@ -3929,7 +3929,7 @@ async function openSettings(opts) {
       onForget: async (token) => { app.taught = app.taught.filter((t) => t.token !== token); await settings.set('taught', app.taught); app.knowledge.forgetLearned(token); draw(); runSearch(); },
       routinePlaces: canOfferRoutines() ? { on: !!app.prefs[ROUTINE_PLACES_PREF], count: app.saved.length } : null,
       record: app.record?.available ? {
-        ...app.record.settingsView(), keptWords: KEPT_WORDS,
+        ...app.record.settingsView(), keptWords: KEPT_WORDS, how: RECORD_HOW,
         onSet: (on) => { app.record.set(on); draw(); },
         onBoot: (on) => { app.record.setBoot(on); draw(); },
         onSteps: () => { closeModals(); app.record.continueSteps(); },

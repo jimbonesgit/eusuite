@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RUNNING eumaps a recorded day as a line</title>
+  <style>body{background:#14110E;color:#E4DACD;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:16px}pre{white-space:pre-wrap}canvas{display:block;margin:0 0 14px}</style>
+</head>
+<body>
+  <!-- A RECORDED DAY AS A LINE (trail.js; T75). Made-up ways with a known truth, replayed through the phone's own
+       rules (MovementTest.kt → fixtures/record/tracks.json), drawn as before and as now, and measured: how far the
+       drawn line lies from the true way, how much of the way was drawn at all, how many of its turns are there.
+       Run: tests/run_offline_app_test.sh tests/trail.test.html   (SHOW=1 the figures, SHOT=<png> the pictures) -->
+  <div id="pics"></div>
+  <pre id="out">running…</pre>
+  <script type="module">
+    const out = [];
+    let pass = 0, fail = 0;
+    const ok = (c, m) => { if (c) { pass++; out.push(`  ok  ${m}`); } else { fail++; out.push(`FAIL  ${m}`); } };
+    const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m} — got ${JSON.stringify(a)}`);
+    const finish = () => { out.push(`\n${pass} passed, ${fail} failed`); document.getElementById('out').textContent = out.join('\n'); document.title = `${fail ? 'FAIL' : 'PASS'} ${pass} passed, ${fail} failed${fail ? ' :: ' + out.filter((l) => /^(FAIL|CRASH)/.test(l)).join(' || ') : ''}`; };
+    const BASE = new URLSearchParams(location.search).get('base') || '/web/';
+    const K = 111195, LAT = 13.75, LON = 100.5, C = Math.cos(LAT * Math.PI / 180);
+    const xy = ([lon, lat]) => [(lon - LON) * K * C, (lat - LAT) * K];
+    const fix = (s, x, y, a = 5, p = 'gps') => [1798770000000 + s * 1000, LAT + y / K, LON + x / (K * C), a, p];
+    const toSeg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+    const toLines = (p, lines) => { let m = Infinity; for (const l of lines) { if (l.length === 1) m = Math.min(m, Math.hypot(p[0] - l[0][0], p[1] - l[0][1])); for (let i = 1; i < l.length; i++) m = Math.min(m, toSeg(p, l[i - 1], l[i])); } return m; };
+    const along = (lines, step) => { const o = []; for (const l of lines) for (let i = 1; i < l.length; i++) { const d = Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]), n = Math.max(1, Math.round(d / step)); for (let k = 0; k < n; k++) o.push([l[i - 1][0] + (l[i][0] - l[i - 1][0]) * k / n, l[i - 1][1] + (l[i][1] - l[i - 1][1]) * k / n]); } return o; };
+    const q = (a, f) => { const s = [...a].sort((m, n) => m - n); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * f))] : NaN; };
+
+    /** `lines` against the true way: how far off (mean, worst twentieth), how much of the way has a line within `near` m, how many turns (25° and more) do. */
+    function measure(way, lines, near) {
+      const off = along(lines, 5).map((p) => toLines(p, [way])), cover = along([way], 5).map((p) => toLines(p, lines) <= near);
+      let turns = 0, kept = 0;
+      for (let i = 1; i < way.length - 1; i++) {
+        const a = Math.atan2(way[i][1] - way[i - 1][1], way[i][0] - way[i - 1][0]), b = Math.atan2(way[i + 1][1] - way[i][1], way[i + 1][0] - way[i][0]);
+        let d = Math.abs(a - b); if (d > Math.PI) d = 2 * Math.PI - d;
+        if (d > 25 * Math.PI / 180) { turns++; if (toLines(way[i], lines) <= near) kept++; }
+      }
+      return { mean: off.reduce((s, v) => s + v, 0) / (off.length || 1), p95: q(off, 0.95), cover: cover.filter(Boolean).length / (cover.length || 1), turns, kept };
+    }
+
+    /** One picture: the true way thin and grey, what the map shows over it. */
+    function draw(g, x0, y0, w, h, way, show, title, sub) {
+      const xs = way.map((p) => p[0]), ys = way.map((p) => p[1]), pad = 22;
+      const s = Math.min((w - 2 * pad) / Math.max(200, Math.max(...xs) - Math.min(...xs)), (h - 2 * pad - 30) / Math.max(1, Math.max(...ys) - Math.min(...ys)), 2);
+      const mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2, at = (p) => [x0 + w / 2 + (p[0] - mx) * s, y0 + h / 2 + 12 - (p[1] - my) * s];
+      g.save(); g.beginPath(); g.rect(x0, y0, w - 8, h - 8); g.fillStyle = '#1C1815'; g.fill(); g.clip();
+      const line = (l, style, width, dash = []) => { g.beginPath(); l.forEach((p, i) => { const [a, b] = at(p); if (i) g.lineTo(a, b); else g.moveTo(a, b); }); g.strokeStyle = style; g.lineWidth = width; g.setLineDash(dash); g.lineJoin = g.lineCap = 'round'; g.stroke(); g.setLineDash([]); };
+      line(way, '#5b534b', 1.5);
+      for (const l of show.gaps) line(l, 'rgba(228,218,205,0.45)', 1.5, [3, 6]);
+      for (const l of show.lines) { line(l, '#14110E', 5.5); line(l, '#D4860A', 3); }
+      const dot = (p, r, fill, edge) => { const [a, b] = at(p); g.beginPath(); g.arc(a, b, r, 0, 7); g.fillStyle = fill; g.fill(); g.strokeStyle = edge; g.lineWidth = 1.5; g.stroke(); };
+      for (const p of show.points) dot(p, 3.5, '#D4860A', '#14110E');
+      for (const p of show.stays) dot(p, 7, '#14110E', '#E8B84B');
+      g.fillStyle = '#E4DACD'; g.font = '13px sans-serif'; g.fillText(title, x0 + 10, y0 + 18); g.fillStyle = '#9b9085'; g.font = '11px sans-serif'; g.fillText(sub, x0 + 10, y0 + 33);
+      g.restore();
+    }
+
+    async function main() {
+      const { readTrail } = await import(`${BASE}src/trail.js`);
+      const near = (a, b, m) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= m;
+
+      // ── the rules one by one ─────────────────────────────────────────────
+      eq(readTrail([]), { stays: [], lines: [], gaps: [], points: [], dropped: 0 }, 'a day with nothing is nothing');
+      { const raw = [fix(0, 0, 0), fix(10, 14, 0), fix(20, 28, 0)], copy = JSON.stringify(raw); readTrail(raw); eq(JSON.stringify(raw) === copy, true, 'what was recorded is not changed by looking at it'); }
+      { const t = readTrail([...Array(30)].map((_, i) => (i === 15 ? fix(i * 5, 75, 400, 20) : fix(i * 5, i * 7, 0, 5)))); eq([t.dropped, t.lines.length, Math.max(...t.lines[0].map((p) => Math.abs(xy(p)[1]))) < 3], [1, 1, true], 'one fix 400 m aside, out and back in ten seconds, is not drawn'); }
+      { const t = readTrail([fix(0, 0, 0, 6), fix(60, 300, 200, 1500, 'network'), fix(120, 160, 0, 6)]); eq(t.dropped, 1, 'a mast’s wide circle beside two fine fixes is not drawn'); }
+      { const t = readTrail([fix(0, 0, 0, 6), fix(1800, 9000, 200, 1500, 'network'), fix(3600, 0, 0, 6)]); eq(t.dropped, 0, '…but where it is the only word of having been elsewhere, it stays'); }
+      { const t = readTrail([fix(0, 0, 0), fix(60, 800, 0), fix(70, 830, 0), fix(600, 3000, 0), fix(610, 3030, 0)]); eq([t.lines.length, t.gaps.length], [2, 1], 'nine minutes and two kilometres with nothing between: a gap, not a line'); }
+      { const t = readTrail([...Array(40)].map((_, i) => fix(i * 15, (i % 5) * 4, (i % 3) * 4, 12))); eq([t.stays.length, t.lines.length, near(xy([t.stays[0].lon, t.stays[0].lat]), [8, 4], 4)], [1, 0, true], 'ten minutes in one spot is one place, in its middle'); }
+      { const t = readTrail([fix(0, 0, 0), fix(3600 * 5, 250000, 0, 20), fix(3600 * 5 + 10, 250100, 0, 20)]); eq([t.gaps.length, t.dropped], [1, 0], 'a flight is a gap between two places, and neither is thrown away'); }
+      { const t = readTrail([[1e12, 0, 179.999, 5], [1e12 + 10000, 0, -179.999, 5]]); const w = t.lines[0]; eq(Math.abs(w[1][0] - w[0][0]) < 0.01, true, 'across the date line the line does not go round the Earth'); }
+
+      // ── the made-up days ─────────────────────────────────────────────────
+      const days = await (await fetch('fixtures/record/tracks.json')).json();
+      const cv = document.createElement('canvas'), W = 310, H = 250; cv.width = W * 5; cv.height = H * days.length; document.getElementById('pics').append(cv); const g = cv.getContext('2d');
+      const fig = {};
+      out.push('', `${''.padEnd(25)}${'eumaps closed, nothing else running'.padEnd(52)}a map app has the satellites on`, `${''.padEnd(25)}${'before'.padEnd(26)}${'now'.padEnd(26)}${'before'.padEnd(26)}now`, `${''.padEnd(25)}${'off m  worst  way  turns  '.repeat(4)}`);
+      days.forEach((d, r) => {
+        const way = d.way.map(xy), tol = d.name.includes('tall') ? 20 : d.name.includes('train') ? 25 : d.name === 'car' ? 20 : 12;
+        const cell = (k) => `${fig[d.name][k].mean.toFixed(0).padStart(5)} ${fig[d.name][k].p95.toFixed(0).padStart(6)} ${(100 * fig[d.name][k].cover).toFixed(0).padStart(4)}% ${`${fig[d.name][k].kept}/${fig[d.name][k].turns}`.padStart(5)}  `;
+        fig[d.name] = {};
+        ['aloneBefore', 'aloneNow', 'besideBefore', 'besideNow'].forEach((k, c) => {
+          // (kept small: seconds, millionths of a degree from the start, metres)
+          const raw = d[k].split(' ').map((r) => r.split(',').map(Number)).map(([s, y, x, a]) => [1798770000000 + s * 1000, LAT + y / 1e6, LON + x / 1e6, a, 'fused']), t = readTrail(raw);
+          const show = k.endsWith('Before') ? { lines: raw.length > 1 ? [raw.map((f) => xy([f[2], f[1]]))] : [], gaps: [], points: raw.map((f) => xy([f[2], f[1]])), stays: [] }
+            : { lines: t.lines.map((l) => l.map(xy)), gaps: t.gaps.map((l) => l.map(xy)), points: t.points.map(xy), stays: t.stays.map((s) => xy([s.lon, s.lat])) };
+          const m = fig[d.name][k] = measure(way, [...show.lines, ...show.points.map((p) => [p]), ...show.stays.map((p) => [p])], tol);
+          m.n = raw.length; m.stays = show.stays.length; m.gaps = show.gaps.length; m.show = show;
+          // the raw fixes of now drawn the old way, for what the drawing alone mends
+          if (k === 'besideNow') m.rawMean = measure(way, [raw.map((f) => xy([f[2], f[1]]))], tol).mean;
+          draw(g, c * W, r * H, W, H, way, show, `${d.name}`, `${c < 2 ? 'nothing else running' : 'a map app beside it'}, ${k.endsWith('Now') ? 'NOW' : 'before'} · ${raw.length} fixes`);
+        });
+        // a day recorded before today, as it is drawn now
+        const old = readTrail(d.besideBefore.split(' ').map((r) => r.split(',').map(Number)).map(([s, y, x, a]) => [1798770000000 + s * 1000, LAT + y / 1e6, LON + x / 1e6, a, 'passive']));
+        fig[d.name].old = old;
+        draw(g, 4 * W, r * H, W, H, way, { lines: old.lines.map((l) => l.map(xy)), gaps: old.gaps.map((l) => l.map(xy)), points: old.points.map(xy), stays: old.stays.map((s) => xy([s.lon, s.lat])) }, d.name, 'recorded before, drawn NOW');
+        out.push(`${d.name.padEnd(25)}${['aloneBefore', 'aloneNow', 'besideBefore', 'besideNow'].map(cell).join('')}`);
+      });
+      out.push('');
+      for (const n of ['walk', 'bike', 'car']) {
+        const a = fig[n].besideBefore, b = fig[n].besideNow;
+        ok(b.cover > 0.95 && b.kept === b.turns && b.mean < 5, `${n}, a map app beside it: all of the way and every turn, ${b.mean.toFixed(1)} m off (before: ${(100 * a.cover).toFixed(0)}% of the way, ${a.kept} of ${a.turns} turns, ${a.mean.toFixed(0)} m off)`);
+      }
+      { const b = fig['between tall buildings'].besideNow; ok(b.mean < b.rawMean, `between tall buildings: ${b.mean.toFixed(1)} m off, the fixes themselves ${b.rawMean.toFixed(1)} m`); }
+      ok(fig.walk.old.lines.length === 1 && !fig.walk.old.gaps.length, 'a walk recorded before today is still one line');
+      ok(fig['a stop in a cafe'].old.stays.length === 1, 'and its stop one place, not a star of lines');
+      ok(fig['train with a tunnel'].besideNow.gaps === 1, 'the tunnel is one gap');
+      ok(fig['a stop in a cafe'].besideNow.stays === 1, 'the cafe is one place');
+      ok(fig['a night beside the bed'].besideNow.stays === 1 && !fig['a night beside the bed'].besideNow.show.lines.length, 'a night is one place and no scribble');
+      for (const n of Object.keys(fig)) ok(!fig[n].aloneNow.show.lines.some((l) => l.length === 2 && Math.hypot(l[0][0] - l[1][0], l[0][1] - l[1][1]) > 300), `${n}, nothing else running: no straight line pretending to be the way`);
+    }
+    main().catch((e) => { fail++; out.push(`CRASH ${e.stack}`); }).finally(finish);
+  </script>
+</body>
+</html>

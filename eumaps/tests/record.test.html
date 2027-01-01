@@ -47,7 +47,7 @@
     };
 
     async function main() {
-      const { recordController, canRecord, dayWords, KEPT_WORDS, drawTrack } = await import('../web/src/record.js');
+      const { recordController, canRecord, dayWords, KEPT_WORDS, RECORD_HOW, drawTrack } = await import('../web/src/record.js');
       const { renderSettings, whatLeaves } = await import('../web/src/ui.js');
       ok(canRecord(), 'the app\'s bridge is seen');
       const prefs = {};
@@ -108,10 +108,10 @@
 
       // Settings lines.
       phone.foreground = true; phone.background = true; phone.wanted = true;
-      const view = (extra = {}) => { const box = document.getElementById('settings'); renderSettings(box, { prefs: {}, cacheInfo: '', onChange() {}, onClose() {}, onClearCache() {}, onRefreshUsage() {}, onTeach() {}, record: { ...rec.settingsView(), keptWords: KEPT_WORDS, onSet: (on) => rec.set(on), onSteps() {}, onOpenDays: () => rec.openDays(), ...extra } }); return box; };
+      const view = (extra = {}) => { const box = document.getElementById('settings'); renderSettings(box, { prefs: {}, cacheInfo: '', onChange() {}, onClose() {}, onClearCache() {}, onRefreshUsage() {}, onTeach() {}, record: { ...rec.settingsView(), keptWords: KEPT_WORDS, how: RECORD_HOW, onSet: (on) => rec.set(on), onSteps() {}, onOpenDays: () => rec.openDays(), ...extra } }); return box; };
       let box = view();
       ok(box.querySelector('[data-pref="record"]').checked, 'Settings: the switch is on');
-      ok(/^Recording: /.test(box.querySelector('[data-line="record"]').textContent), 'Settings says it records');
+      ok(/^Recording\. While you move/.test(box.querySelector('[data-line="record"]').textContent), 'Settings says it records');
       eq(box.querySelector('[data-act="record-days"]').textContent, 'Where I’ve been · 2 days', 'and offers the days');
       ok(whatLeaves({}, [], { wanted: true }).join(' ').includes('kept in the background, in eumaps on this phone'), '"What leaves this phone" says it too');
       ok(!whatLeaves({}, []).join(' ').includes('background'), '… and nothing of it when recording is off');
@@ -141,7 +141,7 @@
       eq(rows.map((r) => r.dataset.day), ['2026-11-20', '2026-11-19'], 'the days, newest first');
       ok(rows[1].textContent.startsWith(`${dayWords('2026-11-19')} · 2 points`), 'each with its points');
       rows[1].querySelector('button').click(); // Show
-      ok(document.getElementById('kinds').hidden && map.layers.length === 2 && map.sources['eumaps-track'].data.features.length === 3, 'Show: the sheet goes, the day is drawn (a line and two points)');
+      ok(document.getElementById('kinds').hidden && map.layers.length === 5 && map.sources['eumaps-track'].data.features.map((f) => f.properties.kind).join() === 'gap,point,point', 'Show: the sheet goes, the day is drawn (two points a quarter of an hour and a kilometre apart: a gap between them, no line)');
       eq(map.fitted, [[12.37, 51.34], [12.38, 51.345]], 'and the map fits it');
       ok(document.querySelector('.track-pill')?.textContent.includes('2 points'), 'a pill says which day is shown');
       document.querySelector('.track-pill').click();

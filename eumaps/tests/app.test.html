@@ -704,6 +704,7 @@
           const note = d.querySelector('#imagery-credit');
           ok(note && !note.hidden && /EOxCloudless/.test(note.textContent) && /NASA GIBS/.test(note.textContent), `their credit is on show with them: ${note?.textContent}`);
           const tools = d.querySelector('#map-tools');
+          for (let i = 0; i < 100 && !['eumaps-sat-far', 'eumaps-sat-near'].every((id) => A.map.getSource(L(id)?.source)?.attribution); i++) await sleep(20); // the map reads a source's credit a moment after the source is added
           tools.querySelector('.map-credit-btn').click(); await sleep(20);
           const full = tools.querySelector('.map-credit').textContent;
           ok(/EOxCloudless https:\/\/cloudless\.eox\.at by EOX IT Services GmbH \(Contains modified Copernicus Sentinel data 2016 & 2017\)/.test(full) && /Global Imagery Browse Services \(GIBS\)/.test(full) && !!tools.querySelector('.map-credit a[href="https://cloudless.eox.at"]'), `and the whole credit, with its links, opens from the © button: ${full}`);
