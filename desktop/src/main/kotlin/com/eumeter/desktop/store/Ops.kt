@@ -30,9 +30,31 @@ object Ops {
      */
     private fun JSONObject.stampSession(store: DesktopStore): JSONObject {
         if (!store.roomMode) return this
-        activeSession(store)?.optString("uid")?.takeIf { it.isNotBlank() }?.let {
-            put("sessionUid", it)
-        }
+        val running = activeSession(store) ?: return this
+        val uid = running.optString("uid").takeIf { it.isNotBlank() } ?: return this
+        put("sessionUid", uid)
+        // recording ends a pause (the phone's MySessions.recorded; core-sync SessionPauses.endedByRecording)
+        val now = System.currentTimeMillis()
+        running.lngOrNull("pauseStartedAt")?.takeIf { com.eumeter.app.domain.sync.SessionPauses.endedByRecording(it, now) }
+            ?.let { at -> store.editRow(T.SESSIONS, uid) { pauseClosed(this, at, now) } }
+        return this
+    }
+
+    /**
+     * The session a new version of a note belongs to (the phone's LogMetricEntryUseCase.resolveSessionNow): the
+     * running one, else the one the version it changes was written in (core-sync SessionLink.ofEdit). A note left
+     * open when its session ended saved the rest of the writing with no session.
+     */
+    private fun JSONObject.stampNoteSession(store: DesktopStore, parents: List<String>, metricUid: String): JSONObject {
+        stampSession(store)
+        if (!store.roomMode || has("sessionUid")) return this
+        val edited = store.entriesOf(metricUid).filter { it.optString("uid") in parents && it.strOrNull("sessionUid") != null }
+            .maxByOrNull { it.timestampMs }?.strOrNull("sessionUid") ?: return this
+        val session = store.row(T.SESSIONS, edited)?.takeIf { it.isLive } ?: return this
+        val clears = runCatching {
+            JSONObject(store.row(T.ROOMS, store.roomUid)?.strOrNull("config") ?: "{}").optBoolean("sessionCleanSlate", true)
+        }.getOrDefault(true)
+        com.eumeter.app.domain.sync.SessionLink.ofEdit(null, edited, session.lngOrNull("endedAt") != null, clears)?.let { put("sessionUid", it) }
         return this
     }
 
@@ -47,6 +69,7 @@ object Ops {
     fun logPulse(store: DesktopStore, score: Int, note: String?, tags: String?): JSONObject =
         store.newRow(T.PULSES) {
             stampCapture()
+            stampSession(store)
             put("score", score.coerceIn(1, 100))
             if (!note.isNullOrBlank()) put("note", note.trim())
             if (!tags.isNullOrBlank()) put("tags", tags.trim())
@@ -170,8 +193,9 @@ object Ops {
      *  (core-sync SessionPauses), as the phone's RoomSessionEntity.pauseClosed does. */
     private fun pauseClosed(row: JSONObject, start: Long, end: Long) {
         row.put("pauseStartedAt", JSONObject.NULL)
-        row.put("pausedAccumMs", row.optLong("pausedAccumMs") + (end - start).coerceAtLeast(0L))
-        com.eumeter.app.domain.sync.SessionPauses.closed(row.optString("pauses").ifBlank { null }, start, end)?.let { row.put("pauses", it) }
+        val (total, pauses) = com.eumeter.app.domain.sync.SessionPauses.close(row.optLong("pausedAccumMs"), row.strOrNull("pauses"), start, end)
+        row.put("pausedAccumMs", total)
+        if (pauses != null) row.put("pauses", pauses)
     }
 
     /** Throw the visit away — it was not a data point. */
@@ -449,6 +473,7 @@ object Ops {
     fun addWordNote(store: DesktopStore, word: String, tags: String?): JSONObject =
         store.newRow(T.NOTES) {
             stampCapture()
+            stampSession(store)
             put("text", word.trim())
             put("type", "WORD")
             if (!tags.isNullOrBlank()) put("tags", tags.trim())
@@ -473,6 +498,7 @@ object Ops {
         timestamp: Long? = null,
     ): JSONObject = store.newRow(T.AUDIO) {
         stampCapture()
+        if (timestamp == null) stampSession(store)
         if (timestamp != null) {
             val zone = java.util.TimeZone.getDefault()
             put("timestamp", timestamp)
@@ -490,6 +516,7 @@ object Ops {
     fun logHue(store: DesktopStore, colorArgb: Int, tags: String?): JSONObject =
         store.newRow(T.HUES) {
             stampCapture()
+            stampSession(store)
             put("colorArgb", colorArgb)
             if (!tags.isNullOrBlank()) put("tags", tags.trim())
             put("inRoomOnly", false)
@@ -498,6 +525,7 @@ object Ops {
     fun addQuickNote(store: DesktopStore, text: String, tags: String?): JSONObject =
         store.newRow(T.NOTES) {
             stampCapture()
+            stampSession(store)
             put("text", text)
             put("type", "FREE_NOTE")
             if (!tags.isNullOrBlank()) put("tags", tags.trim())
@@ -539,7 +567,7 @@ object Ops {
         timestamp?.let { put("timestamp", it) }
         put("metricId", metric.optLong("id"))
         put("metricUid", metric.optString("uid"))
-        stampSession(store)
+        if (!isBackfill) stampSession(store)      // a past entry describes the past, not this sitting (the phone's rule)
         valueNumeric?.let { put("valueNumeric", it) }
         valueInt?.let { put("valueInt", it) }
         valueBool?.let { put("valueBool", it) }
@@ -602,7 +630,7 @@ object Ops {
         put("metricId", metric.optLong("id"))
         put("metricUid", metric.optString("uid"))
         put("valueText", text)
-        stampSession(store)
+        stampNoteSession(store, parents, metric.optString("uid"))
         if (!note.isNullOrBlank()) put("note", note.trim())
         if (!tags.isNullOrBlank()) put("tags", tags.trim())
         com.eumeter.app.domain.sync.VersionGraph.parentsCsv(parents)?.let { put("basedOnUids", it) }

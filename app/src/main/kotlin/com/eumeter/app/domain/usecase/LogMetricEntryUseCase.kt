@@ -27,15 +27,23 @@ class LogMetricEntryUseCase @Inject constructor(
     private val mySessions: com.eumeter.app.family.MySessions,
 ) {
 
-    /** The session [metricId] would be stamped with RIGHT NOW — for callers
-     *  whose writes execute later (the note editor resolves this once at
-     *  open and pins every save of that sitting to it). */
-    suspend fun resolveSessionNow(metricId: Long): ResolvedSession =
-        ResolvedSession(
-            activeRoomStore.activeRoomId.value
-                ?.takeIf { rid -> metricBelongsToRoom(metricId, rid) }
-                ?.let { mySessions.active(it)?.id },
-        )
+    /** The session a version of note [metricId] belongs to RIGHT NOW — for
+     *  callers whose writes execute later (the note editor resolves this
+     *  once at open and pins every save of that sitting to it). Opened from
+     *  outside its room, or after the session ended, the note is still that
+     *  session's (core-sync SessionLink.ofEdit). */
+    suspend fun resolveSessionNow(metricId: Long): ResolvedSession {
+        val running = activeRoomStore.activeRoomId.value
+            ?.takeIf { rid -> metricBelongsToRoom(metricId, rid) }
+            ?.let { mySessions.active(it)?.id }
+        val edited = if (running != null) null else metricRepository.getLatestEntry(metricId)
+            ?.takeIf { !it.isReset }?.sessionId?.let { roomDao.getSessionById(it) }?.takeIf { it.deletedAt == null }
+        val clears = edited?.let { s ->
+            runCatching { org.json.JSONObject(roomDao.getRoomById(s.roomId)?.config ?: "{}").optBoolean("sessionCleanSlate", true) }.getOrDefault(true)
+        } ?: false
+        return ResolvedSession(com.eumeter.app.domain.sync.SessionLink.ofEdit(running, edited?.id, edited?.endedAt != null, clears))
+    }
+
     // Note on SURVEY metrics: completing a survey logs a binary companion entry
     // (valueBool = true, "survey entered") through here. These entries power
     // goals/colours/resets like any metric but are hidden from the log timeline —
@@ -91,6 +99,7 @@ class LogMetricEntryUseCase @Inject constructor(
             basedOnUids = basedOnUids,
         )
         val id = metricRepository.insertEntry(entry)
+        mySessions.recorded(sessionId)
         // "When something is recorded" (routines, R3): told once the row is in. Never waits, never throws.
         com.eumeter.app.data.routine.RoutineEvents.tell(
             com.eumeter.app.data.routine.RoutineEvents.Event.Recorded(metricId, id, uid, entry.timestamp, isBackfill),

@@ -1149,6 +1149,8 @@ class NoteEditorViewModel @Inject constructor(
                         metricId  = metricId,
                         timestamp = t + 2,
                         valueText = it,
+                        // the pages kept are the same sitting's (they carried no session, and were missing from it)
+                        sessionId = sessionAtOpen.await().sessionId,
                         uid = remainderUid,
                         basedOnUids = submitUid,
                     ),

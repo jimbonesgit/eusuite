@@ -213,9 +213,11 @@ class PulseViewModel @Inject constructor(
         val room = roomDao.getRoomById(roomId) ?: return CaptureStamp()
         val scope = com.eumeter.app.domain.roomCaptureScope(room.config, kind)
         if (scope == "general") return CaptureStamp()
+        val sessionId = mySessions.active(roomId)?.id // the person's own — never another person's session
+        mySessions.recorded(sessionId)
         return CaptureStamp(
             roomId     = roomId,
-            sessionId  = mySessions.active(roomId)?.id, // the person's own — never another person's session
+            sessionId  = sessionId,
             inRoomOnly = scope == "room",
         )
     }
