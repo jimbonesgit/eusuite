@@ -1766,26 +1766,7 @@ IconButton(
                             if (overPicture) Modifier.graphicsLayer {
                                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
                             } else Modifier,
-                        )
-                        // A SIDEWAYS PUSH SCROLLS A SIDEWAYS STRIP (Jim): on
-                        // this hardware it arrives as button 4/5 presses (X11's
-                        // 6/7 renumbered by AWT), which no scroll handler sees.
-                        // One press = half a slot, same as one wheel notch (the
-                        // wheel itself is the strip's own).
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                    val button = (ev.nativeEvent as? java.awt.event.MouseEvent)?.button
-                                    if (button == 4 || button == 5) {
-                                        if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Press) {
-                                            scope.launch { tabScroll.scrollBy((if (button == 5) 1f else -1f) * slotPx / 2f) }
-                                        }
-                                        ev.changes.forEach { it.consume() }
-                                    }
-                                }
-                            }
-                        },
+                        ),   // (the wheel and a sideways push both scroll it: eu-desk SidewaysPush)
                 )
                 }
                 }

@@ -296,4 +296,81 @@ class TimeWheelHarnessTest {
         assertTrue("no emission: $deltas", deltas.isNotEmpty())
         assertEquals("final value: $deltas", 180_000L, deltas.last())
     }
+
+    /** The editor with a MOUSE and a keyboard. [act] gets the scene, a send for the mouse and frames to let pass. */
+    private fun byMouse(act: (androidx.compose.ui.ImageComposeScene, (PointerEventType, Float, Float) -> Unit, (Long) -> Unit, List<Long>) -> Unit): List<Long> {
+        val t0 = 1_756_600_000_000L
+        val applied = mutableListOf<Long>()
+        val scene = ImageComposeScene(width = 400, height = 200, density = Density(1f)) {
+            MaterialTheme { com.eumeter.ui.time.EntryTimeField(timestamp = t0, tzOffsetMin = 0, onApply = { applied += it - t0 }) }
+        }
+        try {
+            var now = 0L
+            fun frames(ms: Long) { var t = 0L; while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L).close() }; now += ms }
+            frames(200)
+            act(scene, { ev, x, y ->
+                now += 16
+                scene.sendPointerEvent(ev, Offset(x, y), timeMillis = now, type = PointerType.Mouse,
+                    buttons = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = ev != PointerEventType.Release),
+                    button = if (ev == PointerEventType.Move) null else androidx.compose.ui.input.pointer.PointerButton.Primary)
+                scene.render(now * 1_000_000L).close()
+            }, ::frames, applied)
+            frames(1_500)
+        } finally { scene.close() }
+        return applied
+    }
+    private val xSecond = 400f - 17f
+    private val xMinute = xSecond - 34f - 8f
+    private val xHour = xMinute - 34f - 8f
+
+    /** HELD WITH THE MOUSE AND DRAGGED (Jim, 2027-01-01): four rows up is four hours, set once, when it is let go. */
+    @Test
+    fun `the mouse drags the hour wheel exactly as far as it goes, and sets it on letting go`() {
+        val got = byMouse { _, send, frames, applied ->
+            send(PointerEventType.Press, xHour, 110f)
+            for (i in 1..12) send(PointerEventType.Move, xHour, 110f - 10f * i)
+            frames(600)
+            assertTrue("nothing is set while it is held: $applied", applied.isEmpty())
+            send(PointerEventType.Release, xHour, -10f)
+        }
+        assertEquals("once, four hours", listOf(4 * 3_600_000L), got)
+    }
+
+    /** The pointer may leave the wheel and the window: a far value in one drag, and back again. */
+    @Test
+    fun `a long drag goes on outside the wheel, and a drag back undoes itself`() {
+        val far = byMouse { _, send, _, _ ->
+            send(PointerEventType.Press, xMinute, 70f)
+            for (i in 1..30) send(PointerEventType.Move, xMinute, 70f - 30f * i)
+            send(PointerEventType.Release, xMinute, 70f - 900f)
+        }
+        assertEquals("30 rows, 30 minutes", listOf(30 * 60_000L), far)
+        val back = byMouse { _, send, _, _ ->
+            send(PointerEventType.Press, xMinute, 70f)
+            for (i in 1..10) send(PointerEventType.Move, xMinute, 70f - 30f * i)
+            for (i in 9 downTo 0) send(PointerEventType.Move, xMinute, 70f - 30f * i)
+            send(PointerEventType.Release, xMinute, 70f)
+        }
+        assertTrue("back where it was: nothing set, got $back", back.isEmpty())
+    }
+
+    /** A click that does not move is still a click: the centre row opens for typing, and what is typed is taken. */
+    @Test
+    fun `a click on the middle value lets it be typed`() {
+        val got = byMouse { scene, send, frames, _ ->
+            send(PointerEventType.Press, xMinute, 70f); send(PointerEventType.Release, xMinute, 70f)
+            frames(300)
+            val toCompose = Class.forName("androidx.compose.ui.input.key.KeyEvent_desktopKt").getMethod("toComposeEvent", java.awt.event.KeyEvent::class.java)
+            val comp = java.awt.Canvas()
+            fun key(id: Int, code: Int, ch: Char) { scene.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(toCompose.invoke(null, java.awt.event.KeyEvent(comp, id, 0L, 0, code, ch))!!)); frames(32) }
+            for (ch in "45") {
+                key(java.awt.event.KeyEvent.KEY_PRESSED, ch.code, ch)
+                key(java.awt.event.KeyEvent.KEY_TYPED, java.awt.event.KeyEvent.VK_UNDEFINED, ch)
+                key(java.awt.event.KeyEvent.KEY_RELEASED, ch.code, ch)
+            }
+            key(java.awt.event.KeyEvent.KEY_PRESSED, java.awt.event.KeyEvent.VK_ENTER, '\n')
+        }
+        // (the made-up time is at minute 26)
+        assertEquals("26 -> 45", listOf(19 * 60_000L), got)
+    }
 }

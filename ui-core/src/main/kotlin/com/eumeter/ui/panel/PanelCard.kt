@@ -435,7 +435,8 @@ private fun CompoundSlidingPanel(
                                 PointerEventType.Enter -> pagerHovered = true
                                 PointerEventType.Exit -> pagerHovered = false
                                 PointerEventType.Scroll -> {
-                                    val d = ev.changes.firstOrNull()?.scrollDelta
+                                    // (taken already where the home turns its page by it)
+                                    val d = ev.changes.firstOrNull()?.takeIf { !it.isConsumed }?.scrollDelta
                                     if (d != null && totalItems > 1 &&
                                         kotlin.math.abs(d.x) > kotlin.math.abs(d.y)
                                     ) {
@@ -694,7 +695,7 @@ private fun CompoundSlidingPanel(
                     while (true) {
                         val e = awaitPointerEvent()
                         if (e.type != PointerEventType.Scroll) continue
-                        val d = e.changes.firstOrNull()?.scrollDelta ?: continue
+                        val d = e.changes.firstOrNull()?.takeIf { !it.isConsumed }?.scrollDelta ?: continue
                         val dir = when {
                             d.y > 0f || d.x > 0f -> 1
                             d.y < 0f || d.x < 0f -> -1

@@ -476,6 +476,7 @@ object WindowMemory {
         }
 
         fun start() {
+            SidewaysPush.install()   // (every window of the family that has a place has this too)
             // (where no first frame can be watched, a window without Compose's renderer, Swing's look is set a moment later all the same)
             Timer(4000) { SwingLook.afterFirstFrame() }.apply { isRepeats = false }.start()
             // made but not yet shown (a Compose window is made displayable before it is shown): see-through now;

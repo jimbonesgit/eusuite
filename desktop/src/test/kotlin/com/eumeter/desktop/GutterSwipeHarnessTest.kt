@@ -27,7 +27,7 @@ import org.junit.Test
  */
 class GutterSwipeHarnessTest {
 
-    private fun run(x: Float, steps: List<Long>, asScroll: Boolean = false): List<String> {
+    private fun run(x: Float, steps: List<Long>, asScroll: Boolean = false, asStep: Boolean = false): List<String> {
         val flips = mutableListOf<String>()
         val scene = ImageComposeScene(width = 1000, height = 600, density = Density(1f)) {
             MaterialTheme {
@@ -76,6 +76,13 @@ class GutterSwipeHarnessTest {
                     scene.render(now * 1_000_000L).close()
                     continue
                 }
+                if (asStep) {
+                    // What reaches a window since 2027-01-01: each press made one wheel step (eu-desk SidewaysPush).
+                    val step = com.eumeter.desk.SidewaysPush.Step(source, SideButtonEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, now, x.toInt(), 300, 5), left = false)
+                    scene.sendPointerEvent(PointerEventType.Scroll, pos, scrollDelta = Offset(1f, 0f), timeMillis = now, nativeEvent = step)
+                    scene.render(now * 1_000_000L).close()
+                    continue
+                }
                 // AWT button 5 = a "scroll right" step on this hardware.
                 val press = SideButtonEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, now, x.toInt(), 300, 5)
                 scene.sendPointerEvent(PointerEventType.Press, pos, timeMillis = now, nativeEvent = press)
@@ -109,4 +116,12 @@ class GutterSwipeHarnessTest {
         assertEquals(listOf("grid1", "grid1"), run(200f, listOf(0, 60, 500, 560), asScroll = true))
     @Test fun `two separate press pushes turn two pages`() =
         assertEquals(listOf("grid1", "grid1"), run(200f, listOf(0, 60, 500, 560)))
+
+    // And as the steps the family makes of them: still one push, one page, as the presses were.
+    @Test fun `one made step turns one page, over the grid and over the gutter`() {
+        assertEquals(listOf("grid1"), run(200f, listOf(0), asStep = true)); assertEquals(listOf("gutter1"), run(850f, listOf(0), asStep = true))
+    }
+    @Test fun `six made steps turn one page`() = assertEquals(listOf("grid1"), run(200f, listOf(0, 64, 122, 216, 308, 487), asStep = true))
+    @Test fun `two separate pushes of made steps turn two pages`() =
+        assertEquals(listOf("grid1", "grid1"), run(200f, listOf(0, 60, 500, 560), asStep = true))
 }

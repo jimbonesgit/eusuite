@@ -69,7 +69,7 @@ internal fun LargePicture(book: Book, src: String, onClose: () -> Unit) {
                     while (true) {
                         val e = awaitPointerEvent()
                         if (e.type != PointerEventType.Scroll) continue
-                        val c = e.changes.firstOrNull() ?: continue
+                        val c = e.changes.firstOrNull()?.takeIf { it.scrollDelta.y != 0f } ?: continue   // (a sideways push is no zoom)
                         zoomTo(zoom * if (c.scrollDelta.y < 0) 1.2f else 1 / 1.2f, c.position, size.width.toFloat(), size.height.toFloat()); c.consume()
                     }
                 }

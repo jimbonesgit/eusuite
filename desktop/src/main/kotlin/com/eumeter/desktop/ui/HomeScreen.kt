@@ -1475,7 +1475,8 @@ fun LayoutGridScreen(
                     .onPointerEvent(PointerEventType.Enter) { dotsHovered = true }
                     .onPointerEvent(PointerEventType.Exit) { dotsHovered = false }
                     .onPointerEvent(PointerEventType.Scroll) { ev ->
-                        val d = ev.changes.firstOrNull()?.scrollDelta ?: return@onPointerEvent
+                        // (a sideways one has turned its page already: pageSwipe, above)
+                        val d = ev.changes.firstOrNull()?.takeIf { !it.isConsumed }?.scrollDelta ?: return@onPointerEvent
                         val delta = if (kotlin.math.abs(d.y) >= kotlin.math.abs(d.x)) d.y else d.x
                         if (delta != 0f) {
                             ev.changes.forEach { it.consume() }

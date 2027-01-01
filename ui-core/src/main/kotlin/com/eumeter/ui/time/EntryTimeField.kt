@@ -2,6 +2,8 @@ package com.eumeter.ui.time
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -386,6 +388,46 @@ private fun Wheel(
         Modifier
             .width(width)
             .height(WHEEL_ITEM * 3)
+            // A MOUSE HOLDS THE STRIP AND DRAGS IT (Jim, 2027-01-01), as a
+            // finger does on the phone: a list answers only touch, so on the
+            // computer a far value had to be wheeled to row by row. It goes
+            // exactly as far as it is dragged and lands on the nearest row;
+            // the settle path above commits it, as ever. Taken after the rows
+            // have seen the press, so a click that does not move is still a
+            // click (choose a row, type a value).
+            .pointerInput(n, typing) {
+                if (typing) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (down.type != androidx.compose.ui.input.pointer.PointerType.Mouse) return@awaitEachGesture
+                    var from = down.position.y
+                    var held: kotlinx.coroutines.channels.Channel<Float>? = null
+                    try {
+                        while (true) {
+                            val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) { if (held != null) c.consume(); break }
+                            val y = c.position.y
+                            if (held == null) {
+                                if (kotlin.math.abs(y - from) < 4.dp.toPx()) continue
+                                val moves = kotlinx.coroutines.channels.Channel<Float>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+                                held = moves
+                                // one scroll for the whole hold: nothing settles, and no time is set, before it is let go
+                                scope.launch {
+                                    state.scroll(androidx.compose.foundation.MutatePriority.UserInput) {
+                                        for (d in moves) scrollBy(d)
+                                        val size = state.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 0
+                                        val off = state.firstVisibleItemScrollOffset
+                                        if (size > 0 && off != 0) scrollBy((if (off > size / 2) size - off else -off).toFloat())
+                                    }
+                                }
+                            }
+                            held?.trySend(from - y)
+                            from = y
+                            c.consume()
+                        }
+                    } finally { held?.close() }
+                }
+            }
             // MOUSE WHEEL / trackpad: one notch = one row. Claimed on the
             // INITIAL pass, before the strip's own scrollable can also act
             // on the same event — stepping AND free-scrolling fought each
@@ -457,6 +499,7 @@ private fun Wheel(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (isCentre && typing) {
+                        var had by remember { mutableStateOf(false) }
                         androidx.compose.foundation.text.BasicTextField(
                             value = typed,
                             onValueChange = { typed = it.take(12) },
@@ -471,7 +514,9 @@ private fun Wheel(
                             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { commitTyped() }),
                             modifier = Modifier.fillMaxWidth()
                                 .focusRequester(typeFocus)
-                                .onFocusChanged { if (!it.isFocused && typing) typing = false }
+                                // (only a field that HAD the keyboard can lose it: a new one is told "not focused" before it
+                                // is given it, and taking that for a leaving shut it the moment it opened; 2027-01-01)
+                                .onFocusChanged { if (it.isFocused) had = true else if (had) typing = false }
                                 .onPreviewKeyEvent { ev ->
                                     if (ev.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) false
                                     else when (ev.key) {

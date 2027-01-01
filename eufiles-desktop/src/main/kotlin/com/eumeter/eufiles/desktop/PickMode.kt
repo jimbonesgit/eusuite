@@ -53,6 +53,7 @@ internal object PickMode {
                     field.set(toolkit, "eufiles")
                 }
             }
+            remember { com.eumeter.desk.SidewaysPush.install() }   // (this window keeps no place of its own, so it asks for itself)
             Window(onCloseRequest = ::exitApplication, title = title, icon = painterResource("eufiles-icon.png"),
                 state = rememberWindowState(size = DpSize(900.dp, 680.dp))) {
                 val scope = rememberCoroutineScope()

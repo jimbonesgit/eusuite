@@ -194,6 +194,7 @@
   {
    "date": "2026-12-26",
    "items": [
+    "On the computer, two fingers pushed sideways on a touchpad scroll a list that is wider than its window. Before, nothing moved.",
     "On the computer, a family app that is closed starts when another family app opens it. Before, nothing came.",
     "Every family app on the computer chooses files in eufiles where eufiles stands in GNOME Files' place. Before, only eumail's Attach did.",
     "Settings has a new switch, off: \"Choose files for other programs\". From your next login, a program that asks the computer for a file, eubrowser included, gets eufiles' chooser; folders and saving stay with the computer's own. If you remove eufiles, the computer's own is back at the next login.",

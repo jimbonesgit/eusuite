@@ -237,9 +237,15 @@ fun Modifier.pageSwipe(
                 // Each of those buttons fires a PRESS and a RELEASE. Acting
                 // on both would flip two pages per swipe, so only the press
                 // is taken and the release is swallowed.
-                val nativeButton = (event.nativeEvent as? java.awt.event.MouseEvent)?.button
+                // (Since 2027-01-01 the family's SidewaysPush makes each press one
+                // wheel step before the window sees it, so that everything else
+                // scrolls; the step says which button it was, and is counted
+                // here as the press it is.)
+                val step0 = event.nativeEvent as? com.eumeter.desk.SidewaysPush.Step
+                val nativeButton = if (step0 != null) { if (step0.left) SCROLL_LEFT_BUTTON else SCROLL_RIGHT_BUTTON }
+                    else (event.nativeEvent as? java.awt.event.MouseEvent)?.button
                 if (nativeButton == SCROLL_LEFT_BUTTON || nativeButton == SCROLL_RIGHT_BUTTON) {
-                    if (event.type == PointerEventType.Press) {
+                    if (step0 != null || event.type == PointerEventType.Press) {
                         if (gate.event()) travel.reset()
                         probe.log("press button=$nativeButton open=${gate.open}")
                         if (gate.open) {
