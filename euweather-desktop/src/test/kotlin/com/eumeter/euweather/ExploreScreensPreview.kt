@@ -76,7 +76,8 @@ class ExploreScreensPreview {
             val q = preset?.query ?: PRESETS.first().query
             store.useExploration(Exploration(places, (preset ?: PRESETS.first()).period(1940, 2025, false), q.copy(highlight = if (name == "year") setOf(2026) else emptySet())))
             val w = 360; val h = 2000
-            val scene = ImageComposeScene(width = 2 * w, height = 2 * h, density = Density(2f, 1.3f)) {
+            val main = MainQueue()
+            val scene = ImageComposeScene(width = 2 * w, height = 2 * h, density = Density(2f, 1.3f), coroutineContext = main) {
                 CompositionLocalProvider(LocalDark provides true, LocalHost provides host) {
                     com.eumeter.look.EuFamily(true) {
                         androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -87,9 +88,9 @@ class ExploreScreensPreview {
             }
             // A few frames: the answer is worked out off the main thread, then drawn.
             var t = 0L
-            repeat(40) { scene.render(t); t += 50_000_000L; Thread.sleep(25) }
+            repeat(40) { main.turn(); scene.render(t).close(); t += 50_000_000L; Thread.sleep(25) }
             File(dir, "explore-$name.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
-            scene.close()
+            scene.close(); System.gc()   // (its frames lie outside Java's heap)
         }
         // WHERE EXPLORE BEGINS: every saved place, the world, the year's dial, the subjects; a subject; two places; the computer.
         for (p in listOf(berlin, long, Place("Lisbon", "Portugal", 38.72, -9.14), Place("Nairobi", "Kenya", -1.29, 36.82))) store.add(p)
@@ -103,7 +104,8 @@ class ExploreScreensPreview {
         for ((name, size) in listOf("start" to (360 to 1900), "start-topic" to (360 to 800), "start-two" to (360 to 1200), "start-desk" to (1000 to 1100),
             "dive-month" to (360 to 1500), "dive-years" to (360 to 1700), "dive-days" to (360 to 1700), "dive-course" to (360 to 1700), "dive-often" to (360 to 1700),
             "dive-months" to (360 to 1100), "dive-two" to (360 to 1900), "dive-desk" to (1000 to 1500), "map-tools" to (360 to 700))) {
-            val scene = ImageComposeScene(width = 2 * size.first, height = 2 * size.second, density = Density(2f, if (name.endsWith("-desk")) 1f else 1.15f)) {
+            val main = MainQueue()
+            val scene = ImageComposeScene(width = 2 * size.first, height = 2 * size.second, density = Density(2f, if (name.endsWith("-desk")) 1f else 1.15f), coroutineContext = main) {
                 CompositionLocalProvider(LocalDark provides true, LocalHost provides host) { com.eumeter.look.EuFamily(true) {
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         val two = name == "start-two" || name == "dive-two"
@@ -113,9 +115,9 @@ class ExploreScreensPreview {
                 } }
             }
             var t = 0L
-            repeat(60) { scene.render(t); t += 50_000_000L; Thread.sleep(25) }
+            repeat(60) { main.turn(); scene.render(t).close(); t += 50_000_000L; Thread.sleep(25) }
             File(dir, "explore-$name.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
-            scene.close()
+            scene.close(); System.gc()   // (its frames lie outside Java's heap)
         }
         // The bar across the top with a long name, at the same size.
         val bar = ImageComposeScene(width = 2 * 360, height = 2 * 200, density = Density(2f, 1.3f)) {

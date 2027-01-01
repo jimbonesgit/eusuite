@@ -39,6 +39,8 @@ import com.eumeter.euweather.core.DayTable
 import com.eumeter.euweather.core.Dist
 import com.eumeter.euweather.core.GraphColors
 import com.eumeter.euweather.core.HEAVY_DAY_MM
+import com.eumeter.euweather.core.HEAVY_SNOW_CM
+import com.eumeter.euweather.core.season
 import com.eumeter.euweather.core.Kind
 import com.eumeter.euweather.core.Measure
 import com.eumeter.euweather.core.OpenMeteo
@@ -93,12 +95,14 @@ import kotlin.math.roundToInt
  * WHEN ([WhenChooser]): the whole year, as Explore always was, or a window of it: a visit's own dates, the next
  * two weeks, a season, a month. With a window chosen the page is [VisitPanel]: what those days were in each past
  * year the archive holds, the plain answer first (by day and by night, rain, sun and wind, how the last two weeks
- * were against the usual), then three drawings (each year, the chance of a dry day date by date, where the window
- * sits in the year), then the depth in folds. Rain has as much room as temperature.
+ * were against the usual), then each year, the chance of a dry day or of snow date by date, where the window sits in
+ * the year, then the depth in folds. Rain has as much room as temperature, and snow as much as rain. Every figure is
+ * DRAWN (shared/FigurePlots.kt), its numbers a touch away (Jim, 2027-01-01). A SEASON begins with its years, each
+ * winter one thing across New Year, and is never shown as months lit up in a year.
  *
- * WHAT IS ASKED OF THE NETWORK, and no more: the place's thirty years of daily highs, lows and precipitation (the
- * file Climate keeps anyway: one request, kept for good, so a second window costs nothing); one request more for
- * sunshine, wind and snowfall, kept for good as well; the last fourteen days from the forecast service, kept three
+ * WHAT IS ASKED OF THE NETWORK, and no more: the place's thirty years by the day, every daily column (the file Climate
+ * keeps anyway: one request, kept for good, so a second window costs nothing; a file kept from before 2027-01-01 lacks
+ * sunshine, wind and snowfall, and is filled up by one request more); the last fourteen days from the forecast service, kept three
  * hours. Only on a press: the years back to 1940, and ten years by the hour (rain by the time of day, humidity,
  * cloud). Every figure says how many days or years it rests on; the Source fold has each request and when it was made.
  */
@@ -213,7 +217,21 @@ private const val RECENT_KIND = "recent14"
 private const val RECENT_STALE_MS = 3 * 3_600_000L
 
 /** What the previews hand in so that nothing is read or asked: the last days, and when they were "fetched". */
-internal class VisitPreview(val lately: DayTable?, val latelyAt: Long = 0L, val older: Boolean = false, val hours: Boolean = false, val pickYear: Int? = null)
+/** How often it is wet (or snowing) at each hour of the day, and how much of it falls then; a tap reads the hour. */
+@Composable
+private fun HourShares(title: String, often: FloatArray, much: FloatArray, color: androidx.compose.ui.graphics.Color, oftenSaid: String, muchSaid: String, b: ByHour, units: Units, clock: (Int) -> String, key: String) {
+    Text(title, Modifier.padding(start = 8.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+    var hour by rememberSaveable(key) { mutableStateOf<Int?>(null) }
+    SlotChart(
+        (0..23).map { Slot(if (it % 3 == 0) clock(it) else "", often[it] * 100f) }, hour, { i -> hour = i.takeIf { it != hour } },
+        Kind.PERCENT, units, color, "$title: the share of hours $oftenSaid, by the hour of the day, in percent", bars = true, plain = true,
+    )
+    val k = hour
+    if (k != null) Figures(listOf(Triple("${clock(k)} to ${clock(k + 1)}", "${percent(often[k])} of these hours", oftenSaid), Triple("In this hour", percent(much[k]), muchSaid)))
+    else Note("In percent: the hours $oftenSaid, among ${b.hours} hours of these days, ${b.firstYear} to ${b.lastYear}, on the place's own clock.")
+}
+
+internal class VisitPreview(val lately: DayTable?, val latelyAt: Long = 0L, val older: Boolean = false, val hours: Boolean = false, val pickYear: Int? = null, val snowByDate: Boolean = false)
 
 private fun Units.rainText(mm: Float): String = when {
     mm.isNaN() -> "–"
@@ -222,19 +240,15 @@ private fun Units.rainText(mm: Float): String = when {
     else -> "${mm.roundToInt()} mm"
 }
 
+/** The same for snow: "10 cm", "4 in". */
+private fun Units.snowLimit(cm: Float): String = if (rain == RainUnit.IN) "${(cm / 2.54f).roundToInt()} in" else "${cm.roundToInt()} cm"
+
 /** A limit, as a rule states it: "1 mm", "10 mm" (an amount measured reads "1.0 mm"). */
 private fun Units.limitText(mm: Float): String = if (rain == RainUnit.IN) String.format(Locale.ROOT, "%.2f in", mm / 25.4f) else if (mm == mm.roundToInt().toFloat()) "${mm.roundToInt()} mm" else "$mm mm"
 
 private fun whole(v: Float): String = if (v.isNaN()) "–" else "${v.roundToInt()}"
 private fun percent(share: Float): String = if (share.isNaN()) "–" else "${(share * 100).roundToInt()}%"
 private fun hoursText(v: Float): String = if (v.isNaN()) "–" else String.format(Locale.ROOT, "%.1f h", v)
-private fun signed(v: Float, say: (Float) -> String): String = (if (abs(v) < 0.05f) "" else if (v < 0) "−" else "+") + say(abs(v))
-
-/** What the each-year drawing shows. */
-private enum class YearFigure(val word: String, val kind: Kind, val bars: Boolean, val of: (WindowYear) -> Float) {
-    RAIN("Rain", Kind.RAIN, true, { it.rain }), RAIN_DAYS("Rain days", Kind.COUNT, true, { it.rainDays.toFloat() }),
-    DAY("By day", Kind.TEMP, false, { it.high }), NIGHT("By night", Kind.TEMP, false, { it.low }),
-}
 
 /**
  * THE ANSWER for [window] at the first of [where] (the others beside it, in one table). [preloaded] and [preview]
@@ -309,7 +323,7 @@ internal fun VisitPanel(
             Note("Not everything could be fetched just now (${pr.joinToString("; ")}). What is shown is from what is kept on this ${host.device}" + (kept?.let { ", fetched ${stamp(it)}" } ?: "") + ".")
         }
         // A column asked for and not in the answer (a name the service changed): what rests on it is left out, and said.
-        val extrasIn = got?.sources?.any { "wet hours" in it.first } == true
+        val extrasIn = got?.sources?.any { "wet hours" in it.first || "every daily column" in it.first } == true && table?.has(Measure.SNOW) == true
         val baseLacks = table?.lacking(VISIT_BASE).orEmpty()
         val extraLacks = if (extrasIn) table?.lacking(VISIT_EXTRA).orEmpty() else emptyList()
         val hourLacks = got?.hours?.lacking(VISIT_HOURS).orEmpty()
@@ -323,158 +337,179 @@ internal fun VisitPanel(
         val n = s.years.size
         val span = "${s.firstYear} to ${s.lastYear}"
 
-        // ── THE PLAIN ANSWER: by day and by night, rain, sun and wind, lately. ──
         val hi = s.highs; val lo = s.lows
-        if (hi != null && lo != null) Answer(
-            "Temperature",
-            "By day ${units.temp(hi.p25)} to ${units.temp(hi.p75)}, by night ${units.temp(lo.p25)} to ${units.temp(lo.p75)}",
-            "The middle half of ${hi.n} days (the day's high and its low). Nine days in ten: by day ${units.temp(hi.p10)} to ${units.temp(hi.p90)}, by night ${units.temp(lo.p10)} to ${units.temp(lo.p90)}.",
-        )
-        val totals = s.spread { it.rain }; val wetDays = s.spread { it.rainDays.toFloat() }
-        if (totals != null && wetDays != null) {
-            val wettest = s.wettest; val driest = s.driest
-            Answer(
-                "Rain",
-                if (totals.max <= 0f) "None: not a day with rain in $n years"
-                else "On ${whole(wetDays.p50)} of the ${s.length} days, ${units.rainText(totals.p50)} in all",
-                if (totals.max <= 0f) "Not one of ${s.days} days had ${units.limitText(RAIN_DAY_MM)} or more, $span."
-                else "The middle half of $n years: ${whole(wetDays.p25)} to ${whole(wetDays.p75)} rain days (${units.limitText(RAIN_DAY_MM)} or more), ${units.rainText(totals.p25)} to ${units.rainText(totals.p75)}. " +
-                    "${percent(s.dryDays.toFloat() / s.days)} of the ${s.days} days stayed dry." +
-                    (if (wettest != null && driest != null) " Wettest ${wettest.label} (${units.rainText(wettest.rain)}), driest ${driest.label} (${units.rainText(driest.rain)})." else ""),
-            )
+        val season = window.season()
+        val named = windowWords(window, p.lat, locale)
+        var picked by rememberSaveable(window.code, p.key) { mutableStateOf(preview?.pickYear) }
+        // ── A SEASON IS ITS YEARS: every winter as one thing, before anything else (Jim, 2027-01-01). ──
+        if (season != null) {
+            Text("Every ${seasonWord(season, p.lat)?.lowercase() ?: "year"}, ${s.years.first().label} to ${s.years.last().label}", Modifier.padding(start = 8.dp, top = 6.dp), style = MaterialTheme.typography.titleSmall, color = scheme.onBackground)
+            WindowYears(s, units, picked, { picked = it }, "$named, each year")
+        }
+
+        // ── THE PLAIN ANSWER: by day and by night, rain, snow, sun and wind, lately; each drawn. ──
+        fun ink(m: Measure) = measureColor(m, colors)
+        if (hi != null && lo != null) {
+            Answer("Temperature", "By day ${units.temp(hi.p25)} to ${units.temp(hi.p75)}, by night ${units.temp(lo.p25)} to ${units.temp(lo.p75)}")
+            val hot = s.years.maxByOrNull { it.hottest }; val cold = s.years.minByOrNull { it.coldest }
+            SpreadPlot(listOf(
+                SpreadRow("By day", Kind.TEMP, ink(Measure.HIGH), hi, maxSaid = hot?.hottestOn?.let(EuDate::date).orEmpty()),
+                SpreadRow("By night", Kind.TEMP, ink(Measure.LOW), lo, minSaid = cold?.coldestOn?.let(EuDate::date).orEmpty()),
+            ), units)
+            Note("$SPREAD_KEY Here: ${hi.n} days.")
+        }
+        val length = s.length.toFloat()
+        s.spread { it.rain }?.let { totals ->
+            val wetDays = s.spread { it.rainDays.toFloat() }!!
+            if (totals.max <= 0f) Answer("Rain", "None: not a day with rain in $n years")
+            else {
+                Answer("Rain", "On ${whole(wetDays.p50)} of the ${s.length} days, ${units.rainText(totals.p50)} in all")
+                SpreadPlot(listOfNotNull(s.row("In all", Kind.RAIN, ink(Measure.RAIN)) { it.rain }), units, zero = true)
+                SpreadPlot(listOfNotNull(s.row("Rain days", Kind.COUNT, ink(Measure.RAIN)) { it.rainDays.toFloat() }), units, zero = true, top = length)
+                val heavy = s.years.sumOf { it.heavyDays }
+                SharesBar("Of all the days", listOf(
+                    Share("dry", s.dryDays, colors.muted.copy(alpha = 0.35f)), Share("rain", s.days - s.dryDays - heavy, ink(Measure.RAIN).copy(alpha = 0.6f)), Share("heavy, ${units.limitText(HEAVY_DAY_MM)} or more", heavy, ink(Measure.RAIN)),
+                ))
+            }
+        }
+        // Snow is asked about as often as rain where there is any, and found as easily (Jim, 2027-01-01).
+        s.snowYears?.let { k ->
+            val any = s.spread { if (it.snowDays < 0) Float.NaN else it.snow }; val snowDays = s.spread { if (it.snowDays < 0) Float.NaN else it.snowDays.toFloat() }
+            if (k == 0 || any == null || snowDays == null) Answer("Snow", "None on these days in $n years")
+            else {
+                Answer("Snow", (if (snowDays.p50 < 0.5f) "None in most years, some in $k of $n" else "On ${whole(snowDays.p50)} of the ${s.length} days, ${units.snow(any.p50)} in all") + (if (k < n && snowDays.p50 >= 0.5f) ". Some in $k of $n years" else ""))
+                SpreadPlot(listOfNotNull(s.row("In all", Kind.SNOW, ink(Measure.SNOW)) { it.snow }), units, zero = true)
+                SpreadPlot(listOfNotNull(s.row("Snow days", Kind.COUNT, ink(Measure.SNOW)) { it.snowDays.toFloat() }), units, zero = true, top = length)
+                val heavy = s.years.sumOf { it.heavySnowDays.coerceAtLeast(0) }
+                SharesBar("Of all the days", listOf(
+                    Share("no snow", s.snowKnown - s.snowed, colors.muted.copy(alpha = 0.35f)), Share("snow", s.snowed - heavy, ink(Measure.SNOW).copy(alpha = 0.6f)), Share("${units.snowLimit(HEAVY_SNOW_CM)} or more", heavy, ink(Measure.SNOW)),
+                ))
+            }
         }
         val sun = s.spread { it.sun }; val wind = s.spread { it.wind }
         val light0 = daylightHours(p.lat, window.start(2023)); val light1 = daylightHours(p.lat, window.end(2023))
-        val lightSaid = if (abs(light0 - light1) < 0.25f) hoursText((light0 + light1) / 2) else "${hoursText(light0)} at the start, ${hoursText(light1)} at the end"
-        if (sun != null || wind != null) Answer(
-            "Sun and wind",
-            listOfNotNull(sun?.let { "${hoursText(it.p50)} of sunshine a day" }, wind?.let { "the day's strongest wind ${units.wind(it.p50)}" }).joinToString(", ").replaceFirstChar { it.uppercase() },
-            listOfNotNull(
-                "The middle half of $n years:",
-                sun?.let { "${hoursText(it.p25)} to ${hoursText(it.p75)} of sun (daylight: $lightSaid);" },
-                wind?.let { "wind ${units.wind(it.p25)} to ${units.wind(it.p75)}." },
-                s.snowYears?.takeIf { it > 0 }?.let { k -> "Snow fell on these days in $k of the $n years." },
-            ).joinToString(" "),
-        ) else Answer("Daylight", lightSaid, "Worked out from the latitude, not fetched. " + if (extrasIn) "Sunshine and wind were not in the archive's answer." else "Sunshine, wind and snowfall are one request more; they are shown once it has come.")
+        // the longest or the shortest day may lie inside the window: daylight is drawn from its least to its most
+        val light = generateSequence(window.start(2023)) { it.plusDays(1) }.takeWhile { it <= window.end(2023) }.map { daylightHours(p.lat, it) }.toList()
+        val lightRow = SpreadRow("Daylight", Kind.HOURS, colors.warmB, range = light.min() to light.max(), minSaid = "least", maxSaid = "most", head = "${hoursText(light0)} › ${hoursText(light1)}")
+        Answer("Sun and wind", if (sun != null || wind != null) listOfNotNull(sun?.let { "${hoursText(it.p50)} of sunshine a day" }, wind?.let { "the day's strongest wind ${units.wind(it.p50)}" }).joinToString(", ").replaceFirstChar { it.uppercase() } else "Daylight ${hoursText(light0)} at the start, ${hoursText(light1)} at the end")
+        SpreadPlot(listOfNotNull(s.row("Sunshine a day", Kind.HOURS, ink(Measure.SUN)) { it.sun }, lightRow), units, zero = true)
+        SpreadPlot(listOfNotNull(
+            s.row("The day's strongest wind, on average", Kind.WIND, ink(Measure.WIND)) { it.wind },
+            s.row("The strongest gust of the ${s.length} days", Kind.WIND, ink(Measure.GUST)) { it.gust },
+        ), units, zero = true)
+        if (sun == null && wind == null) Note(if (table?.has(Measure.SUN) == true) "Sunshine and wind were not in the archive's answer." else "Sunshine, wind and snowfall are one request more; they are shown once it has come.")
         LatelyAnswer(lately, latelyAt, latelyWhy, units, preloaded != null && preview?.lately == null, latelyLacks)
 
-        // ── EACH YEAR: the spread itself, a bar or a dot a year; a tap reads the year. ──
-        var figure by rememberSaveable { mutableStateOf(YearFigure.RAIN) }
-        var picked by rememberSaveable(window.code, p.key) { mutableStateOf(preview?.pickYear) }
-        Text("Each year", Modifier.padding(start = 8.dp, top = 14.dp), style = MaterialTheme.typography.titleSmall, color = scheme.onBackground)
-        ChipRow { for (f in YearFigure.entries) FilterChip(selected = figure == f, onClick = { figure = f }, label = { EuLabel(f.word) }) }
-        val d = s.spread(figure.of)
-        val at = picked?.let { y -> s.years.indexOfFirst { it.year == y } }?.takeIf { it >= 0 }
-        SlotChart(
-            s.years.map { Slot(if (it.year % 5 == 0) "${it.year}" else "", figure.of(it)) }, at, { i -> picked = s.years[i].year.takeIf { it != picked } },
-            figure.kind, units, if (figure.kind == Kind.TEMP) colors.warmA else colors.rain,
-            "${figure.word} in ${windowWords(window, p.lat, locale)}, each year $span", bars = figure.bars,
-            band = d?.let { Triple(it.p25, it.p50, it.p75) },
-        )
-        SelectionContainer {
-            Text(
-                at?.let { yearWords(s.years[it], units) } ?: "The band is the middle half of the years, the line across it the median. Tap a year for its figures.",
-                Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-            )
+        // ── EACH YEAR: every quantity in its lane on the same years; a tap reads one year down through them all. ──
+        if (season == null) {
+            Text("Each year", Modifier.padding(start = 8.dp, top = 14.dp), style = MaterialTheme.typography.titleSmall, color = scheme.onBackground)
+            WindowYears(s, units, picked, { picked = it }, "$named, each year")
         }
 
-        // ── A DRY DAY, DATE BY DATE (windows up to four months; longer ones read by the month below). ──
+        // ── DATE BY DATE: the chance of a dry day, and of snow (windows up to four months; longer ones read by the month below). ──
         if (s.byDate.size in 2..124) {
-            Text("The chance of a dry day, date by date", Modifier.padding(start = 8.dp, top = 14.dp), style = MaterialTheme.typography.titleSmall, color = scheme.onBackground)
+            Text("Date by date", Modifier.padding(start = 8.dp, top = 14.dp), style = MaterialTheme.typography.titleSmall, color = scheme.onBackground)
+            var ofSnow by rememberSaveable(window.code, p.key) { mutableStateOf(preview?.snowByDate ?: false) }
             var day by rememberSaveable(window.code, p.key) { mutableStateOf<Int?>(null) }
+            val snowing = s.snowed > 0
+            if (snowing) ChipRow {
+                FilterChip(selected = !ofSnow, onClick = { ofSnow = false }, label = { EuLabel("A dry day") })
+                FilterChip(selected = ofSnow, onClick = { ofSnow = true }, label = { EuLabel("Snow") })
+            } else Note("The chance of a dry day.")
+            val snow = ofSnow && snowing
             SlotChart(
-                s.byDate.mapIndexed { i, c -> Slot(if (i == 0 || c.day == 1) monthDay(c.month, c.day, locale) else if (c.day % 5 == 0) "${c.day}" else "", c.share * 100f) },
-                day, { i -> day = i.takeIf { it != day } }, Kind.PERCENT, units, colors.rain,
-                "Share of days under ${units.limitText(RAIN_DAY_MM)}, each date of the window, in percent", bars = true, plain = true,
+                s.byDate.mapIndexed { i, c -> Slot(if (i == 0 || c.day == 1) monthDay(c.month, c.day, locale) else if (c.day % 5 == 0) "${c.day}" else "", (if (snow) c.snowShare else c.share) * 100f) },
+                day, { i -> day = i.takeIf { it != day } }, Kind.PERCENT, units, ink(if (snow) Measure.SNOW else Measure.RAIN),
+                if (snow) "Share of days with fresh snow, each date of the window, in percent" else "Share of days under ${units.limitText(RAIN_DAY_MM)}, each date of the window, in percent", bars = true, plain = true,
             )
-            SelectionContainer {
-                Text(
-                    day?.let { s.byDate.getOrNull(it) }?.let { c ->
-                        "${monthDay(c.month, c.day, locale)}: dry in ${c.dry} of ${c.years} years. With the $POOL days either side: ${c.pooledDry} of ${c.pooledDays} days, ${percent(c.share)} (the bar)."
-                    } ?: "In percent. Each bar: the days under ${units.limitText(RAIN_DAY_MM)} among that date and the $POOL days either side, in $n years (about ${n * (2 * POOL + 1)} days a bar). Tap a date for its own count.",
-                    Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                )
-            }
+            val c = day?.let { s.byDate.getOrNull(it) }
+            if (c != null) Figures(listOf(
+                Triple(monthDay(c.month, c.day, locale), if (snow) "snow in ${c.snowed} of ${c.snowKnown} years" else "dry in ${c.dry} of ${c.years} years", ""),
+                Triple("With the $POOL days either side", percent(if (snow) c.snowShare else c.share), if (snow) "${c.pooledSnowed} of ${c.pooledSnowKnown} days" else "${c.pooledDry} of ${c.pooledDays} days"),
+            )) else Note("In percent of the days ${if (snow) "with any fresh snow" else "under ${units.limitText(RAIN_DAY_MM)}"}: each date with the $POOL days either side, in $n years. Tap a date for its count.")
         }
 
-        // ── WHERE IT SITS IN THE YEAR. ──
-        curve?.let { c ->
+        // ── WHERE IT SITS IN THE YEAR: for a visit's dates or a month. Which months a season is, everyone knows. ──
+        if (season == null) curve?.let { c ->
             Text("Where it sits in the year", Modifier.padding(start = 8.dp, top = 14.dp), style = MaterialTheme.typography.titleSmall, color = scheme.onBackground)
-            YearStrip(c, window, units, colors, { m -> Month.of(m).getDisplayName(TextStyle.NARROW_STANDALONE, locale) }, Modifier.fillMaxWidth().height(230.dp).padding(top = 4.dp))
-            Note("Above: each month's usual low to its usual high (the mean of the daily lows and highs). Below: its usual rain in all. ${c.firstYear} to ${c.lastYear}. The marked band is ${windowWords(window, p.lat, locale)}.")
+            val snowy = c.snow.any { !it.isNaN() && it >= 0.5f }
+            YearStrip(c, window, units, colors, { m -> Month.of(m).getDisplayName(TextStyle.NARROW_STANDALONE, locale) }, Modifier.fillMaxWidth().height(if (snowy) 300.dp else 230.dp).padding(top = 4.dp))
+            Note("Each month's usual low to its usual high, then its usual rain${if (snowy) " and its usual snow" else ""} in all, ${c.firstYear} to ${c.lastYear}. The marked band is $named.")
         }
 
         // ── THE DEPTH, a fold each. ──
         Spacer(Modifier.height(8.dp))
-        Fold("Rain, closer", rainSummary(s, units), key = "visit-rain", initiallyOpen = openFolds) {
-            Lines(rainLines(s, units))
-            val h = byHours
-            if (h != null) {
-                Text("By the time of day", Modifier.padding(start = 8.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
-                var hour by rememberSaveable(window.code, p.key) { mutableStateOf<Int?>(null) }
-                SlotChart(
-                    (0..23).map { Slot(if (it % 3 == 0) clockText(it, 0, host.is24Hour) else "", h.wetShare[it] * 100f) }, hour, { i -> hour = i.takeIf { it != hour } },
-                    Kind.PERCENT, units, colors.rain, "Share of hours with rain, by the hour of the day, in percent", bars = true, plain = true,
-                )
-                val wet = (0..23).filter { !h.wetShare[it].isNaN() }
-                Lines(listOfNotNull(
-                    hour?.let { "${clockText(it, 0, host.is24Hour)} to ${clockText((it + 1) % 24, 0, host.is24Hour)}: wet in ${percent(h.wetShare[it])} of those hours; ${percent(h.rainShare[it])} of all the rain fell in it." },
-                    if (wet.isNotEmpty()) { val a = wet.maxBy { h.wetShare[it] }; val b = wet.minBy { h.wetShare[it] }
-                        "Most often wet: the hour from ${clockText(a, 0, host.is24Hour)} (${percent(h.wetShare[a])} of them). Least often: from ${clockText(b, 0, host.is24Hour)} (${percent(h.wetShare[b])})." } else null,
-                    "In percent: the hours with ${units.limitText(WET_HOUR_MM)} or more, among ${h.hours} hours of these days, ${h.firstYear} to ${h.lastYear}, on the place's own clock.",
-                ))
-            } else if (preloaded == null || preview != null) {
-                FilledTonalButton(onClick = { hours = true }, enabled = !hours, modifier = Modifier.padding(start = 8.dp, top = 6.dp)) { EuLabel(if (hours) "Getting the hours…" else "Rain by the time of day") }
-                Note("One larger request, once: ten years of this place by the hour (rain, humidity, cloud). Kept after that.")
+        val wantHours: @Composable (String, String) -> Unit = { word, what ->
+            if (preloaded == null || preview != null) {
+                FilledTonalButton(onClick = { hours = true }, enabled = !hours, modifier = Modifier.padding(start = 8.dp, top = 8.dp)) { EuLabel(if (hours) "Getting the hours…" else word) }
+                Note("One larger request, once: ten years of this place by the hour ($what). Kept after that.")
             }
+        }
+        fun clock(h: Int) = clockText(h % 24, 0, host.is24Hour)
+        val h = byHours
+        Fold("Rain, closer", rainSummary(s, units), key = "visit-rain", initiallyOpen = openFolds) {
+            val top = s.years.filter { it.heaviestOn != null && it.heaviest > 0f }.maxByOrNull { it.heaviest }
+            s.rainDayAmounts?.let { am ->
+                SpreadPlot(listOfNotNull(
+                    SpreadRow("What a rain day brings", Kind.RAIN, ink(Measure.RAIN), am, maxSaid = top?.heaviestOn?.let(EuDate::date).orEmpty()),
+                    s.row("The wettest day of each year", Kind.RAIN, ink(Measure.RAIN), on = { it.heaviestOn }) { it.heaviest },
+                ), units, zero = true)
+            }
+            SpreadPlot(listOfNotNull(
+                s.row("Days that brought half of it", Kind.COUNT, ink(Measure.RAIN)) { it.halfDays.toFloat() }?.takeIf { it.dist!!.max >= 1f },
+                s.row("Heavy days, ${units.limitText(HEAVY_DAY_MM)} or more", Kind.COUNT, ink(Measure.RAIN)) { it.heavyDays.toFloat() },
+                s.row("Longest run of rain days", Kind.COUNT, ink(Measure.RAIN)) { it.wetRun.toFloat() },
+                s.row("Longest run of dry days", Kind.COUNT, colors.muted) { it.dryRun.toFloat() },
+            ), units, zero = true)
+            if (h != null) HourShares("Rain by the time of day", h.wetShare, h.rainShare, ink(Measure.RAIN), "with ${units.limitText(WET_HOUR_MM)} or more", "of all the rain", h, units, ::clock, window.code + p.key)
+            else wantHours("Rain by the time of day", "rain, snow, humidity, cloud")
+        }
+        if (s.snowed > 0) Fold("Snow, closer", s.snowDayAmounts?.let { "A snow day brings ${units.snow(it.p50)} (the median of ${it.n})" }.orEmpty(), key = "visit-snow", initiallyOpen = openFolds) {
+            val top = s.years.filter { it.snowiestOn != null }.maxByOrNull { it.snowiest }
+            SpreadPlot(listOfNotNull(
+                SpreadRow("What a snow day brings", Kind.SNOW, ink(Measure.SNOW), s.snowDayAmounts, maxSaid = top?.snowiestOn?.let(EuDate::date).orEmpty()),
+                s.row("The snowiest day of each year", Kind.SNOW, ink(Measure.SNOW), on = { it.snowiestOn }) { it.snowiest },
+            ), units, zero = true)
+            SpreadPlot(listOfNotNull(
+                s.row("Days with ${units.snowLimit(HEAVY_SNOW_CM)} or more", Kind.COUNT, ink(Measure.SNOW)) { it.heavySnowDays.toFloat() },
+                s.row("Longest run of snow days", Kind.COUNT, ink(Measure.SNOW)) { it.snowRun.toFloat() },
+            ), units, zero = true)
+            if (h != null && h.snowingShare.any { it > 0f }) HourShares("Snow by the time of day", h.snowingShare, h.snowShare, ink(Measure.SNOW), "with fresh snow", "of all the snow", h, units, ::clock, "snow" + window.code + p.key)
+            else if (h == null) wantHours("Snow by the time of day", "rain, snow, humidity, cloud")
         }
         Fold("Temperature, closer", s.years.maxByOrNull { it.hottest }?.let { "Hottest day ${units.temp(it.hottest)}, coldest night ${units.temp(s.years.minOf { y -> y.coldest })}" }.orEmpty(), key = "visit-temp", initiallyOpen = openFolds) {
-            val hot = s.years.maxByOrNull { it.hottest }; val cold = s.years.minByOrNull { it.coldest }
-            val warmYear = s.years.maxByOrNull { it.high }; val coolYear = s.years.minByOrNull { it.high }
-            Lines(listOfNotNull(
-                hi?.let { "By day (the daily highs): lowest ${units.temp(it.min)}, middle half ${units.temp(it.p25)} to ${units.temp(it.p75)}, median ${units.temp(it.p50)}, highest ${units.temp(it.max)}. From ${it.n} days." },
-                lo?.let { "By night (the daily lows): lowest ${units.temp(it.min)}, middle half ${units.temp(it.p25)} to ${units.temp(it.p75)}, median ${units.temp(it.p50)}, highest ${units.temp(it.max)}." },
-                if (hot?.hottestOn != null && cold?.coldestOn != null) "The hottest day of these in $n years: ${units.temp(hot.hottest)} on ${EuDate.date(hot.hottestOn)}. The coldest night: ${units.temp(cold.coldest)} on ${EuDate.date(cold.coldestOn)}." else null,
-                if (warmYear != null && coolYear != null) "The warmest year for these days was ${warmYear.label} (by day ${units.tempOne(warmYear.high)} on average), the coolest ${coolYear.label} (${units.tempOne(coolYear.high)})." else null,
-            ))
+            SpreadPlot(listOfNotNull(
+                s.row("The hottest day of each year", Kind.TEMP, ink(Measure.HIGH), on = { it.hottestOn }) { it.hottest },
+                s.row("By day, each year's average", Kind.TEMP, ink(Measure.HIGH)) { it.high },
+                s.row("By night, each year's average", Kind.TEMP, ink(Measure.LOW)) { it.low },
+                s.row("The coldest night of each year", Kind.TEMP, ink(Measure.LOW), on = { it.coldestOn }) { it.coldest },
+            ), units)
         }
-        Fold("Sun, wind, snow and the air", listOfNotNull(sun?.let { "${hoursText(it.p50)} of sun" }, wind?.let { "wind ${units.wind(it.p50)}" }, byHours?.let { h -> h.mean(h.humidity).takeIf { !it.isNaN() }?.let { "humidity ${it.roundToInt()}%" } }).joinToString(" · "), key = "visit-air", initiallyOpen = openFolds) {
-            val snowTotals = s.years.filter { it.snowDays > 0 }
-            val h = byHours
-            Lines(listOfNotNull(
-                sun?.let { "Sunshine a day: least ${hoursText(it.min)}, middle half ${hoursText(it.p25)} to ${hoursText(it.p75)}, most ${hoursText(it.max)} (each year's average over the window, ${it.n} years)." },
-                "Daylight: $lightSaid, sunrise to sunset, worked out from the latitude (${String.format(Locale.ROOT, "%.1f", abs(p.lat))}°${if (p.lat >= 0) "N" else "S"}).",
-                wind?.let { "The day's strongest wind (10 m above the ground), averaged over the window: ${units.wind(it.min)} in the calmest year, ${units.wind(it.p50)} in the median one, ${units.wind(it.max)} in the windiest." },
-                s.years.filter { !it.gust.isNaN() }.maxByOrNull { it.gust }?.let { "The strongest gust of these days in $n years: ${units.wind(it.gust)}, in ${it.label}." },
-                s.snowYears?.let { k -> if (k == 0) "Snowfall: none on these days in $n years." else "Snowfall: in $k of $n years; in those, on ${whole(snowTotals.map { it.snowDays.toFloat() }.average().toFloat())} days and ${units.snow(snowTotals.map { it.snow }.average().toFloat())} in all, on average. The most: ${snowTotals.maxBy { it.snow }.let { "${units.snow(it.snow)} in ${it.label}" }}." },
-                h?.let { b -> b.mean(b.humidity).takeIf { !it.isNaN() }?.let { m ->
-                    val low = (0..23).filter { !b.humidity[it].isNaN() }.minBy { b.humidity[it] }
-                    "Humidity: ${m.roundToInt()}% on average, lowest about ${clockText(low, 0, host.is24Hour)} (${b.humidity[low].roundToInt()}%). From ${b.hours} hours, ${b.firstYear} to ${b.lastYear}."
-                } },
-                h?.let { b -> b.mean(b.cloud).takeIf { !it.isNaN() }?.let { "Cloud: ${it.roundToInt()}% of the sky covered on average over the same hours." } },
-            ))
-            if (h == null && (preloaded == null || preview != null)) {
-                FilledTonalButton(onClick = { hours = true }, enabled = !hours, modifier = Modifier.padding(start = 8.dp, top = 6.dp)) { EuLabel(if (hours) "Getting the hours…" else "Humidity and cloud") }
-                Note("They are kept by the hour only: one larger request, once (ten years of this place by the hour).")
+        if (h != null || preloaded == null || preview != null) Fold("Humidity and cloud", h?.let { b -> listOfNotNull(b.mean(b.humidity).takeIf { !it.isNaN() }?.let { "humidity ${it.roundToInt()}%" }, b.mean(b.cloud).takeIf { !it.isNaN() }?.let { "cloud ${it.roundToInt()}%" }).joinToString(" · ") }.orEmpty().ifEmpty { "Through the day" }, key = "visit-air", initiallyOpen = openFolds) {
+            if (h == null) wantHours("Humidity and cloud", "rain, snow, humidity, cloud")
+            else {
+                var hour by rememberSaveable(window.code, p.key) { mutableStateOf<Int?>(null) }
+                LanesPlot((0..23).map { if (it % 6 == 0) clock(it) else "" }, listOf(
+                    Lane("Humidity", Kind.PERCENT, ink(Measure.HUMID), h.humidity, bars = false), Lane("Sky covered by cloud", Kind.PERCENT, ink(Measure.CLOUD), h.cloud, bars = false),
+                ).filter { l -> l.value.any { !it.isNaN() } }, hour, { i -> hour = i.takeIf { it != hour } }, units, "By the hour of the day. Tap an hour.")
+                hour?.let { k -> Figures(listOf(Triple(clock(k), "humidity ${whole(h.humidity[k])}%", ""), Triple("", "cloud ${whole(h.cloud[k])}%", ""))) }
+                Note("Averages of ${h.hours} hours of these days, ${h.firstYear} to ${h.lastYear}, on the place's own clock.")
             }
         }
-        Fold("Across the years", trendSummary(windowTrend(s.years) { it.high }, windowTrend(s.years) { it.rain }), key = "visit-years", initiallyOpen = openFolds) {
-            Lines(listOf(
-                trendWords("By day", windowTrend(s.years) { it.high }) { units.tempDiff(it) },
-                trendWords("By night", windowTrend(s.years) { it.low }) { units.tempDiff(it) },
-                trendWords("Rain in all", windowTrend(s.years) { it.rain }) { units.rainText(it) },
-                trendWords("Rain days", windowTrend(s.years) { it.rainDays.toFloat() }) { String.format(Locale.ROOT, "%.1f days", it) },
-                "How a trend is claimed: a straight line by least squares through the years' figures; said to hold only with $TREND_MIN_YEARS years or more and a slope that chance alone would give in fewer than one set of years in twenty (the ordinary two-sided test, the years taken as independent). Otherwise the line is given with its figures and no claim.",
-            ))
+        Fold("Across the years", trendSummary(windowTrend(s.years) { it.high }, windowTrend(s.years) { it.rain }, if (s.snowed > 0) windowTrend(s.years) { it.snow } else null), key = "visit-years", initiallyOpen = openFolds) {
+            val at = s.years.indexOfFirst { it.year == picked }.takeIf { it >= 0 }
+            LanesPlot(s.years.map { if (it.year % (if (n > 50) 10 else 5) == 0) it.label else "" }, windowLanes(s, more = true), at, { i -> picked = s.years[i].year.takeIf { it != picked } }, units, "$named, each year. Tap a year.")
+            at?.let { Text(s.years[it].label, Modifier.padding(start = 8.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall, color = scheme.onSurface); Figures(yearFigures(s.years[it], units)) }
+            Note("A whole line: a trend the years bear out. A faint broken one: the years scatter too much to claim it (how that is judged is under Source).")
             if (!older && (preloaded == null || preview != null)) {
                 FilledTonalButton(onClick = { older = true }, modifier = Modifier.padding(start = 8.dp, top = 6.dp)) { EuLabel("Look back to ${ARCHIVE_FIRST.year}") }
                 Note("One request more, once: the years before ${today.year - CLIMATE_YEARS}. Everything on this page is then counted over all of them.")
             } else if (older) FilledTonalButton(onClick = { older = false }, modifier = Modifier.padding(start = 8.dp, top = 6.dp)) { EuLabel("Back to the last $CLIMATE_YEARS years") }
             val made = remember(s, units) { yearRows(s, units) }
             DataTable("visit-years-${window.code}", "${p.name}, ${windowWords(window, p.lat, locale)}, year by year", made.first, made.second, first = 64.dp,
-                hiddenAtFirst = setOf("heavy", "most", "half", "dry", "wet", "hot", "cold", "sun", "wind", "gust", "snow", "snowdays"),
+                hiddenAtFirst = setOf("heavy", "most", "half", "dry", "wet", "hot", "cold", "sun", "wind", "gust", "snowmost") + if (s.snowed > 0) emptySet() else setOf("snow", "snowdays"),
                 about = listOf("euweather · ${p.name}, ${windowWords(window, p.lat, locale)}, $span · ERA5 reanalysis via the Open-Meteo archive (${OpenMeteo.ATTRIBUTION}, CC BY 4.0)"))
-            Note("More columns under ⋯: heavy days, the wettest day, the days that held half the rain, the longest dry and wet runs, the hottest and coldest, sunshine, wind, snow.")
+            Note("More columns under ⋯: heavy days, the wettest day, the days that held half the rain, the longest dry and wet runs, the hottest and coldest, sunshine, wind, the snowiest day.")
         }
         if (where.size > 1) Fold("Side by side", where.joinToString(" · ") { it.name }, key = "visit-beside", initiallyOpen = true) {
             Beside(store, where, window, today, firstYear, preloaded, got, units)
@@ -483,11 +518,15 @@ internal fun VisitPanel(
             val t = got?.table
             Facts(
                 listOfNotNull(
-                    "What the figures are" to "For each year, the days of the window as the archive has them: the day's high (by day), its low (by night), all that fell (rain and melted snow together, in millimetres of water). A rain day has ${units.limitText(RAIN_DAY_MM)} or more, a heavy day ${units.limitText(HEAVY_DAY_MM)} or more. A year with under 90% of the window's days known is left out and counted. \"The middle half\" runs from the 25th to the 75th percentile; \"nine in ten\" from the 10th to the 90th.",
+                    "What the figures are" to "For each year, the days of the window as the archive has them: the day's high (by day), its low (by night), all that fell (rain and melted snow together, in millimetres of water). A rain day has ${units.limitText(RAIN_DAY_MM)} or more, a heavy day ${units.limitText(HEAVY_DAY_MM)} or more. A snow day has any fresh snow; snow is counted in centimetres as it lay, and its water is in the rain too. A year with under 90% of the window's days known is left out and counted. \"The middle half\" runs from the 25th to the 75th percentile; \"nine in ten\" from the 10th to the 90th.",
                     t?.let { p.name to "Asked for ${coords(p.lat, p.lon)}; the archive's grid point is ${coords(it.gridLat, it.gridLon)}" + (if (it.elevation.isNaN()) "" else ", ${it.elevation.roundToInt()} m above sea level") + " · ${it.size} days kept, ${it.firstDate?.let(EuDate::date)} to ${it.lastDate?.let(EuDate::date)}" },
                 ) + got?.sources.orEmpty().map { (what, url, fetched) -> what to "$url\nfetched ${stamp(fetched)}; kept on this ${host.device} since, and not asked for again" } +
                     listOfNotNull(
                         if (lately != null) "The last 14 days" to "${OpenMeteo.recentUrl(p)}\nfetched ${stamp(latelyAt)}; kept three hours. The forecast models' own reading of the days just gone (Open-Meteo's best match), not a station's record and not the reanalysis, which arrives about a week late." else null,
+                        "A trend" to "A straight line by least squares through the years' figures. It is said to hold only with $TREND_MIN_YEARS years or more and a slope that chance alone would give in fewer than one set of years in twenty (the ordinary two-sided test, the years taken as independent)." + listOfNotNull(
+                            trendRead("By day", windowTrend(s.years) { it.high }), trendRead("By night", windowTrend(s.years) { it.low }), trendRead("Rain", windowTrend(s.years) { it.rain }), if (s.snowed > 0) trendRead("Snow", windowTrend(s.years) { it.snow }) else null,
+                        ).joinToString(""),
+                        "Daylight" to "Sunrise to sunset, worked out from the latitude (${String.format(Locale.ROOT, "%.1f", abs(p.lat))}°${if (p.lat >= 0) "N" else "S"}), not fetched.",
                         "What it is" to "ERA5 reanalysis via the Open-Meteo archive (${OpenMeteo.ATTRIBUTION}, CC BY 4.0): the weather of the model's grid square, worked back from every observation there was. Not a station's readings: a shower a rain gauge caught can be missing or spread thin, and a hilltop or a shore inside the square differs from its average.",
                     ),
             )
@@ -497,21 +536,12 @@ internal fun VisitPanel(
 
 /** One part of the plain answer: what it is about, the answer, and what it rests on. All of it can be selected. */
 @Composable
-private fun Answer(label: String, main: String, small: String) {
+private fun Answer(label: String, main: String, small: String = "") {
     SelectionContainer {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).semantics(mergeDescendants = true) {}) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 12.dp, bottom = 2.dp).semantics(mergeDescendants = true) {}) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(main, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
             if (small.isNotBlank()) Text(small, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun Lines(lines: List<String>) {
-    SelectionContainer {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            for (l in lines) if (l.isNotBlank()) Text(l, Modifier.padding(vertical = 3.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -525,56 +555,35 @@ private fun LatelyAnswer(r: Recent?, fetchedAt: Long, why: String?, units: Units
         return
     }
     val w = r.was; val u = r.usual
-    val rainUsual = u.spread { it.rain }; val highUsual = u.spread { it.high }
+    val colors = graphColors()
     val wetWord = when { r.of < 10 -> ""; r.wetterThan >= r.of * 0.8f -> "Wetter than usual"; r.wetterThan <= r.of * 0.2f -> "Drier than usual"; else -> "About as wet as usual" }
     Answer(
         "Lately: ${EuDate.date(w.start)} to ${EuDate.date(w.end)}",
-        listOf("By day ${units.temp(w.high)}, by night ${units.temp(w.low)}", "${units.rainText(w.rain)} on ${w.rainDays} of ${w.days} days").joinToString(", ") + (if (wetWord.isNotEmpty()) ". $wetWord" else ""),
-        "The same dates in ${r.of} past years, the middle half: " +
-            (rainUsual?.let { "${units.rainText(it.p25)} to ${units.rainText(it.p75)} (lately: more than ${r.wetterThan} of the ${r.of})" } ?: "") +
-            (highUsual?.let { "; by day ${units.tempOne(it.p25)} to ${units.tempOne(it.p75)} (warmer than ${r.warmerThan})" } ?: "") + ". " +
-            "Lately is the forecast models' reading of the days just gone, the past years the reanalysis: two sources, a degree or a few millimetres apart by themselves." +
-            (if (why != null && fetchedAt > 0) " Kept from ${stamp(fetchedAt)}; a newer one couldn't be had ($why)." else ""),
+        listOf("By day ${units.temp(w.high)}, by night ${units.temp(w.low)}", "${units.rainText(w.rain)} on ${w.rainDays} of ${w.days} days").joinToString(", ") + (if (w.snowDays > 0) ", ${units.snow(w.snow)} of snow" else "") + (if (wetWord.isNotEmpty()) ". $wetWord" else ""),
     )
+    // these two weeks as a dot among the same dates of the past years
+    SpreadPlot(listOfNotNull(
+        u.row("By day", Kind.TEMP, measureColor(Measure.HIGH, colors), w.high, "lately") { it.high },
+        u.row("By night", Kind.TEMP, measureColor(Measure.LOW, colors), w.low, "lately") { it.low },
+    ), units)
+    SpreadPlot(listOfNotNull(u.row("Rain", Kind.RAIN, measureColor(Measure.RAIN, colors), w.rain, "lately") { it.rain }), units, zero = true)
+    if (w.snowDays > 0 || u.snowed > 0) SpreadPlot(listOfNotNull(u.row("Snow", Kind.SNOW, measureColor(Measure.SNOW, colors), w.snow, "lately") { it.snow }), units, zero = true)
+    Note("Warmer than ${r.warmerThan} and wetter than ${r.wetterThan} of the ${r.of} past years on the same dates. Two sources, a degree or a few millimetres apart by themselves: lately is the forecast models' reading, the past years the reanalysis." + (if (why != null && fetchedAt > 0) " Kept from ${stamp(fetchedAt)}; a newer one couldn't be had ($why)." else ""))
 }
-
-private fun yearWords(y: WindowYear, units: Units): String =
-    "${y.label}: ${units.rainText(y.rain)} on ${y.rainDays} of ${y.days} days" + (y.heaviestOn?.let { "; the wettest day ${units.rainText(y.heaviest)} (${EuDate.date(it)})" } ?: "") +
-        "; by day ${units.tempOne(y.high)}, by night ${units.tempOne(y.low)} on average" + (if (y.known < y.days) "; ${y.known} of its ${y.days} days known" else "") + "."
 
 private fun rainSummary(s: VisitStats, units: Units): String {
     val a = s.rainDayAmounts ?: return "No rain day in ${s.years.size} years"
     return "A rain day brings ${units.rainText(a.p50)} (the median of ${a.n})"
 }
 
-private fun rainLines(s: VisitStats, units: Units): List<String> {
-    val n = s.years.size
-    val a = s.rainDayAmounts
-    val heavy = s.spread { it.heavyDays.toFloat() }; val dry = s.spread { it.dryRun.toFloat() }; val wet = s.spread { it.wetRun.toFloat() }
-    val half = s.spread { it.halfDays.toFloat() }
-    val top = s.years.filter { it.heaviestOn != null }.maxByOrNull { it.heaviest }
-    val heavyYears = s.years.count { it.heavyDays > 0 }
-    return listOfNotNull(
-        a?.let { "How much a rain day brings: ${units.rainText(it.p50)} in the median, ${units.rainText(it.p25)} to ${units.rainText(it.p75)} in the middle half, ${units.rainText(it.p90)} or more on one rain day in ten. From ${it.n} rain days (${units.limitText(RAIN_DAY_MM)} or more) among ${s.days} days." },
-        half?.takeIf { it.max >= 1f }?.let { "How it comes: in the median year half of all that fell came on ${whole(it.p50)} of the ${s.length} days (${whole(it.p25)} to ${whole(it.p75)} in the middle half of the years). The fewer, the more it comes in bursts." },
-        heavy?.let { "Heavy days (${units.limitText(HEAVY_DAY_MM)} or more): in $heavyYears of $n years; ${whole(it.p50)} in the median year, ${whole(it.max)} at the most." },
-        top?.let { "The wettest single day of these in $n years: ${units.rainText(it.heaviest)} on ${EuDate.date(it.heaviestOn!!)}." },
-        dry?.let { "The longest run of dry days in a row: ${whole(it.p50)} in the median year (${whole(it.p25)} to ${whole(it.p75)} in the middle half)." },
-        wet?.takeIf { it.max >= 1f }?.let { "The longest run of rain days in a row: ${whole(it.p50)} in the median year, ${whole(it.max)} at the most." },
-    )
-}
-
-private fun trendSummary(temp: WindowTrend?, rain: WindowTrend?): String = listOfNotNull(
+private fun trendSummary(temp: WindowTrend?, rain: WindowTrend?, snow: WindowTrend?): String = listOfNotNull(
     temp?.let { if (it.holds) "By day: ${if (it.perDecade > 0) "warming" else "cooling"}" else "By day: no trend to claim" },
     rain?.let { if (it.holds) "rain: ${if (it.perDecade > 0) "rising" else "falling"}" else "rain: none to claim" },
+    snow?.let { if (it.holds) "snow: ${if (it.perDecade > 0) "rising" else "falling"}" else "snow: none to claim" },
 ).joinToString(" · ")
 
-private fun trendWords(what: String, t: WindowTrend?, say: (Float) -> String): String = when {
-    t == null -> "$what: too few years to fit a line."
-    t.n < TREND_MIN_YEARS -> "$what: ${t.n} years are too few to claim a trend (it takes $TREND_MIN_YEARS). The line through them: ${signed(t.perDecade, say)} a decade."
-    t.holds -> "$what: ${if (t.perDecade > 0) "up" else "down"} ${say(abs(t.perDecade))} a decade, ${t.firstYear} to ${t.lastYear} (${t.n} years, r = ${String.format(Locale.ROOT, "%.2f", t.r)})."
-    else -> "$what: no trend can be claimed. The line through the years is ${signed(t.perDecade, say)} a decade, and the years scatter far more than that (${t.n} years, ${t.firstYear} to ${t.lastYear}, r = ${String.format(Locale.ROOT, "%.2f", t.r)})."
-}
+/** A trend's own numbers, for the Source: " By day: r = 0.42 over 30 years." */
+private fun trendRead(what: String, t: WindowTrend?): String? = t?.let { " $what: r = ${String.format(Locale.ROOT, "%.2f", it.r)} over ${it.n} years, ${it.firstYear} to ${it.lastYear}." }
 
 /** Every year of the window as a table: the figures the sentences are read from. */
 private fun yearRows(s: VisitStats, units: Units): Pair<List<TableCol>, List<List<TableCell>>> {
@@ -585,14 +594,14 @@ private fun yearRows(s: VisitStats, units: Units): Pair<List<TableCol>, List<Lis
         TableCol("year", "Year", numeric = false), TableCol("day", "By day", t), TableCol("night", "By night", t), TableCol("rain", "Rain", r), TableCol("days", "Rain days"),
         TableCol("heavy", "Heavy days"), TableCol("most", "Wettest day", r), TableCol("half", "Days for half"), TableCol("dry", "Dry run"), TableCol("wet", "Wet run"),
         TableCol("hot", "Hottest", t), TableCol("cold", "Coldest", t), TableCol("sun", "Sun a day", "h"), TableCol("wind", "Wind", w), TableCol("gust", "Gust", w),
-        TableCol("snow", "Snow", sn), TableCol("snowdays", "Snow days"),
+        TableCol("snow", "Snow", sn), TableCol("snowdays", "Snow days"), TableCol("snowmost", "Snowiest day", sn),
     )
     val rows = s.years.reversed().map { y ->
         listOf(
             TableCell.label(y.label), num(Kind.TEMP, y.high), num(Kind.TEMP, y.low), num(Kind.RAIN, y.rain), count(y.rainDays),
             count(y.heavyDays), num(Kind.RAIN, y.heaviest), count(y.halfDays), count(y.dryRun), count(y.wetRun),
             num(Kind.TEMP, y.hottest), num(Kind.TEMP, y.coldest), num(Kind.HOURS, y.sun), num(Kind.WIND, y.wind), num(Kind.WIND, y.gust),
-            num(Kind.SNOW, y.snow), count(y.snowDays),
+            num(Kind.SNOW, y.snow), count(y.snowDays), num(Kind.SNOW, y.snowiest),
         )
     }
     return cols to rows
@@ -604,7 +613,7 @@ private fun Beside(store: Store, where: List<Place>, window: Window, today: Loca
     val all by produceState<List<Pair<Place, VisitStats>>?>(null, where.map { it.key }, window, firstYear, first) {
         val out = ArrayList<Pair<Place, VisitStats>>()
         for ((i, q) in where.withIndex()) {
-            val l = if (i == 0) first else preloaded?.get(q.key) ?: if (preloaded != null) null else try { loadDays(store, q, today, extras = false, older = false, fetch = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            val l = if (i == 0) first else preloaded?.get(q.key) ?: if (preloaded != null) null else try { loadDays(store, q, today, extras = true, older = false, fetch = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             val t = l?.table ?: continue
             out += q to withContext(Dispatchers.Default) { visitStats(t, window, firstYear, today.year) }
             value = out.toList()
@@ -616,15 +625,30 @@ private fun Beside(store: Store, where: List<Place>, window: Window, today: Loca
     val missing = where.filter { q -> rows.none { it.first.key == q.key } }
     val t = units.unitOf(Kind.TEMP); val r = units.unitOf(Kind.RAIN)
     fun num(kind: Kind, v: Float?) = if (v == null) TableCell("–") else TableCell.num(units.say(kind, v), units.show(kind, v))
+    // each place a line, the quantities one under the other, every place on the same scale
+    val colors = graphColors()
+    @Composable fun part(title: String, zero: Boolean, of: (Place, VisitStats) -> SpreadRow?) {
+        val made = rows.mapNotNull { (q, s) -> of(q, s) }
+        if (made.isEmpty()) return
+        Text(title, Modifier.padding(start = 8.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+        SpreadPlot(made, units, zero = zero)
+    }
+    fun ink(m: Measure) = measureColor(m, colors)
+    part("By day", false) { q, s -> s.highs?.let { SpreadRow(q.name, Kind.TEMP, ink(Measure.HIGH), it) } }
+    part("By night", false) { q, s -> s.lows?.let { SpreadRow(q.name, Kind.TEMP, ink(Measure.LOW), it) } }
+    part("Rain in all", true) { q, s -> s.row(q.name, Kind.RAIN, ink(Measure.RAIN)) { it.rain } }
+    if (rows.any { it.second.snowed > 0 }) part("Snow in all", true) { q, s -> s.row(q.name, Kind.SNOW, ink(Measure.SNOW)) { it.snow } }
+    part("Sunshine a day", true) { q, s -> s.row(q.name, Kind.HOURS, ink(Measure.SUN)) { it.sun } }
     DataTable(
         "visit-beside-${window.code}", "Side by side", listOf(
             TableCol("place", "Place", numeric = false), TableCol("day", "Day", t), TableCol("night", "Night", t), TableCol("days", "Wet", "days"), TableCol("rain", "Rain", r),
-            TableCol("dry", "Dry", "% of days"), TableCol("years", "Years"),
+            TableCol("snow", "Snow", units.unitOf(Kind.SNOW)), TableCol("snowdays", "Snow days"), TableCol("dry", "Dry", "% of days"), TableCol("years", "Years"),
         ),
         rows.map { (q, s) ->
             listOf(
                 TableCell.label(q.name), num(Kind.TEMP, s.highs?.p50), num(Kind.TEMP, s.lows?.p50), s.spread { it.rainDays.toFloat() }?.let { TableCell.num(whole(it.p50), it.p50) } ?: TableCell("–"),
-                num(Kind.RAIN, s.spread { it.rain }?.p50), if (s.days == 0) TableCell("–") else TableCell.num("${(100f * s.dryDays / s.days).roundToInt()}", 100f * s.dryDays / s.days), TableCell.num("${s.years.size}", s.years.size.toFloat()),
+                num(Kind.RAIN, s.spread { it.rain }?.p50), num(Kind.SNOW, s.spread { it.snow }?.p50), (if (s.hasSnow) s.spread { it.snowDays.toFloat() } else null)?.let { TableCell.num(whole(it.p50), it.p50) } ?: TableCell("–"),
+                if (s.days == 0) TableCell("–") else TableCell.num("${(100f * s.dryDays / s.days).roundToInt()}", 100f * s.dryDays / s.days), TableCell.num("${s.years.size}", s.years.size.toFloat()),
             )
         }, first = 110.dp,
         about = listOf("euweather · side by side · medians over the years · ERA5 reanalysis via the Open-Meteo archive (${OpenMeteo.ATTRIBUTION}, CC BY 4.0)"),
@@ -634,15 +658,15 @@ private fun Beside(store: Store, where: List<Place>, window: Window, today: Loca
 }
 
 /**
- * WHERE THE WINDOW SITS IN THE YEAR: twelve months, each a bar from its usual low to its usual high above and its
- * usual rain below, the window marked across both (in two parts when it crosses the New Year). Each half has its
+ * WHERE THE WINDOW SITS IN THE YEAR: twelve months, each a bar from its usual low to its usual high above, its
+ * usual rain below and, where any falls, its usual snow under that, the window marked across both (in two parts when it crosses the New Year). Each half has its
  * own scale down the left, the unit named once, as on every graph here.
  */
 @Composable
 internal fun YearStrip(c: YearCurve, w: Window, units: Units, colors: GraphColors, letter: (Int) -> String, modifier: Modifier = Modifier) {
     val tm = rememberTextMeasurer(64)
     val small = MaterialTheme.typography.labelSmall.copy(color = colors.muted)
-    val said = "The year by month: usual lows, highs and rain, with the chosen days marked"
+    val said = "The year by month: usual lows, highs, rain and snow, with the chosen days marked"
     Canvas(modifier.semantics { contentDescription = said }) {
         val temps = (c.high.toList() + c.low.toList()).filter { !it.isNaN() }.map { units.show(Kind.TEMP, it) }
         val rains = c.rain.filter { !it.isNaN() }.map { units.show(Kind.RAIN, it) }
@@ -650,13 +674,21 @@ internal fun YearStrip(c: YearCurve, w: Window, units: Units, colors: GraphColor
         val textH = tm.measure("0", small).size.height.toFloat()
         val x0 = tm.measure("−888", small).size.width + 8.dp.toPx(); val x1 = size.width
         val foot = size.height - textH - 4.dp.toPx()
-        val split = textH * 1.4f + (foot - textH * 1.4f) * 0.5f
-        val top = textH * 1.4f; val rainTop = split + textH * 1.5f
+        val snows = c.snow.filter { !it.isNaN() }.map { units.show(Kind.SNOW, it) }
+        val snowy = c.snow.any { !it.isNaN() && it >= 0.5f }
+        val top = textH * 1.4f
+        // the temperatures have as much room as the rest together
+        val split = top + (foot - top) * (if (snowy) 0.4f else 0.5f)
+        val rainFoot = if (snowy) split + (foot - split) * 0.5f - textH * 0.2f else foot
+        val rainTop = split + textH * 1.5f
+        val snowTop = rainFoot + textH * 1.5f
         var lo = temps.min(); var hi = temps.max(); if (hi - lo < 1f) { hi += 1f; lo -= 1f }
         val pad = (hi - lo) * 0.08f; lo -= pad; hi += pad
         fun yT(v: Float) = split - textH * 0.4f - (v - lo) / (hi - lo) * (split - textH * 0.4f - top)
         val rMax = (rains.maxOrNull() ?: 0f).coerceAtLeast(if (units.rain == RainUnit.IN) 0.2f else 5f) * 1.1f
-        fun yR(v: Float) = foot - v / rMax * (foot - rainTop)
+        fun yR(v: Float) = rainFoot - v / rMax * (rainFoot - rainTop)
+        val sMax = (snows.maxOrNull() ?: 0f).coerceAtLeast(1f) * 1.1f
+        fun yS(v: Float) = foot - v / sMax * (foot - snowTop)
         // the window: the days of a year without a 29 February, as shares of its width
         fun at(d: LocalDate, end: Boolean) = x0 + (x1 - x0) * ((d.dayOfYear - (if (end) 0 else 1)) / 365f)
         val a = at(w.start(2023), false); val b = at(LocalDate.of(2023, w.toMonth, minOf(w.toDay, java.time.YearMonth.of(2023, w.toMonth).lengthOfMonth())), true)
@@ -666,6 +698,7 @@ internal fun YearStrip(c: YearCurve, w: Window, units: Units, colors: GraphColor
         }
         yAxis(tm, niceTicks(lo, hi, 4, doubleArrayOf(1.0, 2.0, 5.0)), ::yT, small, x0, x1, colors.grid, "°" + units.unitOf(Kind.TEMP).removePrefix("°"), unitY = 0f)
         yAxis(tm, niceTicks(0f, rMax, 3), ::yR, small, x0, x1, colors.grid, units.unitOf(Kind.RAIN), unitY = split)
+        if (snowy) yAxis(tm, niceTicks(0f, sMax, 3), ::yS, small, x0, x1, colors.grid, units.unitOf(Kind.SNOW), unitY = rainFoot + textH * 0.3f)
         val mw = (x1 - x0) / 12f
         for (m in 0 until 12) {
             val cx = x0 + (m + 0.5f) * mw; val bw = (mw * 0.56f).coerceAtMost(22.dp.toPx())
@@ -675,7 +708,11 @@ internal fun YearStrip(c: YearCurve, w: Window, units: Units, colors: GraphColor
             }
             if (!c.rain[m].isNaN()) {
                 val y = yR(units.show(Kind.RAIN, c.rain[m]))
-                drawRoundRect(colors.rain.copy(alpha = 0.85f), Offset(cx - bw / 2, y), Size(bw, (foot - y).coerceAtLeast(1f)), CornerRadius(2.dp.toPx()))
+                drawRoundRect(colors.rain.copy(alpha = 0.85f), Offset(cx - bw / 2, y), Size(bw, (rainFoot - y).coerceAtLeast(1f)), CornerRadius(2.dp.toPx()))
+            }
+            if (snowy && !c.snow[m].isNaN()) {
+                val y = yS(units.show(Kind.SNOW, c.snow[m]))
+                drawRoundRect(measureColor(Measure.SNOW, colors).copy(alpha = 0.85f), Offset(cx - bw / 2, y), Size(bw, (foot - y).coerceAtLeast(1f)), CornerRadius(2.dp.toPx()))
             }
             label(tm, letter(m + 1), cx, foot + 3.dp.toPx(), small, 0.5f)
         }

@@ -66,8 +66,10 @@ def value(col, when, lat, r, wet):
         return round(-6.0 * math.log(1 - r.random() * 0.98), 1) if wet else 0.0
     if col in ("precipitation", "rain", "showers"):
         return round(r.uniform(0.2, 2.5), 1) if wet and r.random() < 0.3 else 0.0
-    if col in ("snowfall_sum", "snowfall"):
-        return 0.0
+    if col == "snowfall_sum":
+        return round(r.uniform(0.3, 6), 1) if wet and season < -0.6 and r.random() < 0.4 else 0.0
+    if col == "snowfall":
+        return round(r.uniform(0.1, 0.8), 1) if wet and season < -0.6 and r.random() < 0.1 else 0.0
     if col == "precipitation_hours":
         return float(r.randint(2, 9)) if wet else 0.0
     if col in ("precipitation_probability", "precipitation_probability_max"):

@@ -198,15 +198,19 @@ fun AccuracyScreen(store: Store, place: Place, onDone: () -> Unit, header: Boole
                 Box(Modifier.padding(horizontal = 8.dp, vertical = 5.dp).fillMaxWidth().height(6.dp).clip(EuShapes.Pill).background(MaterialTheme.colorScheme.surfaceVariant)) {
                     Box(Modifier.fillMaxWidth((s.mae / worst).coerceIn(0.03f, 1f)).height(6.dp).background(Brush.horizontalGradient(listOf(colors.warmA, colors.warmB))))
                 }
-                Facts(
-                    listOfNotNull(
-                        "Temperature" to "On average ${units.tempDiff(s.mae)} from what happened; within ${units.tempDiff(2f)} in ${(s.within2 * 100).roundToInt()}% of ${s.hours} hours. " +
-                            when { abs(s.bias) < 0.15f -> "Neither warm nor cold on balance."; s.bias > 0 -> "Runs ${units.tempDiff(s.bias)} warm."; else -> "Runs ${units.tempDiff(s.bias)} cold." },
-                        if (s.days > 0) "Rain days (${units.rain(RAIN_DAY_MM)} or more)" to "${s.hits} of ${s.hits + s.misses} foreseen, ${s.falseAlarms} false ${if (s.falseAlarms == 1) "alarm" else "alarms"}, over ${s.days} days." +
-                            (if (s.amountRatio.isNaN()) "" else " It forecast ${(s.amountRatio * 100).roundToInt()}% of the rain that fell.") else null,
-                        "About the model" to s.model.about,
-                    ),
-                )
+                Figures(listOfNotNull(
+                    Triple("Off on average", units.tempDiff(s.mae), "over ${s.hours} hours"),
+                    Triple("Leans", if (abs(s.bias) < 0.15f) "neither way" else "${units.tempDiff(s.bias)} ${if (s.bias > 0) "warm" else "cold"}", "on balance"),
+                    if (s.days > 0 && !s.amountRatio.isNaN()) Triple("Rain it forecast", "${(s.amountRatio * 100).roundToInt()}%", "of what fell") else null,
+                ))
+                val grey = colors.muted.copy(alpha = 0.35f)
+                val near = (s.within2 * s.hours).roundToInt()
+                SharesBar("Hours within ${units.tempDiff(2f)} of what happened", listOf(Share("within", near, colors.warmA), Share("further off", s.hours - near, grey)))
+                if (s.days > 0) {
+                    SharesBar("Rain days (${units.rain(RAIN_DAY_MM)} or more), of ${s.hits + s.misses}", listOf(Share("${s.hits} foreseen,", s.hits, colors.rain), Share("${s.misses} missed,", s.misses, grey)))
+                    Figures(listOf(Triple("False alarms", "${s.falseAlarms}", "over ${s.days} days")))
+                }
+                Note(s.model.about)
                 if (store.source != s.model) TextButton(onClick = { store.useSource(s.model) }) { EuLabel("Take my forecast from ${s.model.title}") }
             }
         }

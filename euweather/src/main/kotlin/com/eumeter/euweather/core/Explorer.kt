@@ -53,10 +53,12 @@ enum class Measure(
     CLOUD("cloud", "Cloud cover, hourly", "Cloud", Kind.PERCENT, null, false, false, "cloud_cover"),
     PRESS("press", "Pressure at sea level, hourly", "Pressure", Kind.PRESSURE, null, false, false, "pressure_msl"),
     WIND_H("wind_h", "Wind, hourly", "Wind (h)", Kind.WIND, null, false, false, "wind_speed_10m"),
-    RAIN_H("rain_h", "Precipitation, hourly", "Precip (h)", Kind.RAIN, null, true, false, "precipitation");
+    RAIN_H("rain_h", "Precipitation, hourly", "Precip (h)", Kind.RAIN, null, true, false, "precipitation"),
+    SNOW_H("snow_h", "Snowfall, hourly", "Snow (h)", Kind.SNOW, null, true, false, "snowfall");
 
     /** Kept by the hour (else by the day). */
     val isHourly: Boolean get() = hourly != null
+    val isSnow: Boolean get() = kind == Kind.SNOW
 
     companion object { fun of(id: String): Measure? = entries.firstOrNull { it.id == id } }
 }
@@ -92,10 +94,13 @@ fun Units.say(kind: Kind, v: Float): String {
     return if (kotlin.math.abs(s) >= 100f || kind == Kind.COUNT && s == kotlin.math.round(s)) "${kotlin.math.round(s).toInt()}" else String.format(Locale.ROOT, "%.1f", s)
 }
 
-/** The columns of the archive's EXTRA request (the climate file kept for Climate already has high, low and precipitation). */
+/**
+ * The columns a climate file kept BEFORE 2027-01-01 lacks (it held high, low and precipitation only): asked for it once.
+ * Since then the thirty years are asked for with every column at once ([archiveUrl]), so snow costs no request of its own.
+ */
 val EXTRA_DAILY: String = Measure.entries.filter { it.extra }.joinToString(",") { it.archive!! }
 
-/** Every column, for a request that has nothing kept yet (the years before the thirty). */
+/** Every daily column: nine, in one request. */
 val ALL_DAILY: String = Measure.entries.mapNotNull { it.archive }.joinToString(",")
 
 /** The archive asked for [daily] columns (same endpoint and manners as [archiveUrl]). */
@@ -191,7 +196,7 @@ fun mergeDays(parts: List<DayTable>): DayTable {
 private fun DayTable.rawOrNull(m: Measure): FloatArray? = if (m == Measure.RANGE || (m == Measure.MEAN && meanIsMidpoint) || !has(m)) null else col(m)
 
 /** [DailySeries] (what Climate keeps) as a [DayTable]. */
-fun DailySeries.asTable(): DayTable = DayTable(dates, linkedMapOf(Measure.HIGH to max, Measure.LOW to min, Measure.RAIN to rain), gridLat, gridLon, elevation)
+fun DailySeries.asTable(): DayTable = DayTable(dates, linkedMapOf(Measure.HIGH to max, Measure.LOW to min, Measure.RAIN to rain).also { if (hasSnow) it[Measure.SNOW] = snow }, gridLat, gridLon, elevation)
 
 // ── The period ──
 

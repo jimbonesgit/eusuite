@@ -88,6 +88,8 @@ internal fun heatColor(c: Float): Color {
 }
 
 private val BLUE = Color(0xFF7FD1E8)
+/** Snow beside the pictures' rain: near white on the dark, where the rain is blue. */
+internal val SNOW_INK: Color @Composable get() = if (LocalDark.current) Color(0xFFEEF6FA) else Color(0xFF8A97A6)
 
 /** What a layer of the map says at a place: a figure, and the colour it is drawn in. */
 internal class MapMark(val text: String, val color: Color)
@@ -209,15 +211,18 @@ internal fun List<BoxFigures>.of(c: BoxCol): FloatArray? = firstOrNull { it.col 
 
 /**
  * A PLACE'S YEAR AS A DIAL: January at the top, round with the clock. Each month's arc runs from its usual low to its
- * usual high, in the colour of that warmth, so summer reaches out and winter stays in; the blue outside is its rain.
+ * usual high, in the colour of that warmth, so summer reaches out and winter stays in; the blue outside is its rain
+ * and, where any falls, the white beside it its snow.
  * The middle says the month picked, in figures; a tap on a month picks it. [sameScale]: several dials side by side are
  * all drawn from -15 to 38 degrees and to 250 mm, so their shapes can be compared. A tap on the month already picked,
  * or on the figures in the middle, is [onAgain]: the way down into that month (ExploreDive.kt).
  */
 @Composable
-internal fun YearDial(box: List<BoxFigures>, units: Units, month: Int, onMonth: (Int) -> Unit, monthName: (Int) -> String, letter: (Int) -> String, modifier: Modifier = Modifier, sameScale: Boolean = false, onAgain: ((Int) -> Unit)? = null) {
+internal fun YearDial(box: List<BoxFigures>, units: Units, month: Int, onMonth: (Int) -> Unit, monthName: (Int) -> String, letter: (Int) -> String, modifier: Modifier = Modifier, sameScale: Boolean = false, /** A dial large enough for the days beside the amounts. */ roomy: Boolean = !sameScale, onAgain: ((Int) -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
     val hi = box.of(BoxCol.HIGH); val lo = box.of(BoxCol.LOW); val rain = box.of(BoxCol.RAIN); val wet = box.of(BoxCol.RAIN_DAYS)
+    val snow = box.of(BoxCol.SNOW)?.takeIf { v -> v.any { !it.isNaN() && it >= 0.5f } }; val snowDays = box.of(BoxCol.SNOW_DAYS)
+    val white = SNOW_INK
     if (hi == null || lo == null) return
     val measurer = rememberTextMeasurer()
     val name = MaterialTheme.typography.labelSmall
@@ -255,7 +260,12 @@ internal fun YearDial(box: List<BoxFigures>, units: Units, month: Int, onMonth: 
                 val wide = (rain?.get(m) ?: Float.NaN)
                 if (!wide.isNaN() && wide > 0) {
                     val h = r * 0.13f * (wide / wettest).coerceAtMost(1f); val q = outer + r * 0.03f + h / 2
-                    drawArc(BLUE.copy(alpha = if (on) 1f else 0.7f), start + 5f, 20f, false, Offset(mid.x - q, mid.y - q), Size(2 * q, 2 * q), style = Stroke(h))
+                    drawArc(BLUE.copy(alpha = if (on) 1f else 0.7f), start + 5f, if (snow != null) 9.5f else 20f, false, Offset(mid.x - q, mid.y - q), Size(2 * q, 2 * q), style = Stroke(h))
+                }
+                val deep = snow?.get(m) ?: Float.NaN
+                if (snow != null && !deep.isNaN() && deep >= 0.1f) {
+                    val h = (r * 0.13f * (deep / (if (sameScale) 60f else maxOf(20f, snow.filter { !it.isNaN() }.max()))).coerceAtMost(1f)).coerceAtLeast(1.dp.toPx()); val q = outer + r * 0.03f + h / 2
+                    drawArc(white.copy(alpha = if (on) 1f else 0.75f), start + 15.5f, 9.5f, false, Offset(mid.x - q, mid.y - q), Size(2 * q, 2 * q), style = Stroke(h))
                 }
                 val t = measurer.measure(letter(m + 1), name.copy(color = if (on) scheme.primary else scheme.onSurfaceVariant))
                 val ang = (m * 30 - 90) * PI / 180
@@ -265,10 +275,15 @@ internal fun YearDial(box: List<BoxFigures>, units: Units, month: Int, onMonth: 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val m = month - 1
             Text(monthName(month), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
-            Text("${units.say(BoxCol.HIGH.kind, hi[m])}°", style = MaterialTheme.typography.headlineSmall, color = heatColor(hi[m]))
-            Text("${units.say(BoxCol.LOW.kind, lo[m])}°", style = MaterialTheme.typography.titleMedium, color = heatColor(lo[m]))
-            if (rain != null && !rain[m].isNaN()) Text("${units.say(BoxCol.RAIN.kind, rain[m])} ${units.unitOf(BoxCol.RAIN.kind)}", style = MaterialTheme.typography.labelMedium, color = BLUE)
-            if (wet != null && !wet[m].isNaN()) Text("${Math.round(wet[m])} wet days", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+            Text("${units.say(BoxCol.HIGH.kind, hi[m])}°", style = if (roomy) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge, color = heatColor(hi[m]))
+            Text("${units.say(BoxCol.LOW.kind, lo[m])}°", style = if (roomy) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge, color = heatColor(lo[m]))
+            // with snow, each amount and its days are one line, for the ring has room for two; in a small dial the amounts alone
+            val snowed = snow != null && !snow[m].isNaN() && snow[m] >= 0.05f
+            fun days(v: FloatArray?, word: String) = v?.get(m)?.takeIf { !it.isNaN() && it >= 0.5f }?.let { "${Math.round(it)} $word" }
+            val wetDays = days(wet, "wet days")
+            if (rain != null && !rain[m].isNaN()) Text("${units.say(BoxCol.RAIN.kind, rain[m])} ${units.unitOf(BoxCol.RAIN.kind)}" + if (snowed && roomy && wetDays != null) ", $wetDays" else "", style = if (snowed) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium, color = BLUE)
+            if (snowed) Text("${units.say(BoxCol.SNOW.kind, snow!![m])} ${units.unitOf(BoxCol.SNOW.kind)} snow" + (days(snowDays, "days")?.takeIf { roomy }?.let { ", $it" } ?: ""), style = MaterialTheme.typography.labelSmall, color = white)
+            else if (roomy && wetDays != null) Text(wetDays, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
         }
     }
 }
@@ -317,6 +332,7 @@ internal fun TopicPicture(id: String, look: PlaceLook?, modifier: Modifier = Mod
     val warmA = Color(0xFFFD5F3A); val warmB = Color(0xFFFBB82E)
     Box(modifier.height(64.dp), contentAlignment = Alignment.Center) {
         val hi = look?.box?.of(BoxCol.HIGH); val lo = look?.box?.of(BoxCol.LOW); val rain = look?.box?.of(BoxCol.RAIN)
+        val snow = look?.box?.of(BoxCol.SNOW); val white = SNOW_INK; val coldest = look?.box?.of(BoxCol.RECORD_LOW)
         when {
             id == "warmth" && hi != null && lo != null -> Canvas(Modifier.fillMaxSize()) {
                 val a = lo.filter { !it.isNaN() }.minOrNull() ?: return@Canvas; val b = hi.filter { !it.isNaN() }.maxOrNull() ?: return@Canvas
@@ -328,6 +344,13 @@ internal fun TopicPicture(id: String, look: PlaceLook?, modifier: Modifier = Mod
                 }
             }
             id == "rain" && rain != null -> Canvas(Modifier.fillMaxSize()) { bars(rain) { BLUE } }
+            id == "snow" && snow != null && snow.any { it >= 0.5f } -> Canvas(Modifier.fillMaxSize()) { bars(snow) { white } }
+            // the coldest night each month has had, hanging from freezing
+            id == "frost" && coldest != null && coldest.any { it < 0f } -> Canvas(Modifier.fillMaxSize()) {
+                val deep = coldest.filter { !it.isNaN() }.min(); val w = size.width / 12
+                drawLine(scheme.onSurfaceVariant.copy(alpha = 0.5f), Offset(0f, 1.dp.toPx()), Offset(size.width, 1.dp.toPx()), 1.dp.toPx())
+                for (m in 0 until 12) if (coldest[m] < 0f) drawRoundRect(heatColor(coldest[m]), Offset(m * w + w * 0.2f, 3.dp.toPx()), Size(w * 0.6f, (size.height - 3.dp.toPx()) * (coldest[m] / deep)), CornerRadius(w * 0.3f))
+            }
             id == "change" && look != null && look.years.size > 4 -> Canvas(Modifier.fillMaxSize().clip(EuShapes.Small)) {
                 val ys = look.years; val lo1 = ys.minOf { it.second }; val hi1 = ys.maxOf { it.second }; val w = size.width / ys.size
                 for ((i, y) in ys.withIndex()) {
@@ -345,7 +368,7 @@ internal fun TopicPicture(id: String, look: PlaceLook?, modifier: Modifier = Mod
                     }, scheme.onSurfaceVariant, style = Stroke(3.2.dp.toPx(), cap = StrokeCap.Round))
                 }
             }
-            id == "frost" -> SkyGlyph(Sky.SNOW, warmA, warmB, BLUE, Modifier.size(60.dp))
+            id == "frost" || id == "snow" -> SkyGlyph(Sky.SNOW, warmA, warmB, BLUE, Modifier.size(60.dp))
             id == "sky" -> SkyGlyph(Sky.PARTLY, warmA, warmB, BLUE, Modifier.size(60.dp))
             id == "rain" -> SkyGlyph(Sky.RAIN, warmA, warmB, BLUE, Modifier.size(60.dp))
             id == "warmth" -> SkyGlyph(Sky.CLEAR, warmA, warmB, BLUE, Modifier.size(60.dp))

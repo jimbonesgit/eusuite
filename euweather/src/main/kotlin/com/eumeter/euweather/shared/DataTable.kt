@@ -131,7 +131,7 @@ internal fun DataTable(
                     val sort = view.sortBy?.let { EuSort(it, !view.descending) }
                     for (c in shown) {
                         val col = cols[c]
-                        val w = if (c == 0) Modifier.width(first) else if (fits) Modifier.weight(1f) else Modifier.width(cellMin + 8.dp)
+                        val w = if (c == 0) Modifier.width(first) else if (fits) Modifier.weight(1f) else Modifier.width(cellMin + 14.dp)
                         EuSortHead(
                             col.sortKey(), sort,
                             onSort = { use(view.copy(sortBy = it.key, descending = !it.ascending)) },
@@ -154,7 +154,7 @@ internal fun DataTable(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 for (c in shown) {
-                                    val w = if (c == 0) Modifier.width(first) else if (fits) Modifier.weight(1f) else Modifier.width(cellMin + 8.dp)
+                                    val w = if (c == 0) Modifier.width(first) else if (fits) Modifier.weight(1f) else Modifier.width(cellMin + 14.dp)
                                     Text(
                                         rows[r].getOrNull(c)?.text.orEmpty(), w, style = MaterialTheme.typography.bodyMedium, color = color,
                                         fontWeight = if (l.strong) FontWeight.SemiBold else null, textAlign = if (c == 0) TextAlign.Start else TextAlign.End, maxLines = 1,

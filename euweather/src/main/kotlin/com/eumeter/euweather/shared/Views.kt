@@ -62,7 +62,19 @@ import com.eumeter.euweather.core.MonthBoxes
 import com.eumeter.euweather.core.YearsChart
 import com.eumeter.euweather.core.WindArrow
 import com.eumeter.euweather.core.countBelow
+import com.eumeter.euweather.core.Kind
+import com.eumeter.euweather.core.Measure
+import com.eumeter.euweather.core.cumulative
 import com.eumeter.euweather.core.cumulativeQuantiles
+import com.eumeter.euweather.core.dayAt
+import com.eumeter.euweather.core.slotFrom
+import com.eumeter.euweather.core.snowYearStart
+import com.eumeter.euweather.core.unitOf
+import com.eumeter.euweather.core.say
+import com.eumeter.euweather.core.show
+import com.eumeter.euweather.core.yearName
+import com.eumeter.euweather.core.yearsTrend
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.eumeter.euweather.core.cumulativeRain
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -310,27 +322,23 @@ internal fun DateSpread(series: DailySeries, usual: Normals, date: LocalDate, fo
         SelectionContainer {
             Column(Modifier.padding(horizontal = 8.dp).padding(top = 8.dp)) {
                 Text("$label: usually ${units.temp(d.p25)} to ${units.temp(d.p75)}", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Middle half ${units.tempOne(d.p25)} to ${units.tempOne(d.p75)}, median ${units.tempOne(d.p50)}; nine in ten ${units.tempOne(d.p10)} to ${units.tempOne(d.p90)}." +
-                        (mark?.takeIf { !it.isNaN() }?.let { m ->
-                            val below = (if (label == "Highs") near.first else near.second).count { !it.isNaN() && it < m }
-                            " The forecast ${units.temp(m)} is ${if (label == "Highs") "warmer" else "milder"} than ${(below * 100f / d.n).roundToInt()}% of them."
-                        } ?: ""),
-                    style = MaterialTheme.typography.bodySmall, color = colors.muted,
-                )
             }
         }
         BoxStrip(d, ticks, mark, if (mark != null && !mark.isNaN()) "forecast ${units.temp(mark)}" else "", tint, units, colors, Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(106.dp))
+        Figures(listOfNotNull(
+            Triple("Median", units.tempOne(d.p50), ""), Triple("Nine in ten", "${units.tempOne(d.p10)} to ${units.tempOne(d.p90)}", ""),
+            mark?.takeIf { !it.isNaN() }?.let { m ->
+                val below = (if (label == "Highs") near.first else near.second).count { !it.isNaN() && it < m }
+                Triple("Forecast ${units.temp(m)}", "${if (label == "Highs") "warmer" else "milder"} than ${(below * 100f / d.n).roundToInt()}%", "of these days")
+            },
+        ))
     }
     val wetDays = near.third.count { !it.isNaN() && it >= 1f }; val rainKnown = near.third.count { !it.isNaN() }
     val from = date.minusDays(usual.halfWindow.toLong()); val to = date.plusDays(usual.halfWindow.toLong())
-    SelectionContainer {
-        Text(
-            "From ${dh.n} days: ${dayMonth(from)} to ${dayMonth(to)} in each year ${usual.firstYear}–${usual.lastYear}." +
-                (if (rainKnown > 0) " It rained (1 mm or more) on $wetDays of them: ${(wetDays * 100f / rainKnown).roundToInt()}%." else ""),
-            Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
-        )
-    }
+    if (rainKnown > 0) SharesBar("Rain on these days", listOf(Share("dry", rainKnown - wetDays, colors.muted.copy(alpha = 0.35f)), Share("rain, 1 mm or more", wetDays, colors.rain)))
+    val snowNear = remember(series, k) { series.dates.indices.filter { i -> !series.snow[i].isNaN() && slot(series.dates[i]).let { s -> val d = abs(s - k); minOf(d, SLOTS - d) <= usual.halfWindow } }.map { series.snow[it] } }
+    if (snowNear.any { it > 0f }) SharesBar("Snow on these days", listOf(Share("none", snowNear.count { it <= 0f }, colors.muted.copy(alpha = 0.35f)), Share("fresh snow", snowNear.count { it > 0f }, measureColor(com.eumeter.euweather.core.Measure.SNOW, colors))))
+    Note("From ${dh.n} days: ${dayMonth(from)} to ${dayMonth(to)} in each year ${usual.firstYear}–${usual.lastYear}." + if (series.hasSnow && snowNear.none { it > 0f }) " No snow fell on any of them." else "")
     Fold("How to read this", boxed = false, key = "spread-how") {
         Note(
             "The box is the middle half of days; the line through it, nine in ten; the bar, the median (half were warmer, half colder); the dots, the most extreme. " +
@@ -355,6 +363,14 @@ internal suspend fun pastYears(store: Store, place: Place, year: Int, fetch: Boo
     // What is kept, if it can be read: a file that cannot is as good as none, and the next fetch replaces it
     // (kept as it came, an unreadable answer was found again by every later look and never asked for anew).
     val had = kept?.let { k -> withContext(Dispatchers.Default) { runCatching { parseDaily(k.first) }.getOrNull() }?.let { it to k.second } }
+    if (had != null && !had.first.hasSnow) {
+        // Kept before snowfall came with the rest: from where Explore keeps it, or asked for once.
+        val xkind = "climx_${first}_${year - 1}"
+        val x = withContext(Dispatchers.IO) { store.readKept(place, xkind) }?.first ?: if (!fetch) null else try {
+            withContext(Dispatchers.IO) { OpenMeteo.get(com.eumeter.euweather.core.archiveUrlWith(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31), com.eumeter.euweather.core.EXTRA_DAILY)).also { store.keepAs(place, xkind, it) } }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        return (x?.let { j -> withContext(Dispatchers.Default) { runCatching { had.first.withSnow(parseDaily(j)) }.getOrNull() } } ?: had.first) to had.second
+    }
     if (had != null || !fetch) return had
     val json = withContext(Dispatchers.IO) { OpenMeteo.get(archiveUrl(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31))) }
     // Read BEFORE it is kept, for the same reason.
@@ -373,9 +389,9 @@ internal suspend fun pastYears(store: Store, place: Place, year: Int, fetch: Boo
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: LocalDate?, onDone: () -> Unit, header: Boolean = true) {
+fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: LocalDate?, onDone: () -> Unit, header: Boolean = true, /** The previews: the day it is, and every fold open. */ now: LocalDate? = null, openFolds: Boolean = false) {
     val locale = remember { Locale.getDefault() }
-    val today = remember(forecast) { LocalDate.now(forecast?.zone ?: ZoneId.systemDefault()) }
+    val today = remember(forecast, now) { now ?: LocalDate.now(forecast?.zone ?: ZoneId.systemDefault()) }
     val year = today.year
     val first = year - CLIMATE_YEARS
     var past by remember { mutableStateOf<DailySeries?>(null) }
@@ -459,11 +475,11 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                 Fold("Year by year", "${dayMonth(date)} in each of ${rows.size} years", boxed = false, key = "climate-date-years") {
                     // The forecast's row first (pinned there whatever the sort), then every year — sortable: the hottest, the wettest.
                     val cells = buildList {
-                        if (day != null) add(listOf(TableCell("${date.year} forecast", date.year + 0.5), units.tempCell(day.max), units.tempCell(day.min), units.rainCell(day.rain)))
-                        for (r in rows) add(listOf(TableCell("${r.year}", r.year.toDouble()), units.tempCell(r.max), units.tempCell(r.min), units.rainCell(r.rain)))
+                        if (day != null) add(listOf(TableCell("${date.year} forecast", date.year + 0.5), units.tempCell(day.max), units.tempCell(day.min), units.rainCell(day.rain)) + if (series.hasSnow) listOf(TableCell("")) else emptyList())
+                        for (r in rows) add(listOf(TableCell("${r.year}", r.year.toDouble()), units.tempCell(r.max), units.tempCell(r.min), units.rainCell(r.rain)) + snowCell(series, r.snow, units))
                     }
                     DataTable(
-                        "climate-date-years", "${place.name} ${dayMonth(date)} by year", YEAR_COLS(units), cells, first = 110.dp,
+                        "climate-date-years", "${place.name} ${dayMonth(date)} by year", YEAR_COLS(units, series.hasSnow), cells, first = 110.dp,
                         look = { if (day != null && it == 0) RowLook(tint = colors.warmB) else RowLook() }, pinned = if (day != null) setOf(0) else emptySet(),
                         about = climateAbout(place, series),
                     )
@@ -530,84 +546,97 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                     }
                 }
 
-                // ── Rain since 1 January: this year's running total against where past years stood on each day. ──
-                val byYear = remember(series) { cumulativeRain(series) }
-                val rainQ = remember(byYear) { cumulativeQuantiles(byYear.values) }
-                val fallen = remember(cur) { cur?.let { cumulativeRain(it)[year] } }
-                val rainLines = remember(byYear, fallen, shown) {
+                // ── What has fallen since the year began: this year's running total against where past years stood on each day. Snow's year begins at midsummer, so a winter is whole. ──
+                val joined = remember(series, cur) { series.then(cur) }
+                val snowy = remember(series) { series.snow.any { it > 0f } }
+                var ofSnow by rememberSaveable { mutableStateOf(false) }
+                val snow = ofSnow && snowy
+                val begins = if (snow) snowYearStart(place.lat) else 1
+                val mineYear = if (today.monthValue >= begins) year else year - 1
+                val byYear = remember(joined, snow) { cumulative(joined, if (snow) joined.snow else joined.rain, begins).filterKeys { it < mineYear } }
+                val fallen = remember(joined, snow) { cumulative(joined, if (snow) joined.snow else joined.rain, begins)[mineYear] }
+                val fallenQ = remember(byYear) { cumulativeQuantiles(byYear.values) }
+                val ink = if (snow) measureColor(Measure.SNOW, colors) else colors.rain
+                fun nameOf(y: Int) = if (begins == 1) "$y" else yearName(y + 1, begins)
+                fun f(v: Float) = if (snow) units.snow(v) else units.rainTotal(v)
+                val fallenLines = remember(byYear, fallen, shown, ink) {
                     buildList {
                         for ((i, y) in shown.sorted().withIndex()) byYear[y]?.let { add(YearLine(YEAR_COLORS[i % YEAR_COLORS.size], it, width = 1f)) }
-                        if (fallen != null) add(YearLine(colors.rain, fallen, width = 2f))
+                        if (fallen != null) add(YearLine(ink, fallen, width = 2f))
                     }
                 }
-                Text("Rain since 1 January", Modifier.padding(start = 8.dp, top = 16.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                SelectionContainer {
-                    Column(Modifier.padding(horizontal = 8.dp)) {
-                        // This year's total is known only up to the archive's last day: read it there when the finger is past it.
-                        val lastKnown = fallen?.indexOfLast { !it.isNaN() } ?: -1
-                        val k = if (pick == null && lastKnown >= 0) lastKnown else at
-                        val kDate = LocalDate.ofYearDay(2024, k + 1)
-                        val past = byYear.values.filter { !it[SLOTS - 1].isNaN() }.map { it[k] }
-                        Text(
-                            "By ${kDate.dayOfMonth} ${monthName(kDate.monthValue)}, usually ${units.rainTotal(rainQ[1][k])} to ${units.rainTotal(rainQ[3][k])} (middle half of ${past.size} years), median ${units.rainTotal(rainQ[2][k])}",
-                            style = MaterialTheme.typography.bodySmall, color = colors.muted,
-                        )
-                        val said = listOfNotNull(
-                            fallen?.get(k)?.takeIf { !it.isNaN() }?.let { v -> "$year: ${units.rainTotal(v)}, more than in ${countBelow(v, past)} of ${past.size} years by this date" },
-                        ) + shown.sorted().mapNotNull { y -> byYear[y]?.get(k)?.takeIf { !it.isNaN() }?.let { "$y: ${units.rainTotal(it)}" } }
-                        if (said.isNotEmpty()) Text(said.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${if (snow) "Snow" else "Rain"} since 1 ${monthName(begins)}", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    if (snowy) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !ofSnow, onClick = { ofSnow = false }, label = { EuLabel("Rain") })
+                        FilterChip(selected = ofSnow, onClick = { ofSnow = true }, label = { EuLabel("Snow") })
                     }
                 }
-                YearChart(rainQ, rainLines, slot(today), units, colors, ::letter, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp).height(210.dp), cursor = pick, onCursor = { pick = it }, rain = true)
+                // This year's total is known only up to the archive's last day: read it there when the finger is past it.
+                val lastKnown = fallen?.indexOfLast { !it.isNaN() } ?: -1
+                val k = if (pick == null && lastKnown >= 0) lastKnown else slotFrom(atDate, begins)
+                val kDate = dayAt(k, begins)
+                val before = byYear.values.filter { !it[SLOTS - 1].isNaN() }.map { it[k] }
+                Figures(listOfNotNull(
+                    Triple("By ${kDate.dayOfMonth} ${monthName(kDate.monthValue)}, usually", "${f(fallenQ[1][k])} to ${f(fallenQ[3][k])}", "median ${f(fallenQ[2][k])}, ${before.size} years"),
+                    fallen?.get(k)?.takeIf { !it.isNaN() }?.let { v -> Triple(nameOf(mineYear), f(v), "more than ${countBelow(v, before)} of ${before.size} years") },
+                ) + shown.sorted().mapNotNull { y -> byYear[y]?.get(k)?.takeIf { !it.isNaN() }?.let { Triple(nameOf(y), f(it), "") } })
+                YearChart(fallenQ, fallenLines, slotFrom(today, begins), units, colors, ::letter, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp).height(210.dp),
+                    cursor = pick?.let { slotFrom(LocalDate.ofYearDay(2024, it + 1), begins) }, onCursor = { pick = slot(dayAt(it, begins)) }, rain = !snow, snow = snow, startMonth = begins)
                 Note(
-                    "Each year's rain added up from 1 January. Grey: where the running totals of the whole years $span stood on each day: the middle half, nine in ten, the median. " +
-                        "Blue: $year" + (cur?.takeIf { it.size > 0 }?.let { ", to ${dayMonth(it.dates.last())} (the archive runs about five days behind)" } ?: "") + ". A steep stretch is a wet spell; a flat one, a dry one. The same finger reads both drawings.",
+                    "Added up from 1 ${monthName(begins)}. Grey: where the whole years stood on each day, the middle half and nine in ten, the line the median. " +
+                        "${if (snow) "Pale blue" else "Blue"}: ${nameOf(mineYear)}" + (joined.dates.lastOrNull()?.let { ", to ${dayMonth(it)} (the archive runs about five days behind)" } ?: "") + ". The same finger reads both drawings.",
                 )
 
                 if (cur != null && stand != null && cur.size > 0) {
                     val (diff, fell, usually) = stand
                     Text("$year so far", Modifier.padding(start = 8.dp, top = 14.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                    SelectionContainer {
-                        Column(Modifier.padding(horizontal = 8.dp)) {
-                            Text(
-                                (if (abs(diff) < 0.05f) "As warm as usual" else "${units.tempDiff(diff)} ${if (diff > 0) "warmer" else "colder"} than usual") +
-                                    "; ${units.rainTotal(fell)} of rain against a usual ${units.rainTotal(usually)}" +
-                                    (if (usually > 0f) " (${(fell / usually * 100).roundToInt()}%)." else "."),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            Text(
-                                "Over ${cur.size} days, 1 January to ${dayMonth(cur.dates.last())} (the archive runs about five days behind): each day's average of high and low, against the usual for that day.",
-                                style = MaterialTheme.typography.bodySmall, color = colors.muted,
-                            )
-                        }
-                    }
+                    Figures(listOfNotNull(
+                        Triple("Warmth", if (abs(diff) < 0.05f) "as usual" else "${units.tempDiff(diff)} ${if (diff > 0) "warmer" else "colder"}", "than usual, day by day"),
+                        Triple("Rain", units.rainTotal(fell), "usually ${units.rainTotal(usually)}" + if (usually > 0f) ", ${(fell / usually * 100).roundToInt()}% of it" else ""),
+                        cur.snow.filter { !it.isNaN() }.takeIf { it.isNotEmpty() && series.snow.any { v -> v > 0f } }?.let { fell ->
+                            val by = cumulative(series, series.snow).values.mapNotNull { y -> y[slot(cur.dates.last())].takeIf { v -> !v.isNaN() } }
+                            Triple("Snow", units.snow(fell.sum()), dist(by)?.let { "usually ${units.snow(it.p50)}" }.orEmpty())
+                        },
+                        Triple("Over", "${cur.size} days", "to ${dayMonth(cur.dates.last())}"),
+                    ))
                     val perMonth = FloatArray(SLOTS) { Float.NaN }
-                    for (i in 0 until cur.size) perMonth[slot(cur.dates[i])] = cur.rain[i]
-                    MonthBars(monthly(usual.rain), monthly(perMonth), colors, ::letter, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).height(140.dp), units = units)
-                    Note("Rain by month: wide bars usual, blue $year. The figures are under Months.")
+                    for (i in 0 until cur.size) perMonth[slot(cur.dates[i])] = if (snow) cur.snow[i] else cur.rain[i]
+                    MonthBars(if (snow) FloatArray(12) { monthUsual(series, it + 1)?.snow ?: Float.NaN } else monthly(usual.rain), monthly(perMonth), colors, ::letter, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).height(140.dp), units = units, snow = snow, ink = ink)
+                    Note("${if (snow) "Snow" else "Rain"} by month: wide bars usual, ${if (snow) "pale blue" else "blue"} $year. The figures are under Months.")
                 }
             }
 
             // ── Months: the usual and this year, as figures; a month opens into its years. ──
             Fold(
-                "Months", thisMonth?.let { "${monthName(today.monthValue)}: highs ${units.tempOne(it.high)}, lows ${units.tempOne(it.low)}, ${units.rainTotal(it.rain)}" } ?: "",
-                key = "climate-months",
+                "Months", thisMonth?.let { "${monthName(today.monthValue)}: highs ${units.tempOne(it.high)}, lows ${units.tempOne(it.low)}, ${units.rainTotal(it.rain)}" + if (it.snow >= 0.5f) ", ${units.snow(it.snow)} of snow" else "" } ?: "",
+                key = "climate-months", initiallyOpen = openFolds,
             ) {
-                val boxes = remember(series) { (1..12).map { monthDist(series, it) } }
-                MonthBoxes(boxes.map { it.first }, boxes.map { it.second }, units, colors, ::letter, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 8.dp).height(200.dp))
-                Note("Every day of each month, $span: daily highs in orange, lows in blue. Box: the middle half of days; line: nine in ten; bar: the median.")
-                Note("Below, each month's average daily high and low and its total rain. Tap a month for every year.")
+                var of by rememberSaveable { mutableStateOf("t") }
+                val snowy = remember(series) { series.snow.any { it > 0f } }
+                ChipRow { for ((id, word) in listOfNotNull("t" to "Temperature", "r" to "Rain", if (snowy) "s" to "Snow" else null)) FilterChip(selected = of == id, onClick = { of = id }, label = { EuLabel(word) }) }
+                if (of == "t") {
+                    val boxes = remember(series) { (1..12).map { monthDist(series, it) } }
+                    MonthBoxes(boxes.map { it.first }, boxes.map { it.second }, units, colors, ::letter, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 8.dp).height(200.dp))
+                    Note("Every day of each month, $span: daily highs in orange, lows in blue. Box: the middle half of days; line: nine in ten; bar: the median.")
+                } else {
+                    val fell = remember(series, of) { (1..12).map { m -> dist(monthYears(series, m).map { if (of == "s") it.snow else it.rain }) } }
+                    SlotChart(fell.mapIndexed { i, d -> Slot(letter(i + 1), lo = d?.min ?: Float.NaN, q1 = d?.p25 ?: Float.NaN, mid = d?.p50 ?: Float.NaN, q3 = d?.p75 ?: Float.NaN, hi = d?.max ?: Float.NaN) },
+                        openMonth?.minus(1), { i -> openMonth = (i + 1).takeIf { it != openMonth } }, if (of == "s") Kind.SNOW else Kind.RAIN, units, if (of == "s") measureColor(Measure.SNOW, colors) else colors.rain, "${if (of == "s") "Snow" else "Rain"} in each month, its spread over the years. Tap a month.", Modifier.padding(top = 8.dp))
+                    Note("Each month's ${if (of == "s") "snow" else "rain"} in all, $span. Line: the least to the most of the years; box: the middle half; bar: the median.")
+                }
+                Note("Below, each month's average daily high and low, its rain and its snow in all. Tap a month for every year.")
                 val months = remember(series, cur, units) {
                     (1..12).mapNotNull { m ->
                         val u = monthUsual(series, m) ?: return@mapNotNull null
                         val mine = cur?.let { c -> c.dates.indices.filter { c.dates[it].monthValue == m && !c.max[it].isNaN() && !c.min[it].isNaN() } }.orEmpty()
                         // This year's month so far, as an average of high and low — shown with how many days it rests on.
                         val avg = if (cur != null && mine.isNotEmpty()) mine.map { (cur.max[it] + cur.min[it]) / 2 }.average().toFloat() else Float.NaN
-                        m to listOf(TableCell(monthName(m), m.toDouble()), units.tempCell(u.high), units.tempCell(u.low), units.rainTotalCell(u.rain), TableCell.num(if (avg.isNaN()) "" else "${units.tempOne(avg)} (${mine.size} d)", units.tempValue(avg)))
+                        m to listOf(TableCell(monthName(m), m.toDouble()), units.tempCell(u.high), units.tempCell(u.low), units.rainTotalCell(u.rain)) + snowCell(series, u.snow, units) + listOf(TableCell.num(if (avg.isNaN()) "" else "${units.tempOne(avg)} (${mine.size} d)", units.tempValue(avg)))
                     }
                 }
                 DataTable(
-                    "climate-months", "${place.name} months", listOf(TableCol("m", "Month", numeric = false), TableCol("high", "High", units.temp.label), TableCol("low", "Low", units.temp.label), TableCol("rain", "Rain", units.rain.label), TableCol("now", "$year", units.temp.label)),
+                    "climate-months", "${place.name} months", listOf(TableCol("m", "Month", numeric = false), TableCol("high", "High", units.temp.label), TableCol("low", "Low", units.temp.label), TableCol("rain", "Rain", units.rain.label)) + (if (series.hasSnow) listOf(TableCol("snow", "Snow", units.unitOf(Kind.SNOW))) else emptyList()) + listOf(TableCol("now", "$year", units.temp.label)),
                     months.map { it.second }, first = 96.dp, about = climateAbout(place, series),
                     look = { RowLook(strong = openMonth == months[it].first) }, onRow = { i -> val m = months[i].first; openMonth = if (openMonth == m) null else m },
                     under = { i ->
@@ -615,8 +644,8 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                         if (openMonth == m) {
                             val ys = remember(series, m) { monthYears(series, m) }
                             DataTable(
-                                "climate-month-$m", "${place.name} ${monthName(m)} by year", YEAR_COLS(units),
-                                ys.map { y -> listOf(TableCell("${y.year}", y.year.toDouble()), units.tempCell(y.high), units.tempCell(y.low), units.rainTotalCell(y.rain)) },
+                                "climate-month-$m", "${place.name} ${monthName(m)} by year", YEAR_COLS(units, series.hasSnow),
+                                ys.map { y -> listOf(TableCell("${y.year}", y.year.toDouble()), units.tempCell(y.high), units.tempCell(y.low), units.rainTotalCell(y.rain)) + snowCell(series, y.snow, units) },
                                 first = 96.dp, look = { RowLook(tint = colors.muted) }, about = climateAbout(place, series),
                             )
                         }
@@ -626,20 +655,35 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
             }
 
             // ── Records: the extremes of the period, with their dates. ──
-            Fold("Records", all.hottest?.let { "Hottest ${units.tempOne(it.value)} on ${longDate.format(it.date)}" } ?: "", key = "climate-records") {
+            Fold("Records", all.hottest?.let { "Hottest ${units.tempOne(it.value)} on ${longDate.format(it.date)}" } ?: "", key = "climate-records", initiallyOpen = openFolds) {
+                Figures(listOfNotNull(
+                    all.hottest?.let { Triple("Hottest day", units.tempOne(it.value), longDate.format(it.date)) },
+                    all.coldest?.let { Triple("Coldest night", units.tempOne(it.value), longDate.format(it.date)) },
+                    all.wettest?.let { Triple("Wettest day", units.rain(it.value), longDate.format(it.date)) },
+                    all.snowiest?.let { Triple("Snowiest day", units.snow(it.value), longDate.format(it.date)) },
+                    stats.maxByOrNull { it.meanTemp }?.let { Triple("Warmest year", "${it.year}", "averaging ${units.tempOne(it.meanTemp)}") },
+                    stats.minByOrNull { it.meanTemp }?.let { Triple("Coldest year", "${it.year}", "averaging ${units.tempOne(it.meanTemp)}") },
+                    stats.maxByOrNull { it.rain }?.let { Triple("Wettest year", "${it.year}", units.rainTotal(it.rain)) },
+                    stats.minByOrNull { it.rain }?.let { Triple("Driest year", "${it.year}", units.rainTotal(it.rain)) },
+                    stats.filter { it.snow > 0f }.maxByOrNull { it.snow }?.let { Triple("Snowiest year", "${it.year}", units.snow(it.snow)) },
+                ))
+                val byMonth = remember(series) { (1..12).map { records(series, it) } }
+                var month by rememberSaveable { mutableStateOf<Int?>(null) }
+                fun of(v: (com.eumeter.euweather.core.Records) -> com.eumeter.euweather.core.Extreme?) = FloatArray(12) { v(byMonth[it])?.value ?: Float.NaN }
+                LanesPlot((1..12).map { letter(it) }, listOfNotNull(
+                    Lane("The hottest and coldest each month has been", Kind.TEMP, colors.warmA, of { it.hottest }, false, of { it.coldest }),
+                    Lane("Its wettest day", Kind.RAIN, colors.rain, of { it.wettest }),
+                    if (all.snowiest != null) Lane("Its snowiest day", Kind.SNOW, measureColor(Measure.SNOW, colors), FloatArray(12) { byMonth[it].snowiest?.value ?: 0f }) else null,
+                ), month, { i -> month = i.takeIf { it != month } }, units, "By month. Tap a month.", Modifier.padding(top = 6.dp), usual = "")
+                month?.let { m -> val r = byMonth[m]
+                    Text(monthName(m + 1), Modifier.padding(start = 8.dp, top = 6.dp), style = MaterialTheme.typography.titleSmall)
+                    Figures(listOfNotNull(
+                        r.hottest?.let { Triple("Highest", units.tempOne(it.value), longDate.format(it.date)) }, r.coldest?.let { Triple("Lowest", units.tempOne(it.value), longDate.format(it.date)) },
+                        r.wettest?.let { Triple("Wettest day", units.rain(it.value), longDate.format(it.date)) }, r.snowiest?.let { Triple("Snowiest day", units.snow(it.value), longDate.format(it.date)) },
+                    ))
+                }
                 Note("The extremes in $span, of this dataset's grid square, not of a weather station (see Source).")
-                Facts(
-                    listOfNotNull(
-                        all.hottest?.let { "Hottest day" to "${units.tempOne(it.value)} on ${longDate.format(it.date)}" },
-                        all.coldest?.let { "Coldest night" to "${units.tempOne(it.value)} on ${longDate.format(it.date)}" },
-                        all.wettest?.let { "Wettest day" to "${units.rain(it.value)} on ${longDate.format(it.date)}" },
-                        stats.maxByOrNull { it.meanTemp }?.let { "Warmest year" to "${it.year}, averaging ${units.tempOne(it.meanTemp)}" },
-                        stats.minByOrNull { it.meanTemp }?.let { "Coldest year" to "${it.year}, averaging ${units.tempOne(it.meanTemp)}" },
-                        stats.maxByOrNull { it.rain }?.let { "Wettest year" to "${it.year}, ${units.rainTotal(it.rain)}" },
-                        stats.minByOrNull { it.rain }?.let { "Driest year" to "${it.year}, ${units.rainTotal(it.rain)}" },
-                    ),
-                )
-                Fold("By month", "Each month's highest, lowest and wettest day", boxed = false, key = "climate-records-months") {
+                Fold("By month", "Each month's highest, lowest, wettest and snowiest day, as a table", boxed = false, key = "climate-records-months") {
                 val recs = remember(series, units) {
                     (1..12).map { m ->
                         val r = records(series, m)
@@ -648,12 +692,13 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                             TableCell.num(r.hottest?.let { "${units.tempOne(it.value)} ’${it.date.year % 100}" }.orEmpty(), r.hottest?.let { units.tempValue(it.value) } ?: Float.NaN),
                             TableCell.num(r.coldest?.let { "${units.tempOne(it.value)} ’${it.date.year % 100}" }.orEmpty(), r.coldest?.let { units.tempValue(it.value) } ?: Float.NaN),
                             TableCell.num(r.wettest?.let { "${units.rain(it.value)} ’${it.date.year % 100}" }.orEmpty(), r.wettest?.let { units.rainValue(it.value) } ?: Float.NaN),
+                            TableCell.num(r.snowiest?.let { "${units.snow(it.value)} ’${it.date.year % 100}" }.orEmpty(), r.snowiest?.let { units.show(Kind.SNOW, it.value) } ?: Float.NaN),
                         )
                     }
                 }
                 DataTable(
                     "climate-records-months", "${place.name} records by month",
-                    listOf(TableCol("m", "Month", numeric = false), TableCol("hi", "Highest", units.temp.label), TableCol("lo", "Lowest", units.temp.label), TableCol("wet", "Wettest day", units.rain.label)),
+                    listOf(TableCol("m", "Month", numeric = false), TableCol("hi", "Highest", units.temp.label), TableCol("lo", "Lowest", units.temp.label), TableCol("wet", "Wettest day", units.rain.label), TableCol("snow", "Snowiest day", units.unitOf(Kind.SNOW))),
                     recs, first = 96.dp, about = climateAbout(place, series),
                 )
                 Note("’18 = in 2018.")
@@ -663,32 +708,27 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
             // ── Years: each one's figures, and the trend with how it is worked out. ──
             Fold(
                 "Years", when { slope == null -> "Each year's average and rain"; abs(slope) < 0.05f -> "No trend, $span"; else -> "${if (slope > 0) "Warming" else "Cooling"} ${units.tempDiff(slope)} per decade, $span" },
-                key = "climate-years",
+                key = "climate-years", initiallyOpen = openFolds,
             ) {
-                if (slope != null && stats.isNotEmpty()) SelectionContainer {
-                    Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
-                        Text(
-                            if (abs(slope) < 0.05f) "No trend in the yearly averages over $span."
-                            else "${if (slope > 0) "Warming" else "Cooling"} of ${units.tempDiff(slope)} per decade over $span.",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            "The slope of the straight line that best fits the ${stats.size} yearly averages below (least squares). " +
-                                "It describes this grid square in this dataset over these years: one place, not the planet.",
-                            style = MaterialTheme.typography.bodySmall, color = colors.muted,
-                        )
-                    }
+                var at by rememberSaveable { mutableStateOf<Int?>(null) }
+                val ys = stats.map { it.year }
+                fun lane(t: String, k: Kind, c: Color, bars: Boolean, of: (com.eumeter.euweather.core.YearStat) -> Float) = FloatArray(stats.size) { of(stats[it]) }.let { Lane(t, k, c, it, bars, trend = yearsTrend(ys, it)) }
+                LanesPlot(ys.map { if (it % 5 == 0) "$it" else "" }, listOfNotNull(
+                    lane("Average temperature", Kind.TEMP, colors.warmA, false) { it.meanTemp }, lane("Rain", Kind.RAIN, colors.rain, true) { it.rain },
+                    if (stats.any { it.snow > 0f }) lane("Snow", Kind.SNOW, measureColor(Measure.SNOW, colors), true) { it.snow } else null,
+                ), at, { i -> at = i.takeIf { it != at } }, units, "Each year, $span. Tap a year.")
+                at?.let { stats.getOrNull(it) }?.let { y ->
+                    Figures(listOfNotNull(Triple("${y.year}", units.tempOne(y.meanTemp), "on average"), Triple("Rain", units.rainTotal(y.rain), ""), if (y.snow.isNaN()) null else Triple("Snow", units.snow(y.snow), "")))
                 }
-                YearsChart(stats, slope, units, colors, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp).height(180.dp))
-                Note("Each point is a year's average; the dashed line is the fitted trend.")
+                Note("A whole line: the trend through the years, where they bear it out; a faint broken one where they scatter too much. It describes this grid square in this dataset: one place, not the planet.")
                 // Each year as a row — sortable: the warmest year first, the driest…
                 DataTable(
                     "climate-years", "${place.name} years",
-                    listOf(TableCol("y", "Year", numeric = false), TableCol("mean", "Average", units.temp.label), TableCol("rain", "Rain", units.rain.label)),
-                    remember(stats, units) { stats.sortedByDescending { it.year }.map { listOf(TableCell("${it.year}", it.year.toDouble()), units.tempCell(it.meanTemp), units.rainTotalCell(it.rain)) } },
+                    listOf(TableCol("y", "Year", numeric = false), TableCol("mean", "Average", units.temp.label), TableCol("rain", "Rain", units.rain.label)) + if (series.hasSnow) listOf(TableCol("snow", "Snow", units.unitOf(Kind.SNOW))) else emptyList(),
+                    remember(stats, units) { stats.sortedByDescending { it.year }.map { listOf(TableCell("${it.year}", it.year.toDouble()), units.tempCell(it.meanTemp), units.rainTotalCell(it.rain)) + snowCell(series, it.snow, units) } },
                     first = 72.dp, about = climateAbout(place, series),
                 )
-                Note("Each year's average temperature (the mean of every day's high and low) and its total rain.")
+                Note("Each year's average temperature (the mean of every day's high and low), its rain and its snow in all.")
             }
 
             // ── Source: which dataset, which grid point, which request. ──
@@ -704,7 +744,7 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                     "Place asked" to "${coords(place.lat, place.lon)} (${place.name}, rounded to two decimals before sending)",
                     "Period" to "1 January ${usual.firstYear} to 31 December ${usual.lastYear}: ${series.size} days. Fetched ${stamp(pastAt)} and kept: the past does not change.",
                     "$year so far" to (cur?.takeIf { it.size > 0 }?.let { "1 January to ${dayMonth(it.dates.last())}: ${it.size} days; renewed every three days. The archive runs about five days behind." } ?: ""),
-                    "Quantities" to "Each day's highest and lowest temperature 2 m above ground, and its total precipitation (rain and melted snow).",
+                    "Quantities" to "Each day's highest and lowest temperature 2 m above ground, its total precipitation (rain and melted snow), and its fresh snow in centimetres.",
                     "“Usual”" to "For a date: the middle half (25th to 75th percentile) of the daily highs, or lows, on the ${2 * usual.halfWindow + 1} calendar days centred on it in every year of the period: about ${usual.samples[slot(today)]} days. " +
                         "The median is the value half of them lie below. For a month: the average of that month's whole-month figures.",
                     "Request (past years)" to archiveUrl(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31)),
@@ -717,11 +757,16 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
     }
 }
 
-/** Year, high, low, rain — the columns of every "by year" table in Climate. */
+/** Year, high, low, rain and snow: the columns of every "by year" table in Climate. */
 @Suppress("FunctionName")
-internal fun YEAR_COLS(units: com.eumeter.euweather.core.Units) = listOf(
+internal fun YEAR_COLS(units: com.eumeter.euweather.core.Units, snow: Boolean = false) = listOfNotNull(
     TableCol("y", "Year", numeric = false), TableCol("high", "High", units.temp.label), TableCol("low", "Low", units.temp.label), TableCol("rain", "Rain", units.rain.label),
+    if (snow) TableCol("snow", "Snow", units.unitOf(com.eumeter.euweather.core.Kind.SNOW)) else null,
 )
+
+/** Snowfall as a table's cell, where the days kept have it at all. */
+private fun snowCell(s: DailySeries, v: Float, units: com.eumeter.euweather.core.Units): List<TableCell> = if (!s.hasSnow) emptyList() else
+    listOf(com.eumeter.euweather.core.Kind.SNOW.let { k -> TableCell.num(units.say(k, v), if (v.isNaN()) Float.NaN else units.show(k, v)) })
 
 /** The first lines of a Climate table's CSV: where its numbers are from. */
 internal fun climateAbout(place: Place, s: DailySeries): List<String> = listOf(

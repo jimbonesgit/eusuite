@@ -95,7 +95,21 @@ class PlotPanel(
     val unit: String? = null,
     /** What each source (a box's [PlotBox.place]) is called, for the legend and the readout. */
     val boxLabels: List<String> = emptyList(),
-)
+    /**
+     * The months along x, in the order they are lived: a season is drawn as its own months (December, January,
+     * February), never as a lit part of a year. MONTH x is a place in this list (from 1), SLOT x the days since the
+     * first of its first month.
+     */
+    val months: List<Int> = (1..12).toList(),
+    /** The month a YEAR begins in ([turnOf]): with one, a year reads "2019/20". */
+    val turn: Int = NO_TURN,
+    val lat: Double = Double.NaN,
+) {
+    /** The date (of no year) at a SLOT x. */
+    fun dateAt(x: Float): LocalDate = dayAt(kotlin.math.round(x).toInt().coerceIn(0, SLOTS - 1), months.first())
+    /** The month at a MONTH x. */
+    fun monthAt(x: Float): Int = months[(kotlin.math.round(x).toInt() - 1).coerceIn(0, months.size - 1)]
+}
 
 /** A scatter's or a trend's fit: how many points, Pearson's r, and the least-squares slope (y per x). */
 class Fit(val n: Int, val r: Float, val slope: Float, val intercept: Float)
@@ -118,8 +132,8 @@ class PlotBasis(val place: String, val days: Int, val first: LocalDate?, val las
 
 /** The x range of a panel: (lowest, highest), from what is drawn. */
 fun xRange(p: PlotPanel): Pair<Float, Float>? = when (p.xKind) {
-    XKind.SLOT -> 0f to (SLOTS - 1).toFloat()
-    XKind.MONTH -> 1f to 12f
+    XKind.SLOT -> 0f to (orderDays(p.months) - 1).toFloat()
+    XKind.MONTH -> 1f to p.months.size.toFloat()
     XKind.HOUR -> 0f to 23f
     XKind.GROUP -> if (p.groups.isEmpty()) null else 0f to (p.groups.size - 1).toFloat()
     else -> {
@@ -178,7 +192,7 @@ private fun Frame.px(p: PlotPanel, v: Float): Float {
     val span = (b - a).let { if (it <= 0f) 1f else it }
     return when (p.xKind) {
         XKind.GROUP -> padL + (v + 0.5f) / max(1, p.groups.size) * w
-        XKind.MONTH -> padL + (v - 0.5f) / 12f * w
+        XKind.MONTH -> padL + (v - 0.5f) / p.months.size * w
         XKind.HOUR -> padL + (v + 0.5f) / 24f * w
         else -> if (p.form == Form.BARS || !p.binWidth.isNaN() || p.xKind == XKind.YEAR) {
             // Bars and years sit in slots half a step in from the ends.
@@ -211,7 +225,7 @@ private fun Frame.toData(o: Offset, p: PlotPanel): Pair<Float, Float>? {
     val span = (b - a).let { if (it <= 0f) 1f else it }
     val xv = when (p.xKind) {
         XKind.GROUP -> kotlin.math.round(f * p.groups.size - 0.5f).coerceIn(0f, (p.groups.size - 1).toFloat())
-        XKind.MONTH -> kotlin.math.round(f * 12f + 0.5f).coerceIn(1f, 12f)
+        XKind.MONTH -> kotlin.math.round(f * p.months.size + 0.5f).coerceIn(1f, p.months.size.toFloat())
         XKind.HOUR -> kotlin.math.round(f * 24f - 0.5f).coerceIn(0f, 23f)
         else -> if (p.form == Form.BARS || !p.binWidth.isNaN() || p.xKind == XKind.YEAR) { val st = barStep(p); a - st / 2f + f * (span + st) } else a + f * span
     }
@@ -391,6 +405,10 @@ private fun staticPlot(
     }
 }
 
+/** A month under the axis: its letter in a whole year, its short name where a few are drawn. */
+private fun monthText(p: PlotPanel, m: Int, letter: (Int) -> String): String =
+    if (p.months.size > 5) letter(m) else java.time.Month.of(m).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+
 /** The labels along x: (pixel x, text, rule a line?) — as many as fit side by side at their measured widths. */
 private fun xLabelsOf(p: PlotPanel, xr: Pair<Float, Float>, units: Units, monthLetter: (Int) -> String, f: Frame, tm: TextMeasurer, style: TextStyle, d: Density): List<Triple<Float, String, Boolean>> {
     if (!f.ok) return emptyList()
@@ -400,11 +418,15 @@ private fun xLabelsOf(p: PlotPanel, xr: Pair<Float, Float>, units: Units, monthL
     val out = ArrayList<Triple<Float, String, Boolean>>()
     when (p.xKind) {
         XKind.SLOT -> {
-            val every = if (fits(12, "M")) 1 else if (fits(6, "M")) 2 else 3
-            for (m in 1..12) { val k = LocalDate.of(2024, m, 1).dayOfYear - 1; if ((m - 1) % every == 0) out += Triple(f.px(p, k + 15f), monthLetter(m), false) }
-            for (m in 2..12) { val k = LocalDate.of(2024, m, 1).dayOfYear - 1; out += Triple(f.px(p, k.toFloat()), "", true) }
+            val n = p.months.size; val s0 = slotOf(p.months.first(), 1)
+            val every = if (fits(n, "M")) 1 else if (fits(n / 2, "M")) 2 else 3
+            for ((i, m) in p.months.withIndex()) {
+                val k = (slotOf(m, 1) - s0 + SLOTS) % SLOTS
+                if (i % every == 0) out += Triple(f.px(p, k + 15f), monthText(p, m, monthLetter), false)
+                if (i > 0) out += Triple(f.px(p, k.toFloat()), "", true)
+            }
         }
-        XKind.MONTH -> { val every = if (fits(12, "M")) 1 else 2; for (m in 1..12) if ((m - 1) % every == 0) out += Triple(f.px(p, m.toFloat()), monthLetter(m), false) }
+        XKind.MONTH -> { val every = if (fits(p.months.size, "M")) 1 else 2; for ((i, m) in p.months.withIndex()) if (i % every == 0) out += Triple(f.px(p, i + 1f), monthText(p, m, monthLetter), false) }
         XKind.HOUR -> { val every = if (fits(12, "00")) 2 else if (fits(8, "00")) 3 else 6; for (h in 0 until 24 step every) out += Triple(f.px(p, h.toFloat()), String.format(java.util.Locale.ROOT, "%02d", h), false) }
         XKind.GROUP -> {
             val widest = p.groups.maxOfOrNull { width(it) } ?: 1f
@@ -412,8 +434,8 @@ private fun xLabelsOf(p: PlotPanel, xr: Pair<Float, Float>, units: Units, monthL
             for ((i, g) in p.groups.withIndex()) if (i % every == 0) out += Triple(f.px(p, i.toFloat()), g, false)
         }
         XKind.YEAR -> {
-            val most = max(2, (f.w / width("2000")).toInt())
-            for (t in niceTicks(xr.first, xr.second, most, TEMP_STEPS)) if (t == kotlin.math.round(t)) out += Triple(f.px(p, t), "${t.toInt()}${if (p.series.any { s -> s.xs.any { it - kotlin.math.round(it) != 0f } }) "s" else ""}", true)
+            val most = max(2, (f.w / width(yearName(2000, p.turn))).toInt())
+            for (t in niceTicks(xr.first, xr.second, most, TEMP_STEPS)) if (t == kotlin.math.round(t)) out += Triple(f.px(p, t), "${if (p.series.any { s -> s.xs.any { it - kotlin.math.round(it) != 0f } }) "${t.toInt()}" else yearName(t.toInt(), p.turn)}${if (p.series.any { s -> s.xs.any { it - kotlin.math.round(it) != 0f } }) "s" else ""}", true)
         }
         XKind.DATE -> {
             val d0 = LocalDate.ofEpochDay(kotlin.math.floor(xr.first).toLong()); val d1 = LocalDate.ofEpochDay(kotlin.math.ceil(xr.second).toLong())

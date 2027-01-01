@@ -84,15 +84,16 @@ class VisitScreensPreview {
 
     private fun shot(name: String, w: Int, h: Int, font: Float, host: DeskHost, content: @androidx.compose.runtime.Composable () -> Unit) {
         val dir = File("../euweather/build/preview").apply { mkdirs() }
-        val scene = ImageComposeScene(width = 2 * w, height = 2 * h, density = Density(2f, font)) {
+        val main = MainQueue()
+        val scene = ImageComposeScene(width = 2 * w, height = 2 * h, density = Density(2f, font), coroutineContext = main) {
             CompositionLocalProvider(LocalDark provides true, LocalHost provides host) { com.eumeter.look.EuFamily(true) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
             } }
         }
         var t = 0L
-        repeat(70) { scene.render(t); t += 50_000_000L; Thread.sleep(25) }
+        repeat(70) { main.turn(); scene.render(t).close(); t += 50_000_000L; Thread.sleep(25) }
         File(dir, "$name.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
-        scene.close()
+        scene.close(); System.gc()   // (its frames lie outside Java's heap)
     }
 
     @Test fun render() {

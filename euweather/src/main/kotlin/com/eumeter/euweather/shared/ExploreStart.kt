@@ -81,7 +81,8 @@ import com.eumeter.look.EuShapes
  *  - SOMEWHERE ELSE: places with a weather of their own, and "Surprise me";
  *  - the last question, one's own question, this date, how the forecasts did.
  *
- * Asked of the archive here: the thirty years the Climate page keeps anyway, once for each place looked at.
+ * Asked of the archive here: the thirty years the Climate page keeps anyway, every daily column in the one request,
+ * once for each place looked at (a file kept from before snow came with the rest is filled up by one more).
  */
 @Composable
 internal fun ExploreStart(
@@ -103,14 +104,13 @@ internal fun ExploreStart(
     // the place's thirty years: kept ones at once, else fetched this once
     var got by remember(p.key) { mutableStateOf(preloaded?.get(p.key)) }
     var failed by remember(p.key) { mutableStateOf(false) }
-    // snow, sunshine and wind: one request more, made when a picture that needs them is opened
-    var extras by rememberSaveable(p.key) { mutableStateOf(false) }
-    var busyExtras by remember(p.key) { mutableStateOf(false) }
-    if (preloaded == null) LaunchedEffect(p.key, extras) {
-        busyExtras = extras
-        try { val l = loadDays(store, p, today, extras = extras, older = false, fetch = true); if (l != null) got = l; failed = got == null }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { failed = got == null }
-        busyExtras = false
+    if (preloaded == null) LaunchedEffect(p.key) {
+        try {
+            // what is kept first; then what it lacks (snow, sunshine, wind), so snow is there wherever rain is
+            val base = loadDays(store, p, today, extras = false, older = false, fetch = true); if (base != null) got = base
+            if (base != null && !base.table.has(Measure.SNOW)) loadDays(store, p, today, extras = true, older = false, fetch = true)?.let { got = it }
+            failed = got == null
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = got == null }
     }
     // the compared places' days, as their small dials load them
     val others = remember { mutableStateMapOf<String, Loaded>() }
@@ -163,18 +163,18 @@ internal fun ExploreStart(
                     }
                 }
                 // the subject's picture is a way down: its twelve months as spreads (warming: every year's mean)
-                val down: Stop = when (subject.id) { "rain" -> Stop.Months(Deep.RAIN); "frost" -> Stop.Months(Deep.FROST_DAYS); "sky" -> Stop.Months(Deep.SUN); "wind" -> Stop.Months(Deep.WIND); "change" -> Stop.Years(0, Deep.MEAN); else -> Stop.Months(Deep.HIGH) }
+                val down: Stop = when (subject.id) { "rain" -> Stop.Months(Deep.RAIN); "snow" -> Stop.Months(Deep.SNOW); "frost" -> Stop.Months(Deep.FROST_DAYS); "sky" -> Stop.Months(Deep.SUN); "wind" -> Stop.Months(Deep.WIND); "change" -> Stop.Years(0, Deep.MEAN); else -> Stop.Months(Deep.HIGH) }
                 val table = got?.table
                 fun goDown() {
                     val d = (down as? Stop.Months)?.deep
                     if (table == null) return
-                    if (d != null && !table.has(d.measure)) { if (preloaded == null) { wanted = d; extras = true } } else open(p, down)
+                    if (d != null && !table.has(d.measure)) { if (preloaded == null) wanted = d } else open(p, down)
                 }
                 Column(Modifier.fillMaxWidth().widthIn(max = 420.dp).clip(EuShapes.Card).clickable(enabled = table != null, role = Role.Button, onClickLabel = "Every year behind this picture") { if (dive != null) diveCode = null else goDown() }.padding(horizontal = 8.dp)) {
                     TopicPicture(subject.id, look, Modifier.fillMaxWidth())
                     if (table != null) DownLine(if (down is Stop.Years) "Every year behind this" else "Each month and its spread", dive != null)
                 }
-                if (busyExtras && wanted != null) Note("Getting snowfall, sunshine and wind for ${p.name}, once; they are kept after this.")
+                if (wanted != null) Note("Getting snowfall, sunshine and wind for ${p.name}, once; they are kept after this.")
                 divePanel()
                 Spacer(Modifier.height(14.dp))
                 CardGrid(subject.presets.size, across) { i, m ->
@@ -195,7 +195,7 @@ internal fun ExploreStart(
                 fun again(m: Int) { if (mine != null && mine.stops.first() == Stop.Month(m)) diveCode = null else open(p, Stop.Month(m)) }
                 if (l != null) {
                     YearDial(l.box, store.units, month, { month = it },
-                        { Month.of(it).getDisplayName(TextStyle.FULL_STANDALONE, locale) }, { Month.of(it).getDisplayName(TextStyle.NARROW_STANDALONE, locale) }, Modifier.widthIn(max = 340.dp).fillMaxWidth().padding(8.dp), sameScale = where.size > 1, onAgain = ::again)
+                        { Month.of(it).getDisplayName(TextStyle.FULL_STANDALONE, locale) }, { Month.of(it).getDisplayName(TextStyle.NARROW_STANDALONE, locale) }, Modifier.widthIn(max = 340.dp).fillMaxWidth().padding(8.dp), sameScale = where.size > 1, roomy = true, onAgain = ::again)
                     Box(Modifier.clip(EuShapes.Card).clickable(role = Role.Button) { again(month) }) { DownLine("${Month.of(month).getDisplayName(TextStyle.FULL_STANDALONE, locale)}, year by year", mine != null && mine.stops.first() == Stop.Month(month)) }
                 }
                 else Box(Modifier.widthIn(max = 340.dp).fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
@@ -229,7 +229,7 @@ internal fun ExploreStart(
             )
             CardGrid(doors.size, across) { i, m -> val d = doors[i]; PictureCard(d.title, d.said, d.go, m) { GlyphIcon(d.glyph, scheme.primary, Modifier.size(26.dp)) } }
 
-            Fold("${p.name}, month by month", "The whole table: records, means, rain, wet days", key = "explore-box", initiallyOpen = openFolds) { ClimateBoxOf(store, p, today, preloaded) }
+            Fold("${p.name}, month by month", "The whole table: records, means, rain, snow, sunshine", key = "explore-box", initiallyOpen = openFolds) { ClimateBoxOf(store, p, today, preloaded) }
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -247,7 +247,7 @@ private fun DownLine(said: String, open: Boolean) {
 }
 
 /** The colour a subject's little drawings are in. */
-private fun topicColor(id: String): Color = when (id) { "rain" -> Color(0xFF7FD1E8); "frost" -> Color(0xFF8FB8FF); "sky" -> Color(0xFFD6E05A); "wind" -> Color(0xFFCFC6BA); "change" -> Color(0xFFE5683B); else -> Color(0xFFFBB82E) }
+private fun topicColor(id: String): Color = when (id) { "rain" -> Color(0xFF7FD1E8); "snow" -> Color(0xFFB8E4F0); "frost" -> Color(0xFF8FB8FF); "sky" -> Color(0xFFD6E05A); "wind" -> Color(0xFFCFC6BA); "change" -> Color(0xFFE5683B); else -> Color(0xFFFBB82E) }
 
 /** The last thirty whole years of [t], for the pictures. */
 internal fun lookOf(t: DayTable, today: LocalDate): PlaceLook {
@@ -263,6 +263,7 @@ internal fun saidOf(id: String, look: PlaceLook, units: com.eumeter.euweather.co
     return when (id) {
         "warmth" -> top(BoxCol.HIGH)?.let { (m, v) -> "Warmest in $m, ${units.say(BoxCol.HIGH.kind, v)}°" }
         "rain" -> top(BoxCol.RAIN)?.let { (m, v) -> "Wettest in $m, ${units.say(BoxCol.RAIN.kind, v)} ${units.unitOf(BoxCol.RAIN.kind)}" }
+        "snow" -> look.box.of(BoxCol.SNOW)?.let { v -> if (v.none { it >= 0.05f }) "No snow in $CLIMATE_YEARS years" else top(BoxCol.SNOW)?.let { (m, x) -> "Snowiest in $m, ${units.say(BoxCol.SNOW.kind, x)} ${units.unitOf(BoxCol.SNOW.kind)}" } }
         "frost" -> look.box.of(BoxCol.RECORD_LOW)?.let { v ->
             val m = v.indices.filter { v[it] < 0 }
             when { m.isEmpty() -> "No frost in $CLIMATE_YEARS years"; m.size == 12 -> "Frost can come in any month"; else -> "Frost has come in ${m.size} of the 12 months" }
@@ -283,7 +284,7 @@ private fun Others(store: Store, places: List<Place>, today: LocalDate, preloade
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         for (q in places) androidx.compose.runtime.key(q.key) {
             val look by produceState<PlaceLook?>(null, q.key) {
-                val l = preloaded?.get(q.key) ?: try { loadDays(store, q, today, extras = false, older = false, fetch = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                val l = preloaded?.get(q.key) ?: try { loadDays(store, q, today, extras = true, older = false, fetch = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
                 if (l != null) onLoaded(q.key, l)
                 value = l?.table?.let { t -> withContext(Dispatchers.Default) { lookOf(t, today) } }
             }
@@ -300,19 +301,15 @@ private fun Others(store: Store, places: List<Place>, today: LocalDate, preloade
 /** The climate table of [p]: what is kept at once; the thirty years fetched once if they are not; snow and sunshine by an ask (one request more). */
 @Composable
 private fun ClimateBoxOf(store: Store, p: Place, today: LocalDate, preloaded: Map<String, Loaded>?) {
-    var more by rememberSaveable(p.key) { mutableStateOf(false) }
     var got by remember(p.key) { mutableStateOf(preloaded?.get(p.key)) }
-    var busy by remember(p.key) { mutableStateOf(false) }
     var failed by remember(p.key) { mutableStateOf<String?>(null) }
-    if (preloaded == null) LaunchedEffect(p.key, more) {
-        busy = true
+    if (preloaded == null) LaunchedEffect(p.key) {
         try {
             // what was fetched before for another question is used, its extra columns too, with nothing asked
-            val l = loadDays(store, p, today, extras = more, older = false, fetch = true)
+            val l = loadDays(store, p, today, extras = true, older = false, fetch = true)
             failed = if (l == null) "The archive couldn't be reached." else l.problems.firstOrNull()
             if (l != null) got = l
         } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = "The archive couldn't be reached." }
-        busy = false
     }
     val units = store.units
     val last = today.year - 1
@@ -326,7 +323,5 @@ private fun ClimateBoxOf(store: Store, p: Place, today: LocalDate, preloaded: Ma
     if (m == null) { if (failed == null) Note("Getting $CLIMATE_YEARS years of daily weather for ${p.name}, once; it is kept after this."); return }
     DataTable("explore-box", "Climate of ${p.name}", m.first, m.second, first = 64.dp, pinned = setOf(12), look = { if (it == 12) RowLook(strong = true) else RowLook() },
         about = listOf("euweather · climate of ${p.name}, $first–$last · ERA5 reanalysis via the Open-Meteo archive (${OpenMeteo.ATTRIBUTION}, CC BY 4.0)"))
-    if (!more && m.first.none { it.id == "sun" }) TextButton(onClick = { more = true }, enabled = !busy, modifier = Modifier.padding(start = 4.dp)) { EuLabel("Add snowfall and sunshine") }
-    if (busy && more) Note("Getting snowfall and sunshine, once…")
-    Note("$first–$last, from the Open-Meteo archive (ERA5 reanalysis): the grid square's weather, not a station's, so a record a station noted can lie beyond these. Wet days: 1 mm or more. Tap a column's name for the warmest month, the wettest…")
+    Note("$first–$last, from the Open-Meteo archive (ERA5 reanalysis): the grid square's weather, not a station's, so a record a station noted can lie beyond these. Wet days: 1 mm or more; snow days: any fresh snow. Tap a column's name for the warmest month, the wettest…")
 }

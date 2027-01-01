@@ -39,7 +39,7 @@ import java.util.Locale
  * many it could speak for.
  */
 internal enum class MapLayer(val title: String) {
-    DAY("Day and night"), NOW("Now"), HIGH("Usual high"), LOW("Usual low"), RAIN("Usual rain")
+    DAY("Day and night"), NOW("Now"), HIGH("Usual high"), LOW("Usual low"), RAIN("Usual rain"), SNOW("Usual snow")
 }
 
 /** The figures of [layer] for [places], from what is kept on the device. Blocking; nothing is asked of the network. */
@@ -56,9 +56,9 @@ internal suspend fun marksOf(store: Store, layer: MapLayer, places: List<Place>,
         else -> {
             val l = runCatching { loadDays(store, p, today, extras = false, older = false, fetch = false) }.getOrNull() ?: continue
             val box = lookOf(l.table, today).box
-            val col = when (layer) { MapLayer.HIGH -> BoxCol.HIGH; MapLayer.LOW -> BoxCol.LOW; else -> BoxCol.RAIN }
+            val col = when (layer) { MapLayer.HIGH -> BoxCol.HIGH; MapLayer.LOW -> BoxCol.LOW; MapLayer.SNOW -> BoxCol.SNOW; else -> BoxCol.RAIN }
             val v = box.of(col)?.get(today.monthValue - 1) ?: continue; if (v.isNaN()) continue
-            out[p.key] = if (col == BoxCol.RAIN) MapMark("${units.say(Kind.RAIN, v)} ${units.unitOf(Kind.RAIN)}", androidx.compose.ui.graphics.Color(0xFF7FD1E8)) else MapMark("${units.say(Kind.TEMP, v)}°", heatColor(v))
+            out[p.key] = if (col == BoxCol.RAIN) MapMark("${units.say(Kind.RAIN, v)} ${units.unitOf(Kind.RAIN)}", androidx.compose.ui.graphics.Color(0xFF7FD1E8)) else if (col == BoxCol.SNOW) MapMark("${units.say(Kind.SNOW, v)} ${units.unitOf(Kind.SNOW)}", androidx.compose.ui.graphics.Color(0xFFB8E4F0)) else MapMark("${units.say(Kind.TEMP, v)}°", heatColor(v))
         }
     }
     return out

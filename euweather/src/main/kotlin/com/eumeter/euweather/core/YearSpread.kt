@@ -75,16 +75,17 @@ enum class Deep(val id: String, val title: String, val measure: Measure, val gat
     LOW("low", "Night's low", Measure.LOW, Gather.MEAN, Kind.TEMP, "the mean of the month's daily lows"),
     RAIN("rain", "Precipitation", Measure.RAIN, Gather.TOTAL, Kind.RAIN, "rain and melted snow, added up over the month"),
     WET_DAYS("wetdays", "Wet days", Measure.RAIN, Gather.COUNT, Kind.COUNT, "days with 1 mm or more"),
+    SNOW("snow", "Snowfall", Measure.SNOW, Gather.TOTAL, Kind.SNOW, "fresh snow, added up over the month"),
+    SNOW_DAYS("snowdays", "Snow days", Measure.SNOW, Gather.COUNT, Kind.COUNT, "days with any fresh snow"),
     FROST_DAYS("frostdays", "Frost days", Measure.LOW, Gather.COUNT, Kind.COUNT, "days whose low was below freezing"),
     HOTTEST("hottest", "Hottest day", Measure.HIGH, Gather.HIGHEST, Kind.TEMP, "the highest daily high of the month"),
     COLDEST("coldest", "Coldest night", Measure.LOW, Gather.LOWEST, Kind.TEMP, "the lowest daily low of the month"),
     MEAN("mean", "Mean temperature", Measure.MEAN, Gather.MEAN, Kind.TEMP, "the mean of the days' mean temperatures"),
-    SNOW("snow", "Snowfall", Measure.SNOW, Gather.TOTAL, Kind.SNOW, "fresh snow, added up over the month"),
     SUN("sun", "Sunshine", Measure.SUN, Gather.TOTAL, Kind.HOURS, "hours of direct sun, added up over the month"),
     WIND("wind", "Strongest wind", Measure.WIND, Gather.MEAN, Kind.WIND, "the mean of each day's strongest wind");
 
     /** Does this day count ([Gather.COUNT])? */
-    fun counts(x: Float): Boolean = if (this == FROST_DAYS) x < 0f else x >= 1f
+    fun counts(x: Float): Boolean = when (this) { FROST_DAYS -> x < 0f; SNOW_DAYS -> x > 0f; else -> x >= 1f }
 
     /** A difference between two of its figures is read in this kind (a temperature's difference is not a temperature). */
     val diffKind: Kind get() = if (kind == Kind.TEMP) Kind.TEMP_DIFF else kind
@@ -171,7 +172,7 @@ fun yearCourse(t: DayTable, d: Deep, year: Int, from: Int, to: Int): List<Course
 /** One bar of a histogram: values from [from] (included) up to [to]. */
 class Bin(val from: Float, val to: Float, val count: Int, val years: Int)
 
-/** How often each value came: every day of [month] (0 = all) in [from]..[to]. [dry] are the days under 1 mm, kept apart for a total (most days are dry, and would be the only bar seen). */
+/** How often each value came: every day of [month] (0 = all) in [from]..[to]. [dry] are the days under 1 mm (for snow: with none), kept apart for a total (most days are dry, and would be the only bar seen). */
 class Often(val bins: List<Bin>, val days: Int, val dry: Int, val step: Float)
 
 /** A round step that cuts [span] into about [want] bars. */
@@ -189,13 +190,14 @@ fun often(t: DayTable, m: Measure, month: Int, from: Int, to: Int): Often? {
     val idx = (0 until t.size).filter { cal.year[it] in from..to && (month == 0 || cal.month[it] == month) && !v[it].isNaN() }
     if (idx.isEmpty()) return null
     val apart = m.additive
-    val drawn = if (apart) idx.filter { v[it] >= 1f } else idx
+    // (snow comes in centimetres: a day with any is a day with snow)
+    val drawn = if (m.isSnow) idx.filter { v[it] > 0f } else if (apart) idx.filter { v[it] >= 1f } else idx
     val dry = idx.size - drawn.size
     if (drawn.isEmpty()) return Often(emptyList(), idx.size, dry, 1f)
     val lo = drawn.minOf { v[it] }; val hi = drawn.maxOf { v[it] }
     val step = roundStep(hi - lo)
     val base = floor(lo / step) * step
-    val start = if (apart && base < 1f) 1f else base
+    val start = if (apart && !m.isSnow && base < 1f) 1f else base
     val count = maxOf(1, ceil((hi - start) / step + 1e-4f).toInt().let { if (start + it * step <= hi) it + 1 else it })
     val c = IntArray(count); val years = Array(count) { HashSet<Int>() }
     for (i in drawn) { val k = ((v[i] - start) / step).toInt().coerceIn(0, count - 1); c[k]++; years[k] += cal.year[i] }

@@ -497,17 +497,7 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
                         if (eumeter) SwitchRow("Let eumeter record these", store.offeringHistory) { store.useOfferingHistory(it) }
                         if (eumeter) Note("eumeter keeps the same hours as its own data (temperature, rain, cloud, wind, pressure, humidity), " +
                             "to lay beside what you record there. Only the weather crosses, never where you were.")
-                        if (lived.isNotEmpty()) SelectionContainer {
-                            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                                for (d in lived.take(31)) Text(
-                                    "${d.date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())} ${d.date.dayOfMonth} · " +
-                                        "${store.units.temp(d.min)} – ${store.units.temp(d.max)} · ${store.units.rainTotal(d.rain)}" +
-                                        (if (!d.cloud.isNaN()) " · cloud ${d.cloud.roundToInt()}%" else "") +
-                                        (if (d.hours < 24) " · ${d.hours} of 24 hours" else ""),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
+                        if (lived.isNotEmpty()) LivedDays(lived.take(31).sortedBy { it.date }, store.units)
                         // forgetting can't be undone: a second tap, saying so, does it
                         var forgetting by remember { mutableStateOf(false) }
                         if (!forgetting) TextButton(onClick = { forgetting = true }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("Forget it all") }

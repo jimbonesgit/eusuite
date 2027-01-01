@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -74,7 +75,17 @@ import com.eumeter.euweather.core.TableCell
 import com.eumeter.euweather.core.TableCol
 import com.eumeter.euweather.core.TempUnit
 import com.eumeter.euweather.core.Units
+import com.eumeter.euweather.core.VisitStats
+import com.eumeter.euweather.core.Window
 import com.eumeter.euweather.core.XKind
+import com.eumeter.euweather.core.visitStats
+import com.eumeter.euweather.core.NO_TURN
+import com.eumeter.euweather.core.monthOrder
+import com.eumeter.euweather.core.seasonMonths
+import com.eumeter.euweather.core.seasonName
+import com.eumeter.euweather.core.turnOf
+import com.eumeter.euweather.core.with
+import com.eumeter.euweather.core.yearName
 import com.eumeter.euweather.core.archiveHourlyUrl
 import com.eumeter.euweather.core.archiveUrl
 import com.eumeter.euweather.core.archiveUrlWith
@@ -142,8 +153,9 @@ internal const val HOUR_YEARS = 10
 
 /**
  * One place's rows: the kept thirty years (Climate's file), this year so
- * far (Climate's too), and — when [extras] / [older] / [hourly] — the extra
- * columns, the years from 1940, the last ten years by the hour. A part not
+ * far (Climate's too), and — when [older] / [hourly] — the years from 1940, the
+ * last ten years by the hour. Every daily column comes in the one request; only a file kept from before that
+ * (high, low and precipitation) lacks some, and [extras] asks for those, once. A part not
  * kept is fetched only when [fetch]; each kept for good, this year's renewed
  * after three days.
  */
@@ -175,18 +187,29 @@ internal suspend fun loadDays(store: Store, place: Place, today: LocalDate, extr
     }
     val end = today.minusDays(6)
     val thisYear = end.year == year
-    val parts = listOfNotNull(
-        part("$first–${year - 1}: high, low, precipitation", "climate_${first}_${year - 1}", archiveUrl(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31)), null, ::parseDayTable)
+    // What a kept file lacks is asked for (once, when it is wanted) or read from where it was kept.
+    suspend fun rest(t: DayTable?, what: String, kind: String, from: LocalDate, to: LocalDate, staleMs: Long?): DayTable? = when {
+        t == null || t.has(Measure.SNOW) -> null
+        extras -> part(what, kind, archiveUrlWith(place, from, to, EXTRA_DAILY), staleMs, ::parseDayTable)
+        else -> withContext(Dispatchers.IO) { store.readKept(place, kind) }?.let { k -> withContext(Dispatchers.Default) { runCatching { parseDayTable(k.first) }.getOrNull() }?.also { sources += Triple(what, archiveUrlWith(place, from, to, EXTRA_DAILY), k.second) } }
+    }
+    val base = part("$first–${year - 1}: every daily column", "climate_${first}_${year - 1}", archiveUrl(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31)), null, ::parseDayTable)
             // (nothing kept and nothing fetched: the caller is told why, in the words of OpenMeteo.whyFailed)
-            ?: run { why?.invoke(problems.lastOrNull()?.substringAfterLast('(')?.removeSuffix(")") ?: "nothing is kept"); return null },
-        if (thisYear) part("$year so far: high, low, precipitation", "climate_$year", archiveUrl(place, LocalDate.of(year, 1, 1), end), 3 * 86_400_000L, ::parseDayTable) else null,
-        if (extras) part("$first–${year - 1}: mean, snow, wet hours, sunshine, wind, gusts", "climx_${first}_${year - 1}", archiveUrlWith(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31), EXTRA_DAILY), null, ::parseDayTable) else null,
-        if (extras && thisYear) part("$year so far: the same", "climx_$year", archiveUrlWith(place, LocalDate.of(year, 1, 1), end, EXTRA_DAILY), 3 * 86_400_000L, ::parseDayTable) else null,
+            ?: run { why?.invoke(problems.lastOrNull()?.substringAfterLast('(')?.removeSuffix(")") ?: "nothing is kept"); return null }
+    val now = if (thisYear) part("$year so far: every daily column", "climate_$year", archiveUrl(place, LocalDate.of(year, 1, 1), end), 3 * 86_400_000L, ::parseDayTable) else null
+    val parts = listOfNotNull(
+        base, now,
+        rest(base, "$first–${year - 1}: mean, snow, wet hours, sunshine, wind, gusts", "climx_${first}_${year - 1}", LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31), null),
+        rest(now, "$year so far: the same", "climx_$year", LocalDate.of(year, 1, 1), end, 3 * 86_400_000L),
         if (older) part("${ARCHIVE_FIRST.year}–${first - 1}: every column", "climold_${ARCHIVE_FIRST.year}_${first - 1}", archiveUrlWith(place, ARCHIVE_FIRST, LocalDate.of(first - 1, 12, 31), ALL_DAILY), null, ::parseDayTable) else null,
     )
     val h0 = year - HOUR_YEARS
-    val hours = if (hourly) part("$h0–${year - 1} by the hour: temperature, humidity, dew point, cloud, pressure, wind, precipitation", "climh_${h0}_${year - 1}",
-        archiveHourlyUrl(place, LocalDate.of(h0, 1, 1), LocalDate.of(year - 1, 12, 31)), null, ::parseHourTable) else null
+    val h1 = LocalDate.of(h0, 1, 1); val h2 = LocalDate.of(year - 1, 12, 31)
+    val hours = if (!hourly) null else part("$h0–${year - 1} by the hour: temperature, humidity, dew point, cloud, pressure, wind, precipitation, snowfall", "climh_${h0}_${year - 1}",
+        archiveHourlyUrl(place, h1, h2), null, ::parseHourTable)?.let { h ->
+        // Hours kept from before snowfall was asked with them: that one column, once.
+        if (h.has(Measure.SNOW_H)) h else part("$h0–${year - 1} by the hour: snowfall", "climhs_${h0}_${year - 1}", archiveHourlyUrl(place, h1, h2, Measure.SNOW_H.hourly!!), null, ::parseHourTable)?.let { s -> h.with(s, Measure.SNOW_H) } ?: h
+    }
     val merged = withContext(Dispatchers.Default) { mergeDays(parts) }
     return Loaded(merged, sources, problems, hours).also { if (problems.isEmpty()) loadedDays[memo] = it }
 }
@@ -195,19 +218,34 @@ internal suspend fun loadDays(store: Store, place: Place, today: LocalDate, extr
 private fun sourceColor(i: Int, colors: GraphColors): Color = listOf(colors.warmA, Color(0xFF3CCFC0), Color(0xFFB48CFF), Color(0xFFFF6B9A), Color(0xFFD6E05A), Color(0xFFCFC6BA), Color(0xFF8FB8FF))[i % 7]
 
 /** A colour per quantity, alone: warm for heat, blue for water, and so on. */
-private fun measureColor(m: Measure, colors: GraphColors): Color = when (m) {
+internal fun measureColor(m: Measure, colors: GraphColors): Color = if (colors.text.luminance() < 0.5f) lightInk(m, colors) else when (m) {
     Measure.HIGH, Measure.TEMP_H -> colors.warmA
     Measure.LOW -> Color(0xFF8FB8FF)
     Measure.MEAN -> colors.warmB
     Measure.RANGE -> Color(0xFFB48CFF)
     Measure.RAIN, Measure.RAIN_H -> colors.rain
-    Measure.SNOW -> Color(0xFFB8E4F0)
+    Measure.SNOW, Measure.SNOW_H -> Color(0xFFB8E4F0)
     Measure.WET, Measure.HUMID -> Color(0xFF3CCFC0)
     Measure.SUN -> Color(0xFFD6E05A)
     Measure.WIND, Measure.WIND_H, Measure.CLOUD -> Color(0xFFCFC6BA)
     Measure.GUST -> Color(0xFFFF6B9A)
     Measure.DEW -> Color(0xFF7FD1E8)
     Measure.PRESS -> Color(0xFFB48CFF)
+}
+
+/** The same on a light ground, where the pale ones would be lost: deeper, each in its own hue. */
+private fun lightInk(m: Measure, colors: GraphColors): Color = when (m) {
+    Measure.HIGH, Measure.TEMP_H -> colors.warmA
+    Measure.LOW -> Color(0xFF4A6FC4)
+    Measure.MEAN -> colors.warmB
+    Measure.RANGE, Measure.PRESS -> Color(0xFF7A4FD0)
+    Measure.RAIN, Measure.RAIN_H -> colors.rain
+    Measure.SNOW, Measure.SNOW_H -> Color(0xFF4F9DB8)
+    Measure.WET, Measure.HUMID -> Color(0xFF13867C)
+    Measure.SUN -> Color(0xFF8A8F14)
+    Measure.WIND, Measure.WIND_H, Measure.CLOUD -> Color(0xFF857B6C)
+    Measure.GUST -> Color(0xFFC93A68)
+    Measure.DEW -> Color(0xFF2A8AA6)
 }
 
 private val YEAR_TINTS = listOf(Color(0xFFB48CFF), Color(0xFF3CCFC0), Color(0xFFFF6B9A), Color(0xFFD6E05A), Color(0xFFCFC6BA))
@@ -230,19 +268,22 @@ private fun thresholdText(q: Query, units: Units): String =
     String.format(Locale.ROOT, "%s %s", com.eumeter.euweather.core.axisNumber(units.thresholdShown(q.y.kind, q.threshold)), units.unitOf(q.y.kind)).trim()
 
 /** The question, in words: what the drawing shows, for whom, over which days. */
-internal fun questionText(q0: Query, period: Period, places: List<String>, units: Units, monthName: (Int) -> String): String {
+internal fun questionText(q0: Query, period: Period, places: List<String>, units: Units, monthName: (Int) -> String, lat: Double = Double.NaN): String {
     val q = q0.settled()
     val what = q.y.title.lowercase().let { if (q.y.isHourly) it.removeSuffix(", hourly") else it }
     val th = thresholdText(q, units)
-    val days = periodText(period, monthName)
-    val step = q.grain.title.lowercase()
+    val days = periodText(period, monthName, lat)
+    val turn = if (q.stat.isEvent) NO_TURN else turnOf(period.months, q.y.isSnow || (q.across == Across.VARIABLE && q.x.isSnow), lat < 0)
+    // a year that runs across New Year is a season's, or a winter's
+    val season = Season.entries.firstOrNull { it.months == period.months }?.let { s -> seasonName(s, lat).let { if (it == seasonMonths(s)) it else it.lowercase() } }
+    val step = if (q.grain == Grain.YEAR && (season != null || turn != NO_TURN)) season ?: "winter" else q.grain.title.lowercase()
     val head = when {
         q.stat == Stat.ABOVE -> "${if (q.y.isHourly) "Hours" else "Days"} with $what above $th"
         q.stat == Stat.BELOW -> "${if (q.y.isHourly) "Hours" else "Days"} with $what below $th"
         q.stat == Stat.FIRST_BELOW -> "The date of the first day with $what below $th after midsummer"
         q.stat == Stat.LAST_BELOW -> "The date of the last day with $what below $th before midsummer"
-        q.stat == Stat.FIRST_ABOVE -> "The date of the first day with $what above $th"
-        q.stat == Stat.LAST_ABOVE -> "The date of the last day with $what above $th"
+        q.stat == Stat.FIRST_ABOVE -> "The date of the first day with $what above $th" + if (q.y.isSnow) " after midsummer" else ""
+        q.stat == Stat.LAST_ABOVE -> "The date of the last day with $what above $th" + if (q.y.isSnow) " before midsummer" else ""
         else -> "${q.stat.title} of the $what"
     }
     val beside = q.periodB?.let { " beside ${it.first}–${it.last}" }.orEmpty()
@@ -251,7 +292,7 @@ internal fun questionText(q0: Query, period: Period, places: List<String>, units
         Across.TIME -> if (q.form == Form.BOXES) "${q.y.title}: each $step's days as a box" else "$head, each ${if (q.stat.isEvent) "year" else step}"
         Across.DAY_OF_YEAR -> when {
             q.stat.isCount -> "The share of days with $what ${if (q.stat == Stat.ABOVE) "above" else "below"} $th, for each date"
-            q.stat == Stat.SUM -> "${q.y.title} added up from 1 January: the spread over the years, for each date"
+            q.stat == Stat.SUM -> "${q.y.title} added up from 1 ${monthName(monthOrder(period.months, turn).first())}: the spread over the years, for each date"
             q.stat == Stat.MIN || q.stat == Stat.MAX -> "The ${if (q.stat == Stat.MIN) "lowest" else "highest"} $what on record for each date (a week either side)"
             else -> "${q.y.title} through the year: each date's spread over the years (a week either side)"
         }
@@ -263,12 +304,23 @@ internal fun questionText(q0: Query, period: Period, places: List<String>, units
     return "$body$where, $days$beside."
 }
 
+/** A season as chosen from: "Winter (Dec–Feb)"; turned round south of the equator; only its months near it. */
+internal fun seasonTitle(s: Season, lat: Double): String = seasonMonths(s).let { m -> seasonName(s, lat).let { if (it == m) m else "$it ($m)" } }
+
+/** Months said as runs: "Nov–Mar", "Jan, Jun–Aug". */
+private fun monthsText(months: Set<Int>, monthName: (Int) -> String): String {
+    val order = monthOrder(months, turnOf(months))
+    val runs = ArrayList<MutableList<Int>>()
+    for (m in order) if (runs.isNotEmpty() && runs.last().last() % 12 + 1 == m) runs.last() += m else runs += mutableListOf(m)
+    return runs.joinToString(", ") { r -> if (r.size == 1) monthName(r[0]) else "${monthName(r.first())}–${monthName(r.last())}" }
+}
+
 /** "1940–2025, summer (Jun–Aug)". */
-internal fun periodText(p: Period, monthName: (Int) -> String): String {
+internal fun periodText(p: Period, monthName: (Int) -> String, lat: Double = Double.NaN): String {
     val years = if (p.from != null && p.to != null) "${p.from} to ${p.to}" else "${p.fromYear}–${p.toYear}"
     val months = when {
         p.months.isEmpty() -> ""
-        else -> Season.entries.firstOrNull { it.months == p.months }?.title?.let { ", " + it.replaceFirstChar { c -> c.lowercase() } } ?: (", " + p.months.sorted().joinToString(", ") { monthName(it) })
+        else -> Season.entries.firstOrNull { it.months == p.months }?.let { s -> ", " + seasonTitle(s, lat).let { if (it == seasonMonths(s)) it else it.replaceFirstChar { c -> c.lowercase() } } } ?: (", " + monthsText(p.months, monthName))
     }
     return years + months
 }
@@ -329,7 +381,7 @@ internal fun ExploreScreen(
         val last = kept.takeIf { it.places.isNotEmpty() }
         ExploreStart(
             store, places, onWhere = { places = it }, left = last,
-            leftSaid = last?.let { questionText(it.query.settled(), it.period ?: Period(first, year - 1), it.places.map { p -> p.name }, units, ::monthShort) }.orEmpty(),
+            leftSaid = last?.let { questionText(it.query.settled(), it.period ?: Period(first, year - 1), it.places.map { p -> p.name }, units, ::monthShort, it.places.first().lat) }.orEmpty(),
             onLeft = { asked = true }, onAsk = { pr -> store.useExploration(pr.exploration(places, year)); asked = true },
             onOwn = { store.useExploration(Exploration(places, Period(first, year - 1), Query(highlight = setOf(year)))); own = true; asked = true },
             onClimate = { onClimate?.invoke(shown) }, onModels = { onModels?.invoke(shown) }, today = today, preloaded = preloaded, openFolds = openFolds,
@@ -342,7 +394,8 @@ internal fun ExploreScreen(
     fun use(e: Exploration) = store.useExploration(e.copy(query = e.query.settled()))
     val q = ex.query.settled()
     val period = ex.period ?: Period(first, year - 1)
-    val south = (ex.places.firstOrNull()?.lat ?: 0.0) < 0
+    val lat = ex.places.firstOrNull()?.lat ?: Double.NaN
+    val south = lat < 0
     val wantExtras = q.y.extra || (q.across == Across.VARIABLE && q.x.extra)
     val wantOlder = (period.from?.year ?: period.fromYear) < first || (q.periodB?.first ?: Int.MAX_VALUE) < first
     val wantHours = q.y.isHourly || (q.across == Across.VARIABLE && q.x.isHourly)
@@ -391,7 +444,7 @@ internal fun ExploreScreen(
         // ── The question, in words. ──
         SelectionContainer {
             Text(
-                on?.title ?: questionText(q, period, ex.places.map { it.name }, units, ::monthShort),
+                on?.title ?: questionText(q, period, ex.places.map { it.name }, units, ::monthShort, lat),
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), style = if (on != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
             )
         }
@@ -427,11 +480,20 @@ internal fun ExploreScreen(
                     for ((who, n) in a.none) Text("$who: no such day at all in $n ${if (n == 1) "season" else "seasons"} (not drawn).", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
             }
+            // A season chosen: the whole of it, winter by winter, under the one quantity asked about.
+            val season = Season.entries.firstOrNull { it.months == period.months }
+            val whole by produceState<VisitStats?>(null, placeDays, period, season) { value = season?.let { s -> placeDays.firstOrNull()?.let { d -> withContext(Dispatchers.Default) { visitStats(d.table, Window.season(s), period.from?.year ?: (period.fromYear - if (Window.season(s).acrossNewYear) 1 else 0), period.to?.year ?: period.toYear) } } } }
+            if (season != null && panel != null) whole?.takeIf { it.years.isNotEmpty() }?.let { s ->
+                var picked by androidx.compose.runtime.saveable.rememberSaveable(season) { mutableStateOf<Int?>(null) }
+                val word = seasonName(season, lat).lowercase().let { if (it == seasonMonths(season).lowercase()) seasonMonths(season) else it }
+                Text("The whole of every $word at ${placeDays.first().name}", Modifier.padding(start = 8.dp, top = 14.dp), style = MaterialTheme.typography.titleSmall)
+                WindowYears(s, units, picked, { picked = it }, "Every $word")
+            }
             // What it rests on, one tap down: the question in full, the days, the dates, the steps left out, how it is drawn.
             Fold("What this rests on", a.basis.joinToString(" · ") { "${it.place}: ${"%,d".format(it.days)} days" }, key = "explore-basis", initiallyOpen = openFolds) {
                 SelectionContainer {
                     Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                        Text(questionText(q, period, ex.places.map { it.name }, units, ::monthShort), style = MaterialTheme.typography.bodyMedium)
+                        Text(questionText(q, period, ex.places.map { it.name }, units, ::monthShort, lat), style = MaterialTheme.typography.bodyMedium)
                         for (b in a.basis) Text(
                             "${b.place}: ${"%,d".format(b.days)} days" + (if (b.first != null) ", ${b.first} to ${b.last}" else "") +
                                 (if (b.leftOut > 0) " · ${b.leftOut} ${if (q.stat.isEvent) "seasons" else q.grain.title.lowercase() + "s"} left out (under 90% of their days known, or cut by the period's ends)" else ""),
@@ -448,8 +510,10 @@ internal fun ExploreScreen(
             Asker(q, units, onChange = { use(ex.copy(query = it)) })
         }
         // ── WHICH DAYS ──
-        Fold("Which days", periodText(period, ::monthShort), key = if (own) "explore-days-own" else "explore-days", initiallyOpen = openFolds || own) {
-            PeriodEditor(period, first, year, ::monthShort, onChange = { use(ex.copy(period = it)) })
+        Fold("Which days", periodText(period, ::monthShort, lat), key = if (own) "explore-days-own" else "explore-days", initiallyOpen = openFolds || own) {
+            PeriodEditor(period, first, year, lat, ::monthShort, onChange = { use(ex.copy(period = it)) },
+                // A season asked for is its years, one after another: "which months are winter" is never the question (Jim, 2027-01-01).
+                onSeason = { p -> use(ex.copy(period = p, query = if (q.across == Across.DAY_OF_YEAR || q.across == Across.MONTH_OF_YEAR) q.copy(across = Across.TIME, grain = Grain.YEAR, form = if (q.y.additive || q.stat.isCount) Form.BARS else Form.POINTS, trend = true) else q)) })
         }
         // ── BESIDE IT ──
         Fold(
@@ -470,7 +534,7 @@ internal fun ExploreScreen(
             val (cols, rows) = remember(panel, units) { figuresOf(panel, q, units, ::monthShort) }
             DataTable(
                 "explore-figures-${q.across}", "Explore figures", cols, rows, first = 110.dp,
-                about = sourceLines(ex.places, loaded) + listOf(questionText(q, period, ex.places.map { it.name }, units, ::monthShort)),
+                about = sourceLines(ex.places, loaded) + listOf(questionText(q, period, ex.places.map { it.name }, units, ::monthShort, lat)),
             )
         }
         // ── Every day, as it was ──
@@ -481,7 +545,7 @@ internal fun ExploreScreen(
             val d = daily
             if (d == null) Note("Laying out the days…") else DataTable(
                 "explore-daily", "Explore daily", d.first, d.second, first = 96.dp, page = 50,
-                about = sourceLines(ex.places, loaded) + listOf("Period: ${periodText(period, ::monthShort)}"),
+                about = sourceLines(ex.places, loaded) + listOf("Period: ${periodText(period, ::monthShort, lat)}"),
             )
             Note("Tap a column's name to sort by it (the hottest day, the wettest…); ⋯ for the columns, a filter and the CSV.")
         }
@@ -501,10 +565,10 @@ internal fun ExploreScreen(
             Facts(
                 listOf(
                     "Dataset" to "Reanalysis: a weather model run back over the observations of the time, on a grid. Open-Meteo's archive serves ERA5 (ECMWF / Copernicus; about 25 km) refined with ERA5-Land (about 10 km). It is a grid square's weather, not a weather station's.",
-                    "Reach" to "By the day: 1940 to about five days ago. By the hour (temperature, humidity, dew point, cloud, pressure, wind, precipitation): the last $HOUR_YEARS whole years, one request per place when first asked for.",
+                    "Reach" to "By the day: 1940 to about five days ago. By the hour (temperature, humidity, dew point, cloud, pressure, wind, precipitation, snowfall): the last $HOUR_YEARS whole years, one request per place when first asked for.",
                     "Quantities" to "High and low: the day's extremes of the hourly temperature 2 m up. Precipitation: rain plus melted snow. Snowfall in cm of snow. Wet hours: hours with any precipitation. Sunshine: hours of direct sun. Wind and gusts: the day's strongest, 10 m up.",
-                    "Steps" to "A week, month, season, year or decade is the figure asked for over its days (or hours). One with under 90% of its days known, or cut by the period's ends, is left out and counted, never guessed. Seasons are whole months; a winter belongs to the year of its January.",
-                    "Dates" to "First and last days are looked for in a season-year: the cold one runs midsummer to midsummer (July–June in the north), the warm one is the calendar year (July–June in the south); a date is drawn as days from its start.",
+                    "Steps" to "A week, month, season, year or decade is the figure asked for over its days (or hours). One with under 90% of its days known, or cut by the period's ends, is left out and counted, never guessed. Seasons are whole months; a winter is one, named by both its years.",
+                    "Dates" to "First and last days are looked for in a season-year: the cold one runs midsummer to midsummer (July–June in the north), the warm one is the calendar year (July–June in the south); snow belongs to the cold one, and its years run from midsummer too; a date is drawn as days from its start.",
                     "Fitted line" to "Least squares through the points drawn, with its slope per decade, how many points and Pearson's r. It describes these points; it is not a forecast, and r says how closely they follow it.",
                     "Spreads" to "Bands and boxes: the middle half (25th–75th percentile), nine in ten (10th–90th), the median; boxes also show the extremes as dots.",
                     "Licence" to "${OpenMeteo.ATTRIBUTION}, CC BY 4.0. Contains modified Copernicus Climate Change Service information.",
@@ -617,19 +681,19 @@ private fun unitScale(kind: Kind, units: Units): Float = (units.show(kind, 1f) -
 
 /** The x of a point, said. */
 private fun xText(p: PlotPanel, x: Float, q: Query, monthShort: (Int) -> String, units: Units): String = when (p.xKind) {
-    XKind.YEAR -> if (q.grain == Grain.DECADE) "${(x - 4.5f).roundToInt()}s" else if (q.stat.isEvent) "${x.roundToInt()}–${(x.roundToInt() + 1) % 100}".let { if (p.origin == 1) "${x.roundToInt()}" else it } else "${x.roundToInt()}"
+    XKind.YEAR -> if (q.grain == Grain.DECADE) "${(x - 4.5f).roundToInt()}s" else if (!q.stat.isEvent && p.turn != NO_TURN) yearName(x.roundToInt(), p.turn) else if (q.stat.isEvent) "${x.roundToInt()}–${(x.roundToInt() + 1) % 100}".let { if (p.origin == 1) "${x.roundToInt()}" else it } else "${x.roundToInt()}"
     XKind.DATE -> LocalDate.ofEpochDay(kotlin.math.floor(x).toLong()).let { d ->
         when (q.grain) {
             Grain.HOUR -> "$d ${String.format(Locale.ROOT, "%02d:00", ((x - kotlin.math.floor(x)) * 24).roundToInt().coerceIn(0, 23))}"
             Grain.DAY -> d.toString()
             Grain.WEEK -> "Week of ${d.minusDays(3)}"
             Grain.MONTH -> "${monthShort(d.monthValue)} ${d.year}"
-            Grain.SEASON -> com.eumeter.euweather.core.grainLabel(com.eumeter.euweather.core.grainKey(d.toEpochDay().toInt(), d.year, d.monthValue, Grain.SEASON), Grain.SEASON)
+            Grain.SEASON -> com.eumeter.euweather.core.grainLabel(com.eumeter.euweather.core.grainKey(d.toEpochDay().toInt(), d.year, d.monthValue, Grain.SEASON), Grain.SEASON, lat = p.lat)
             else -> "${d.year}"
         }
     }
-    XKind.SLOT -> LocalDate.ofYearDay(2024, x.roundToInt().coerceIn(0, 365) + 1).let { "${it.dayOfMonth} ${monthShort(it.monthValue)}" }
-    XKind.MONTH -> monthShort(x.roundToInt().coerceIn(1, 12))
+    XKind.SLOT -> p.dateAt(x).let { "${it.dayOfMonth} ${monthShort(it.monthValue)}" }
+    XKind.MONTH -> monthShort(p.monthAt(x))
     XKind.HOUR -> String.format(Locale.ROOT, "%02d:00", x.roundToInt().coerceIn(0, 23))
     XKind.VALUE -> if (!p.binWidth.isNaN()) "${valueTextOf(p.xValueKind ?: p.kind, p.origin, units, x - p.binWidth / 2)} to ${valueTextOf(p.xValueKind ?: p.kind, p.origin, units, x + p.binWidth / 2)}" else valueTextOf(p.xValueKind ?: p.kind, p.origin, units, x)
     XKind.GROUP -> p.groups.getOrElse(x.roundToInt()) { "" }
@@ -681,7 +745,7 @@ private fun Asker(q: Query, units: Units, onChange: (Query) -> Unit) {
     }
     val stats = q.stats()
     Choices("The figure") {
-        for (s in Stat.entries) FilterChip(selected = s == q.stat, enabled = s in stats, onClick = { onChange(q.copy(stat = s)) }, label = { EuLabel(s.title) })
+        for (s in Stat.entries) FilterChip(selected = s == q.stat, enabled = s in stats, onClick = { onChange(q.copy(stat = s)) }, label = { EuLabel(if (q.y.isSnow && s == Stat.FIRST_ABOVE) "First day above, after midsummer" else if (q.y.isSnow && s == Stat.LAST_ABOVE) "Last day above, before midsummer" else s.title) })
     }
     if (q.stat.needsThreshold) ThresholdField(q, units, onChange)
     Choices("Across") {
@@ -727,7 +791,7 @@ private fun ThresholdField(q: Query, units: Units, onChange: (Query) -> Unit) {
     val common: List<Float> = when (k) {
         Kind.TEMP -> listOf(-10f, 0f, 20f, 25f, 30f, 35f)
         Kind.RAIN -> listOf(1f, 10f, 20f, 50f)
-        Kind.SNOW -> listOf(1f, 10f)
+        Kind.SNOW -> listOf(0f, 1f, 10f, 20f)
         Kind.WIND -> listOf(50f, 75f, 100f)
         Kind.HOURS -> listOf(1f, 6f, 10f)
         Kind.PERCENT -> listOf(50f, 80f, 95f)
@@ -792,7 +856,7 @@ internal fun PlacePicker(store: Store, chosen: List<Place>, onPick: (Place) -> U
 /** The days: the years (1940 on), the months or a season, or exact dates. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PeriodEditor(period: Period, first: Int, year: Int, monthShort: (Int) -> String, onChange: (Period) -> Unit) {
+private fun PeriodEditor(period: Period, first: Int, year: Int, lat: Double, monthShort: (Int) -> String, onChange: (Period) -> Unit, onSeason: (Period) -> Unit) {
     val lo = ARCHIVE_FIRST.year
     var range by remember(period.fromYear, period.toYear) { mutableStateOf(period.fromYear.toFloat()..period.toYear.toFloat()) }
     Text("${range.start.roundToInt()}–${range.endInclusive.roundToInt()}", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.titleSmall)
@@ -811,7 +875,7 @@ private fun PeriodEditor(period: Period, first: Int, year: Int, monthShort: (Int
     Note("Months:")
     ChipRow {
         FilterChip(selected = period.months.isEmpty(), onClick = { onChange(period.copy(months = emptySet())) }, label = { Text("All year") })
-        for (s in Season.entries) FilterChip(selected = period.months == s.months, onClick = { onChange(period.copy(months = s.months)) }, label = { Text(s.title) })
+        for (s in Season.entries) FilterChip(selected = period.months == s.months, onClick = { onSeason(period.copy(months = s.months)) }, label = { Text(seasonTitle(s, lat)) })
     }
     ChipRow {
         for (m in 1..12) FilterChip(

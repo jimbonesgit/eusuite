@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.Month
+import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.abs
@@ -170,14 +171,21 @@ class HourTable(
     val lastDate: LocalDate? get() = hours.lastOrNull()?.let { LocalDate.ofEpochDay(Math.floorDiv(it, 24).toLong()) }
 }
 
+/** These hours with [m] taken from [other], hour by hour. */
+fun HourTable.with(other: HourTable, m: Measure): HourTable {
+    val src = other.col(m)
+    val a = if (other.hours.contentEquals(hours)) src else { val at = HashMap<Int, Float>(other.size * 2); for (i in 0 until other.size) at[other.hours[i]] = src[i]; FloatArray(size) { at[hours[it]] ?: Float.NaN } }
+    return HourTable(hours, measures.associateWith { col(it) } + (m to a), gridLat, gridLon, elevation)
+}
+
 /** The hourly columns asked of the archive. */
 val HOURLY_COLUMNS: String = Measure.entries.mapNotNull { it.hourly }.joinToString(",")
 
 /** The archive asked for every hourly column, [start] to [end] (same endpoint and manners as [archiveUrl]). */
-fun archiveHourlyUrl(place: Place, start: LocalDate, end: LocalDate): String = String.format(
+fun archiveHourlyUrl(place: Place, start: LocalDate, end: LocalDate, columns: String = HOURLY_COLUMNS): String = String.format(
     Locale.ROOT,
     "https://archive-api.open-meteo.com/v1/archive?latitude=%.2f&longitude=%.2f&start_date=%s&end_date=%s&hourly=%s&timezone=auto",
-    place.lat, place.lon, start, end, HOURLY_COLUMNS,
+    place.lat, place.lon, start, end, columns,
 )
 
 /** "2016-03-04T05:00" as local hours since the epoch, read by hand (a LocalDateTime per row is the slow part of ninety thousand). */
@@ -222,6 +230,8 @@ class Base(val t: IntArray, val hour: IntArray?, val v: FloatArray, val year: In
 
 /** A place's daily rows, and its hourly ones once fetched. [lat] decides which half of the year is summer. */
 class PlaceDays(val name: String, val table: DayTable, val hours: HourTable? = null, val lat: Double = Double.NaN) {
+    /** Its latitude, or its grid point's. */
+    val at: Double get() = if (lat.isNaN()) table.gridLat else lat
     val south: Boolean get() = !lat.isNaN() && lat < 0 || lat.isNaN() && !table.gridLat.isNaN() && table.gridLat < 0
 
     fun has(m: Measure): Boolean = if (m.isHourly) hours?.has(m) == true else table.has(m)
@@ -255,17 +265,48 @@ private fun hourCal(h: HourTable): HourCal = hourCalCache.getOrPut(h) {
 // ── Steps ──
 
 /** The key a day falls under at [g] (HOUR is handled by the caller). Seasons are meteorological: December belongs to the next year's winter. */
-fun grainKey(epochDay: Int, year: Int, month: Int, g: Grain): Int = when (g) {
+fun grainKey(epochDay: Int, year: Int, month: Int, g: Grain, turn: Int = NO_TURN): Int = when (g) {
     Grain.HOUR, Grain.DAY -> epochDay
     Grain.WEEK -> Math.floorDiv(epochDay + 3, 7)        // weeks from Monday (1970-01-01 was a Thursday)
     Grain.MONTH -> year * 12 + month - 1
     Grain.SEASON -> if (month == 12) (year + 1) * 4 else year * 4 + (month / 3)
-    Grain.YEAR -> year
-    Grain.DECADE -> Math.floorDiv(year, 10) * 10
+    Grain.YEAR -> if (month >= turn) year + 1 else year
+    Grain.DECADE -> Math.floorDiv(if (month >= turn) year + 1 else year, 10) * 10
 }
 
+// ── A year that does not begin in January ──
+
+/** No turn: the calendar year. */
+const val NO_TURN = 13
+
+/**
+ * THE MONTH A YEAR BEGINS IN, for what is asked (Jim, 2027-01-01: a season is that season, year by year). A winter
+ * is ONE thing though it crosses New Year: where the chosen months hold December and January together, the year begins
+ * with the first month of that run, and December belongs with the January after it. Snow asked about all year round
+ * begins at midsummer for the same reason ([cold]). The year is then named by its January and read "2019/20".
+ */
+fun turnOf(months: Set<Int>, cold: Boolean = false, south: Boolean = false): Int {
+    if (months.isEmpty() || months.size == 12) return if (cold && !south) 7 else NO_TURN
+    if (12 !in months || 1 !in months) return NO_TURN
+    var m = 12
+    while (m - 1 in months) m--
+    return m
+}
+
+/** The chosen months in the order they are lived: December, January, February. */
+fun monthOrder(months: Set<Int>, turn: Int): List<Int> {
+    val all = if (months.isEmpty()) (1..12).toList() else months.sorted()
+    return all.filter { it >= turn } + all.filter { it < turn }
+}
+
+/** The days from the first of [order]'s first month to the end of its last (366 for a whole year). */
+fun orderDays(order: List<Int>): Int = (slotOf(order.last(), YearMonth.of(2024, order.last()).lengthOfMonth()) - slotOf(order.first(), 1) + SLOTS) % SLOTS + 1
+
+/** A year named: "2020", or "2019/20" where it begins before its January. */
+fun yearName(key: Int, turn: Int): String = if (turn == NO_TURN) "$key" else String.format(Locale.ROOT, "%d/%02d", key - 1, Math.floorMod(key, 100))
+
 /** The first and last epoch day of the step [key] at [g]. */
-fun grainSpan(key: Int, g: Grain): IntRange = when (g) {
+fun grainSpan(key: Int, g: Grain, turn: Int = NO_TURN): IntRange = when (g) {
     Grain.HOUR, Grain.DAY -> key..key
     Grain.WEEK -> (key * 7 - 3).let { it..it + 6 }
     Grain.MONTH -> LocalDate.of(Math.floorDiv(key, 12), Math.floorMod(key, 12) + 1, 1).let { d -> d.toEpochDay().toInt()..d.plusMonths(1).minusDays(1).toEpochDay().toInt() }
@@ -274,21 +315,30 @@ fun grainSpan(key: Int, g: Grain): IntRange = when (g) {
         val start = if (s == 0) LocalDate.of(y - 1, 12, 1) else LocalDate.of(y, s * 3, 1)
         start.toEpochDay().toInt()..start.plusMonths(3).minusDays(1).toEpochDay().toInt()
     }
-    Grain.YEAR -> LocalDate.of(key, 1, 1).toEpochDay().toInt()..LocalDate.of(key, 12, 31).toEpochDay().toInt()
-    Grain.DECADE -> LocalDate.of(key, 1, 1).toEpochDay().toInt()..LocalDate.of(key + 9, 12, 31).toEpochDay().toInt()
+    Grain.YEAR -> yearStart(key, turn)..yearStart(key + 1, turn) - 1
+    Grain.DECADE -> yearStart(key, turn)..yearStart(key + 10, turn) - 1
 }
 
-private val SEASON_WORDS = arrayOf("Winter", "Spring", "Summer", "Autumn")
+private fun yearStart(key: Int, turn: Int): Int = (if (turn == NO_TURN) LocalDate.of(key, 1, 1) else LocalDate.of(key - 1, turn, 1)).toEpochDay().toInt()
 
-/** How a step is named in a table and a readout. */
-fun grainLabel(key: Int, g: Grain, locale: Locale = Locale.getDefault()): String = when (g) {
+/** How a step is named in a table and a readout. A season is called what it is at [lat]: December is summer in the south, and only its months near the equator. */
+fun grainLabel(key: Int, g: Grain, locale: Locale = Locale.getDefault(), turn: Int = NO_TURN, lat: Double = Double.NaN): String = when (g) {
     Grain.HOUR -> LocalDate.ofEpochDay(Math.floorDiv(key, 24).toLong()).toString() + String.format(Locale.ROOT, " %02d:00", Math.floorMod(key, 24))
     Grain.DAY -> LocalDate.ofEpochDay(key.toLong()).toString()
     Grain.WEEK -> "Week of " + LocalDate.ofEpochDay((key * 7 - 3).toLong())
     Grain.MONTH -> Month.of(Math.floorMod(key, 12) + 1).getDisplayName(TextStyle.SHORT, locale) + " " + Math.floorDiv(key, 12)
-    Grain.SEASON -> SEASON_WORDS[Math.floorMod(key, 4)] + " " + Math.floorDiv(key, 4).let { y -> if (Math.floorMod(key, 4) == 0) "${y - 1}–${y % 100}" else "$y" }
-    Grain.YEAR -> "$key"
+    Grain.SEASON -> seasonName(Season.entries[Math.floorMod(key, 4)], lat, locale) + " " + Math.floorDiv(key, 4).let { y -> if (Math.floorMod(key, 4) == 0) "${y - 1}–${y % 100}" else "$y" }
+    Grain.YEAR -> yearName(key, turn)
     Grain.DECADE -> "${key}s"
+}
+
+/** "Winter" ("Summer" in the south), or "Dec–Feb" near the equator, where the year has no such seasons. An unknown latitude reads as the north, where the archive's own convention is from. */
+fun seasonName(s: Season, lat: Double, locale: Locale = Locale.getDefault()): String =
+    if (lat.isNaN()) s.title.substringBefore(" (") else seasonWord(s, lat) ?: seasonMonths(s, locale)
+
+/** "Dec–Feb". */
+fun seasonMonths(s: Season, locale: Locale = Locale.getDefault()): String = Window.season(s).let { w ->
+    "${Month.of(w.fromMonth).getDisplayName(TextStyle.SHORT, locale)}–${Month.of(w.toMonth).getDisplayName(TextStyle.SHORT, locale)}"
 }
 
 /** Does a day pass the period? (Months and years, or exact dates.) Integer-only. */
@@ -361,24 +411,24 @@ class Step2(val key: Int, val value: Float, val known: Int, val expected: Int)
  * counted as left out). For an hourly quantity at a step of a day or more,
  * the hours are the values (24 a day).
  */
-fun steps(b: Base, rows: IntArray, g: Grain, s: Stat, th: Float, p: Period): List<Step2> {
+fun steps(b: Base, rows: IntArray, g: Grain, s: Stat, th: Float, p: Period, turn: Int = NO_TURN): List<Step2> {
     if (rows.isEmpty()) return emptyList()
     val out = ArrayList<Step2>()
     val buf = FloatArray(if (g == Grain.HOUR) 1 else max(32, rows.size.coerceAtMost(24 * 3700)))
     var i = 0
     while (i < rows.size) {
         val r0 = rows[i]
-        val key = if (g == Grain.HOUR) b.t[r0] * 24 + (b.hour?.get(r0) ?: 0) else grainKey(b.t[r0], b.year[r0], b.month[r0], g)
+        val key = if (g == Grain.HOUR) b.t[r0] * 24 + (b.hour?.get(r0) ?: 0) else grainKey(b.t[r0], b.year[r0], b.month[r0], g, turn)
         var j = i; var n = 0
         while (j < rows.size) {
             val r = rows[j]
-            val k = if (g == Grain.HOUR) b.t[r] * 24 + (b.hour?.get(r) ?: 0) else grainKey(b.t[r], b.year[r], b.month[r], g)
+            val k = if (g == Grain.HOUR) b.t[r] * 24 + (b.hour?.get(r) ?: 0) else grainKey(b.t[r], b.year[r], b.month[r], g, turn)
             if (k != key) break
             val v = b.v[r]
             if (!v.isNaN()) { if (n == buf.size) break; buf[n++] = v }
             j++
         }
-        val days = if (g == Grain.HOUR) 1 else p.daysIn(grainSpan(key, g))
+        val days = if (g == Grain.HOUR) 1 else p.daysIn(grainSpan(key, g, turn))
         val expected = if (days == Int.MAX_VALUE) Int.MAX_VALUE else days * (if (g == Grain.HOUR) 1 else b.perDay)
         val whole = expected in 1 until Int.MAX_VALUE && n >= COVER * expected
         out += Step2(key, if (whole) figure(s, buf, n, th) else Float.NaN, n, expected)
@@ -401,9 +451,9 @@ private fun stepX(key: Int, g: Grain): Float = when (g) {
  * The season-year an EVENT is looked for in, by its start month: the cold
  * season runs from midsummer to midsummer (north: July to June, named by the
  * year it starts in), the warm one is the calendar year — and the other way
- * round south of the equator.
+ * round south of the equator. Snow belongs to the cold season whichever way it is asked ("the first day above 0 cm").
  */
-fun eventOrigin(s: Stat, south: Boolean): Int = if (s.below != south) 7 else 1
+fun eventOrigin(s: Stat, south: Boolean, y: Measure? = null): Int = if ((s.below || y?.isSnow == true) != south) 7 else 1
 
 /** The season-year (named by the year it starts in) a day falls in, for a season starting in [origin]. */
 fun seasonYear(year: Int, month: Int, origin: Int): Int = if (origin == 1 || month >= origin) year else year - 1
@@ -413,8 +463,8 @@ fun seasonYear(year: Int, month: Int, origin: Int): Int = if (origin == 1 || mon
  * last day past [th]; NaN when none came (counted apart); a season with under
  * [COVER] of its days known is left out.
  */
-fun events(b: Base, rows: IntArray, s: Stat, th: Float, south: Boolean, p: Period): List<Step2> {
-    val origin = eventOrigin(s, south)
+fun events(b: Base, rows: IntArray, s: Stat, th: Float, south: Boolean, p: Period, y: Measure? = null): List<Step2> {
+    val origin = eventOrigin(s, south, y)
     val first = s == Stat.FIRST_BELOW || s == Stat.FIRST_ABOVE
     val out = ArrayList<Step2>()
     var i = 0
@@ -498,7 +548,10 @@ fun runQuery(q0: Query, places: List<PlaceDays>, period: Period, locale: Locale 
     if (q.across == Across.HOUR_OF_DAY && !q.y.isHourly) missing += "Through the day needs a quantity kept by the hour (the ones marked hourly)"
     if (q.across == Across.VARIABLE && q.x.isHourly != q.y.isHourly && q.grain == Grain.HOUR) missing += "A daily quantity has no hours to pair with"
 
-    val origin = if (q.stat.isEvent) eventOrigin(q.stat, places.firstOrNull()?.south == true) else 1
+    val origin = if (q.stat.isEvent) eventOrigin(q.stat, places.firstOrNull()?.south == true, q.y) else 1
+    // the month a year begins in: a winter is whole, across New Year
+    val turn = if (q.stat.isEvent) NO_TURN else turnOf(period.months, q.y.isSnow || (q.across == Across.VARIABLE && q.x.isSnow), places.firstOrNull()?.south == true)
+    val order = monthOrder(period.months, turn)
     val yKind = when {
         q.stat.isEvent -> Kind.DOY
         q.stat.isCount && (q.across == Across.DAY_OF_YEAR || q.across == Across.HOUR_OF_DAY) -> Kind.PERCENT
@@ -539,21 +592,21 @@ fun runQuery(q0: Query, places: List<PlaceDays>, period: Period, locale: Locale 
                 val keys = java.util.TreeSet<Int>()
                 val per = got.map { g ->
                     val m = HashMap<Int, ArrayList<Float>>()
-                    for (r in g.rows) { val v = g.b.v[r]; if (v.isNaN()) continue; val k = grainKey(g.b.t[r], g.b.year[r], g.b.month[r], q.grain); m.getOrPut(k) { ArrayList() } += v }
+                    for (r in g.rows) { val v = g.b.v[r]; if (v.isNaN()) continue; val k = grainKey(g.b.t[r], g.b.year[r], g.b.month[r], q.grain, turn); m.getOrPut(k) { ArrayList() } += v }
                     m
                 }
                 for (m in per) keys += m.keys
                 val ks = keys.toList()
-                groups = ks.map { grainLabel(it, q.grain, locale) }
+                groups = ks.map { grainLabel(it, q.grain, locale, turn, places.first().at) }
                 for ((gi, g) in got.withIndex()) for ((xi, k) in ks.withIndex()) {
                     val vs = per[gi][k] ?: continue
-                    val days = sources[g.src].period.daysIn(grainSpan(k, q.grain))
+                    val days = sources[g.src].period.daysIn(grainSpan(k, q.grain, turn))
                     if (days == Int.MAX_VALUE || vs.size < COVER * days * g.b.perDay) { leftOut(g.src, 1); continue }
                     dist(vs)?.let { boxes += PlotBox(groups[xi], xi, g.src, q.y, it) }
                 }
             } else for (g in got) {
-                val st = if (q.stat.isEvent) events(g.b, g.rows, q.stat, q.threshold, places[sources[g.src].place].south, sources[g.src].period)
-                else steps(g.b, g.rows, q.grain, q.stat, q.threshold, sources[g.src].period)
+                val st = if (q.stat.isEvent) events(g.b, g.rows, q.stat, q.threshold, places[sources[g.src].place].south, sources[g.src].period, q.y)
+                else steps(g.b, g.rows, q.grain, q.stat, q.threshold, sources[g.src].period, turn)
                 val kept = st.filter { !it.value.isNaN() && it.value >= 0f || !q.stat.isEvent && !it.value.isNaN() }
                 leftOut(g.src, st.count { it.value.isNaN() && it.known > 0 })
                 if (q.stat.isEvent) st.count { it.value == -1f }.takeIf { it > 0 }?.let { none += sources[g.src].label to it }
@@ -570,37 +623,39 @@ fun runQuery(q0: Query, places: List<PlaceDays>, period: Period, locale: Locale 
 
         Across.DAY_OF_YEAR -> {
             xKind = XKind.SLOT
-            for (g in got) series += throughYearByDay(g.b, g.rows, q, sources[g.src].label, g.src)
+            for (g in got) series += throughYearByDay(g.b, g.rows, q, sources[g.src].label, g.src, order, turn)
             // Years laid over: the place's own values those years, whether or not inside the period.
             for (g in got.filter { sources[it.src].period == period }) for (y in q.highlight.sorted()) {
-                val yr = rowsIn(g.b, Period(y, y, period.months))
+                val yr = rowsOfYear(g.b, y, period.months, turn)
                 if (yr.isEmpty()) continue
-                val line = dayValuesOfYear(g.b, yr, q)
-                series += PlotSeries(listOfNotNull("$y", sources[g.src].label.takeIf { places.size > 1 }).joinToString(" · "), g.src, q.y, FloatArray(SLOTS) { it.toFloat() }, line, year = y)
+                val line = dayValuesOfYear(g.b, yr, q, order, turn)
+                series += PlotSeries(listOfNotNull(yearName(y, turn), sources[g.src].label.takeIf { places.size > 1 }).joinToString(" · "), g.src, q.y, FloatArray(line.size) { it.toFloat() }, line, year = y)
             }
         }
 
         Across.MONTH_OF_YEAR -> {
             xKind = if (q.form == Form.BOXES) XKind.GROUP else XKind.MONTH
-            groups = (1..12).map { Month.of(it).getDisplayName(TextStyle.SHORT, locale) }
+            val nm = order.size
+            groups = order.map { Month.of(it).getDisplayName(TextStyle.SHORT, locale) }
             val stat = if (q.stat.isEvent) natural(q.y) else q.stat
             for (g in got) {
                 val st = steps(g.b, g.rows, Grain.MONTH, stat, q.threshold, sources[g.src].period)
                 leftOut(g.src, st.count { it.value.isNaN() && it.known > 0 })
                 val per = Array(12) { ArrayList<Float>() }
                 for (x in st) if (!x.value.isNaN()) per[Math.floorMod(x.key, 12)] += x.value
-                if (q.form == Form.BOXES) for (mo in 0 until 12) dist(per[mo])?.let { boxes += PlotBox(groups[mo], mo, g.src, q.y, it) }
+                fun of(i: Int) = per[order[i] - 1]
+                if (q.form == Form.BOXES) for (mo in 0 until nm) dist(of(mo))?.let { boxes += PlotBox(groups[mo], mo, g.src, q.y, it) }
                 else {
-                    val band = Array(QUANTILES.size) { FloatArray(12) { Float.NaN } }
-                    for (mo in 0 until 12) if (per[mo].isNotEmpty()) { val s = per[mo].toFloatArray().also { it.sort() }; for (k in QUANTILES.indices) band[k][mo] = quantile(s, QUANTILES[k]) }
-                    series += PlotSeries(sources[g.src].label, g.src, q.y, FloatArray(12) { (it + 1).toFloat() }, band[2], band = band.takeIf { q.form == Form.LINE }, n = IntArray(12) { per[it].size })
+                    val band = Array(QUANTILES.size) { FloatArray(nm) { Float.NaN } }
+                    for (mo in 0 until nm) if (of(mo).isNotEmpty()) { val s = of(mo).toFloatArray().also { it.sort() }; for (k in QUANTILES.indices) band[k][mo] = quantile(s, QUANTILES[k]) }
+                    series += PlotSeries(sources[g.src].label, g.src, q.y, FloatArray(nm) { (it + 1).toFloat() }, band[2], band = band.takeIf { q.form == Form.LINE }, n = IntArray(nm) { of(it).size })
                 }
                 // Years laid over: their own months.
                 if (sources[g.src].period == period) for (y in q.highlight.sorted()) {
-                    val yr = rowsIn(g.b, Period(y, y, period.months))
-                    val ys = FloatArray(12) { Float.NaN }
-                    for (x in steps(g.b, yr, Grain.MONTH, stat, q.threshold, Period(y, y, period.months))) ys[Math.floorMod(x.key, 12)] = x.value
-                    if (ys.any { !it.isNaN() }) series += PlotSeries(listOfNotNull("$y", sources[g.src].label.takeIf { places.size > 1 }).joinToString(" · "), g.src, q.y, FloatArray(12) { (it + 1).toFloat() }, ys, year = y)
+                    val yr = rowsOfYear(g.b, y, period.months, turn)
+                    val ys = FloatArray(nm) { Float.NaN }
+                    for (x in steps(g.b, yr, Grain.MONTH, stat, q.threshold, Period(y - 1, y, period.months))) order.indexOf(Math.floorMod(x.key, 12) + 1).let { if (it >= 0) ys[it] = x.value }
+                    if (ys.any { !it.isNaN() }) series += PlotSeries(listOfNotNull(yearName(y, turn), sources[g.src].label.takeIf { places.size > 1 }).joinToString(" · "), g.src, q.y, FloatArray(nm) { (it + 1).toFloat() }, ys, year = y)
                 }
             }
         }
@@ -632,15 +687,15 @@ fun runQuery(q0: Query, places: List<PlaceDays>, period: Period, locale: Locale 
         Across.VARIABLE -> {
             xKind = XKind.VALUE
             xValueKind = q.x.kind
-            xTitle = "${natural(q.x).short} ${q.x.short.lowercase()}"
+            xTitle = if (q.x == Measure.MEAN) q.x.short else "${natural(q.x).short} ${q.x.short.lowercase()}"
             for (g in got) {
                 val pd = places[sources[g.src].place]
                 val bx = pd.base(q.x)
                 if (bx == null) { missing += "${q.x.title} at ${pd.name}"; continue }
                 val p = sources[g.src].period
                 val grain = if (q.stat.isEvent) Grain.YEAR else q.grain
-                val xs = steps(bx, rowsIn(bx, p), grain, natural(q.x), 0f, p).associateBy { it.key }
-                val ys = if (q.stat.isEvent) events(g.b, g.rows, q.stat, q.threshold, pd.south, p) else steps(g.b, g.rows, grain, q.stat, q.threshold, p)
+                val xs = steps(bx, rowsIn(bx, p), grain, natural(q.x), 0f, p, turn).associateBy { it.key }
+                val ys = if (q.stat.isEvent) events(g.b, g.rows, q.stat, q.threshold, pd.south, p, q.y) else steps(g.b, g.rows, grain, q.stat, q.threshold, p, turn)
                 val pts = ys.mapNotNull { s -> xs[s.key]?.let { x -> if (x.value.isNaN() || s.value.isNaN() || (q.stat.isEvent && s.value < 0f)) null else x.value to s.value } }
                 series += PlotSeries(sources[g.src].label, g.src, q.y, FloatArray(pts.size) { pts[it].first }, FloatArray(pts.size) { pts[it].second })
             }
@@ -652,8 +707,8 @@ fun runQuery(q0: Query, places: List<PlaceDays>, period: Period, locale: Locale 
             xTitle = q.y.short
             val vals = got.map { g ->
                 val p = sources[g.src].period
-                val st = if (q.stat.isEvent) events(g.b, g.rows, q.stat, q.threshold, places[sources[g.src].place].south, p).filter { it.value >= 0f }
-                else if (q.grain == Grain.DAY && !q.y.isHourly) null else steps(g.b, g.rows, q.grain, q.stat, q.threshold, p)
+                val st = if (q.stat.isEvent) events(g.b, g.rows, q.stat, q.threshold, places[sources[g.src].place].south, p, q.y).filter { it.value >= 0f }
+                else if (q.grain == Grain.DAY && !q.y.isHourly) null else steps(g.b, g.rows, q.grain, q.stat, q.threshold, p, turn)
                 if (st != null) st.mapNotNull { it.value.takeIf { v -> !v.isNaN() } }.toFloatArray()
                 else FloatArray(g.rows.size) { g.b.v[g.rows[it]] }.filter { !it.isNaN() }.toFloatArray()
             }
@@ -686,7 +741,7 @@ fun runQuery(q0: Query, places: List<PlaceDays>, period: Period, locale: Locale 
             panelKind == Kind.PERCENT && q.stat.isCount -> "% of ${if (q.y.isHourly && q.across == Across.HOUR_OF_DAY) "hours" else "days"}"
             else -> null
         },
-        boxLabels = sources.map { it.label },
+        boxLabels = sources.map { it.label }, months = order, turn = turn, lat = places.firstOrNull()?.at ?: Double.NaN,
     )
     return Answer(panel, basis, missing.distinct(), trends, none, origin)
 }
@@ -707,11 +762,16 @@ fun binWidthFor(lo: Float, hi: Float, kind: Kind): Float {
     return if (kind == Kind.COUNT || kind == Kind.DOY) max(1f, kotlin.math.round(w)) else w
 }
 
-/** Per year, a value per day-of-year slot (hourly quantities first made daily: means, or totals). */
-private fun dailyBySlot(b: Base, rows: IntArray, q: Query): Map<Int, FloatArray> {
+/** The rows of the year [y] (the one of its January, where the year begins before it), in [months]. */
+private fun rowsOfYear(b: Base, y: Int, months: Set<Int>, turn: Int): IntArray =
+    rowsIn(b, Period(y - 1, y, months)).filter { (if (b.month[it] >= turn) b.year[it] + 1 else b.year[it]) == y }.toIntArray()
+
+/** Per year, a value per day from the slot [s0] the year begins at (hourly quantities first made daily: means, or totals). */
+private fun dailyBySlot(b: Base, rows: IntArray, q: Query, s0: Int, turn: Int): Map<Int, FloatArray> {
     val perYear = LinkedHashMap<Int, FloatArray>()
+    fun put(r: Int, v: Float) { perYear.getOrPut(if (b.month[r] >= turn) b.year[r] + 1 else b.year[r]) { FloatArray(SLOTS) { Float.NaN } }[(b.slot[r] - s0 + SLOTS) % SLOTS] = v }
     if (b.perDay == 1) {
-        for (r in rows) perYear.getOrPut(b.year[r]) { FloatArray(SLOTS) { Float.NaN } }[b.slot[r]] = b.v[r]
+        for (r in rows) put(r, b.v[r])
         return perYear
     }
     // Hours to days: at least 20 of the 24 known.
@@ -720,28 +780,31 @@ private fun dailyBySlot(b: Base, rows: IntArray, q: Query): Map<Int, FloatArray>
         val day = b.t[rows[i]]
         var j = i; var n = 0; var sum = 0.0
         while (j < rows.size && b.t[rows[j]] == day) { val v = b.v[rows[j]]; if (!v.isNaN()) { n++; sum += v }; j++ }
-        if (n >= 20) perYear.getOrPut(b.year[rows[i]]) { FloatArray(SLOTS) { Float.NaN } }[b.slot[rows[i]]] = if (q.y.additive) (sum * 24 / n).toFloat() else (sum / n).toFloat()
+        if (n >= 20) put(rows[i], if (q.y.additive) (sum * 24 / n).toFloat() else (sum / n).toFloat())
         i = j
     }
     return perYear
 }
 
-/** A year's own line through the year: its values, or for totals its running total since 1 January. */
-private fun dayValuesOfYear(b: Base, rows: IntArray, q: Query): FloatArray {
-    val row = dailyBySlot(b, rows, q).values.firstOrNull() ?: return FloatArray(SLOTS) { Float.NaN }
-    if (q.stat != Stat.SUM) return row
+/** A year's own line through the year: its values, or for totals its running total since the first day drawn. */
+private fun dayValuesOfYear(b: Base, rows: IntArray, q: Query, order: List<Int>, turn: Int): FloatArray {
+    val len = orderDays(order)
+    val row = dailyBySlot(b, rows, q, slotOf(order.first(), 1), turn).values.firstOrNull() ?: return FloatArray(len) { Float.NaN }
+    if (q.stat != Stat.SUM) return row.copyOf(len)
     var run = 0.0
-    return FloatArray(SLOTS) { k -> if (row[k].isNaN()) Float.NaN else { run += row[k]; run.toFloat() } }
+    return FloatArray(len) { k -> if (row[k].isNaN()) Float.NaN else { run += row[k]; run.toFloat() } }
 }
 
 /** "Through the year by day": per date, across the years — the spread (a week either side), the record, the running total, or the chance of a day past the threshold. */
-private fun throughYearByDay(b: Base, rows: IntArray, q: Query, label: String, src: Int, half: Int = 7): List<PlotSeries> {
-    val perYear = dailyBySlot(b, rows, q)
+private fun throughYearByDay(b: Base, rows: IntArray, q: Query, label: String, src: Int, order: List<Int>, turn: Int, half: Int = 7): List<PlotSeries> {
+    val s0 = slotOf(order.first(), 1); val len = orderDays(order); val leap = (59 - s0 + SLOTS) % SLOTS
+    val perYear = dailyBySlot(b, rows, q, s0, turn)
+    fun cut(s: PlotSeries) = if (len == SLOTS) s else PlotSeries(s.label, s.place, s.measure, s.xs.copyOf(len), s.ys.copyOf(len), s.band?.let { b5 -> Array(b5.size) { b5[it].copyOf(len) } }, s.n?.copyOf(len), s.year)
     val xs = FloatArray(SLOTS) { it.toFloat() }
     val n = IntArray(SLOTS)
     if (q.stat == Stat.SUM) {
-        // Running totals from 1 January, per year; their spread per date.
-        val runs = perYear.values.map { row -> var run = 0.0; var gaps = 0; FloatArray(SLOTS) { k -> if (row[k].isNaN()) { if (k != 59) gaps++ ; Float.NaN } else { run += row[k]; if (gaps > 0) Float.NaN else run.toFloat() } } }
+        // Running totals from the first day drawn, per year; their spread per date.
+        val runs = perYear.values.map { row -> var run = 0.0; var gaps = 0; FloatArray(SLOTS) { k -> if (row[k].isNaN()) { if (k != leap) gaps++ ; Float.NaN } else { run += row[k]; if (gaps > 0) Float.NaN else run.toFloat() } } }
         val band = Array(QUANTILES.size) { FloatArray(SLOTS) { Float.NaN } }
         val pool = FloatArray(runs.size)
         for (k in 0 until SLOTS) {
@@ -752,7 +815,7 @@ private fun throughYearByDay(b: Base, rows: IntArray, q: Query, label: String, s
             val s = pool.copyOf(c).also { it.sort() }
             for (qi in QUANTILES.indices) band[qi][k] = quantile(s, QUANTILES[qi])
         }
-        return listOf(PlotSeries(label, src, q.y, xs, band[2], band = band, n = n))
+        return listOf(cut(PlotSeries(label, src, q.y, xs, band[2], band = band, n = n)))
     }
     val rowsArr = perYear.values.toList()
     val pool = FloatArray(rowsArr.size * (2 * half + 1))
@@ -776,7 +839,7 @@ private fun throughYearByDay(b: Base, rows: IntArray, q: Query, label: String, s
         }
     }
     val banded = !(q.stat.isCount || q.stat == Stat.MIN || q.stat == Stat.MAX)
-    return listOf(PlotSeries(label, src, q.y, xs, line, band = band.takeIf { banded }, n = n))
+    return listOf(cut(PlotSeries(label, src, q.y, xs, line, band = band.takeIf { banded }, n = n)))
 }
 
 // ── Drawing many points: never more than the screen has columns ──
@@ -916,7 +979,22 @@ val PRESETS: List<Preset> = listOf(
         Query(Measure.RAIN, Stat.ABOVE, 1f, Across.DAY_OF_YEAR, form = Form.LINE)) { _, z, _ -> Period(z - 29, z) },
     Preset("wettest", "The wettest day of each year", "The most precipitation in one day, each year since 1940.",
         Query(Measure.RAIN, Stat.MAX, across = Across.TIME, grain = Grain.YEAR, form = Form.POINTS, trend = true)) { a, z, _ -> Period(a, z) },
-    Preset("snowYears", "How much snow each year", "Each calendar year's snowfall added up since 1940, with the trend.",
+    // ── Snow, asked every way rain is (Jim, 2027-01-01: "if I want same data for snow impossible"). Its year runs from midsummer, so a winter is one. ──
+    Preset("snowMonths", "Snowy months", "Each month's snowfall over thirty years, as boxes.",
+        Query(Measure.SNOW, Stat.SUM, across = Across.MONTH_OF_YEAR, form = Form.BOXES)) { _, z, _ -> Period(z - 29, z) },
+    Preset("snowChance", "Chance of snow by date", "For each date, the share of days with any fresh snow over thirty years.",
+        Query(Measure.SNOW, Stat.ABOVE, 0f, Across.DAY_OF_YEAR, form = Form.LINE)) { _, z, _ -> Period(z - 29, z) },
+    Preset("snowDays", "Days with snow each winter", "How many days of each winter had fresh snow since 1940, with the trend.",
+        Query(Measure.SNOW, Stat.ABOVE, 0f, Across.TIME, Grain.YEAR, form = Form.BARS, trend = true)) { a, z, _ -> Period(a, z) },
+    Preset("snowiest", "The snowiest day of each winter", "The most fresh snow in one day, each winter since 1940.",
+        Query(Measure.SNOW, Stat.MAX, across = Across.TIME, grain = Grain.YEAR, form = Form.POINTS, trend = true)) { a, z, _ -> Period(a, z) },
+    Preset("firstSnow", "First snow", "The date of the first fresh snow after midsummer, each winter, and whether it is coming later.",
+        Query(Measure.SNOW, Stat.FIRST_ABOVE, 0f, Across.TIME, Grain.YEAR, form = Form.POINTS, trend = true)) { a, z, _ -> Period(a, z) },
+    Preset("lastSnow", "Last snow", "The date of the last fresh snow before midsummer, each winter.",
+        Query(Measure.SNOW, Stat.LAST_ABOVE, 0f, Across.TIME, Grain.YEAR, form = Form.POINTS, trend = true)) { a, z, _ -> Period(a, z) },
+    Preset("snowTemp", "Snow against cold", "Each cold month (November to March; May to September in the south): its snowfall against its mean temperature, with the fitted line and r.",
+        Query(Measure.SNOW, Stat.SUM, across = Across.VARIABLE, grain = Grain.MONTH, x = Measure.MEAN, form = Form.POINTS)) { _, z, south -> Period(z - 29, z, if (south) setOf(5, 6, 7, 8, 9) else setOf(11, 12, 1, 2, 3)) },
+    Preset("snowYears", "How much snow each winter", "Each winter's snowfall added up since 1940, with the trend.",
         Query(Measure.SNOW, Stat.SUM, across = Across.TIME, grain = Grain.YEAR, form = Form.BARS, trend = true)) { a, z, _ -> Period(a, z) },
     Preset("sunMonths", "Sunny months", "Each month's hours of sunshine over thirty years, as boxes.",
         Query(Measure.SUN, Stat.SUM, across = Across.MONTH_OF_YEAR, form = Form.BOXES)) { _, z, _ -> Period(z - 29, z) },
@@ -945,8 +1023,9 @@ class Topic(val id: String, val title: String, val about: String, ids: List<Stri
 val TOPICS: List<Topic> = listOf(
     Topic("warmth", "Warmth and cold", "How hot, how cold, and when", listOf("monthsWarm", "year", "hottest", "coldest", "hot", "tropical", "dayHours")),
     Topic("rain", "Rain", "How much, how often, which months", listOf("wet", "rainChance", "rainYears", "wettest", "rainTemp")),
+    Topic("snow", "Snow", "How much, how often, which months", listOf("snowMonths", "snowChance", "snowYears", "snowDays", "snowiest", "firstSnow", "lastSnow", "snowTemp")),
     Topic("sky", "Sun, cloud and humidity", "Bright or grey, dry or close", listOf("sunMonths", "cloudMonths", "humidMonths", "muggy")),
-    Topic("frost", "Frost and snow", "First and last frost, hard winters", listOf("frost", "lastfrost", "frostChance", "frostDays", "snowYears")),
+    Topic("frost", "Frost", "First and last frost, how many nights", listOf("frost", "lastfrost", "frostChance", "frostDays")),
     Topic("wind", "Wind", "Windy months, the strongest gusts", listOf("windMonths", "storms")),
     Topic("change", "Is it changing?", "Since 1940, with the trend and how well it fits", listOf("warmer", "summers", "thenNow")),
 )

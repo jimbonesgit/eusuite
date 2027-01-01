@@ -42,16 +42,30 @@ class DailySeries(
     val gridLat: Double = Double.NaN,
     val gridLon: Double = Double.NaN,
     val elevation: Float = Float.NaN,
+    /** Fresh snow (cm); unknown where the answer kept is from before snow was asked for with the rest. */
+    val snow: FloatArray = FloatArray(dates.size) { Float.NaN },
 ) {
     val size: Int get() = dates.size
+    val hasSnow: Boolean by lazy { snow.any { !it.isNaN() } }
+
+    /** These days and [later]'s after them, to the last day with a figure. */
+    fun then(later: DailySeries?): DailySeries {
+        val b = later ?: DailySeries(emptyList(), FloatArray(0), FloatArray(0), FloatArray(0))
+        val n = size + b.size
+        fun of(x: FloatArray, y: FloatArray) = FloatArray(n) { if (it < size) x[it] else y[it - size] }
+        val hi = of(max, b.max); val keep = (n - 1 downTo 0).firstOrNull { !hi[it].isNaN() }?.plus(1) ?: 0
+        return DailySeries((dates + b.dates).take(keep), hi.copyOf(keep), of(min, b.min).copyOf(keep), of(rain, b.rain).copyOf(keep), gridLat, gridLon, elevation, of(snow, b.snow).copyOf(keep))
+    }
+
+    /** The same days with [other]'s snowfall, where it has it. */
+    fun withSnow(other: DailySeries): DailySeries {
+        val at = HashMap<LocalDate, Float>(other.size * 2).also { m -> for (i in 0 until other.size) m[other.dates[i]] = other.snow[i] }
+        return DailySeries(dates, max, min, rain, gridLat, gridLon, elevation, FloatArray(size) { at[dates[it]] ?: snow[it] })
+    }
 }
 
-fun archiveUrl(place: Place, start: LocalDate, end: LocalDate): String = String.format(
-    Locale.ROOT,
-    "https://archive-api.open-meteo.com/v1/archive?latitude=%.2f&longitude=%.2f&start_date=%s&end_date=%s" +
-        "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto",
-    place.lat, place.lon, start, end,
-)
+/** The archive asked for [start]..[end], every daily quantity euweather shows in the one request ([ALL_DAILY]). */
+fun archiveUrl(place: Place, start: LocalDate, end: LocalDate): String = archiveUrlWith(place, start, end, ALL_DAILY)
 
 fun parseDaily(json: String): DailySeries {
     val root = JSONObject(json)
@@ -66,6 +80,7 @@ fun parseDaily(json: String): DailySeries {
     return DailySeries(
         List(n) { LocalDate.parse(t.getString(it)) }, floats("temperature_2m_max"), floats("temperature_2m_min"), floats("precipitation_sum"),
         root.optDouble("latitude", Double.NaN), root.optDouble("longitude", Double.NaN), root.optDouble("elevation", Double.NaN).toFloat(),
+        floats("snowfall_sum"),
     )
 }
 
@@ -178,12 +193,18 @@ fun yearOf(s: DailySeries, year: Int): Pair<FloatArray, FloatArray> {
     return mx to mn
 }
 
-class YearStat(val year: Int, val meanTemp: Float, val rain: Float)
+class YearStat(val year: Int, val meanTemp: Float, val rain: Float, val snow: Float = Float.NaN)
+
+/** What [idx]'s days of [a] add up to; unknown where under [least] of them are known. */
+private fun totalOf(a: FloatArray, idx: List<Int>, least: Int): Float {
+    val known = idx.filter { !a[it].isNaN() }
+    return if (known.size < least) Float.NaN else known.sumOf { a[it].toDouble() }.toFloat()
+}
 
 /** Each whole-enough year's mean temperature and total rain — the plainest trend there is. */
 fun yearStats(s: DailySeries): List<YearStat> = s.dates.indices.groupBy { s.dates[it].year }.mapNotNull { (year, idx) ->
     val temps = idx.filter { !s.max[it].isNaN() && !s.min[it].isNaN() }.map { (s.max[it] + s.min[it]) / 2 }
-    if (temps.size < 330) null else YearStat(year, temps.average().toFloat(), idx.sumOf { if (s.rain[it].isNaN()) 0.0 else s.rain[it].toDouble() }.toFloat())
+    if (temps.size < 330) null else YearStat(year, temps.average().toFloat(), idx.sumOf { if (s.rain[it].isNaN()) 0.0 else s.rain[it].toDouble() }.toFloat(), totalOf(s.snow, idx, 330))
 }.sortedBy { it.year }
 
 /**
@@ -201,19 +222,19 @@ fun soFar(s: DailySeries, n: Normals): Triple<Float, Float, Float>? {
 }
 
 /** One date in one year, as it was. */
-class DayRow(val year: Int, val max: Float, val min: Float, val rain: Float)
+class DayRow(val year: Int, val max: Float, val min: Float, val rain: Float, val snow: Float = Float.NaN)
 
 /** What [month]/[day] was like in each year of [s], newest first. */
 fun onThisDay(s: DailySeries, month: Int, day: Int): List<DayRow> =
     s.dates.indices.filter { s.dates[it].monthValue == month && s.dates[it].dayOfMonth == day }
-        .map { DayRow(s.dates[it].year, s.max[it], s.min[it], s.rain[it]) }.sortedByDescending { it.year }
+        .map { DayRow(s.dates[it].year, s.max[it], s.min[it], s.rain[it], s.snow[it]) }.sortedByDescending { it.year }
 
 /** A most-extreme day: what it reached, and when. */
 class Extreme(val value: Float, val date: LocalDate)
 
-class Records(val hottest: Extreme?, val coldest: Extreme?, val wettest: Extreme?)
+class Records(val hottest: Extreme?, val coldest: Extreme?, val wettest: Extreme?, val snowiest: Extreme? = null)
 
-/** The hottest high, coldest low and wettest day in [s] — of the whole period, or of one [month] across it. */
+/** The hottest high, coldest low, wettest and snowiest day in [s] — of the whole period, or of one [month] across it. */
 fun records(s: DailySeries, month: Int? = null): Records {
     val idx = s.dates.indices.filter { month == null || s.dates[it].monthValue == month }
     fun best(a: FloatArray, highest: Boolean): Extreme? {
@@ -221,25 +242,25 @@ fun records(s: DailySeries, month: Int? = null): Records {
         val i = (if (highest) known.maxByOrNull { a[it] } else known.minByOrNull { a[it] }) ?: return null
         return Extreme(a[i], s.dates[i])
     }
-    return Records(best(s.max, true), best(s.min, false), best(s.rain, true)?.takeIf { it.value > 0f })
+    return Records(best(s.max, true), best(s.min, false), best(s.rain, true)?.takeIf { it.value > 0f }, best(s.snow, true)?.takeIf { it.value > 0f })
 }
 
-/** One month of one year: its average high and low, and its rain in all. */
-class MonthYear(val year: Int, val high: Float, val low: Float, val rain: Float)
+/** One month of one year: its average high and low, and its rain and its snow in all. */
+class MonthYear(val year: Int, val high: Float, val low: Float, val rain: Float, val snow: Float = Float.NaN)
 
 /** [month] in each year of [s] that has (nearly) the whole of it, newest first. */
 fun monthYears(s: DailySeries, month: Int): List<MonthYear> =
     s.dates.indices.filter { s.dates[it].monthValue == month }.groupBy { s.dates[it].year }.mapNotNull { (year, idx) ->
         val hi = idx.filter { !s.max[it].isNaN() }; val lo = idx.filter { !s.min[it].isNaN() }
         if (hi.size < 27 || lo.size < 27) null
-        else MonthYear(year, hi.map { s.max[it] }.average().toFloat(), lo.map { s.min[it] }.average().toFloat(), idx.sumOf { if (s.rain[it].isNaN()) 0.0 else s.rain[it].toDouble() }.toFloat())
+        else MonthYear(year, hi.map { s.max[it] }.average().toFloat(), lo.map { s.min[it] }.average().toFloat(), idx.sumOf { if (s.rain[it].isNaN()) 0.0 else s.rain[it].toDouble() }.toFloat(), totalOf(s.snow, idx, 27))
     }.sortedByDescending { it.year }
 
 /** What [month] is usually like: the average of [monthYears]; [MonthYear.year] here is how many years that is. */
 fun monthUsual(s: DailySeries, month: Int): MonthYear? {
     val ys = monthYears(s, month)
     if (ys.isEmpty()) return null
-    return MonthYear(ys.size, ys.map { it.high }.average().toFloat(), ys.map { it.low }.average().toFloat(), ys.map { it.rain }.average().toFloat())
+    return MonthYear(ys.size, ys.map { it.high }.average().toFloat(), ys.map { it.low }.average().toFloat(), ys.map { it.rain }.average().toFloat(), ys.map { it.snow }.filter { !it.isNaN() }.let { if (it.isEmpty()) Float.NaN else it.average().toFloat() })
 }
 
 /**
@@ -261,27 +282,41 @@ fun monthly(daily: FloatArray): FloatArray {
     return FloatArray(12) { if (any[it]) out[it] else Float.NaN }
 }
 
+/** Where [d] stands in a year that begins on the first of [startMonth]: 0 on that day, 365 the day before it (29 February has its own). */
+fun slotFrom(d: LocalDate, startMonth: Int): Int = (slot(d) - slotOf(startMonth, 1) + SLOTS) % SLOTS
+
+/** The day [k] of a year that begins in [startMonth], as a date of no year in particular. */
+fun dayAt(k: Int, startMonth: Int): LocalDate = LocalDate.ofYearDay(2024, (k + slotOf(startMonth, 1)) % SLOTS + 1)
+
 /**
- * RAIN SINCE 1 JANUARY, year by year: for each year of [s], the running
- * total on every slot of the year (29 February carries the day before in a
- * common year). A year that stops early — this year — is unknown (NaN) after
- * its last day; days without a figure add nothing.
+ * WHAT HAS FALLEN SINCE THE YEAR BEGAN, year by year: the running total of [a] (rain, or snow) on every day of a year
+ * beginning in [startMonth]: January for rain, midsummer for snow, so that a winter is whole ([snowYearStart]). Each
+ * is named by the year it begins in. 29 February carries the day before in a common year. A year that stops early
+ * (this one) is unknown after its last day; days without a figure add nothing; one whose beginning is not in [s] is
+ * left out.
  */
-fun cumulativeRain(s: DailySeries): Map<Int, FloatArray> {
+fun cumulative(s: DailySeries, a: FloatArray, startMonth: Int = 1): Map<Int, FloatArray> {
     val out = LinkedHashMap<Int, FloatArray>()
     val last = HashMap<Int, Int>()
+    val cut = HashSet<Int>()
     for (i in 0 until s.size) {
-        val y = s.dates[i].year
-        val a = out.getOrPut(y) { FloatArray(SLOTS) { Float.NaN } }
-        val k = slot(s.dates[i])
-        val before = last[y]?.let { a[it] } ?: 0f
+        val y = if (s.dates[i].monthValue >= startMonth) s.dates[i].year else s.dates[i].year - 1
+        val k = slotFrom(s.dates[i], startMonth)
+        if (y !in out && k > 0) cut += y
+        val row = out.getOrPut(y) { FloatArray(SLOTS) { Float.NaN } }
+        val before = last[y]?.let { row[it] } ?: 0f
         // Fill any slot skipped since the last day (29 February in a common year).
-        for (j in (last[y] ?: -1) + 1 until k) a[j] = before
-        a[k] = before + (if (s.rain[i].isNaN()) 0f else s.rain[i])
+        for (j in (last[y] ?: -1) + 1 until k) row[j] = before
+        row[k] = before + (if (a[i].isNaN()) 0f else a[i])
         last[y] = k
     }
-    return out
+    return out.filterKeys { it !in cut }
 }
+
+fun cumulativeRain(s: DailySeries): Map<Int, FloatArray> = cumulative(s, s.rain)
+
+/** The month a year of SNOW begins in: midsummer, July in the north and January in the south. */
+fun snowYearStart(lat: Double): Int = if (lat < 0) 1 else 7
 
 /**
  * Where the running totals of WHOLE years have stood on each day of the
@@ -316,12 +351,12 @@ class YearLine(val color: Color, val values: FloatArray, val dashed: Boolean = f
  *
  * The scale is at the left, in the person's units. With [onCursor], a touch
  * or a sideways drag picks a day ([cursor]) for whoever draws the figures
- * beside it.
+ * beside it. [snow]: the running total is of snow. [startMonth]: the month the year drawn begins in (7: July to June).
  */
 @Composable
 fun YearChart(
     q: Array<FloatArray>, lines: List<YearLine>, today: Int, units: Units, colors: GraphColors, monthLetter: (Int) -> String, modifier: Modifier = Modifier,
-    cursor: Int? = null, onCursor: ((Int) -> Unit)? = null, rain: Boolean = false,
+    cursor: Int? = null, onCursor: ((Int) -> Unit)? = null, rain: Boolean = false, snow: Boolean = false, startMonth: Int = 1,
 ) {
     val tm = rememberTextMeasurer(cacheSize = 64)
     val small = TextStyle(fontSize = 11.sp, color = colors.muted)
@@ -343,8 +378,8 @@ fun YearChart(
         var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
         for (a in listOf(q[0], q[4]) + lines.map { it.values }) for (v in a) if (!v.isNaN()) { lo = minOf(lo, v); hi = maxOf(hi, v) }
         if (lo > hi) return@Canvas
-        if (rain) lo = 0f
-        if (hi - lo < 4f) { hi += 2f; if (!rain) lo -= 2f }
+        if (rain || snow) lo = 0f
+        if (hi - lo < 4f) { hi += 2f; if (!rain && !snow) lo -= 2f }
         fun x(k: Int) = padL + (k + 0.5f) / SLOTS * plotW
         fun y(v: Float) = h - 6.dp.toPx() - (v - lo) / (hi - lo) * (h - 20.dp.toPx())
         fun path(a: FloatArray): Path {
@@ -363,11 +398,13 @@ fun YearChart(
             p.close()
             return p
         }
-        if (rain) yAxis(tm, niceTicks(units.rainValue(lo), units.rainValue(hi), 5), { y(units.rainFromShown(it)) }, small, padL, size.width, colors.grid, units.rain.label)
+        if (snow) yAxis(tm, niceTicks(units.show(Kind.SNOW, lo), units.show(Kind.SNOW, hi), 5), { y(it / units.show(Kind.SNOW, 1f)) }, small, padL, size.width, colors.grid, units.unitOf(Kind.SNOW))
+        else if (rain) yAxis(tm, niceTicks(units.rainValue(lo), units.rainValue(hi), 5), { y(units.rainFromShown(it)) }, small, padL, size.width, colors.grid, units.rain.label)
         else yAxis(tm, niceTicks(units.tempValue(lo), units.tempValue(hi), 6, doubleArrayOf(1.0, 2.0, 5.0)), { y(units.tempFromShown(it)) }, small, padL, size.width, colors.grid, units.temp.label)
-        for (m in 1..12) {
-            val k = LocalDate.of(2024, m, 1).dayOfYear - 1
-            if (m > 1) drawLine(colors.grid, Offset(padL + k.toFloat() / SLOTS * plotW, 0f), Offset(padL + k.toFloat() / SLOTS * plotW, h), 1.dp.toPx())
+        for (i in 0 until 12) {
+            val m = (startMonth - 1 + i) % 12 + 1
+            val k = (slotOf(m, 1) - slotOf(startMonth, 1) + SLOTS) % SLOTS
+            if (i > 0) drawLine(colors.grid, Offset(padL + k.toFloat() / SLOTS * plotW, 0f), Offset(padL + k.toFloat() / SLOTS * plotW, h), 1.dp.toPx())
             val l = tm.measure(monthLetter(m), small, maxLines = 1)
             drawText(l, topLeft = Offset(padL + (k + 15f) / SLOTS * plotW - l.size.width / 2f, h + 3.dp.toPx()))
         }
@@ -508,9 +545,9 @@ fun YearsChart(stats: List<YearStat>, perDecade: Float?, units: Units, colors: G
     }
 }
 
-/** Rain by month: what is usual (wide, faint) and what fell this year (narrow, in front); the scale at the left. */
+/** Rain, or snow ([snow]), by month: what is usual (wide, faint) and what fell this year (narrow, in front); the scale at the left. */
 @Composable
-fun MonthBars(usual: FloatArray, now: FloatArray, colors: GraphColors, monthLetter: (Int) -> String, modifier: Modifier = Modifier, units: Units = Units()) {
+fun MonthBars(usual: FloatArray, now: FloatArray, colors: GraphColors, monthLetter: (Int) -> String, modifier: Modifier = Modifier, units: Units = Units(), snow: Boolean = false, ink: Color = colors.rain) {
     val tm = rememberTextMeasurer(cacheSize = 64)
     val small = TextStyle(fontSize = 11.sp, color = colors.muted)
     Canvas(modifier) {
@@ -520,11 +557,12 @@ fun MonthBars(usual: FloatArray, now: FloatArray, colors: GraphColors, monthLett
         val top = max(1f, (usual.toList() + now.toList()).filter { !it.isNaN() }.maxOrNull() ?: 1f)
         val slotW = (size.width - padL) / 12
         fun y(v: Float) = h - v / top * (h - 16.dp.toPx())
-        yAxis(tm, niceTicks(0f, units.rainValue(top), 4), { y(units.rainFromShown(it)) }, small, padL, size.width, colors.grid, units.rain.label)
+        if (snow) yAxis(tm, niceTicks(0f, units.show(Kind.SNOW, top), 4), { y(it / units.show(Kind.SNOW, 1f)) }, small, padL, size.width, colors.grid, units.unitOf(Kind.SNOW))
+        else yAxis(tm, niceTicks(0f, units.rainValue(top), 4), { y(units.rainFromShown(it)) }, small, padL, size.width, colors.grid, units.rain.label)
         for (m in 0 until 12) {
             val x0 = padL + m * slotW
             if (!usual[m].isNaN()) drawRect(colors.muted.copy(alpha = 0.3f), Offset(x0 + slotW * 0.12f, y(usual[m])), Size(slotW * 0.76f, h - y(usual[m])))
-            if (!now[m].isNaN()) drawRect(colors.rain.copy(alpha = 0.85f), Offset(x0 + slotW * 0.3f, y(now[m])), Size(slotW * 0.4f, h - y(now[m])))
+            if (!now[m].isNaN()) drawRect(ink.copy(alpha = 0.85f), Offset(x0 + slotW * 0.3f, y(now[m])), Size(slotW * 0.4f, h - y(now[m])))
             val l = tm.measure(monthLetter(m + 1), small, maxLines = 1)
             drawText(l, topLeft = Offset(x0 + slotW / 2 - l.size.width / 2f, h + 3.dp.toPx()))
         }

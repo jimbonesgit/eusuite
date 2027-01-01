@@ -277,17 +277,15 @@ private fun DayDetailView(
                 }
                 // What each model makes of the day — the spread first, then every model's own figures.
                 if (d.models.size >= 2) {
-                    val highs = rangeOf(d.models.map { it.high }); val lows = rangeOf(d.models.map { it.low }); val rains = rangeOf(d.models.map { it.rain })
-                    Figure("Models") {
-                        Text(
-                            listOfNotNull(
-                                highs?.let { "highs ${units.temp(it.first)} to ${units.temp(it.second)}" },
-                                lows?.let { "lows ${units.temp(it.first)} to ${units.temp(it.second)}" },
-                                rains?.let { "rain ${units.rain(it.first).substringBefore(' ')} to ${units.rain(it.second)}" },
-                            ).joinToString(", ") + ", across ${d.models.size}",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                    fun row(title: String, kind: com.eumeter.euweather.core.Kind, m: com.eumeter.euweather.core.Measure, mark: Float, of: (com.eumeter.euweather.core.ModelDay) -> Float): SpreadRow? {
+                        val have = d.models.filter { !of(it).isNaN() }
+                        val dist = com.eumeter.euweather.core.dist(have.map(of)) ?: return null
+                        fun end(v: Float) = have.singleOrNull { of(it) == v }?.model?.title.orEmpty()
+                        return SpreadRow(title, kind, measureColor(m, colors), dist, have.map { it.model.title to of(it) }, end(dist.min), end(dist.max), mark = mark.takeIf { !it.isNaN() }, markWord = "forecast", of = "models")
                     }
+                    Text("What ${d.models.size} models make of the day", Modifier.padding(start = 8.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                    SpreadPlot(listOfNotNull(row("High", com.eumeter.euweather.core.Kind.TEMP, com.eumeter.euweather.core.Measure.HIGH, day.max) { it.high }, row("Low", com.eumeter.euweather.core.Kind.TEMP, com.eumeter.euweather.core.Measure.LOW, day.min) { it.low }), units)
+                    if (d.models.any { it.rain > 0f } || day.rain > 0f) SpreadPlot(listOfNotNull(row("Rain", com.eumeter.euweather.core.Kind.RAIN, com.eumeter.euweather.core.Measure.RAIN, day.rain) { it.rain }), units, zero = true)
                 }
                 if (d.models.isNotEmpty()) {
                     DataTable(

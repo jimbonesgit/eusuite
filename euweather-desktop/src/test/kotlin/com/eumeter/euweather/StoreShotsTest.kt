@@ -64,13 +64,14 @@ class StoreShotsTest {
 
     private fun shot(name: String, w: Int, h: Int, d: Float, store: Store, frames: Int = 14, wait: Long = 0, body: @androidx.compose.runtime.Composable () -> Unit) {
         val host = DeskHost(DeskBack(), store)
-        val scene = ImageComposeScene((w * d).toInt(), (h * d).toInt(), Density(d, 1f)) {
+        val main = MainQueue()
+        val scene = ImageComposeScene((w * d).toInt(), (h * d).toInt(), Density(d, 1f), coroutineContext = main) {
             CompositionLocalProvider(LocalDark provides true, LocalHost provides host) {
                 com.eumeter.look.EuFamily(true) { androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { body() } }
             }
         }
         var t = 0L
-        repeat(frames) { scene.render(t); t += 50_000_000L; if (wait > 0) Thread.sleep(wait) }
+        repeat(frames) { main.turn(); scene.render(t).close(); t += 50_000_000L; if (wait > 0) Thread.sleep(wait) }
         File(out, "$name.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
         scene.close()
     }
@@ -123,7 +124,10 @@ class StoreShotsTest {
             rain[i] = if (wet) (-4.6 * Math.log(1 - r.nextDouble())).toFloat() else 0f
         }
         val lo = FloatArray(hi.size) { hi[it] - 6.5f - 1.5f * sin(it / 3.0).toFloat() }
-        return DayTable(dates, linkedMapOf(Measure.HIGH to hi, Measure.LOW to lo, Measure.MEAN to FloatArray(hi.size) { (hi[it] + lo[it]) / 2 }, Measure.RAIN to rain), 50.1, -5.2, 38f)
+        return DayTable(dates, linkedMapOf(Measure.HIGH to hi, Measure.LOW to lo, Measure.MEAN to FloatArray(hi.size) { (hi[it] + lo[it]) / 2 }, Measure.RAIN to rain,
+            Measure.SNOW to FloatArray(hi.size) { if ((hi[it] + lo[it]) / 2 < -0.5f) rain[it] * 0.8f else 0f },
+            Measure.SUN to (java.util.Random(seed + 1L).let { q -> FloatArray(hi.size) { i -> (if (rain[i] > 0f) 1.2f else 5f) + 3.2f * (1 - cos((dates[i].dayOfYear + 10) / 365.0 * 2 * PI).toFloat()) * q.nextFloat() } }),
+            Measure.GUST to (java.util.Random(seed + 2L).let { q -> FloatArray(hi.size) { (28 + q.nextGaussian() * 11 + (if (rain[it] > 0f) 8 else 0)).toFloat().coerceAtLeast(8f) } })), 50.1, -5.2, 38f)
     }
 
     /** Explore for a visit (2026-12-23): a made-up fortnight in July at a made-up harbour; the last two weeks made up too. */
@@ -140,6 +144,14 @@ class StoreShotsTest {
         shot("euweather-visit", 360, 1160, 3f, s, 60, 25) {
             ExploreStart(s, listOf(town), {}, null, "", {}, {}, {}, {}, {}, today, loaded, visitPreview = VisitPreview(lately, 0L, pickYear = 2014))
         }
+        // a season is its years: every winter of the made-up hills (2027-01-01)
+        s.useVisit(Window.season(com.eumeter.euweather.core.Season.WINTER))
+        shot("euweather-winters", 360, 860, 3f, s, 60, 25) {
+            ExploreStart(s, listOf(hills), {}, null, "", {}, {}, {}, {}, {}, today, loaded, visitPreview = VisitPreview(lately, 0L, pickYear = 2009))
+        }
+        s.useVisit(null)
+        shot("euweather-explore-start", 360, 780, 3f, s, 50, 25) { ExploreStart(s, listOf(hills), {}, null, "", {}, {}, {}, {}, {}, today, loaded) }
+        shot("euweather-explore-start-computer", 1120, 720, 1.5f, s, 50, 25) { ExploreStart(s, listOf(hills), {}, null, "", {}, {}, {}, {}, {}, today, loaded) }
         val find = FindState(ask = { listOf(Place("Millbrook", "North Riding, Upper Shire", 10.11, 20.22), Place("Millbrook", "The Coast", 30.33, 40.44), Place("Millbrook Ferry", "South Riding, Upper Shire", 11.11, 21.22)) }, pause = {}, answers = HashMap())
         kotlinx.coroutines.runBlocking { find.typed("Millb", this) }
         shot("euweather-search", 360, 300, 3f, s, 20, 10) { QuickSearch(s, find, onPick = {}) }

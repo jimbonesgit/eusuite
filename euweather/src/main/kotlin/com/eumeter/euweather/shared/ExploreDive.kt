@@ -167,16 +167,16 @@ private fun Stop.word(locale: Locale): String = when (this) {
 
 /** The colour a figure is drawn in. */
 @Composable
-private fun deepColor(d: Deep): Color {
+internal fun deepColor(d: Deep): Color {
     val c = graphColors()
     return when (d) {
         Deep.HIGH, Deep.HOTTEST -> c.warmA
         Deep.MEAN -> c.warmB
-        Deep.LOW, Deep.COLDEST, Deep.FROST_DAYS -> Color(0xFF8FB8FF)
+        Deep.LOW, Deep.COLDEST, Deep.FROST_DAYS -> measureColor(com.eumeter.euweather.core.Measure.LOW, c)
         Deep.RAIN, Deep.WET_DAYS -> c.rain
-        Deep.SNOW -> Color(0xFFB8E4F0)
-        Deep.SUN -> Color(0xFFD6E05A)
-        Deep.WIND -> Color(0xFFCFC6BA)
+        Deep.SNOW, Deep.SNOW_DAYS -> measureColor(com.eumeter.euweather.core.Measure.SNOW, c)
+        Deep.SUN -> measureColor(com.eumeter.euweather.core.Measure.SUN, c)
+        Deep.WIND -> measureColor(com.eumeter.euweather.core.Measure.WIND, c)
     }
 }
 
@@ -257,17 +257,26 @@ internal fun SlotChart(
     }
 }
 
-private fun gutterPx(tm: androidx.compose.ui.text.TextMeasurer, style: androidx.compose.ui.text.TextStyle, density: Float): Float = tm.measure("−88.8", style).size.width + 8f * density
+internal fun gutterPx(tm: androidx.compose.ui.text.TextMeasurer, style: androidx.compose.ui.text.TextStyle, density: Float): Float = tm.measure("−88.8", style).size.width + 8f * density
 
-/** A spread as one line to look at: lowest to highest, the middle half as a box, the median across it; on the scale [from]..[to]. */
+/** A spread as one line to look at: lowest to highest, the middle half as a box, the median across it, each end with its figure under it; on the scale [from]..[to]. */
 @Composable
-internal fun SpreadStrip(s: YearSpread, from: Float, to: Float, color: Color, modifier: Modifier = Modifier) {
+internal fun SpreadStrip(s: YearSpread, from: Float, to: Float, color: Color, kind: Kind, units: Units, modifier: Modifier = Modifier) {
+    val tm = androidx.compose.ui.text.rememberTextMeasurer(32)
+    val small = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val strong = small.copy(color = MaterialTheme.colorScheme.onSurface)
+    val said = "${if (s.hasQuartiles) "middle half ${units.figure(kind, s.q1)} to ${units.figure(kind, s.q3)}, " else ""}${units.figure(kind, s.min.value)} in ${s.min.year} to ${units.figure(kind, s.max.value)} in ${s.max.year}"
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val ground = MaterialTheme.colorScheme.background
-    Canvas(modifier.fillMaxWidth().height(16.dp)) {
+    val lineH = maxOf(16.dp, with(androidx.compose.ui.platform.LocalDensity.current) { tm.measure("0", small).size.height.toDp() })
+    Canvas(modifier.fillMaxWidth().height(18.dp + lineH * (if (s.hasQuartiles) 2 else 1)).semantics { contentDescription = said }) {
         val span = (to - from).takeIf { it > 1e-4f } ?: 1f
         fun x(v: Float) = 4.dp.toPx() + (size.width - 8.dp.toPx()) * ((v - from) / span).coerceIn(0f, 1f)
-        val cy = size.height / 2
+        val cy = 8.dp.toPx()
+        var y = 18.dp.toPx()
+        if (s.hasQuartiles && s.q3 > s.q1) pairOf(tm, units.end(kind, s.q1), x(s.q1), units.end(kind, s.q3), x(s.q3), y, strong)
+        if (s.hasQuartiles) y += lineH.toPx()
+        pairOf(tm, "${units.end(kind, s.min.value)} · ${s.min.year}", x(s.min.value), "${units.end(kind, s.max.value)} · ${s.max.year}", x(s.max.value), y, small)
         drawLine(muted.copy(alpha = 0.6f), Offset(x(s.min.value), cy), Offset(x(s.max.value), cy), 1.6.dp.toPx(), StrokeCap.Round)
         for (e in listOf(s.min.value, s.max.value)) drawLine(muted.copy(alpha = 0.6f), Offset(x(e), cy - 4.dp.toPx()), Offset(x(e), cy + 4.dp.toPx()), 1.6.dp.toPx(), StrokeCap.Round)
         if (s.hasQuartiles) drawRoundRect(color, Offset(x(s.q1), cy - 6.dp.toPx()), Size((x(s.q3) - x(s.q1)).coerceAtLeast(2.dp.toPx()), 12.dp.toPx()), CornerRadius(3.dp.toPx()))
@@ -375,20 +384,22 @@ private fun SourceFold(at: DivePlace, how: String) {
     }
 }
 
-/** A spread in the sentences every stop ends with. */
-private fun spreadLines(s: YearSpread?, by: ByYear, d: Deep, units: Units, first: Int, last: Int): List<String> {
+/** The spread every stop ends with, drawn: a dot a year, the middle half, the ends with their years; [year] is the one looked at. */
+@Composable
+private fun SpreadOf(s: YearSpread?, by: ByYear, d: Deep, units: Units, first: Int, last: Int, year: Int? = null, title: String = "All the years on one line") {
+    val out = if (by.leftOut.isEmpty()) "" else "Left out, with under 90% of their days known: ${by.leftOut.joinToString(", ")}."
     fun f(v: Float) = units.figure(d.kind, v)
-    val out = if (by.leftOut.isEmpty()) "" else " Left out, with under 90% of their days known: ${by.leftOut.joinToString(", ")}."
-    if (s == null) return listOf(
-        if (by.values.isEmpty()) "No year of $first to $last has enough days known." else "Only ${by.values.first().year} is known: ${f(by.values.first().value)}. One year is not a spread, so none is drawn.",
-        out.trim(),
-    )
-    return listOfNotNull(
-        "Range: ${f(s.min.value)} (${s.min.year}) to ${f(s.max.value)} (${s.max.year}).",
-        if (s.hasQuartiles) "Middle half of the years: ${f(s.q1)} to ${f(s.q3)}. Median ${f(s.median)}." else "Median ${f(s.median)}. Too few years for a middle half (${s.n}; it takes $MIN_FOR_QUARTILES).",
-        if (s.hasQuartiles && d.sdMeans) "Mean ${f(s.mean)}, standard deviation ${units.figure(d.diffKind, s.sd)}." else "Mean ${f(s.mean)}.",
-        "From ${s.n} years, ${s.firstYear} to ${s.lastYear}.$out",
-    )
+    if (s == null) { Lines(listOf(if (by.values.isEmpty()) "No year of $first to $last has enough days known." else "Only ${by.values.first().year} is known: ${f(by.values.first().value)}. One year is not a spread, so none is drawn.", out)); return }
+    val dist = com.eumeter.euweather.core.dist(by.values.map { it.value }) ?: return
+    val v = year?.let { by.of(it) }?.takeIf { !it.isNaN() }
+    SpreadPlot(listOf(SpreadRow(title, d.kind, deepColor(d), dist, by.values.map { "${it.year}" to it.value }, "${s.min.year}", "${s.max.year}", mark = v, markWord = "$year")), units, Modifier.padding(horizontal = 6.dp), zero = d.kind != Kind.TEMP && d.kind != Kind.TEMP_DIFF)
+    Figures(listOfNotNull(
+        if (v != null) Triple("$year stands", "above ${rankIn(v, by.values)}", "of ${by.values.size} years") else null,
+        Triple("Mean", f(s.mean), ""), if (s.hasQuartiles && d.sdMeans) Triple("Standard deviation", units.figure(d.diffKind, s.sd), "") else null,
+        Triple("Years", "${s.n}", "${s.firstYear} to ${s.lastYear}"),
+    ), Modifier.padding(horizontal = 6.dp))
+    if (!s.hasQuartiles) Note("Too few years for a middle half (${s.n}; it takes $MIN_FOR_QUARTILES).")
+    if (out.isNotEmpty()) Note(out)
 }
 
 /** A MONTH: each of its figures as a spread over the years, the compared places on one scale. A row opens that figure's years. */
@@ -402,7 +413,10 @@ private fun MonthStop(stop: Stop.Month, at: DivePlace, beside: List<DivePlace>, 
     }
     Head("${monthName(stop.month, locale)} in ${at.place.name}", "$first to $last, one figure a year. Each line: lowest to highest, the box the middle half of the years.")
     val m = made ?: return
-    val shown = m.keys.toList().let { if (more) it else it.take(4) }
+    // the first figures: how warm, how much rain and, where any fell in this month, how much snow
+    val snowy = m[Deep.SNOW]?.any { b -> b.values.any { it.value > 0f } } == true
+    val heads = listOf(Deep.HIGH, Deep.LOW, Deep.RAIN, Deep.WET_DAYS) + if (snowy) listOf(Deep.SNOW, Deep.SNOW_DAYS) else emptyList()
+    val shown = m.keys.toList().let { all -> if (more) all else all.filter { it in heads } }
     for (d in shown) {
         val rows = m.getValue(d); val spreads = rows.map { it.spread }
         val known = spreads.filterNotNull()
@@ -416,19 +430,15 @@ private fun MonthStop(stop: Stop.Month, at: DivePlace, beside: List<DivePlace>, 
             for ((i, p) in places.withIndex()) {
                 val s = spreads[i]
                 if (places.size > 1) Text(p.place.name, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (s != null) SpreadStrip(s, from, to, deepColor(d))
-                Text(
-                    when {
-                        s == null -> rows[i].values.firstOrNull()?.let { "Only ${it.year} is known: ${units.figure(d.kind, it.value)}. No spread from one year." } ?: "Not enough days known."
-                        s.hasQuartiles -> "Usually ${units.figure(d.kind, s.q1)} to ${units.figure(d.kind, s.q3)} · ${units.figure(d.kind, s.min.value)} to ${units.figure(d.kind, s.max.value)} in ${s.n} years"
-                        else -> "${units.figure(d.kind, s.min.value)} to ${units.figure(d.kind, s.max.value)} in ${s.n} years"
-                    },
+                if (s != null) SpreadStrip(s, from, to, deepColor(d), d.kind, units)
+                else Text(
+                    rows[i].values.firstOrNull()?.let { "Only ${it.year} is known: ${units.figure(d.kind, it.value)}. No spread from one year." } ?: "Not enough days known.",
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                 )
             }
         }
     }
-    if (!more && m.size > 4) TextButton(onClick = { more = true }, modifier = Modifier.padding(start = 6.dp)) { EuLabel("More figures") }
+    if (!more && m.size > shown.size) TextButton(onClick = { more = true }, modifier = Modifier.padding(start = 6.dp)) { EuLabel("More figures") }
 }
 
 /** A SUBJECT'S TWELVE MONTHS, each a spread. A month picked can be opened year by year. */
@@ -487,7 +497,7 @@ private fun YearsStop(stop: Stop.Years, at: DivePlace, units: Units, first: Int,
         }
         Picked(said, { step -> picked = (picked + step).coerceIn(first, last) }, if (v.isNaN()) emptyList() else doorsOf(picked))
     } else Note("Tap a year for its figure and its days.")
-    Lines(spreadLines(s, by, d, units, first, last))
+    SpreadOf(s, by, d, units, first, last, picked.takeIf { it in first..last && !by.of(it).isNaN() })
     if (s != null) {
         if (s.unusual.isNotEmpty()) {
             Text("Years that stand apart", Modifier.padding(start = 14.dp, top = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -526,9 +536,10 @@ private fun DaysStop(stop: Stop.Days, at: DivePlace, units: Units, first: Int, l
         Picked("$date: ${units.figure(m.kind, days[picked])}. $usual", { picked = (picked + it).coerceIn(0, days.lastIndex) }, emptyList())
     } else Note("Tap a day for its figure against its date.")
     val v = by.of(stop.year)
+    if (!v.isNaN()) SpreadOf(by.spread, by, d, units, first, last, stop.year, title = "The month among its years: ${d.title.lowercase(locale)}")
     Lines(listOf(
-        if (v.isNaN()) "$name ${stop.year}: too few days known for the month's figure." else "$name ${stop.year}: ${d.title.lowercase(locale)} ${units.figure(d.kind, v)}, higher than in ${rankIn(v, by.values)} of ${by.values.size} years (${d.about}).",
-        when (d.gather) { Gather.COUNT -> if (d == Deep.FROST_DAYS) "A frost day: the low below ${units.figure(Kind.TEMP, 0f)}." else "A wet day: 1 mm or more."; else -> "" },
+        if (v.isNaN()) "$name ${stop.year}: too few days known for the month's figure." else "",
+        when (d.gather) { Gather.COUNT -> if (d == Deep.FROST_DAYS) "A frost day: the low below ${units.figure(Kind.TEMP, 0f)}." else if (d == Deep.SNOW_DAYS) "A snow day: any fresh snow." else "A wet day: 1 mm or more."; else -> "" },
     ))
     Doors(listOfNotNull(
         "All of ${stop.year}, month by month" to { go(Stop.Course(d, stop.year)) },
@@ -567,9 +578,7 @@ private fun CourseStop(stop: Stop.Course, at: DivePlace, units: Units, first: In
         )
     } else Note("Tap a month for its figure and its days.")
     val v = whole.of(stop.year); val s = whole.spread
-    Lines(listOf(
-        if (v.isNaN()) "" else "${stop.year} as a whole: ${units.figure(d.kind, v)}" + (s?.let { ", higher than in ${rankIn(v, whole.values)} of ${it.n} years. The years: ${units.figure(d.kind, it.min.value)} (${it.min.year}) to ${units.figure(d.kind, it.max.value)} (${it.max.year})." } ?: "."),
-    ))
+    if (!v.isNaN()) SpreadOf(s, whole, d, units, first, last, stop.year, title = "The year as a whole: ${d.title.lowercase(locale)}")
     Doors(listOfNotNull(
         "The whole year, each year" to { go(Stop.Years(0, d)) },
         if (stop.year > first) "${stop.year - 1}" to { go(Stop.Course(d, stop.year - 1)) } else null,
@@ -595,9 +604,9 @@ private fun OftenStop(stop: Stop.Often, at: DivePlace, units: Units, first: Int,
         Picked("${b.count} of ${o.days} days (${String.format(Locale.ROOT, "%.1f", 100f * b.count / o.days)}%) had ${edge(b.from)} to under ${edge(b.to)}, in ${b.years} of the years.", { picked = (picked + it).coerceIn(0, o.bins.lastIndex) }, emptyList())
     } else if (o.bins.isNotEmpty()) Note("Tap a bar for its count.")
     Lines(listOf(
-        "${o.days} days known, $first to $last.",
-        if (m.additive) "${o.dry} of them (${String.format(Locale.ROOT, "%.0f", 100f * o.dry / o.days)}%) had under ${edge(1f)} and are not drawn: they would be the only bar seen." else "",
+        "${o.days} days known, $first to $last." + if (m.additive) " Those with ${if (m.isSnow) "none" else "under ${edge(1f)}"} are not in the bars: they would be the only one seen." else "",
     ))
+    if (m.additive) SharesBar("Of all the days", listOf(Share(if (m.isSnow) "no snow" else "under ${edge(1f)}", o.dry, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)), Share(if (m.isSnow) "snow" else "${edge(1f)} or more", o.days - o.dry, deepColor(stop.deep))), Modifier.padding(horizontal = 6.dp))
     Fold("Every bar's count", "${o.bins.size} steps, to sort and copy", key = "dive-often", boxed = false) {
         val u = units.unitOf(m.kind)
         val cols = listOf(TableCol("a", "From", u), TableCol("b", "To under", u), TableCol("n", "Days", ""), TableCol("p", "Share", "%"), TableCol("y", "Years", ""))

@@ -327,9 +327,10 @@ rest; one with under 90% of its days known is left out and counted, never
 guessed. Kept as left (`Store.exploration`).
 
 Data: only Open-Meteo's archive (the endpoint Climate already used). Its
-kept thirty years (high/low/precipitation) and this-year file are reused;
-the other columns are ONE more request per place, made when one is first
-chosen (`climx_*`); the years before the thirty, ONE more when first chosen
+kept thirty years and this-year file are reused; since 2027-01-01 they hold
+all nine daily columns in the one request (before: high/low/precipitation,
+and the other columns ONE more request per place, `climx_*`, still made once
+for a place whose kept file is from before); the years before the thirty, ONE more when first chosen
 (`climold_1940_*`). The extra column names (`temperature_2m_mean`,
 `snowfall_sum`, `precipitation_hours`, `sunshine_duration`,
 `wind_speed_10m_max`, `wind_gusts_10m_max`) are from the archive's docs as
@@ -1005,8 +1006,8 @@ then?", from what THOSE days were in each past year:
 | Figure | Endpoint and columns | Years |
 |---|---|---|
 | by day, by night, rain, rain days, dry days, runs, date by date, the year by month, trends | archive, daily `temperature_2m_max`, `temperature_2m_min`, `precipitation_sum` (the file Climate keeps: `climate_*`) | the last 30 whole years and this year where the window is over; from 1940 on a press (`climold_*`) |
-| sunshine, wind, gusts, snowfall | archive, daily `sunshine_duration`, `wind_speed_10m_max`, `wind_gusts_10m_max`, `snowfall_sum` (`climx_*`: one request more, made when a visit is first opened for a place) | the same |
-| rain by the time of day, humidity, cloud | archive, hourly `precipitation`, `relative_humidity_2m`, `cloud_cover` (`climh_*`: one larger request, on a press) | the last 10 whole years |
+| sunshine, wind, gusts, snowfall | archive, daily `sunshine_duration`, `wind_speed_10m_max`, `wind_gusts_10m_max`, `snowfall_sum` (in the same request since 2027-01-01; `climx_*`, one request more, for a place kept from before) | the same |
+| rain and snow by the time of day, humidity, cloud | archive, hourly `precipitation`, `snowfall`, `relative_humidity_2m`, `cloud_cover` (`climh_*`: one larger request, on a press) | the last 10 whole years |
 | lately | forecast endpoint, `past_days=14`, daily `temperature_2m_max`, `temperature_2m_min`, `precipitation_sum`, `snowfall_sum`, `wind_speed_10m_max` (`recent14_*`, kept three hours): the forecast models' analysis of the days gone, said to be another source than the reanalysis | the last 14 whole days |
 | daylight | none: worked out from the latitude (`daylightHours`) | |
 
@@ -1078,13 +1079,14 @@ daily column in seconds; whether the reanalysis fills it throughout is not known
 for thirty years (or ten years of seven hourly columns) is within what the free service allows at one go (it
 weighs a request by its days and columns). The requests, for the made-up place at 50.10, -5.20 on 2026/12/23:
 
-    https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=1996-01-01&end_date=2025-12-31&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto
-    https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=2026-01-01&end_date=2026-12-17&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto
+    https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=1996-01-01&end_date=2025-12-31&daily=temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum,snowfall_sum,precipitation_hours,sunshine_duration,wind_speed_10m_max,wind_gusts_10m_max&timezone=auto
+    https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=2026-01-01&end_date=2026-12-17&daily=temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum,snowfall_sum,precipitation_hours,sunshine_duration,wind_speed_10m_max,wind_gusts_10m_max&timezone=auto
+    only for a place whose thirty years were kept before 2027-01-01:
     https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=1996-01-01&end_date=2025-12-31&daily=temperature_2m_mean,snowfall_sum,precipitation_hours,sunshine_duration,wind_speed_10m_max,wind_gusts_10m_max&timezone=auto
     (the same columns for 2026-01-01 to 2026-12-17)
     https://api.open-meteo.com/v1/forecast?latitude=50.10&longitude=-5.20&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_speed_10m_max&timezone=auto&past_days=14&forecast_days=1
     on "Rain by the time of day":
-    https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=2016-01-01&end_date=2025-12-31&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,cloud_cover,pressure_msl,wind_speed_10m,precipitation&timezone=auto
+    https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=2016-01-01&end_date=2025-12-31&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,cloud_cover,pressure_msl,wind_speed_10m,precipitation,snowfall&timezone=auto
     on "Look back to 1940": the archive from 1940-01-01 to 1995-12-31 with all nine daily columns
     while typing "Millb": https://geocoding-api.open-meteo.com/v1/search?name=Millb&count=10&format=json&language=en
 
@@ -1117,6 +1119,37 @@ field, and another window of the kept place opening from what is kept with nothi
 edge; the first swipe closes the keyboard, as Android has it) Find opened with an empty field and the place under
 "Looked at lately". Not looked at there: two places side by side, a season's chip brought into sight, the map's
 finder, larger text.
+
+## Round of 2027-01-01: snow as rain, a season as its years, figures drawn
+
+Jim: "euweather explore and data is really hiding snow"; of the blocks of figures in a visit, "literally all of that is
+plottable"; of winter chosen in Explore, "People know what months winter is, that's not the point of a filter view".
+
+**Snow.** Wherever rain is offered, snow is: a visit's plain answer, its date by date, *Snow, closer*, trends, tables and
+side by side; the topic *Snow* and its eight questions; the dial's arcs; the month's first figures where it snows; a
+place's Climate (the date, the running total, the months, the records, the years); the map's climate layer. `snowfall_sum` comes
+with the thirty years' one request (`ALL_DAILY`, nine columns). A place kept from before is asked once for what it lacks.
+By the hour, `snowfall` joins the ten years' request; kept hours from before are asked for that one column (`climhs_*`).
+A snow day is any day with fresh snow; a heavy one 10 cm. What the archive does not say of snow is how long it lies.
+
+**A season is its years.** Where chosen months hold December and January together, the year begins with the first month
+of that run (`turnOf` in `core/Query.kt`): the winter of 2019/20 is December 2019 to February 2020, one bar, one dot,
+one row, in Explore's questions and in a visit alike. Snow asked about all year round begins in July (January in the
+south, where no turn is needed). Season chips name the season for the place's half of the world. Choosing one in When, or in
+a question's period, shows every winter: temperature, rain, snow, sun and wind a lane each, over the same years, with the
+middle half, the trend (claimed by the same test as before) and the records; a tap reads a winter.
+
+**Figures drawn** (`shared/FigurePlots.kt`): `SpreadPlot` (a row a quantity: lowest to highest, the middle half, the
+median, a marker for the one in question), `SharesBar` (out of how many), `LanesPlot` (years or months along, a lane
+a quantity), `Figures` (a few names and values). They replaced the sentences of figures in a visit, the Explore stops, a
+place's Climate, the models' spread on Days, the accuracy page and the kept history. What a figure rests on stays in Source.
+
+Tests: `SnowSeasonTest`, and `VisitTest`'s requests to the letter. Drawn by `SnowSeasonPreview`
+(`build/preview/snow-*.png`; `SNOW_SHOTS=a,b` for some).
+
+**Not there**: snow in the models' accuracy and in the kept weather history (neither asks for or keeps it); lying snow.
+
+**Never tried**: the real archive with nine daily columns in one request, or `snowfall` by the hour.
 
 ## Not built
 

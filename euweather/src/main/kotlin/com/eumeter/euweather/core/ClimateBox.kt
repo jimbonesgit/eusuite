@@ -24,10 +24,11 @@ enum class BoxCol(val id: String, val title: String, val measure: Measure, val k
     RAIN("rain", "Precip", Measure.RAIN, Kind.RAIN, "rain and melted snow in a usual month, added up"),
     RAIN_DAYS("raindays", "Wet days", Measure.RAIN, Kind.COUNT, "days with 1 mm or more"),
     SNOW("snow", "Snowfall", Measure.SNOW, Kind.SNOW, "centimetres of fresh snow in a usual month, added up"),
+    SNOW_DAYS("snowdays", "Snow days", Measure.SNOW, Kind.COUNT, "days with any fresh snow"),
     SUN("sun", "Sunshine", Measure.SUN, Kind.HOURS, "hours of direct sun in a usual month, added up");
 
     /** Added up over the month (and the year); else a mean or a record. */
-    val total: Boolean get() = this == RAIN || this == RAIN_DAYS || this == SNOW || this == SUN
+    val total: Boolean get() = this == RAIN || this == RAIN_DAYS || this == SNOW || this == SNOW_DAYS || this == SUN
 }
 
 /** A column's twelve months (0 = January) and its year; NaN where too little is known. */
@@ -54,7 +55,7 @@ fun climateBox(t: DayTable, from: Int, to: Int): List<BoxFigures> {
             if (x.isNaN() || cal.year[i] !in from..to) continue
             val m = cal.month[i] - 1
             n[m]++
-            sum[m] += if (c == BoxCol.RAIN_DAYS) (if (x >= 1f) 1.0 else 0.0) else x.toDouble()
+            sum[m] += if (c == BoxCol.RAIN_DAYS) (if (x >= 1f) 1.0 else 0.0) else if (c == BoxCol.SNOW_DAYS) (if (x > 0f) 1.0 else 0.0) else x.toDouble()
             if (top[m].isNaN() || (c == BoxCol.RECORD_HIGH && x > top[m]) || (c == BoxCol.RECORD_LOW && x < top[m])) top[m] = x
         }
         val record = c == BoxCol.RECORD_HIGH || c == BoxCol.RECORD_LOW

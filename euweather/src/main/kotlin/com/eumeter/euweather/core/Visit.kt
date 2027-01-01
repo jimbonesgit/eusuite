@@ -25,6 +25,9 @@ import kotlin.math.sqrt
 /** A heavy day (mm): from here a day's rain is "heavy" in the counts. */
 const val HEAVY_DAY_MM = 10f
 
+/** A day of heavy snow (cm of fresh snow). A SNOW DAY is any day with fresh snow at all. */
+const val HEAVY_SNOW_CM = 10f
+
 /** An hour counts as wet from this much (mm): the least the archive's hours tell apart. */
 const val WET_HOUR_MM = 0.1f
 
@@ -80,6 +83,9 @@ data class Window(val fromMonth: Int, val fromDay: Int, val toMonth: Int, val to
     }
 }
 
+/** The season this window is, whole; null when it is not one. */
+fun Window.season(): Season? = Season.entries.firstOrNull { this == Window.season(it) }
+
 /**
  * What a season's months are CALLED at a latitude: December to February is winter in the north and summer in the
  * south (the months are the same; only the word turns). Near the equator the four words mean little, so they are
@@ -107,7 +113,11 @@ class WindowYear(
     val dryRun: Int, val wetRun: Int,
     /** Sunshine, hours a day on average; the day's strongest wind on average; the strongest gust; snowfall in all (cm) and its days. NaN / -1 where not kept. */
     val sun: Float, val wind: Float, val gust: Float, val snow: Float, val snowDays: Int,
+    /** Snow as rain has it: the most in one day (cm) and its date, the days of [HEAVY_SNOW_CM] or more, the longest run of snow days. NaN / -1 where not kept. */
+    val snowiest: Float, val snowiestOn: LocalDate?, val heavySnowDays: Int, val snowRun: Int,
 ) {
+    /** The mean of its days' highs and lows together: how warm it was, in one figure. */
+    val mean: Float get() = (high + low) / 2
     /** "2019", or "2019/20" for a window across the New Year. */
     val label: String get() = if (end.year != start.year) "$year/${String.format(Locale.ROOT, "%02d", end.year % 100)}" else "$year"
 }
@@ -119,8 +129,11 @@ class DateChance(
     val years: Int, val dry: Int,
     /** The same counted over this date and the [POOL] days either side: the steadier figure, drawn. */
     val pooledDays: Int, val pooledDry: Int,
+    /** The same for snow: years that know this date's snowfall, those with any; and over the days either side. */
+    val snowKnown: Int, val snowed: Int, val pooledSnowKnown: Int, val pooledSnowed: Int,
 ) {
     val share: Float get() = if (pooledDays == 0) Float.NaN else pooledDry.toFloat() / pooledDays
+    val snowShare: Float get() = if (pooledSnowKnown == 0) Float.NaN else pooledSnowed.toFloat() / pooledSnowKnown
 }
 
 /** Days either side pooled into a date's chance of staying dry (so thirty years of one date become some two hundred days). */
@@ -141,7 +154,11 @@ class VisitStats(
     /** Days used in all, and how many of them were under [RAIN_DAY_MM]. */
     val days: Int, val dryDays: Int,
     val byDate: List<DateChance>,
+    /** What fell on the days that had snow (cm), as a spread; the days whose snowfall is known, and those with any. */
+    val snowDayAmounts: Dist?, val snowKnown: Int, val snowed: Int,
 ) {
+    val hasSnow: Boolean get() = years.any { it.snowDays >= 0 }
+    val snowiest: WindowYear? get() = years.filter { it.snowDays > 0 }.maxByOrNull { it.snow }
     val firstYear: Int? get() = years.firstOrNull()?.year
     val lastYear: Int? get() = years.lastOrNull()?.year
     /** The window's length in a usual year. */
@@ -178,6 +195,7 @@ fun windowYear(t: DayTable, start: LocalDate, end: LocalDate, year: Int = start.
     var fell = 0.0; var rainDays = 0; var heavy = 0; var most = Float.NaN; var mostOn: LocalDate? = null
     var dryRun = 0; var wetRun = 0; var runDry = 0; var runWet = 0
     var sSun = 0.0; var nSun = 0; var sWind = 0.0; var nWind = 0; var topGust = Float.NaN; var nGust = 0; var sSnow = 0.0; var nSnow = 0; var snowDays = 0
+    var topSnow = Float.NaN; var topSnowOn: LocalDate? = null; var heavySnow = 0; var snowRun = 0; var runSnow = 0
     val amounts = ArrayList<Float>(n)
     var d = start
     while (d <= end) {
@@ -199,7 +217,10 @@ fun windowYear(t: DayTable, start: LocalDate, end: LocalDate, year: Int = start.
             sun?.get(i)?.takeIf { !it.isNaN() }?.let { sSun += it; nSun++ }
             wind?.get(i)?.takeIf { !it.isNaN() }?.let { sWind += it; nWind++ }
             gust?.get(i)?.takeIf { !it.isNaN() }?.let { nGust++; if (topGust.isNaN() || it > topGust) topGust = it }
-            snow?.get(i)?.takeIf { !it.isNaN() }?.let { sSnow += it; nSnow++; if (it > 0f) snowDays++ }
+            val sn = snow?.get(i) ?: Float.NaN
+            if (!sn.isNaN()) { sSnow += sn; nSnow++; if (topSnow.isNaN() || sn > topSnow) { topSnow = sn; topSnowOn = d }; if (sn >= HEAVY_SNOW_CM) heavySnow++ }
+            if (sn > 0f) { snowDays++; runSnow++ } else runSnow = 0
+            snowRun = maxOf(snowRun, runSnow)
         }
         d = d.plusDays(1)
     }
@@ -209,11 +230,13 @@ fun windowYear(t: DayTable, start: LocalDate, end: LocalDate, year: Int = start.
     var half = 0; var acc = 0.0
     if (fell > 0.0) for (a in amounts) { acc += a; half++; if (acc >= fell / 2) break }
     fun part(sum: Double, count: Int) = if (count >= COVER * n) (sum / count).toFloat() else Float.NaN
+    val snowHad = nSnow >= COVER * n
     return WindowYear(
         year, start, end, n, known, (sHi / known).toFloat(), (sLo / known).toFloat(), hot, hotOn, cold, coldOn,
         fell.toFloat(), rainDays, heavy, most, mostOn?.takeIf { most > 0f }, half, dryRun, wetRun,
         part(sSun, nSun), part(sWind, nWind), if (nGust >= COVER * n) topGust else Float.NaN,
-        if (nSnow >= COVER * n) sSnow.toFloat() else Float.NaN, if (nSnow >= COVER * n) snowDays else -1,
+        if (snowHad) sSnow.toFloat() else Float.NaN, if (snowHad) snowDays else -1,
+        if (snowHad) topSnow else Float.NaN, topSnowOn?.takeIf { snowHad && topSnow > 0f }, if (snowHad) heavySnow else -1, if (snowHad) snowRun else -1,
     )
 }
 
@@ -224,6 +247,7 @@ fun windowYear(t: DayTable, start: LocalDate, end: LocalDate, year: Int = start.
 fun visitStats(t: DayTable, w: Window, firstYear: Int, lastYear: Int): VisitStats {
     val ix = t.index()
     val hi = t.col(Measure.HIGH); val lo = t.col(Measure.LOW); val rain = t.col(Measure.RAIN)
+    val snow = if (t.has(Measure.SNOW)) t.col(Measure.SNOW) else null
     val used = ArrayList<WindowYear>(); var out = 0
     val last = t.lastDate; val first = t.firstDate
     for (y in firstYear..lastYear) {
@@ -233,8 +257,8 @@ fun visitStats(t: DayTable, w: Window, firstYear: Int, lastYear: Int): VisitStat
         val wy = windowYear(t, s, e, y)
         if (wy == null) out++ else used += wy
     }
-    val highs = ArrayList<Float>(); val lows = ArrayList<Float>(); val wet = ArrayList<Float>()
-    var days = 0; var dry = 0
+    val highs = ArrayList<Float>(); val lows = ArrayList<Float>(); val wet = ArrayList<Float>(); val snows = ArrayList<Float>()
+    var days = 0; var dry = 0; var snowKnown = 0
     for (wy in used) {
         var d = wy.start
         while (d <= wy.end) {
@@ -243,6 +267,7 @@ fun visitStats(t: DayTable, w: Window, firstYear: Int, lastYear: Int): VisitStat
                 highs += hi[i]; lows += lo[i]; days++
                 if (rain[i] >= RAIN_DAY_MM) wet += rain[i] else dry++
             }
+            if (i >= 0 && snow != null && !snow[i].isNaN()) { snowKnown++; if (snow[i] > 0f) snows += snow[i] }
             d = d.plusDays(1)
         }
     }
@@ -254,13 +279,14 @@ fun visitStats(t: DayTable, w: Window, firstYear: Int, lastYear: Int): VisitStat
         var d = w.start(base); val end = w.end(base)
         val years = used.map { it.year }
         while (d <= end) {
-            var n = 0; var nDry = 0; var pn = 0; var pDry = 0
+            var n = 0; var nDry = 0; var pn = 0; var pDry = 0; var sn = 0; var nSnow = 0; var psn = 0; var pSnow = 0
             for (wy in used) {
                 val y = if (d.year == base) wy.year else wy.year + 1
                 if (!(d.monthValue == 2 && d.dayOfMonth == 29) || java.time.Year.isLeap(y.toLong())) {
                     val at = LocalDate.of(y, d.monthValue, d.dayOfMonth)
                     for (k in -POOL..POOL) {
                         val i = ix.at(at.plusDays(k.toLong()))
+                        if (i >= 0 && snow != null && !snow[i].isNaN()) { val fell = snow[i] > 0f; psn++; if (fell) pSnow++; if (k == 0) { sn++; if (fell) nSnow++ } }
                         if (i < 0 || rain[i].isNaN()) continue
                         val isDry = rain[i] < RAIN_DAY_MM
                         pn++; if (isDry) pDry++
@@ -268,11 +294,11 @@ fun visitStats(t: DayTable, w: Window, firstYear: Int, lastYear: Int): VisitStat
                     }
                 }
             }
-            if (years.isNotEmpty()) dates += DateChance(d.monthValue, d.dayOfMonth, n, nDry, pn, pDry)
+            if (years.isNotEmpty()) dates += DateChance(d.monthValue, d.dayOfMonth, n, nDry, pn, pDry, sn, nSnow, psn, pSnow)
             d = d.plusDays(1)
         }
     }
-    return VisitStats(w, used, out, dist(highs), dist(lows), dist(wet), days, dry, dates)
+    return VisitStats(w, used, out, dist(highs), dist(lows), dist(wet), days, dry, dates, dist(snows), snowKnown, snows.size)
 }
 
 /** Where [value] stands among [among]: how many of them it is above (ties count half, rounded down). */
@@ -286,7 +312,7 @@ fun rankAbove(value: Float, among: List<Float>): Int {
 /** What a visit reads of the thirty years' daily answer, of the extra one, of the last days', and of the hours'. */
 val VISIT_BASE: List<Measure> = listOf(Measure.HIGH, Measure.LOW, Measure.RAIN)
 val VISIT_EXTRA: List<Measure> = listOf(Measure.SUN, Measure.WIND, Measure.GUST, Measure.SNOW)
-val VISIT_HOURS: List<Measure> = listOf(Measure.RAIN_H, Measure.HUMID, Measure.CLOUD)
+val VISIT_HOURS: List<Measure> = listOf(Measure.RAIN_H, Measure.SNOW_H, Measure.HUMID, Measure.CLOUD)
 
 /** The service's own name of the column, as the request writes it. */
 val Measure.column: String get() = archive ?: hourly ?: id
@@ -307,7 +333,7 @@ fun lackingWords(whose: String, lacking: List<Measure>): String? {
     if (lacking.isEmpty()) return null
     fun word(m: Measure) = when (m) {
         Measure.HIGH -> "daily high"; Measure.LOW -> "daily low"; Measure.RAIN -> "precipitation"; Measure.SUN -> "sunshine"
-        Measure.WIND -> "strongest wind"; Measure.GUST -> "strongest gust"; Measure.SNOW -> "snowfall"; Measure.RAIN_H -> "hourly precipitation"
+        Measure.WIND -> "strongest wind"; Measure.GUST -> "strongest gust"; Measure.SNOW -> "snowfall"; Measure.RAIN_H -> "hourly precipitation"; Measure.SNOW_H -> "hourly snowfall"
         Measure.HUMID -> "humidity"; Measure.CLOUD -> "cloud cover"; else -> m.title.lowercase()
     }
     return "$whose answer held no " + lacking.joinToString(" and no ") { "${word(it)} (${it.column})" }
@@ -364,38 +390,47 @@ fun supported(n: Int, r: Float): Boolean {
     return t >= 1.96 + 2.4 / (n - 2)
 }
 
+/** The same for any figure a year: [year] and [value] side by side, unknown ones left out. */
+fun yearsTrend(year: List<Int>, value: FloatArray): WindowTrend? {
+    val have = year.indices.filter { !value[it].isNaN() }
+    val f = fit(FloatArray(have.size) { year[have[it]].toFloat() }, FloatArray(have.size) { value[have[it]] }) ?: return null
+    return WindowTrend(f.slope * 10f, f.n, f.r, year[have.first()], year[have.last()], supported(f.n, f.r))
+}
+
 /** The trend of [of] over [years]; null with under three years that have it, or no change at all in the years. */
 fun windowTrend(years: List<WindowYear>, of: (WindowYear) -> Float): WindowTrend? {
-    val have = years.filter { !of(it).isNaN() }
-    val f = fit(FloatArray(have.size) { have[it].year.toFloat() }, FloatArray(have.size) { of(have[it]) }) ?: return null
-    return WindowTrend(f.slope * 10f, f.n, f.r, have.first().year, have.last().year, supported(f.n, f.r))
+    return yearsTrend(years.map { it.year }, FloatArray(years.size) { of(years[it]) })
 }
 
 // ── The year's curve, for seeing where the window sits in it ──
 
 /**
  * The usual year as twelve months from [firstYear]..[lastYear] of [t]: the mean daily high and low of each month,
- * and its mean total of rain (a month under [COVER] of its days in a year is left out of that year's count).
+ * and its mean total of rain and of snow (a month under [COVER] of its days in a year is left out of that year's count).
  */
-class YearCurve(val high: FloatArray, val low: FloatArray, val rain: FloatArray, val firstYear: Int, val lastYear: Int)
+class YearCurve(val high: FloatArray, val low: FloatArray, val rain: FloatArray, val firstYear: Int, val lastYear: Int, val snow: FloatArray)
 
 fun yearCurve(t: DayTable, firstYear: Int, lastYear: Int): YearCurve {
     val hi = t.col(Measure.HIGH); val lo = t.col(Measure.LOW); val rain = t.col(Measure.RAIN)
     val sHi = DoubleArray(12); val nHi = IntArray(12); val sLo = DoubleArray(12); val nLo = IntArray(12)
-    val fell = HashMap<Int, Double>(); val had = HashMap<Int, Int>()
     for (i in 0 until t.size) {
         val d = t.dates[i]; if (d.year < firstYear || d.year > lastYear) continue
         val m = d.monthValue - 1
         if (!hi[i].isNaN()) { sHi[m] += hi[i]; nHi[m]++ }
         if (!lo[i].isNaN()) { sLo[m] += lo[i]; nLo[m]++ }
-        if (!rain[i].isNaN()) { val k = d.year * 12 + m; fell[k] = (fell[k] ?: 0.0) + rain[i]; had[k] = (had[k] ?: 0) + 1 }
     }
-    val sR = DoubleArray(12); val nR = IntArray(12)
-    for ((k, v) in fell) { val m = k % 12; if ((had[k] ?: 0) >= COVER * YearMonth.of(k / 12, m + 1).lengthOfMonth()) { sR[m] += v; nR[m]++ } }
+    // a month's total in each year, then the mean of those
+    fun totals(a: FloatArray): FloatArray {
+        val fell = HashMap<Int, Double>(); val had = HashMap<Int, Int>()
+        for (i in 0 until t.size) { val d = t.dates[i]; if (d.year !in firstYear..lastYear || a[i].isNaN()) continue; val k = d.year * 12 + d.monthValue - 1; fell[k] = (fell[k] ?: 0.0) + a[i]; had[k] = (had[k] ?: 0) + 1 }
+        val s = DoubleArray(12); val n = IntArray(12)
+        for ((k, v) in fell) { val m = k % 12; if ((had[k] ?: 0) >= COVER * YearMonth.of(k / 12, m + 1).lengthOfMonth()) { s[m] += v; n[m]++ } }
+        return FloatArray(12) { if (n[it] == 0) Float.NaN else (s[it] / n[it]).toFloat() }
+    }
     return YearCurve(
         FloatArray(12) { if (nHi[it] == 0) Float.NaN else (sHi[it] / nHi[it]).toFloat() },
         FloatArray(12) { if (nLo[it] == 0) Float.NaN else (sLo[it] / nLo[it]).toFloat() },
-        FloatArray(12) { if (nR[it] == 0) Float.NaN else (sR[it] / nR[it]).toFloat() }, firstYear, lastYear,
+        totals(rain), firstYear, lastYear, totals(t.col(Measure.SNOW)),
     )
 }
 
@@ -406,14 +441,19 @@ fun yearCurve(t: DayTable, firstYear: Int, lastYear: Int): YearCurve {
  * were wet ([WET_HOUR_MM] or more) and the share of all the window's rain that fell in it; the mean humidity and
  * cloud by the hour where kept. [hours] is how many hours it all rests on, [years] the years they are from.
  */
-class ByHour(val wetShare: FloatArray, val rainShare: FloatArray, val humidity: FloatArray, val cloud: FloatArray, val hours: Int, val firstYear: Int, val lastYear: Int) {
+class ByHour(
+    val wetShare: FloatArray, val rainShare: FloatArray, val humidity: FloatArray, val cloud: FloatArray, val hours: Int, val firstYear: Int, val lastYear: Int,
+    /** The share of hours with any fresh snow, and of all the window's snow that fell in each; NaN where the hours kept have no snowfall. */
+    val snowingShare: FloatArray, val snowShare: FloatArray,
+) {
     /** The mean over the whole day, of the hours that have it. */
     fun mean(a: FloatArray): Float = a.filter { !it.isNaN() }.let { if (it.isEmpty()) Float.NaN else it.average().toFloat() }
 }
 
 fun byHour(h: HourTable, w: Window): ByHour? {
     if (!h.has(Measure.RAIN_H) || h.size == 0) return null
-    val rain = h.col(Measure.RAIN_H); val hum = h.col(Measure.HUMID); val cloud = h.col(Measure.CLOUD)
+    val rain = h.col(Measure.RAIN_H); val hum = h.col(Measure.HUMID); val cloud = h.col(Measure.CLOUD); val snow = h.col(Measure.SNOW_H)
+    val nS = IntArray(24); val snowing = IntArray(24); val snowed = DoubleArray(24)
     val n = IntArray(24); val wet = IntArray(24); val fell = DoubleArray(24)
     val sHum = DoubleArray(24); val nHum = IntArray(24); val sCloud = DoubleArray(24); val nCloud = IntArray(24)
     var day = Int.MIN_VALUE; var inside = false; var y0 = Int.MAX_VALUE; var y1 = Int.MIN_VALUE
@@ -423,6 +463,7 @@ fun byHour(h: HourTable, w: Window): ByHour? {
         if (!inside) continue
         val k = Math.floorMod(h.hours[i], 24)
         if (!rain[i].isNaN()) { n[k]++; fell[k] += rain[i]; if (rain[i] >= WET_HOUR_MM) wet[k]++ }
+        if (!snow[i].isNaN()) { nS[k]++; snowed[k] += snow[i]; if (snow[i] > 0f) snowing[k]++ }
         if (!hum[i].isNaN()) { sHum[k] += hum[i]; nHum[k]++ }
         if (!cloud[i].isNaN()) { sCloud[k] += cloud[i]; nCloud[k]++ }
     }
@@ -434,6 +475,8 @@ fun byHour(h: HourTable, w: Window): ByHour? {
         FloatArray(24) { if (nHum[it] == 0) Float.NaN else (sHum[it] / nHum[it]).toFloat() },
         FloatArray(24) { if (nCloud[it] == 0) Float.NaN else (sCloud[it] / nCloud[it]).toFloat() },
         total, y0, y1,
+        FloatArray(24) { if (nS[it] == 0) Float.NaN else snowing[it].toFloat() / nS[it] },
+        snowed.sum().let { s -> FloatArray(24) { if (nS[it] == 0) Float.NaN else if (s <= 0.0) 0f else (snowed[it] / s).toFloat() } },
     )
 }
 

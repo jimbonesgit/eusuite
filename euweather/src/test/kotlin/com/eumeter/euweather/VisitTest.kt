@@ -395,7 +395,7 @@ class VisitTest {
     @Test fun anHourlyAnswerLackingAColumn_isReadWithoutIt() {
         val asked = VISIT_HOURS
         val names = asked.map { it.hourly!! }
-        assertEquals(listOf("precipitation", "relative_humidity_2m", "cloud_cover"), names)
+        assertEquals(listOf("precipitation", "snowfall", "relative_humidity_2m", "cloud_cover"), names)
         fun answer(cols: List<String>): String {
             val stamps = (0..47).map { "\"2020-07-%02dT%02d:00\"".format(1 + it / 24, it % 24) }
             return """{"hourly":{"time":[${stamps.joinToString(",")}],""" + cols.joinToString(",") { c -> "\"$c\":[" + (0..47).joinToString(",") { if (it % 5 == 0) "1.0" else "0.0" } + "]" } + "}}"
@@ -407,20 +407,20 @@ class VisitTest {
             assertEquals(listOf(gone), h.lacking(asked))
             val b = byHour(h, Window(7, 1, 7, 2))
             if (gone == Measure.RAIN_H) assertNull("no hourly rain: no time of day at all", b)
-            else { assertNotNull(b); assertTrue(b!!.mean(if (gone == Measure.HUMID) b.humidity else b.cloud).isNaN()); assertFalse(b.wetShare[0].isNaN()) }
+            else { assertNotNull(b); assertTrue((if (gone == Measure.SNOW_H) b!!.snowingShare[0] else b!!.mean(if (gone == Measure.HUMID) b.humidity else b.cloud)).isNaN()); assertFalse(b.wetShare[0].isNaN()) }
         }
     }
 
     @Test fun whatAVisitAsks_toTheLetter() {
         val p = Place("Harbour", "On the coast", 50.1, -5.2)
         assertEquals(
-            "https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=1996-01-01&end_date=2025-12-31&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto",
+            "https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=1996-01-01&end_date=2025-12-31&daily=temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum,snowfall_sum,precipitation_hours,sunshine_duration,wind_speed_10m_max,wind_gusts_10m_max&timezone=auto",
             archiveUrl(p, LocalDate.of(1996, 1, 1), LocalDate.of(2025, 12, 31)))
         assertEquals(
             "https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=1996-01-01&end_date=2025-12-31&daily=temperature_2m_mean,snowfall_sum,precipitation_hours,sunshine_duration,wind_speed_10m_max,wind_gusts_10m_max&timezone=auto",
             archiveUrlWith(p, LocalDate.of(1996, 1, 1), LocalDate.of(2025, 12, 31), EXTRA_DAILY))
         assertEquals(
-            "https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=2016-01-01&end_date=2025-12-31&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,cloud_cover,pressure_msl,wind_speed_10m,precipitation&timezone=auto",
+            "https://archive-api.open-meteo.com/v1/archive?latitude=50.10&longitude=-5.20&start_date=2016-01-01&end_date=2025-12-31&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,cloud_cover,pressure_msl,wind_speed_10m,precipitation,snowfall&timezone=auto",
             archiveHourlyUrl(p, LocalDate.of(2016, 1, 1), LocalDate.of(2025, 12, 31)))
         assertEquals(
             "https://api.open-meteo.com/v1/forecast?latitude=50.10&longitude=-5.20&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_speed_10m_max&timezone=auto&past_days=14&forecast_days=1",
