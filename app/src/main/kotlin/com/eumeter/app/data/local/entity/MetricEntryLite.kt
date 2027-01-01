@@ -20,3 +20,16 @@ data class MetricEntryLite(
     val isBackfill: Boolean,
     val sessionId: Long?,
 )
+
+/** One row of a room's sessions without its writing (MetricEntryDao.sessionMarks). */
+data class SessionMarkRow(
+    val id: Long,
+    val metricId: Long,
+    val timestamp: Long,
+    val isReset: Boolean,
+    val sessionId: Long?,
+    val inputType: String,
+    val hasText: Boolean,
+    val uid: String,
+    val basedOnUids: String?,
+)

@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.HorizontalDivider
@@ -26,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,7 +43,8 @@ import com.eumeter.app.data.local.entity.AudioEntity
 import com.eumeter.app.data.local.entity.HueEntity
 import com.eumeter.app.data.local.entity.NoteEntity
 import com.eumeter.app.data.local.entity.RoomSessionEntity
-import com.eumeter.app.domain.formatAtRecordedOffset
+import com.eumeter.app.ui.toPanelInputType
+import com.eumeter.ui.room.sessionList
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.Pulse
 import com.eumeter.app.domain.repository.MetricRepository
@@ -73,9 +73,14 @@ class RoomDetailViewModel @Inject constructor(
     noteDao: NoteDao,
     hueDao: HueDao,
     audioDao: AudioDao,
+    reader: com.eumeter.app.domain.usecase.SessionReader,
 ) : ViewModel() {
 
     val roomId: Long = checkNotNull(savedStateHandle["roomId"])
+
+    /** Each session as its page shows it: what tells one from another, and what the find looks through. */
+    val records: StateFlow<List<com.eumeter.ui.room.SessionRecord>> = reader.observe(roomId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     data class MetricRow(val metric: Metric, val entryCount: Int, val latestTs: Long?)
 
@@ -83,8 +88,6 @@ class RoomDetailViewModel @Inject constructor(
         val roomName    : String = "",
         val sessions    : List<RoomSessionEntity> = emptyList(),
         val metrics     : List<MetricRow> = emptyList(),
-        /** Captures linked to a session — they live inside its record. */
-        val captureCount: Int = 0,
         /** Room-kept captures with NO session (free-mode rooms) — shown here. */
         val loosePulses : List<Pulse> = emptyList(),
         val looseNotes  : List<NoteEntity> = emptyList(),
@@ -108,7 +111,6 @@ class RoomDetailViewModel @Inject constructor(
         val sessions = roomsSessions.second
             .filter { it.roomId == roomId && it.deletedAt == null }
             .sortedByDescending { it.startedAt }
-        val sids = sessions.map { it.id }.toSet()
 
         // Same ownership walk as everywhere: ANY panel in the room claims the
         // metric; super-room windows are general and excluded.
@@ -135,6 +137,7 @@ class RoomDetailViewModel @Inject constructor(
             .filter { it.metricId in ownedIds && !it.isReset && !it.isSummary }
             .groupBy { it.metricId }
         val metricRows = metrics
+            // what the tile is, not how many entries it has: a widget holds nothing, a metric never used yet still shows (T80)
             .filter { it.id in ownedIds }
             .map { m ->
                 val es = entriesByMetric[m.id].orEmpty()
@@ -150,16 +153,10 @@ class RoomDetailViewModel @Inject constructor(
         val huesAll   = capturesRaw[2] as List<HueEntity>
         @Suppress("UNCHECKED_CAST")
         val audioAll  = capturesRaw[3] as List<AudioEntity>
-        val captureCount = pulsesAll.count { it.sessionId in sids } +
-            notesAll.count { it.sessionId in sids } +
-            huesAll.count { it.sessionId in sids } +
-            audioAll.count { it.sessionId in sids }
-
         RoomData(
             roomName     = room?.name ?: "Room",
             sessions     = sessions,
             metrics      = metricRows,
-            captureCount = captureCount,
             loosePulses  = pulsesAll.filter { it.roomId == roomId && it.sessionId == null },
             looseNotes   = notesAll.filter { it.roomId == roomId && it.sessionId == null },
             looseHues    = huesAll.filter { it.roomId == roomId && it.sessionId == null },
@@ -173,82 +170,39 @@ class RoomDetailViewModel @Inject constructor(
 @Composable
 fun RoomDetailScreen(
     onBack          : () -> Unit,
-    onOpenSession   : (Long) -> Unit,
+    onOpenSession   : (id: Long, at: String?, find: String) -> Unit,
     onOpenMetricData: (Long) -> Unit,
     viewModel       : RoomDetailViewModel = hiltViewModel(),
 ) {
     val data by viewModel.data.collectAsStateWithLifecycle()
+    val records by viewModel.records.collectAsStateWithLifecycle()
+    var query by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
+    val hits = com.eumeter.ui.room.rememberSessionFind(records, query)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 112.dp),
+            .padding(horizontal = 16.dp),
     ) {
         // the family's bar (eu-look EuTopBar; A2, 2026-12-21)
         EuTopBar(data.roomName, onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp), sub = "room: its own data space")
-        Spacer(Modifier.height(8.dp))
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            // ── Sessions, only when this room USES them: a room without is just as first-class, its record is below
+            if (records.isNotEmpty()) item(key = "sessions") {
+                Text("Sessions", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 12.dp))
+            }
+            if (records.isNotEmpty()) sessionList(records, query, { query = it }, hits) { key, at -> onOpenSession(key.toLong(), at, query) }
+            if (query.isBlank()) item(key = "rest") { Column(Modifier.padding(bottom = 112.dp)) { RoomRest(data, onOpenMetricData) } }
+        }
+    }
+}
 
-        // ── Sessions — shown only when this room USES them. Free-mode
-        // rooms are just as first-class: their record is the sections below.
-        if (data.sessions.isNotEmpty()) {
-            Text(
-                text  = "Sessions: each one a data point; tap for its full record",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(4.dp))
-        }
-        data.sessions.forEachIndexed { i, sess ->
-            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-            // the clock hidden (EuClock): the day and the length, not the times
-            val start = com.eumeter.app.domain.showAtRecordedOffset(sess.startedAt, sess.tzOffsetMin, com.eumeter.common.EuDate.withTime())
-                .substringBeforeLast(' ')
-            val end = sess.endedAt?.takeIf { !com.eumeter.look.EuClock.hidden }?.let {
-                formatAtRecordedOffset(it, sess.tzOffsetMin, "HH:mm").substringBeforeLast(' ')
-            }
-            val durMs = sess.endedAt?.let { (it - sess.startedAt - sess.pausedAccumMs).coerceAtLeast(0L) }
-            val durText = durMs?.let {
-                val m = it / 60_000
-                if (m >= 60) "%dh %02dm".format(m / 60, m % 60) else "${m}m"
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier          = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenSession(sess.id) }
-                    .padding(vertical = 9.dp),
-            ) {
-                Text(
-                    text     = buildString {
-                        append(start)
-                        end?.let { append("  →  $it") } ?: append("  ·  running")
-                        durText?.let { append("   ·   $it") }
-                    },
-                    style    = MaterialTheme.typography.bodyMedium,
-                    color    = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                // a row that leads somewhere (docs/FAMILY_UI.md §4): the icon, not a text glyph
-                androidx.compose.material3.Icon(
-                    com.eumeter.look.EuIcons.Into,
-                    contentDescription = null,
-                    tint     = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-        if (data.captureCount > 0 && data.sessions.isNotEmpty()) {
-            Text(
-                text  = "${data.captureCount} capture(s): pulses, notes, hues and audio live inside their session's record.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
+/** Under the sessions: what was captured outside them, and the room's metrics. */
+@Composable
+private fun RoomRest(data: RoomDetailViewModel.RoomData, onOpenMetricData: (Long) -> Unit) {
+    Column {
         // ── Room-kept captures outside any session ───────────────────────
         val hasLoose = data.loosePulses.isNotEmpty() || data.looseNotes.isNotEmpty() ||
             data.looseHues.isNotEmpty() || data.looseAudio.isNotEmpty()

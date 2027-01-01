@@ -74,6 +74,25 @@ interface MetricEntryDao {
     fun observeForSession(sessionId: Long): Flow<List<MetricEntryEntity>>
 
     /**
+     * What a room's sessions hold, without the writing: every row linked to one of them, and for the notes among
+     * those also the versions and resets saved outside (an edit made after a session's end belongs to it, and a
+     * submit divides it). The few texts a page shows come after, by [getByIds].
+     */
+    @Query(
+        """
+        SELECT e.id, e.metricId, e.timestamp, e.isReset, e.sessionId, e.uid, e.basedOnUids, m.inputType AS inputType,
+               LENGTH(TRIM(COALESCE(e.valueText, ''), char(32, 9, 10, 13))) > 0 AS hasText
+        FROM metric_entries e
+        JOIN metrics m ON m.id = e.metricId
+        WHERE e.deletedAt IS NULL AND e.isSummary = 0
+          AND (e.sessionId IN (SELECT id FROM room_sessions WHERE roomId = :roomId AND deletedAt IS NULL)
+               OR (m.inputType IN ('NOTE', 'TODO') AND e.metricId IN
+                   (SELECT metricId FROM metric_entries WHERE sessionId IN (SELECT id FROM room_sessions WHERE roomId = :roomId AND deletedAt IS NULL))))
+        """
+    )
+    suspend fun sessionMarks(roomId: Long): List<com.eumeter.app.data.local.entity.SessionMarkRow>
+
+    /**
      * THE HOME PIPELINE'S VIEW OF THE TABLE. Every live row, but without the
      * writing: a standing note or to-do keeps every version it was ever
      * saved as, each a full copy of the text, and [observeAll] hauled all of

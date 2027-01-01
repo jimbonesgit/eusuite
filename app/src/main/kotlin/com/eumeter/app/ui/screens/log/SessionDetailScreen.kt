@@ -1,39 +1,20 @@
 package com.eumeter.app.ui.screens.log
 
-import com.eumeter.look.EuTopBar
-import com.eumeter.app.ui.toPanelInputType
-import com.eumeter.app.ui.toPanelEntry
-import androidx.compose.ui.text.style.TextOverflow
-import com.eumeter.look.euBarBleed
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -42,61 +23,61 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import com.eumeter.app.data.local.dao.AudioDao
-import com.eumeter.app.data.local.dao.HueDao
-import com.eumeter.app.data.local.dao.NoteDao
 import com.eumeter.app.data.local.dao.RoomDao
 import com.eumeter.app.data.local.entity.AudioEntity
-import com.eumeter.app.data.local.entity.HueEntity
-import com.eumeter.app.data.local.entity.NoteEntity
-import com.eumeter.app.data.local.entity.RoomSessionEntity
 import com.eumeter.app.domain.formatAtRecordedOffset
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
-import com.eumeter.app.domain.model.Pulse
 import com.eumeter.app.domain.repository.MetricRepository
-import com.eumeter.app.domain.repository.PulseRepository
 import com.eumeter.app.domain.repository.TagRepository
+import com.eumeter.app.domain.usecase.SessionReader
 import com.eumeter.app.ui.components.EntryEditSheet
+import com.eumeter.look.euBarBleed
+import com.eumeter.ui.room.SessionDoors
+import com.eumeter.ui.room.SessionPage
+import com.eumeter.ui.room.SessionRecord
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * One room session's own record. A session IS an entry — the room is the
- * metric, and the metrics recorded inside are a tier below. This screen is
- * that tier: everything linked to the session (metric entries, pulses, notes,
- * hues, audio) in one place, with the same editing power as everywhere else.
+ * One room session's own record. The page is ui-core's SessionPage, the computer's too; here are its data
+ * ([SessionReader]) and what only the phone has: the sheet that edits an entry, the recordings' player, what the
+ * phone did meanwhile.
  */
 @HiltViewModel
 class SessionDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val metricRepository: MetricRepository,
-    pulseRepository: PulseRepository,
     roomDao: RoomDao,
-    noteDao: NoteDao,
-    hueDao: HueDao,
     audioDao: AudioDao,
     tagRepository: TagRepository,
+    private val reader: SessionReader,
     private val phoneUseDao: com.eumeter.app.data.local.dao.PhoneUseDao,
     private val phoneUseImport: com.eumeter.app.domain.usecase.PhoneUseImportUseCase,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
 
     val sessionId: Long = checkNotNull(savedStateHandle["sessionId"])
+    /** The words looked for and the place they were found, when a search opened the page. */
+    val find: String = savedStateHandle.get<String>("find").orEmpty()
+    val at: String? = savedStateHandle.get<String>("at")?.takeIf { it.isNotBlank() }
 
     /**
      * WHAT HAPPENED ON THE PHONE DURING IT — a window, read when shown: phone
@@ -139,48 +120,39 @@ class SessionDetailViewModel @Inject constructor(
     }.getOrDefault(pkg)
 
     data class SessionData(
-        val session     : RoomSessionEntity? = null,
+        val loaded      : Boolean = false,
+        val record      : SessionRecord? = null,
         val roomName    : String = "",
         /** The room asked for the phone's side of its sessions (house rule "Show what the phone did"; off by default). */
         val sessionWindow: Boolean = false,
-        /** Metric → its session-linked entries, newest first. */
-        val metricGroups: List<Pair<Metric, List<MetricEntry>>> = emptyList(),
-        val pulses      : List<Pulse> = emptyList(),
-        val notes       : List<NoteEntity> = emptyList(),
-        val hues        : List<HueEntity> = emptyList(),
-        val audio       : List<AudioEntity> = emptyList(),
     )
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     val data: StateFlow<SessionData> = combine(
-        combine(roomDao.observeSessions(), roomDao.observeRooms()) { s, r -> s to r },
-        combine(metricRepository.observeEntriesForSession(sessionId), metricRepository.observeAll()) { e, m -> e to m },
-        combine(pulseRepository.observeAll(), noteDao.observeAll()) { p, n -> p to n },
-        combine(hueDao.observeAll(), audioDao.observeAll()) { h, a -> h to a },
-    ) { sessionsRooms, entriesMetrics, pulsesNotes, huesAudio ->
-        val session = sessionsRooms.first.firstOrNull { it.id == sessionId }
-        val room    = session?.let { s -> sessionsRooms.second.firstOrNull { it.id == s.roomId } }
-        val (entries, metrics) = entriesMetrics
-        val byMetric = entries
-            .filter { it.sessionId == sessionId && !it.isReset && !it.isSummary }
-            .groupBy { it.metricId }
-        SessionData(
-            session      = session,
-            roomName     = room?.name ?: "Room",
-            sessionWindow = room?.let { com.eumeter.common.HouseRules.of(it.config).sessionWindow } ?: false,
-            metricGroups = metrics
-                .filter { it.id in byMetric.keys }
-                .map { m -> m to byMetric.getValue(m.id).sortedByDescending { it.timestamp } },
-            pulses = pulsesNotes.first.filter { it.sessionId == sessionId },
-            notes  = pulsesNotes.second.filter { it.sessionId == sessionId },
-            hues   = huesAudio.first.filter { it.sessionId == sessionId },
-            audio  = huesAudio.second.filter { it.sessionId == sessionId },
-        )
+        roomDao.observeSessions().map { all -> all.firstOrNull { it.id == sessionId }?.roomId }.distinctUntilChanged()
+            .flatMapLatest { roomId -> if (roomId == null) kotlinx.coroutines.flow.flowOf(emptyList()) else reader.observe(roomId, only = sessionId).map { it.map { r -> roomId to r } } },
+        roomDao.observeRooms(),
+    ) { found, rooms ->
+        val (roomId, record) = found.firstOrNull() ?: return@combine SessionData(loaded = true)
+        val room = rooms.firstOrNull { it.id == roomId }
+        SessionData(true, record, room?.name ?: "Room", room?.let { com.eumeter.common.HouseRules.of(it.config).sessionWindow } ?: false)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SessionData())
+
+    val audio: StateFlow<List<AudioEntity>> = audioDao.observeAll().map { all -> all.filter { it.sessionId == sessionId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    suspend fun versions(piece: com.eumeter.ui.room.NotePiece) = reader.versions(piece)
+
+    /** The entry whose sheet is open. */
+    private val _editing = kotlinx.coroutines.flow.MutableStateFlow<Pair<Metric, MetricEntry>?>(null)
+    val editing: StateFlow<Pair<Metric, MetricEntry>?> = _editing
+    fun edit(metricId: Long, entryId: Long) {
+        viewModelScope.launch {
+            val m = metricRepository.getMetricById(metricId) ?: return@launch
+            _editing.value = m to (metricRepository.getEntryById(entryId) ?: return@launch)
+        }
     }
-        // Off main: every entry, note, hue and pulse in the record passes
-        // through this transform on each write, and a combine runs in its
-        // collector's context — RoomDetail and the log already do this.
-        .flowOn(kotlinx.coroutines.Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SessionData())
+    fun editDone() { _editing.value = null }
 
     val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -203,361 +175,85 @@ class SessionDetailViewModel @Inject constructor(
 fun SessionDetailScreen(
     onBack: () -> Unit,
     onOpenMetricData: (Long) -> Unit = {},
+    /** A note's version in the note's own editor; what it saves goes into that version. */
+    onOpenNoteVersion: (metricId: Long, entryId: Long) -> Unit = { _, _ -> },
     viewModel: SessionDetailViewModel = hiltViewModel(),
 ) {
     val data by viewModel.data.collectAsStateWithLifecycle()
-    val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
-    val sess = data.session
+    val audio by viewModel.audio.collectAsStateWithLifecycle()
+    val row = data.record?.row
+    val tz = row?.tzOffsetMin
 
-    // THE ROWS BEHIND A FIGURE OF "During it" (2026-12-07): a tap on screen
-    // time, unlocks, messages, or an app under More opens the stretches and
-    // moments it was counted from, in this page's place (ui-core
-    // SessionUse.behind chooses them, DataBehindPage shows them). Back closes
-    // it first, and the page is where it was left.
+    // THE ROWS BEHIND A FIGURE OF "During it" (2026-12-07): a tap on screen time, unlocks, messages, or an app
+    // under More opens the stretches and moments it was counted from, in this page's place. Back closes it first.
     var useBehind by remember { mutableStateOf<com.eumeter.ui.data.DataBehind?>(null) }
-    val pageScroll = rememberScrollState()
+    val state = rememberLazyListState()
     val duringMore = remember { mutableStateOf(false) }
+    fun exact(ts: Long) = com.eumeter.app.domain.showAtRecordedOffset(ts, tz, "yyyy/MM/dd HH:mm:ss", "yyyy/MM/dd").substringBeforeLast(' ')
     useBehind?.let { behind ->
-        val tz = sess?.tzOffsetMin
         com.eumeter.ui.data.DataBehindPage(
             behind = behind,
             duration = false,
             alarm = false,
             onBack = { useBehind = null },
-            // on the session's own clock, as its header is
-            whenText = { e -> com.eumeter.app.domain.showAtRecordedOffset(e.timestamp, tz, "yyyy/MM/dd HH:mm:ss", "yyyy/MM/dd").substringBeforeLast(' ') },
+            whenText = { e -> exact(e.timestamp) },   // on the session's own clock, as its header is
             modifier = Modifier.statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp),
             barModifier = Modifier.euBarBleed(16.dp, 16.dp),
         )
         return
     }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .verticalScroll(pageScroll)
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 112.dp),
-    ) {
-        // the family's bar (eu-look EuTopBar; A2, 2026-12-21)
-        EuTopBar(data.roomName, onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp), sub = "session")
-        Spacer(Modifier.height(8.dp))
-
-        if (sess == null) {
-            Text(
-                text  = "This session no longer exists.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            return@Column
+    val page = Modifier.statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)
+    if (data.loaded && row == null) {
+        Column(page) {
+            com.eumeter.look.EuTopBar("Session", onBack = onBack, modifier = Modifier.euBarBleed(16.dp, 16.dp))
+            Text("This session no longer exists.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
         }
-
-        // ── During it: phone use and messages, read now, never stored in the room ──
-        val during by viewModel.during.collectAsStateWithLifecycle()
-        // only for a room that asked for it (Jim, 2026-11-18: opt-in, never automatic)
-        val windowOn = data.sessionWindow
-        androidx.compose.runtime.LaunchedEffect(sess.startedAt, sess.endedAt, sess.pausedAccumMs, sess.pauseStartedAt, sess.pauses, windowOn) {
-            if (windowOn) viewModel.loadDuring(sess.startedAt, sess.endedAt ?: System.currentTimeMillis(), sess.pausedAccumMs, sess.pauseStartedAt, sess.pauses)
-        }
-
-        // ── Header facts ─────────────────────────────────────────────────
-        // the clock hidden (EuClock): the day and the length, not the times
-        val started = com.eumeter.app.domain.showAtRecordedOffset(sess.startedAt, sess.tzOffsetMin, com.eumeter.common.EuDate.withTime())
-            .substringBeforeLast(' ')
-        val ended = sess.endedAt?.takeIf { !com.eumeter.look.EuClock.hidden }?.let {
-            formatAtRecordedOffset(it, sess.tzOffsetMin, "HH:mm").substringBeforeLast(' ')
-        }
-        val durMs = sess.endedAt?.let { (it - sess.startedAt - sess.pausedAccumMs).coerceAtLeast(0L) }
-        val durText = durMs?.let {
-            val m = it / 60_000
-            if (m >= 60) "%dh %02dm".format(m / 60, m % 60) else "${m}m"
-        }
-        Text(
-            text  = buildString {
-                append(started)
-                ended?.let { append("  →  $it") }
-                durText?.let { append("   ·   $it") }
-                if (sess.endedAt == null) append("   ·   still running")
-                if (sess.pausedAccumMs > 0) append("   ·   paused ${sess.pausedAccumMs / 60_000}m")
-                if (sess.deletedAt != null) append("   ·   DISCARDED")
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (windowOn) during?.takeIf { !it.isEmpty }?.let { d ->
-            com.eumeter.ui.data.SessionDuringLine(d, viewModel::appLabel, duringMore) { f ->
-                d.window?.let { w ->
-                    useBehind = com.eumeter.ui.data.SessionUse.behind(f, w, viewModel::appLabel) { ts ->
-                        com.eumeter.app.domain.showAtRecordedOffset(ts, sess.tzOffsetMin, "yyyy/MM/dd HH:mm:ss", "yyyy/MM/dd").substringBeforeLast(' ')
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        HorizontalDivider()
-
-        // ── Metric entries, grouped: the session's tier-below data ───────
-        if (data.metricGroups.isEmpty() && data.pulses.isEmpty() &&
-            data.notes.isEmpty() && data.hues.isEmpty() && data.audio.isEmpty()
-        ) {
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text  = "Nothing was recorded in this session.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        data.metricGroups.forEach { (metric, entries) ->
-            Spacer(Modifier.height(12.dp))
-            // Metric header is a DOOR: tap through to the metric's full data
-            // view — this session in the context of everything.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier          = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenMetricData(metric.id) },
-            ) {
-                Text(
-                    text     = metric.name,
-                    style    = MaterialTheme.typography.titleSmall,
-                    color    = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text  = "Full view",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                // leads somewhere (docs/FAMILY_UI.md §4): the icon, not a text glyph
-                androidx.compose.material3.Icon(
-                    com.eumeter.look.EuIcons.Into,
-                    contentDescription = null,
-                    tint     = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp).size(12.dp),
-                )
-            }
-            if (metric.inputType.isNoteLike) {
-                // Standing note IN a session: the session's END STATE is the
-                // record (the piece as it stood when the session closed) —
-                // the save-by-save trail is one tap away, never the default.
-                val finalState = entries.firstOrNull { !it.valueText.isNullOrBlank() }
-                var showAllEdits by remember(metric.id) { mutableStateOf(false) }
-                var expanded     by remember(metric.id) { mutableStateOf(false) }
-                var editFinal    by remember(metric.id) { mutableStateOf(false) }
-                if (editFinal && finalState != null) {
-                    EntryEditSheet(
-                        metric        = metric,
-                        entry         = finalState,
-                        availableTags = availableTags,
-                        onCreateTag   = { viewModel.addTag(it) },
-                        onSave        = { viewModel.saveEntry(it) },
-                        onDismiss     = { editFinal = false },
-                        onDiscard     = { viewModel.deleteEntry(finalState) },
-                    )
-                }
-                if (finalState != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text     = "end state  ·  ${captureTime(finalState.timestamp, finalState.tzOffsetMin)}" +
-                                (finalState.note?.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: ""),
-                            style    = MaterialTheme.typography.labelSmall,
-                            color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = { editFinal = true }, modifier = Modifier.size(30.dp)) {
-                            Icon(
-                                imageVector        = Icons.Outlined.Edit,
-                                contentDescription = "Edit end state",
-                                tint               = MaterialTheme.colorScheme.primary,
-                                modifier           = Modifier.size(15.dp),
-                            )
-                        }
-                    }
-                    Text(
-                        text     = finalState.valueText.orEmpty(),
-                        style    = MaterialTheme.typography.bodyMedium,
-                        color    = MaterialTheme.colorScheme.onSurface,
-                        maxLines = if (expanded) Int.MAX_VALUE else 10,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { expanded = !expanded },
-                    )
-                } else {
-                    Text(
-                        text  = "No content saved this session.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (entries.size > 1 || (entries.size == 1 && finalState == null)) {
-                    TextButton(onClick = { showAllEdits = !showAllEdits }) {
-                        Text(
-                            text  = if (showAllEdits) "Hide edits"
-                                    else "${entries.size} save${if (entries.size == 1) "" else "s"} this session · show all edits",
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (showAllEdits) {
-                    entries.forEachIndexed { entryIdx, e ->
-                        if (entryIdx > 0) {
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                            )
-                        }
-                        SessionEntryRow(
-                            metric        = metric,
-                            entry         = e,
-                            availableTags = availableTags,
-                            onCreateTag   = { viewModel.addTag(it) },
-                            onSave        = { viewModel.saveEntry(it) },
-                            onDelete      = { viewModel.deleteEntry(it) },
-                        )
-                    }
-                }
-            } else {
-                entries.forEachIndexed { entryIdx, e ->
-                    if (entryIdx > 0) {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                        )
-                    }
-                    SessionEntryRow(
-                        metric        = metric,
-                        entry         = e,
-                        availableTags = availableTags,
-                        onCreateTag   = { viewModel.addTag(it) },
-                        onSave        = { viewModel.saveEntry(it) },
-                        onDelete      = { viewModel.deleteEntry(it) },
-                    )
-                }
-            }
-        }
-
-        // ── Captures: the button-bar stream kept in this room ────────────
-        // THE HEADING STANDS EVEN WHEN NOTHING IS UNDER IT. Hiding the whole
-        // section when a session happened to capture nothing meant the one
-        // place that answers "did I capture anything here?" was missing
-        // exactly when the answer was no — indistinguishable from the
-        // feature not existing (Jim). The metrics section below has always
-        // done this correctly with its own "No metrics" line.
-        run {
-            val noCaptures = data.pulses.isEmpty() && data.notes.isEmpty() &&
-                data.hues.isEmpty() && data.audio.isEmpty()
-            Spacer(Modifier.height(14.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text  = "Captures",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            if (noCaptures) {
-                Text(
-                    text  = "No captures in this session: pulses, words, hues and audio land here.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            data.pulses.sortedByDescending { it.timestamp }.forEach { p ->
-                CaptureLine(
-                    time = captureTime(p.timestamp, null),
-                    body = "pulse ${p.score}" + (p.note?.takeIf { it.isNotBlank() }?.let { " · “$it”" } ?: ""),
-                )
-            }
-            data.notes.sortedByDescending { it.timestamp }.forEach { n ->
-                CaptureLine(time = captureTime(n.timestamp, n.tzOffsetMin), body = n.text)
-            }
-            data.hues.sortedByDescending { it.timestamp }.forEach { h ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
-                    Text(
-                        text     = captureTime(h.timestamp, h.tzOffsetMin),
-                        style    = MaterialTheme.typography.labelSmall,
-                        color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(end = 12.dp),
-                    )
-                    Box(
-                        Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(Color(h.colorArgb)),
-                    )
-                }
-            }
-            data.audio.sortedByDescending { it.timestamp }.forEach { a ->
-                SessionAudioRow(a)
-            }
-        }
-        Spacer(Modifier.height(48.dp))
+        return
     }
-}
 
-internal fun captureTime(ts: Long, tzOffsetMin: Int?): String =
-    com.eumeter.look.EuClock.time(formatAtRecordedOffset(ts, tzOffsetMin, "HH:mm:ss").substringBeforeLast(' '))
+    // ── During it: phone use and messages, read now, never stored in the room; only for a room that asked for it
+    //    (Jim, 2026-11-18: opt-in, never automatic) ──
+    val during by viewModel.during.collectAsStateWithLifecycle()
+    if (row != null && data.sessionWindow) androidx.compose.runtime.LaunchedEffect(row.startedAt, row.endedAt, row.pausedAccumMs, row.pauseStartedAt, row.pauses) {
+        viewModel.loadDuring(row.startedAt, row.endedAt ?: System.currentTimeMillis(), row.pausedAccumMs, row.pauseStartedAt, row.pauses)
+    }
 
-@Composable
-private fun SessionEntryRow(
-    metric        : Metric,
-    entry         : MetricEntry,
-    availableTags : List<String>,
-    onCreateTag   : (String) -> Unit,
-    onSave        : (MetricEntry) -> Unit,
-    onDelete      : (MetricEntry) -> Unit,
-) {
-    var showEdit by remember(entry.id) { mutableStateOf(false) }
-    if (showEdit) {
+    val editing by viewModel.editing.collectAsStateWithLifecycle()
+    editing?.let { (metric, entry) ->
+        val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
         EntryEditSheet(
             metric        = metric,
             entry         = entry,
             availableTags = availableTags,
-            onCreateTag   = onCreateTag,
-            onSave        = onSave,
-            onDismiss     = { showEdit = false },
-            onDiscard     = { onDelete(entry) },
+            onCreateTag   = { viewModel.addTag(it) },
+            onSave        = { viewModel.saveEntry(it) },
+            onDismiss     = { viewModel.editDone() },
+            onDiscard     = { viewModel.deleteEntry(entry) },
         )
     }
-    val kind = metric.inputType.toPanelInputType()
-    val value = com.eumeter.ui.data.saidEntry(kind, entry.toPanelEntry())
-        ?: entry.valueNumeric?.toString()
-        ?: entry.valueInt?.toString()
-        ?: entry.valueBool?.let { if (it) "yes" else "no" }
-        ?: entry.valueText.orEmpty()
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text     = captureTime(entry.timestamp, entry.tzOffsetMin),
-            style    = MaterialTheme.typography.labelSmall,
-            color    = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(end = 12.dp),
+
+    val doors = remember(audio) {
+        SessionDoors(
+            openNote = { metricId, version -> onOpenNoteVersion(metricId, version.toLong()) },
+            versions = viewModel::versions,
+            openMetric = onOpenMetricData,
+            editEntry = { metricId, key -> viewModel.edit(metricId, key.toLong()) },
+            audio = { key -> audio.firstOrNull { "a${it.id}" == key }?.let { SessionAudioRow(it) } },
         )
-        Column(Modifier.weight(1f)) {
-            Text(
-                text  = value.ifBlank { "—" },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            com.eumeter.ui.data.saidNote(kind, entry.note)?.let {
-                Text(
-                    text  = "“$it”",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    }
+    SessionPage(
+        record = data.record, roomName = data.roomName, doors = doors, onBack = onBack,
+        modifier = page, barModifier = Modifier.euBarBleed(16.dp, 16.dp), find = viewModel.find, at = viewModel.at, state = state,
+        during = during?.takeIf { data.sessionWindow && !it.isEmpty }?.let { d -> {
+            com.eumeter.ui.data.SessionDuringLine(d, viewModel::appLabel, duringMore) { f ->
+                d.window?.let { w -> useBehind = com.eumeter.ui.data.SessionUse.behind(f, w, viewModel::appLabel, ::exact) }
             }
-        }
-        IconButton(onClick = { showEdit = true }, modifier = Modifier.size(34.dp)) {
-            Icon(
-                imageVector = if (entry.editLockedAt != null) Icons.Outlined.Lock else Icons.Outlined.Edit,
-                contentDescription = "Edit entry",
-                tint = if (entry.editLockedAt != null) MaterialTheme.colorScheme.onSurfaceVariant
-                       else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(17.dp),
-            )
-        }
-    }
+        } },
+    )
 }
+
+internal fun captureTime(ts: Long, tzOffsetMin: Int?): String =
+    com.eumeter.look.EuClock.time(formatAtRecordedOffset(ts, tzOffsetMin, "HH:mm:ss").substringBeforeLast(' '))
 
 @Composable
 internal fun CaptureLine(time: String, body: String) {

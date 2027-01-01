@@ -2039,6 +2039,7 @@ IconButton(
                             initialMetricUid = logMetricUid,
                             initialTag = logTag,
                             onConsumedInitial = { logMetricUid = null; logTag = null },
+                            onResolveRoomStore = { roomUid, roomName -> roomFolderFor(contentStore, roomUid)?.let { acquireRoomStore(it, roomName) } },
                         )
                         Tab.QUICK_NOTES -> QuickNotesScreen(contentStore)
                         Tab.STANDING -> StandingNotesScreen(

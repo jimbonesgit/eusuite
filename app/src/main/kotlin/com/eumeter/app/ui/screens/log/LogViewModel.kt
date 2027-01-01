@@ -316,6 +316,11 @@ class LogViewModel @Inject constructor(
                 // The filtering, grouping, browse counts and grid are all
                 // computed by :ui-core's buildLogState — the SAME code the
                 // desktop runs, so the two cannot drift.
+                val recordedIn = HashMap<Long, MutableList<Long>>()
+                fun rec(session: Long?, at: Long) { if (session != null) recordedIn.getOrPut(session) { ArrayList() } += at }
+                entries.forEach { if (!it.isBackfill && !it.isReset && !it.isSummary) rec(it.sessionId, it.timestamp) }
+                notes.forEach { rec(it.sessionId, it.timestamp) }; hues.forEach { rec(it.sessionId, it.timestamp) }
+                audioList.forEach { rec(it.sessionId, it.timestamp) }; pulses.forEach { rec(it.sessionId, it.timestamp) }
                 val source = LogSource(
                     metrics = metrics.toPanelMetrics(),
                     entries = entries.toLogEntries(),
@@ -324,7 +329,7 @@ class LogViewModel @Inject constructor(
                     audio = audioList.toLogAudios(),
                     pulses = pulses.toLogPulses(),
                     sessions = roomSessions.map {
-                        it.toLogSession(roomNames[it.roomId] ?: "Room")
+                        it.toLogSession(roomNames[it.roomId] ?: "Room", recordedIn[it.id].orEmpty())
                     },
                     surveyResponses = surveyResponses.map {
                         it.toLogSurveyResponse(surveyTitles[it.surveyId] ?: "Survey")

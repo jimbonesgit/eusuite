@@ -201,10 +201,17 @@ fun NoteHistoryDialog(
     submits: List<HistoryVersion>?,
     /** The whole note as it stands now. */
     now: String,
-    onRestore: (String) -> Unit,
+    /** Null where a version is only read (a past session's note: restoring is for the note as it is now). */
+    onRestore: ((String) -> Unit)?,
     onClose: () -> Unit,
     /** Review a merge again; null where the host has no review for it. */
     onReReview: ((HistoryVersion) -> Unit)? = null,
+    /** Open a version in the editor, to change it where it stands; null where the host has none. */
+    onOpen: ((HistoryVersion) -> Unit)? = null,
+    /** What [now] is, in words. */
+    nowName: String = "the note now",
+    /** There are only edits to show: no choice between them and the submits. */
+    editsOnly: Boolean = false,
 ) {
     var showSubmits by remember { mutableStateOf(false) }
     var openKey by remember { mutableStateOf<String?>(null) }
@@ -238,14 +245,14 @@ fun NoteHistoryDialog(
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                             )
                         }
-                        TextButton(onClick = { onRestore(before); undo = null }) { EuLabel("Undo") }
+                        TextButton(onClick = { onRestore?.invoke(before); undo = null }) { EuLabel("Undo") }
                         TextButton(onClick = { undo = null }) { EuLabel("OK") }
                     }
                     Spacer(Modifier.height(8.dp))
                 }
                 if (open == null) {
                     HistoryList(
-                        rows = rows, showSubmits = showSubmits, onShowSubmits = { showSubmits = it },
+                        rows = rows, showSubmits = showSubmits, onShowSubmits = { showSubmits = it }, editsOnly = editsOnly,
                         query = query, onQuery = { query = it },
                         onOpen = { openKey = it.key }, onClose = onClose,
                         modifier = Modifier.weight(1f),
@@ -254,11 +261,13 @@ fun NoteHistoryDialog(
                     VersionView(
                         version = open, now = now, query = query,
                         onBack = { openKey = null },
-                        onRestore = {
+                        onRestore = onRestore?.let { restore -> {
                             undo = open.whenText to now
-                            onRestore(open.text)
+                            restore(open.text)
                             openKey = null
-                        },
+                        } },
+                        onOpen = onOpen?.let { o -> { o(open) } },
+                        nowName = nowName,
                         onReReview = onReReview?.takeIf { open.isMerge }?.let { r -> { r(open) } },
                         modifier = Modifier.weight(1f),
                     )
@@ -273,6 +282,7 @@ private fun HistoryList(
     rows: List<HistoryVersion>?,
     showSubmits: Boolean,
     onShowSubmits: (Boolean) -> Unit,
+    editsOnly: Boolean,
     query: String,
     onQuery: (String) -> Unit,
     onOpen: (HistoryVersion) -> Unit,
@@ -286,7 +296,7 @@ private fun HistoryList(
             TextButton(onClick = onClose) { EuLabel("Close") }
         }
         // ALL EDITS FIRST (the phone's default, 2026-09-21); chip order unchanged.
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!editsOnly) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(selected = showSubmits, onClick = { onShowSubmits(true) }, label = { EuLabel("Submits") })
             FilterChip(selected = !showSubmits, onClick = { onShowSubmits(false) }, label = { EuLabel("All edits") })
         }
@@ -357,8 +367,10 @@ private fun VersionView(
     now: String,
     query: String,
     onBack: () -> Unit,
-    onRestore: () -> Unit,
+    onRestore: (() -> Unit)?,
     onReReview: (() -> Unit)?,
+    onOpen: (() -> Unit)?,
+    nowName: String,
     modifier: Modifier,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -381,14 +393,15 @@ private fun VersionView(
             if (!whole && r != null) {
                 val (back, goes) = VersionDiff.counts(r)
                 Text(
-                    if (same) "Same as the note now." else "Against the note now: +$back · −$goes lines",
+                    if (same) "Same as $nowName." else "Against $nowName: +$back · −$goes lines",
                     style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 6.dp),
                 )
             }
         }
         if (!whole && !same) Text(
-            "+ in this version only (restoring brings it back)  ·  − in the note now only (restoring takes it out)",
+            if (onRestore == null) "+ in this version only  ·  − in $nowName only"
+            else "+ in this version only (restoring brings it back)  ·  − in $nowName only (restoring takes it out)",
             style = MaterialTheme.typography.labelSmall, color = muted, modifier = Modifier.padding(top = 4.dp),
         )
         Spacer(Modifier.height(6.dp))
@@ -420,7 +433,8 @@ private fun VersionView(
             if (onReReview != null) TextButton(onClick = onReReview) { EuLabel("Re-review merge") }
             TextButton(onClick = onBack) { EuLabel("Back") }
             // ON PURPOSE, and undoable: a new version on top; the history keeps the one before.
-            FilledTonalButton(onClick = onRestore, enabled = version.text.isNotBlank() && !same) { EuLabel("Restore this version") }
+            if (onOpen != null) FilledTonalButton(onClick = onOpen) { EuLabel("Open this version") }
+            if (onRestore != null) FilledTonalButton(onClick = onRestore, enabled = version.text.isNotBlank() && !same) { EuLabel("Restore this version") }
         }
     }
 }

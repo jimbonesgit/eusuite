@@ -113,8 +113,11 @@ sealed class Screen(val route: String) {
     }
 
     /** One room session's own record: its entries and captures, editable. */
-    data object SessionDetail : Screen("log/session/{sessionId}") {
+    data object SessionDetail : Screen("log/session/{sessionId}?at={at}&find={find}") {
         fun route(sessionId: Long) = "log/session/$sessionId"
+        /** From a find: open at the place the words are, and light them. */
+        fun route(sessionId: Long, at: String?, find: String) =
+            if (at == null) route(sessionId) else "log/session/$sessionId?at=${android.net.Uri.encode(at)}&find=${android.net.Uri.encode(find)}"
     }
 
     /** The quick-notes navigator: every loose thought, searchable together. */

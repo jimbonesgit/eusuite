@@ -87,6 +87,9 @@ class LogAdapter(private val store: DesktopStore) {
         store.rows(T.ROOMS).filter { it.isLive && !it.optBoolean("isArchived") }
             .withIndex().firstOrNull { (i, row) -> idOf(row, i) == roomId }?.value?.optString("config")
 
+    /** The uid of the room the log knows as [roomId]. */
+    fun roomUidOf(roomId: Long): String? = rooms().first.entries.firstOrNull { it.value == roomId }?.key
+
     /** roomUid -> id, and the names browse folders and session rows show. */
     private fun rooms(): Pair<Map<String, Long>, Map<Long, String>> {
         val idByUid = mutableMapOf<String, Long>()
@@ -227,9 +230,10 @@ class LogAdapter(private val store: DesktopStore) {
         // visits had been made, which is exactly what it did.
         val sessions = if (store.roomUid.isNotBlank()) {
             // Already inside a room's record: its sessions are right here.
+            val recorded = recordedIn { store.rows(it) }
             store.rows(T.SESSIONS).filter { it.isLive }.mapIndexed { i, row ->
                 val roomId = roomIdOf(row) ?: 0L
-                sessionOf(row, i, roomId, roomNames[roomId] ?: "Room")
+                sessionOf(row, i, roomId, roomNames[roomId] ?: "Room", recorded)
             }
         } else {
             roomSessionsFromFolders(roomIdByUid, roomNames)
@@ -295,7 +299,17 @@ class LogAdapter(private val store: DesktopStore) {
         )
     }
 
-    private fun sessionOf(row: JSONObject, index: Int, roomId: Long, roomName: String) =
+    /** When things were recorded in each session (its uid): what a pause left open is read against (core-sync SessionLength). */
+    private fun recordedIn(rows: (String) -> List<JSONObject>): Map<String, List<Long>> {
+        val out = HashMap<String, MutableList<Long>>()
+        for (t in listOf(T.ENTRIES, T.NOTES, T.HUES, T.AUDIO, T.PULSES)) for (r in rows(t)) {
+            val s = r.strOrNull("sessionUid") ?: continue
+            if (r.isLive && !r.optBoolean("isReset") && !r.optBoolean("isBackfill") && !r.optBoolean("isSummary")) out.getOrPut(s) { ArrayList() } += r.timestampMs
+        }
+        return out
+    }
+
+    private fun sessionOf(row: JSONObject, index: Int, roomId: Long, roomName: String, recorded: Map<String, List<Long>>) =
         LogSession(
             id = idOf(row, index),
             uid = row.optString("uid"),
@@ -309,6 +323,7 @@ class LogAdapter(private val store: DesktopStore) {
             paramsJson = row.strOrNull("paramsJson"),
             pauseStartedAt = row.lngOrNull("pauseStartedAt"),
             pauses = row.strOrNull("pauses"),
+            recordedAt = recorded[row.optString("uid")].orEmpty(),
         )
 
     /**
@@ -335,10 +350,11 @@ class LogAdapter(private val store: DesktopStore) {
             val name = roomNames[roomId] ?: "Room"
 
             val arr = json.optJSONArray(T.SESSIONS) ?: return
+            val recorded = recordedIn { t -> json.optJSONArray(t)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty() }
             for (i in 0 until arr.length()) {
                 val row = arr.optJSONObject(i) ?: continue
                 if (!row.isNull("deletedAt")) continue
-                add(sessionOf(row, i, roomId, name))
+                add(sessionOf(row, i, roomId, name, recorded))
             }
         }
         fun walk(dir: File, depth: Int) {

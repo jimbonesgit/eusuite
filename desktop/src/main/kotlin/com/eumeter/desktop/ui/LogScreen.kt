@@ -78,6 +78,8 @@ fun LogScreen(
     /** Arrive on the entries that carry one tag — a tag tapped in Tags. */
     initialTag: String? = null,
     onConsumedInitial: () -> Unit = {},
+    /** The open record of a room (its own folder), where its sessions' answers and entries are. */
+    onResolveRoomStore: (roomUid: String, roomName: String) -> DesktopStore? = { _, _ -> null },
 ) {
     val revision by store.revision.collectAsState()
     val adapter = remember(store) { LogAdapter(store) }
@@ -113,6 +115,7 @@ fun LogScreen(
     var useBehind by remember { mutableStateOf<Pair<com.eumeter.ui.data.DataBehind, Int?>?>(null) }
     var openReport by remember { mutableStateOf<com.eumeter.ui.log.LogNote?>(null) }
     var reportFigure by remember { mutableStateOf<Int?>(null) }
+    var sessionsOf by remember { mutableStateOf<SessionsPlace?>(null) }
     // "More" of the During it line, kept here so coming back from the rows finds it as it was left
     val duringMore = remember { mutableStateOf(false) }
     // One player for the whole screen: playing a second recording stops the
@@ -184,6 +187,30 @@ fun LogScreen(
         )
     }
 
+    fun sessionWhere(is_: (com.eumeter.ui.log.LogSession) -> Boolean) = state.days.flatMap { it.entries }.filterIsInstance<LogEntry.SessionLogEntry>()
+        .firstOrNull { is_(it.session) }?.session
+    fun duringOf(sess: com.eumeter.ui.log.LogSession?): com.eumeter.ui.data.SessionUse.Summary? = if (sess == null || !com.eumeter.common.HouseRules.of(adapter.roomConfigOf(sess.roomId)).sessionWindow) null
+        else {
+            val to = sess.endedAt ?: System.currentTimeMillis()
+            // the phone's files live in the main record, also when this log reads a room's
+            val folder = if (store.roomUid.isBlank()) store.folder
+                else com.eumeter.desk.EumeterDesktop.folder()?.let { java.io.File(it) } ?: store.folder
+            val since = com.eumeter.desktop.store.PhoneUseFiles.dateOf(sess.startedAt, -1)
+            val until = com.eumeter.desktop.store.PhoneUseFiles.dateOf(to, 1)
+            val phone = com.eumeter.desktop.store.PhoneUseFiles.allEvents(folder, since, until)
+                .map { com.eumeter.ui.data.SessionUse.Event(it.kind, it.pkg, it.start, it.end) }
+            val msgs = com.eumeter.desktop.store.FamilyUseFiles.rows(folder, com.eumeter.common.UseRows.MESSAGES, since)
+                .map { com.eumeter.ui.data.SessionUse.Event(it.kind, it.subject, it.start, it.end) }
+            // only while the session ran: a pause in progress is left out, finished ones are said (SessionUse, 2026-12-08)
+            com.eumeter.ui.data.SessionUse.summarise(phone, sess.startedAt, to, msgs.ifEmpty { null },
+                paused = com.eumeter.ui.data.SessionUse.pausedSpans(sess.pauses, sess.pauseStartedAt, to),
+                pausedUnplaced = com.eumeter.ui.data.SessionUse.pausedUnplaced(sess.pausedAccumMs, sess.pauses))
+        }
+
+    // A ROOM'S PAST SESSIONS (2027-01-01), in the log's place: their list with its find, and each one's page
+    // (ui-core SessionPage, the phone's too), read from the room's own record.
+    fun roomStore(roomId: Long, name: String): DesktopStore? = if (store.roomUid.isNotBlank()) store else adapter.roomUidOf(roomId)?.let { onResolveRoomStore(it, name) }
+
     // THE ROWS BEHIND A FIGURE (2026-12-07), in the log's place: a visit's
     // "During it" figures (ui-core SessionUse.behind) and a period report's
     // totals (ui-core ReportBehind.kt), both shown by the family's one page
@@ -247,6 +274,26 @@ fun LogScreen(
         )
         return
     }
+    sessionsOf?.let { of ->
+        SessionsPane(
+            of, onClose = { sessionsOf = null },
+            onTimeline = { filter = LogFilter(roomIdNarrow = of.roomId); mode = LogViewMode.TIMELINE; sessionsOf = null },
+            during = { uid ->
+                val during by androidx.compose.runtime.produceState<com.eumeter.ui.data.SessionUse.Summary?>(null, uid, source) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { duringOf(source.sessions.firstOrNull { it.uid == uid }) }
+                }
+                during?.takeIf { !it.isEmpty }?.let { d ->
+                    // the phone's app names aren't on this computer: the package's last word stands in
+                    val label = { pkg: String -> pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() } }
+                    com.eumeter.ui.data.SessionDuringLine(d, label, duringMore) { f ->
+                        val tz = source.sessions.firstOrNull { it.uid == uid }?.tzOffsetMin
+                        d.window?.let { w -> useBehind = com.eumeter.ui.data.SessionUse.behind(f, w, label) { ts -> showAt(ts, tz, "yyyy/MM/dd HH:mm:ss") } to tz }
+                    }
+                }
+            },
+        )
+        return
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         // ── View toggle ─────────────────────────────────────────────────
@@ -291,7 +338,10 @@ fun LogScreen(
                 // Opening a room shows THAT room's record — its visits and
                 // everything recorded during them. Rooms are hidden from the
                 // general timeline, so this narrowing is the door in.
-                onOpenRoom = { roomId ->
+                onOpenRoom = open@{ roomId ->
+                    // a room with sessions opens on them; its timeline is a press further
+                    val room = state.browseRooms.firstOrNull { it.id == roomId }
+                    if (room != null && room.sessionCount > 0) roomStore(roomId, room.name)?.let { sessionsOf = SessionsPlace(it, room.name, roomId, null); return@open }
                     filter = LogFilter(roomIdNarrow = roomId)
                     mode = LogViewMode.TIMELINE
                 },
@@ -334,27 +384,8 @@ fun LogScreen(
                 onOpenReport = { note -> reportFigure = null; openReport = note },
                 // WHAT THE PHONE DID DURING IT (stage 6, desktop): for a room that asked
                 // ("Show what the phone did"), read from the record's sealed daily files.
-                duringOf = { id ->
-                    val sess = state.days.flatMap { it.entries }.filterIsInstance<LogEntry.SessionLogEntry>()
-                        .firstOrNull { it.session.id == id }?.session
-                    if (sess == null || !com.eumeter.common.HouseRules.of(adapter.roomConfigOf(sess.roomId)).sessionWindow) null
-                    else {
-                        val to = sess.endedAt ?: System.currentTimeMillis()
-                        // the phone's files live in the main record, also when this log reads a room's
-                        val folder = if (store.roomUid.isBlank()) store.folder
-                            else com.eumeter.desk.EumeterDesktop.folder()?.let { java.io.File(it) } ?: store.folder
-                        val since = com.eumeter.desktop.store.PhoneUseFiles.dateOf(sess.startedAt, -1)
-                        val until = com.eumeter.desktop.store.PhoneUseFiles.dateOf(to, 1)
-                        val phone = com.eumeter.desktop.store.PhoneUseFiles.allEvents(folder, since, until)
-                            .map { com.eumeter.ui.data.SessionUse.Event(it.kind, it.pkg, it.start, it.end) }
-                        val msgs = com.eumeter.desktop.store.FamilyUseFiles.rows(folder, com.eumeter.common.UseRows.MESSAGES, since)
-                            .map { com.eumeter.ui.data.SessionUse.Event(it.kind, it.subject, it.start, it.end) }
-                        // only while the session ran: a pause in progress is left out, finished ones are said (SessionUse, 2026-12-08)
-                        com.eumeter.ui.data.SessionUse.summarise(phone, sess.startedAt, to, msgs.ifEmpty { null },
-                            paused = com.eumeter.ui.data.SessionUse.pausedSpans(sess.pauses, sess.pauseStartedAt, to),
-                            pausedUnplaced = com.eumeter.ui.data.SessionUse.pausedUnplaced(sess.pausedAccumMs, sess.pauses))
-                    }
-                },
+                duringOf = { id -> duringOf(sessionWhere { it.id == id }) },
+                onOpenSession = { sess -> roomStore(sess.roomId, sess.roomName)?.let { sessionsOf = SessionsPlace(it, sess.roomName, sess.roomId, sess.uid) } != null },
             )
 
             LogViewMode.GRID -> GridView(
@@ -507,6 +538,8 @@ private fun TimelineView(
     /** The rows behind a tapped "During it" figure, with the visit's recorded offset for writing their moments. */
     duringMore: androidx.compose.runtime.MutableState<Boolean> = remember { mutableStateOf(false) },
     onUseBehind: (com.eumeter.ui.data.DataBehind, Int?) -> Unit = { _, _ -> },
+    /** Opens a session's page; false when its room's record is not on this computer. */
+    onOpenSession: (com.eumeter.ui.log.LogSession) -> Boolean = { false },
     onOpenReport: (com.eumeter.ui.log.LogNote) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -696,7 +729,7 @@ private fun TimelineView(
                         entry, onEdit, playingUid, progress, positionMs, onTogglePlay, canPlay, audioFile,
                         // Only offer the door when not already inside that visit.
                         onOpenSession = if (filter.sessionIdNarrow == null) {
-                            { id -> onNarrowSession(id) }
+                            { sess -> if (!onOpenSession(sess)) onNarrowSession(sess.id) }
                         } else null,
                         onOpenReport = onOpenReport,
                     )
@@ -727,7 +760,7 @@ private fun TimelineRow(
     onTogglePlay: (LogAudio) -> Unit = {},
     canPlay: (LogAudio) -> Boolean = { false },
     audioFile: (LogAudio) -> java.io.File? = { null },
-    onOpenSession: ((Long) -> Unit)? = null,
+    onOpenSession: ((com.eumeter.ui.log.LogSession) -> Unit)? = null,
     onOpenReport: (com.eumeter.ui.log.LogNote) -> Unit = {},
 ) {
     val editable = entry is LogEntry.PulseLogEntry || entry is LogEntry.NoteLogEntry ||
@@ -743,7 +776,7 @@ private fun TimelineRow(
                 when {
                     editable -> Modifier.handCursor().clickable { onEdit(entry) }
                     openable -> Modifier.handCursor().clickable {
-                        onOpenSession!!((entry as LogEntry.SessionLogEntry).session.id)
+                        onOpenSession!!((entry as LogEntry.SessionLogEntry).session)
                     }
                     else -> Modifier
                 },
@@ -841,7 +874,8 @@ private fun bodyOf(entry: LogEntry): String? = when (entry) {
     is LogEntry.AudioLogEntry -> entry.audio.text
     is LogEntry.PulseLogEntry -> entry.pulse.note
     is LogEntry.MetricLogEntry -> com.eumeter.ui.data.saidNote(entry.metric.inputType, entry.entry.note)
-    is LogEntry.SessionLogEntry -> entry.session.note
+    is LogEntry.SessionLogEntry -> listOfNotNull(
+        if (entry.session.endedAt == null) "still running" else entry.session.lengthWords(), entry.session.note).joinToString("\n")
     is LogEntry.LifecycleLogEntry -> entry.detail
     else -> null
 }

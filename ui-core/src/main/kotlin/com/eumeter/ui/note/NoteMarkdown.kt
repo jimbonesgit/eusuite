@@ -497,6 +497,8 @@ fun renderLiveMarkdown(
      * Null keeps the single-paragraph rendering (plain newlines, no indent).
      */
     prefixWidthSp: ((AnnotatedString) -> Float)? = null,
+    /** False where the note is only read: an arrow that folds nothing is not drawn. */
+    arrows: Boolean = true,
 ): RenderedMarkdown {
     val b = LiveRenderBuilder(source)
     val subtle = onSurface.copy(alpha = 0.35f)
@@ -516,7 +518,7 @@ fun renderLiveMarkdown(
     // was O(lines^2) of pure render cost. A line can only be foldable if the
     // line AFTER it is indented deeper or it is a heading — both cheap tests
     // — so the expensive call is made only for those candidates.
-    if (lines.size > 1) {
+    if (arrows && lines.size > 1) {
         for (i in 0 until lines.size - 1) {
             val line = lines[i]
             val couldFold = line.startsWith("#") ||

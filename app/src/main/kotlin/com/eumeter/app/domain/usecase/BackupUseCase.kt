@@ -2437,11 +2437,7 @@ class BackupUseCase @Inject constructor(
                     arr.put(com.eumeter.app.data.local.entity.SyncRowCodec.roomSessionFields(rs).apply {
                         sync(rs.uid, rs.updatedAt, rs.writerId)
                         ref("roomUid", roomUidOf[rs.roomId])
-                        val startResponseId = rs.paramsJson?.let { pj ->
-                            runCatching { JSONObject(pj).optLong("startSurveyResponseId", -1L) }
-                                .getOrDefault(-1L)
-                        } ?: -1L
-                        ref("startSurveyResponseUid", startResponseId.takeIf { it > 0 }?.let { responseUidOf[it] })
+                        ref("startSurveyResponseUid", RoomSyncSupport.startResponseUid(rs.paramsJson, responseUidOf))
                     })
                 }
             })
@@ -3836,20 +3832,34 @@ class BackupUseCase @Inject constructor(
                     val endStr = sess.endedAt
                         ?.let { com.eumeter.app.domain.formatAtRecordedOffset(it, sess.tzOffsetMin) }
                         ?: "open"
-                    val durMin = sess.endedAt?.let {
-                        (it - sess.startedAt - sess.pausedAccumMs).coerceAtLeast(0L) / 60_000.0
+                    val sessEntries = liveEntries
+                        .filter { it.sessionId == sess.id && !it.isReset && !it.isSummary }
+                        .sortedBy { it.timestamp }
+                    val length = sess.endedAt?.let {
+                        com.eumeter.app.domain.sync.SessionLength.of(sess.startedAt, it, sess.pausedAccumMs, sess.pauseStartedAt, sess.pauses,
+                            sessEntries.filter { e -> !e.isBackfill }.map { e -> e.timestamp })
                     }
                     appendLine(com.eumeter.app.domain.sync.RecordProse.sessionHeading(room.name))
                     appendLine()
                     appendLine(
                         "$startStr  \u2192  $endStr" +
-                            (durMin?.let { "  \u00b7  %.1f min".format(it) } ?: ""),
+                            (length?.let { "  \u00b7  " + com.eumeter.app.domain.sync.SessionLength.line(it) } ?: ""),
                     )
-                    if (sess.pausedAccumMs > 0) appendLine("paused: %.1f min".format(sess.pausedAccumMs / 60_000.0))
-                    sess.paramsJson?.takeIf { it.isNotBlank() }?.let { appendLine("params: $it") }
-                    val sessEntries = liveEntries
-                        .filter { it.sessionId == sess.id && !it.isReset && !it.isSummary }
-                        .sortedBy { it.timestamp }
+                    // what it was started with, in words (the link alone stood here as a number)
+                    val startUid = com.eumeter.app.domain.sync.SessionLink.responseUid(sess.paramsJson)
+                    val startId = com.eumeter.app.domain.sync.SessionLink.responseId(sess.paramsJson)
+                    val start = responses.firstOrNull { it.deletedAt == null && (if (startUid != null) it.uid == startUid else it.id == startId) }
+                    val said = com.eumeter.ui.room.SessionRecords.oldAnswers(sess.paramsJson) + start?.let { r ->
+                        com.eumeter.ui.survey.SurveySitting.said(
+                            questions.filter { it.surveyId == r.surveyId }.sortedBy { it.sortOrder }.map { com.eumeter.ui.survey.SurveySitting.Asked(it.question(), it.deletedAt != null) },
+                            answers.filter { it.responseId == r.id }.map { com.eumeter.ui.survey.SurveyAnswer(it.id, it.questionId, it.valueNumeric, it.valueText) },
+                        )
+                    }.orEmpty()
+                    if (said.isNotEmpty()) {
+                        appendLine()
+                        appendLine("## start")
+                        said.forEach { appendLine("- ${it.prompt}: ${it.answer ?: "not answered"}") }
+                    }
                     if (sessEntries.isNotEmpty()) {
                         appendLine()
                         appendLine("## entries")

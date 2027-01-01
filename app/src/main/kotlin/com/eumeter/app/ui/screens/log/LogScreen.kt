@@ -1486,19 +1486,9 @@ private fun SessionRow(
     onOpen    : () -> Unit = {},
 ) {
     val sess = logEntry.session
-    val durationMs = sess.endedAt?.let { (it - sess.startedAt - sess.pausedAccumMs).coerceAtLeast(0L) }
-    val durText = durationMs?.let {
-        val m = it / 60_000
-        if (m >= 60) "%dh %02dm".format(m / 60, m % 60) else "${m}m"
-    }
-    val paramsPreview = sess.paramsJson?.let { raw ->
-        runCatching {
-            val o = org.json.JSONObject(raw)
-            o.keys().asSequence().joinToString("  ·  ") { k ->
-                "${k.substringBefore(":").trim()}: ${o.optString(k)}"
-            }
-        }.getOrNull()
-    }?.takeIf { it.isNotBlank() }
+    // start questions of the old kind are words; the link to a start survey's answers is a number for the app and is shown by the session's page
+    val started = com.eumeter.ui.room.SessionRecords.oldAnswers(sess.paramsJson).joinToString("  ·  ") { "${it.prompt.substringBefore(":").trim()}: ${it.answer.orEmpty()}" }
+        .takeIf { it.isNotBlank() }
 
     Column(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
         Row(
@@ -1527,15 +1517,14 @@ private fun SessionRow(
                 }
                 Text(
                     text  = when {
-                        durText != null -> durText +
-                            (if (sess.pausedAccumMs > 0) "  (paused ${sess.pausedAccumMs / 60_000}m)" else "")
+                        sess.endedAt != null -> sess.lengthWords()
                         sess.pauseStartedAt != null -> "active, paused"
                         else -> "active"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                paramsPreview?.let {
+                started?.let {
                     Text(
                         text  = it,
                         style = MaterialTheme.typography.bodySmall,

@@ -412,7 +412,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
         ) {
             com.eumeter.app.ui.screens.log.RoomDetailScreen(
                 onBack           = { navController.popBackStack() },
-                onOpenSession    = { id -> navController.navigate(Screen.SessionDetail.route(id)) },
+                onOpenSession    = { id, at, find -> navController.navigate(Screen.SessionDetail.route(id, at, find)) },
                 onOpenMetricData = { id -> navController.navigate(Screen.MetricData.route(id)) },
             )
         }
@@ -431,11 +431,16 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
 
         composable(
             route     = Screen.SessionDetail.route,
-            arguments = listOf(navArgument("sessionId") { type = NavType.LongType }),
+            arguments = listOf(
+                navArgument("sessionId") { type = NavType.LongType },
+                navArgument("at") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("find") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
         ) {
             com.eumeter.app.ui.screens.log.SessionDetailScreen(
                 onBack           = { navController.popBackStack() },
                 onOpenMetricData = { id -> navController.navigate(Screen.MetricData.route(id)) },
+                onOpenNoteVersion = { metricId, entryId -> navController.navigate(Screen.NoteEditor.routeVersion(metricId, entryId)) },
             )
         }
 

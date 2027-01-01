@@ -91,7 +91,7 @@ fun AudioEntity.toLogAudio(): LogAudio = LogAudio(
 )
 
 /** [roomName] is looked up by the caller, which holds the room list. */
-fun RoomSessionEntity.toLogSession(roomName: String): LogSession = LogSession(
+fun RoomSessionEntity.toLogSession(roomName: String, recordedAt: List<Long> = emptyList()): LogSession = LogSession(
     id          = id,
     uid         = uid,
     roomId      = roomId,
@@ -106,6 +106,7 @@ fun RoomSessionEntity.toLogSession(roomName: String): LogSession = LogSession(
     paramsJson     = paramsJson,
     pauseStartedAt = pauseStartedAt,
     pauses = pauses,
+    recordedAt = recordedAt,
 )
 
 /** [surveyTitle] is looked up by the caller, which holds the survey list. */
