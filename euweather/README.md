@@ -1144,6 +1144,12 @@ median, a marker for the one in question), `SharesBar` (out of how many), `Lanes
 a quantity), `Figures` (a few names and values). They replaced the sentences of figures in a visit, the Explore stops, a
 place's Climate, the models' spread on Days, the accuracy page and the kept history. What a figure rests on stays in Source.
 
+**The end of December.** The archive runs about five days behind, so thirty years first asked for in the first week of
+January come without the year's last days, and the file is kept for good. From 7 January such a file asks for those days
+alone, once more, when its place is opened in Explore, a visit or Climate (`askForYearEnd`; `core/YearEnd.kt`): one request
+a place, never from the map or in the background, an ask that failed made again on another day at the earliest. The
+file then says in itself that it has asked (`year_end_asked`), whatever the answer held. `YearEndTest` holds it to that.
+
 Tests: `SnowSeasonTest`, and `VisitTest`'s requests to the letter. Drawn by `SnowSeasonPreview`
 (`build/preview/snow-*.png`; `SNOW_SHOTS=a,b` for some).
 

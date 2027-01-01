@@ -44,6 +44,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.eumeter.euweather.core.withYearEnd
+import com.eumeter.euweather.core.yearEndGap
+import com.eumeter.euweather.core.yearEndDue
+import com.eumeter.euweather.core.unitAfter
 import com.eumeter.euweather.core.ARCHIVE_FIRST
 import com.eumeter.euweather.core.ALL_DAILY
 import com.eumeter.euweather.core.Across
@@ -151,13 +155,42 @@ private val loadedDays = HashMap<String, Loaded>()
 /** How many whole years of hours are asked for (one request per place, ~90,000 rows). */
 internal const val HOUR_YEARS = 10
 
+/** The places whose last days of a year were asked for, by the day: an ask that failed is not made again the same day. */
+private val yearEndsTried: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+/**
+ * Thirty years of [place] kept in the first week of January lack the end of December (core/YearEnd.kt): asked for once
+ * more, those days alone, and written into the kept file (into the two of a place kept from before snow came with the
+ * rest, by the one request). Nothing is said when it fails: the years stand as they were. True when the days are still
+ * to be asked for, because this look may not [fetch].
+ */
+internal suspend fun askForYearEnd(store: Store, place: Place, today: LocalDate, fetch: Boolean): Boolean {
+    if (!yearEndDue(today)) return false
+    val last = today.year - 1; val tried = "${place.key}|$today"
+    if (tried in yearEndsTried) return false
+    val gaps = listOf("climate", "climx").map { "${it}_${today.year - CLIMATE_YEARS}_$last" }.mapNotNull { kind ->
+        val json = withContext(Dispatchers.IO) { store.readKept(place, kind) }?.first ?: return@mapNotNull null
+        withContext(Dispatchers.Default) { yearEndGap(json, last) }?.let { Triple(kind, json, it) }
+    }
+    if (gaps.isEmpty()) return false
+    if (!fetch) return true
+    if (!yearEndsTried.add(tried)) return false
+    try {
+        val later = withContext(Dispatchers.IO) { OpenMeteo.get(archiveUrl(place, gaps.minOf { it.third }, LocalDate.of(last, 12, 31))) }
+        val whole = withContext(Dispatchers.Default) { gaps.map { (kind, json, _) -> kind to withYearEnd(json, later) } }
+        withContext(Dispatchers.IO) { for ((kind, json) in whole) store.keepAs(place, kind, json) }
+    } catch (e: CancellationException) { yearEndsTried.remove(tried); throw e } catch (e: Exception) { /* another day, when the place is opened */ }
+    return false
+}
+
 /**
  * One place's rows: the kept thirty years (Climate's file), this year so
  * far (Climate's too), and — when [older] / [hourly] — the years from 1940, the
  * last ten years by the hour. Every daily column comes in the one request; only a file kept from before that
  * (high, low and precipitation) lacks some, and [extras] asks for those, once. A part not
  * kept is fetched only when [fetch]; each kept for good, this year's renewed
- * after three days.
+ * after three days, and the last days of the year before asked for once more
+ * where the archive did not have them yet ([askForYearEnd]).
  */
 internal suspend fun loadDays(store: Store, place: Place, today: LocalDate, extras: Boolean, older: Boolean, fetch: Boolean, hourly: Boolean = false, why: ((String) -> Unit)? = null): Loaded? {
     val memo = "${place.key}|$extras|$older|$hourly|$today"
@@ -193,6 +226,8 @@ internal suspend fun loadDays(store: Store, place: Place, today: LocalDate, extr
         extras -> part(what, kind, archiveUrlWith(place, from, to, EXTRA_DAILY), staleMs, ::parseDayTable)
         else -> withContext(Dispatchers.IO) { store.readKept(place, kind) }?.let { k -> withContext(Dispatchers.Default) { runCatching { parseDayTable(k.first) }.getOrNull() }?.also { sources += Triple(what, archiveUrlWith(place, from, to, EXTRA_DAILY), k.second) } }
     }
+    // the map only looks: what it finds without the year's last days is not remembered, or the page would never ask
+    val yearEndOpen = askForYearEnd(store, place, today, fetch)
     val base = part("$first–${year - 1}: every daily column", "climate_${first}_${year - 1}", archiveUrl(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31)), null, ::parseDayTable)
             // (nothing kept and nothing fetched: the caller is told why, in the words of OpenMeteo.whyFailed)
             ?: run { why?.invoke(problems.lastOrNull()?.substringAfterLast('(')?.removeSuffix(")") ?: "nothing is kept"); return null }
@@ -211,7 +246,7 @@ internal suspend fun loadDays(store: Store, place: Place, today: LocalDate, extr
         if (h.has(Measure.SNOW_H)) h else part("$h0–${year - 1} by the hour: snowfall", "climhs_${h0}_${year - 1}", archiveHourlyUrl(place, h1, h2, Measure.SNOW_H.hourly!!), null, ::parseHourTable)?.let { s -> h.with(s, Measure.SNOW_H) } ?: h
     }
     val merged = withContext(Dispatchers.Default) { mergeDays(parts) }
-    return Loaded(merged, sources, problems, hours).also { if (problems.isEmpty()) loadedDays[memo] = it }
+    return Loaded(merged, sources, problems, hours).also { if (problems.isEmpty() && !yearEndOpen) loadedDays[memo] = it }
 }
 
 /** A colour per series source (place, or period), in the order chosen — clear of each other and of a spread's grey. */
@@ -673,7 +708,7 @@ private fun valueText(p: PlotPanel, units: Units, v: Float): String = valueTextO
 
 private fun valueTextOf(k: Kind, origin: Int, units: Units, v: Float, unit: String? = null): String = when (k) {
     Kind.DOY -> doyText(v, origin)
-    else -> units.say(k, v) + " " + (unit ?: units.unitOf(k))
+    else -> units.say(k, v).let { it + " " + (unit ?: units.unitAfter(k, it)) }
 }
 
 /** How much one kept unit is in the shown unit (for a slope: °F per mm and the like). */

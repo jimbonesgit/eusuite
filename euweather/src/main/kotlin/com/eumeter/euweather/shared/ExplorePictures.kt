@@ -279,7 +279,7 @@ internal fun YearDial(box: List<BoxFigures>, units: Units, month: Int, onMonth: 
             Text("${units.say(BoxCol.LOW.kind, lo[m])}°", style = if (roomy) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge, color = heatColor(lo[m]))
             // with snow, each amount and its days are one line, for the ring has room for two; in a small dial the amounts alone
             val snowed = snow != null && !snow[m].isNaN() && snow[m] >= 0.05f
-            fun days(v: FloatArray?, word: String) = v?.get(m)?.takeIf { !it.isNaN() && it >= 0.5f }?.let { "${Math.round(it)} $word" }
+            fun days(v: FloatArray?, word: String) = v?.get(m)?.takeIf { !it.isNaN() && it >= 0.5f }?.let { Math.round(it).let { n -> "$n ${if (n == 1) word.removeSuffix("s") else word}" } }
             val wetDays = days(wet, "wet days")
             if (rain != null && !rain[m].isNaN()) Text("${units.say(BoxCol.RAIN.kind, rain[m])} ${units.unitOf(BoxCol.RAIN.kind)}" + if (snowed && roomy && wetDays != null) ", $wetDays" else "", style = if (snowed) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium, color = BLUE)
             if (snowed) Text("${units.say(BoxCol.SNOW.kind, snow!![m])} ${units.unitOf(BoxCol.SNOW.kind)} snow" + (days(snowDays, "days")?.takeIf { roomy }?.let { ", $it" } ?: ""), style = MaterialTheme.typography.labelSmall, color = white)

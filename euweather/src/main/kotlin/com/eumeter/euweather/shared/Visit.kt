@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.eumeter.common.EuDate
+import com.eumeter.euweather.core.daysSaid
 import com.eumeter.euweather.core.ARCHIVE_FIRST
 import com.eumeter.euweather.core.ByHour
 import com.eumeter.euweather.core.DayTable
@@ -311,7 +312,7 @@ internal fun VisitPanel(
                 Text("${p.name}, ${windowWords(window, p.lat, locale)}", style = MaterialTheme.typography.titleLarge, color = scheme.onBackground)
                 val s = stats
                 if (s != null && s.years.isNotEmpty()) Text(
-                    "${s.length} days, as they were in ${s.years.size} years, ${s.firstYear} to ${s.lastYear}" + (if (s.leftOut > 0) " (${s.leftOut} left out: under 90% of the days known)" else "") + ".",
+                    "${daysSaid(s.length)}, as ${if (s.length == 1) "it was" else "they were"} in ${s.years.size} years, ${s.firstYear} to ${s.lastYear}" + (if (s.leftOut > 0) " (${s.leftOut} left out: under 90% of the days known)" else "") + ".",
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                 )
             }
@@ -363,7 +364,7 @@ internal fun VisitPanel(
             val wetDays = s.spread { it.rainDays.toFloat() }!!
             if (totals.max <= 0f) Answer("Rain", "None: not a day with rain in $n years")
             else {
-                Answer("Rain", "On ${whole(wetDays.p50)} of the ${s.length} days, ${units.rainText(totals.p50)} in all")
+                Answer("Rain", "On ${whole(wetDays.p50)} of the ${daysSaid(s.length)}, ${units.rainText(totals.p50)} in all")
                 SpreadPlot(listOfNotNull(s.row("In all", Kind.RAIN, ink(Measure.RAIN)) { it.rain }), units, zero = true)
                 SpreadPlot(listOfNotNull(s.row("Rain days", Kind.COUNT, ink(Measure.RAIN)) { it.rainDays.toFloat() }), units, zero = true, top = length)
                 val heavy = s.years.sumOf { it.heavyDays }
@@ -377,7 +378,7 @@ internal fun VisitPanel(
             val any = s.spread { if (it.snowDays < 0) Float.NaN else it.snow }; val snowDays = s.spread { if (it.snowDays < 0) Float.NaN else it.snowDays.toFloat() }
             if (k == 0 || any == null || snowDays == null) Answer("Snow", "None on these days in $n years")
             else {
-                Answer("Snow", (if (snowDays.p50 < 0.5f) "None in most years, some in $k of $n" else "On ${whole(snowDays.p50)} of the ${s.length} days, ${units.snow(any.p50)} in all") + (if (k < n && snowDays.p50 >= 0.5f) ". Some in $k of $n years" else ""))
+                Answer("Snow", (if (snowDays.p50 < 0.5f) "None in most years, some in $k of $n" else "On ${whole(snowDays.p50)} of the ${daysSaid(s.length)}, ${units.snow(any.p50)} in all") + (if (k < n && snowDays.p50 >= 0.5f) ". Some in $k of $n years" else ""))
                 SpreadPlot(listOfNotNull(s.row("In all", Kind.SNOW, ink(Measure.SNOW)) { it.snow }), units, zero = true)
                 SpreadPlot(listOfNotNull(s.row("Snow days", Kind.COUNT, ink(Measure.SNOW)) { it.snowDays.toFloat() }), units, zero = true, top = length)
                 val heavy = s.years.sumOf { it.heavySnowDays.coerceAtLeast(0) }
@@ -395,7 +396,7 @@ internal fun VisitPanel(
         SpreadPlot(listOfNotNull(s.row("Sunshine a day", Kind.HOURS, ink(Measure.SUN)) { it.sun }, lightRow), units, zero = true)
         SpreadPlot(listOfNotNull(
             s.row("The day's strongest wind, on average", Kind.WIND, ink(Measure.WIND)) { it.wind },
-            s.row("The strongest gust of the ${s.length} days", Kind.WIND, ink(Measure.GUST)) { it.gust },
+            s.row(if (s.length == 1) "The strongest gust" else "The strongest gust of the ${s.length} days", Kind.WIND, ink(Measure.GUST)) { it.gust },
         ), units, zero = true)
         if (sun == null && wind == null) Note(if (table?.has(Measure.SUN) == true) "Sunshine and wind were not in the archive's answer." else "Sunshine, wind and snowfall are one request more; they are shown once it has come.")
         LatelyAnswer(lately, latelyAt, latelyWhy, units, preloaded != null && preview?.lately == null, latelyLacks)

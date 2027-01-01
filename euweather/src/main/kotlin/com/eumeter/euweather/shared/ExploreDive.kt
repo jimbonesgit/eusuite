@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.eumeter.euweather.core.unitAfter
 import com.eumeter.euweather.core.ByYear
 import com.eumeter.euweather.core.DayTable
 import com.eumeter.euweather.core.Deep
@@ -151,7 +152,7 @@ internal data class Dive(val place: String, val stops: List<Stop>) {
 
 /** A figure with its unit, as read in a sentence: "24.1°", "63 mm", "4.3 days". */
 internal fun Units.figure(kind: Kind, v: Float): String =
-    if (v.isNaN()) "unknown" else if (kind == Kind.TEMP || kind == Kind.TEMP_DIFF) "${say(kind, v)}°" else "${say(kind, v)} ${unitOf(kind)}"
+    if (v.isNaN()) "unknown" else if (kind == Kind.TEMP || kind == Kind.TEMP_DIFF) "${say(kind, v)}°" else say(kind, v).let { "$it ${unitAfter(kind, it)}" }
 
 private fun monthName(m: Int, locale: Locale, style: TextStyle = TextStyle.FULL_STANDALONE) = if (m == 0) "The whole year" else Month.of(m).getDisplayName(style, locale)
 

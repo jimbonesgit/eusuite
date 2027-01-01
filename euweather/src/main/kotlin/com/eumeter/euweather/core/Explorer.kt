@@ -74,6 +74,12 @@ fun Units.show(kind: Kind, v: Float): Float = when (kind) {
     Kind.PERCENT, Kind.PRESSURE, Kind.COUNT, Kind.DOY -> v
 }
 
+/** So many days: "1 day", "2 days". */
+fun daysSaid(n: Int): String = if (n == 1) "1 day" else "$n days"
+
+/** The unit as it is said after the figure [said]: one day is "day". */
+fun Units.unitAfter(kind: Kind, said: String): String = unitOf(kind).let { if (kind == Kind.COUNT && said == "1") it.removeSuffix("s") else it }
+
 fun Units.unitOf(kind: Kind): String = when (kind) {
     Kind.TEMP, Kind.TEMP_DIFF -> temp.label
     Kind.RAIN -> rain.label

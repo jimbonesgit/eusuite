@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.eumeter.common.EuDate
+import com.eumeter.euweather.core.daysSaid
 import com.eumeter.euweather.core.Dist
 import com.eumeter.euweather.core.Kind
 import com.eumeter.euweather.core.Measure
@@ -390,9 +391,9 @@ internal fun yearFigures(y: WindowYear, units: Units): List<Triple<String, Strin
     return listOfNotNull(
         Triple("By day", f(Kind.TEMP, y.high), ""), Triple("By night", f(Kind.TEMP, y.low), ""),
         Triple("Hottest", f(Kind.TEMP, y.hottest), on(y.hottestOn)), Triple("Coldest", f(Kind.TEMP, y.coldest), on(y.coldestOn)),
-        Triple("Rain", f(Kind.RAIN, y.rain), "${y.rainDays} of ${y.days} days"),
+        Triple("Rain", f(Kind.RAIN, y.rain), "${y.rainDays} of ${daysSaid(y.days)}"),
         y.heaviestOn?.takeIf { y.heaviest > 0f }?.let { Triple("Wettest day", f(Kind.RAIN, y.heaviest), on(it)) },
-        if (y.snowDays >= 0) Triple("Snow", f(Kind.SNOW, y.snow), "${y.snowDays} of ${y.days} days") else null,
+        if (y.snowDays >= 0) Triple("Snow", f(Kind.SNOW, y.snow), "${y.snowDays} of ${daysSaid(y.days)}") else null,
         y.snowiestOn?.let { Triple("Snowiest day", f(Kind.SNOW, y.snowiest), on(it)) },
         if (!y.sun.isNaN()) Triple("Sun a day", f(Kind.HOURS, y.sun), "") else null,
         if (!y.gust.isNaN()) Triple("Strongest gust", f(Kind.WIND, y.gust), "") else null,

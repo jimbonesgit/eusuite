@@ -1,5 +1,6 @@
 package com.eumeter.euweather
 
+import com.eumeter.euweather.core.daysSaid
 import com.eumeter.euweather.core.Glyph
 import com.eumeter.euweather.core.GlyphIcon
 import androidx.compose.foundation.background
@@ -356,9 +357,10 @@ internal const val CLIMATE_YEARS = 30
  * climate shows IN the weather once Climate has been opened for a place,
  * and costs nothing until then.
  */
-internal suspend fun pastYears(store: Store, place: Place, year: Int, fetch: Boolean): Pair<DailySeries, Long>? {
+internal suspend fun pastYears(store: Store, place: Place, year: Int, fetch: Boolean, today: LocalDate = LocalDate.now()): Pair<DailySeries, Long>? {
     val first = year - CLIMATE_YEARS
     val kind = "climate_${first}_${year - 1}"
+    if (fetch) askForYearEnd(store, place, today, fetch = true)
     val kept = withContext(Dispatchers.IO) { store.readKept(place, kind) }
     // What is kept, if it can be read: a file that cannot is as good as none, and the next fetch replaces it
     // (kept as it came, an unreadable answer was found again by every later look and never asked for anew).
@@ -410,7 +412,7 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
     LaunchedEffect(place.key) {
         busy = true; problem = null
         try {
-            pastYears(store, place, year, fetch = true)?.let { (series, at) -> past = series; pastAt = at }
+            pastYears(store, place, year, fetch = true, today = today)?.let { (series, at) -> past = series; pastAt = at }
             // The archive runs about five days behind the present.
             val end = today.minusDays(6)
             if (end.year == year) {
@@ -598,7 +600,7 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                             val by = cumulative(series, series.snow).values.mapNotNull { y -> y[slot(cur.dates.last())].takeIf { v -> !v.isNaN() } }
                             Triple("Snow", units.snow(fell.sum()), dist(by)?.let { "usually ${units.snow(it.p50)}" }.orEmpty())
                         },
-                        Triple("Over", "${cur.size} days", "to ${dayMonth(cur.dates.last())}"),
+                        Triple("Over", daysSaid(cur.size), "to ${dayMonth(cur.dates.last())}"),
                     ))
                     val perMonth = FloatArray(SLOTS) { Float.NaN }
                     for (i in 0 until cur.size) perMonth[slot(cur.dates[i])] = if (snow) cur.snow[i] else cur.rain[i]
@@ -743,7 +745,7 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                     "Grid point" to "${coords(series.gridLat, series.gridLon)}${if (series.elevation.isNaN()) "" else ", ${series.elevation.roundToInt()} m above sea level"}",
                     "Place asked" to "${coords(place.lat, place.lon)} (${place.name}, rounded to two decimals before sending)",
                     "Period" to "1 January ${usual.firstYear} to 31 December ${usual.lastYear}: ${series.size} days. Fetched ${stamp(pastAt)} and kept: the past does not change.",
-                    "$year so far" to (cur?.takeIf { it.size > 0 }?.let { "1 January to ${dayMonth(it.dates.last())}: ${it.size} days; renewed every three days. The archive runs about five days behind." } ?: ""),
+                    "$year so far" to (cur?.takeIf { it.size > 0 }?.let { "1 January to ${dayMonth(it.dates.last())}: ${daysSaid(it.size)}; renewed every three days. The archive runs about five days behind." } ?: ""),
                     "Quantities" to "Each day's highest and lowest temperature 2 m above ground, its total precipitation (rain and melted snow), and its fresh snow in centimetres.",
                     "“Usual”" to "For a date: the middle half (25th to 75th percentile) of the daily highs, or lows, on the ${2 * usual.halfWindow + 1} calendar days centred on it in every year of the period: about ${usual.samples[slot(today)]} days. " +
                         "The median is the value half of them lie below. For a month: the average of that month's whole-month figures.",
