@@ -221,6 +221,12 @@
  ],
  "new": [
   {
+   "date": "2027-01-01",
+   "items": [
+    "On the phone, the swipe from the tab icon that opens your tabs works on a new tab too, private or not, as it does on a page: down where the address bar is at the top, up where it is at the bottom."
+   ]
+  },
+  {
    "date": "2026-12-30",
    "items": [
     "On the computer, the eusafe button has its picture: the padlock of eusafe's tray icon, closed while locked and open while unlocked. Before, the button was empty.",

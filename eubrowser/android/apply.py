@@ -227,6 +227,64 @@ def main(src):
          "        org.mozilla.fenix.home.eubrowser.EubrowserNewTabRule.onNewTabPage(lastHomeActivity, lastBrowseActivity, firefoxStartsOnHome())\n\n"
          "    private fun firefoxStartsOnHome(): Boolean {\n        return when {")
 
+    # THE SWIPE TO THE OPEN TABS, ON A NEW TAB TOO (Jim, 2027-01-01, T60). On a page a swipe up on the bar with the
+    # tab icon (down, on an address bar at the top) opens the tabs: Firefox's ToolbarVerticalGesturesHandler. Firefox
+    # never gives it to the new tab page, whose bars are no views of their own. The same handler is given their places
+    # there, and keeps reading the views on a page. Its switch is Firefox's own (Settings > Customize).
+    # tests/new_tab_swipe_test.sh.
+    swipe = "src/main/java/org/mozilla/fenix/components/toolbar/gestures/ToolbarVerticalGesturesHandler.kt"
+    edit(swipe, "tabs swipe: takes the bars' places",
+         "    private val navController: NavController,\n) : SwipeGestureListener {",
+         "    private val navController: NavController,\n"
+         "    private val toolbarLayoutRect: () -> android.graphics.Rect? = { toolbarLayout.getRectWithScreenLocation() },\n"
+         "    private val navBarLayoutRect: () -> android.graphics.Rect? = { navBarLayout?.getRectWithScreenLocation() },\n"
+         ") : SwipeGestureListener {")
+    edit(swipe, "tabs swipe: started on a bar",
+         "    private fun PointF.isInTarget(target: View?) = target?.getRectWithScreenLocation()?.contains(toPoint()) == true",
+         "    private fun PointF.isInTarget(target: android.graphics.Rect?) = target?.contains(toPoint()) == true")
+    edit(swipe, "tabs swipe: on the navigation bar", "isInTarget(navBarLayout)", "isInTarget(navBarLayoutRect())")
+    edit(swipe, "tabs swipe: on the address bar", "isInTarget(toolbarLayout)", "isInTarget(toolbarLayoutRect())")
+    edit(swipe, "tabs swipe: how far", "target.height / TOOLBAR", "target.height() / TOOLBAR")
+    edit(swipe, "tabs swipe: which bar",
+         "        when ((navBarLayout?.height ?: 0) > 0) {\n            true -> navBarLayout\n            else -> toolbarLayout\n",
+         "        when ((navBarLayoutRect()?.height() ?: 0) > 0) {\n            true -> navBarLayoutRect()\n            else -> toolbarLayoutRect()\n")
+    home = "src/main/java/org/mozilla/fenix/home/HomeFragment.kt"
+    edit(home, "new tab: the bars feel a swipe",
+         "            if (isToolbarSwipeToSwitchTabsEnabled()) {\n                wrapInSwipeLayout(",
+         "            if (isToolbarSwipeEnabled()) {\n                wrapInSwipeLayout(")
+    edit(home, "new tab: the neighbour's picture only where it is used",
+         "            addView(\n                TabPreview(context)",
+         "            if (isToolbarSwipeToSwitchTabsEnabled()) addView(\n                TabPreview(context)")
+    edit(home, "new tab: where the bars stand",
+         "remember { isToolbarSwipeToSwitchTabsEnabled() }", "remember { isToolbarSwipeEnabled() }")
+    edit(home, "new tab: a swipe opens the tabs (call)",
+         "        initSwipeToSwitchTabs(view)\n", "        initSwipeToSwitchTabs(view)\n        initSwipeToShowTabs(view)\n")
+    edit(home, "new tab: a swipe opens the tabs",
+         "    private fun Rect?.toScreenRect(contentLayout: ComposeView): Rect? {",
+         """    /** eubrowser: either of Firefox's two swipes on the bars is on. */
+    private fun isToolbarSwipeEnabled(): Boolean =
+        isToolbarSwipeToSwitchTabsEnabled() || requireComponents.settings.isSwipeToolbarToShowTabsEnabled
+
+    /** eubrowser: the swipe that opens the tabs on a page (BrowserFragment.setupToolbarSwipeBehavior), here too. */
+    private fun initSwipeToShowTabs(view: View) {
+        if (!requireComponents.settings.isSwipeToolbarToShowTabsEnabled) return
+        val gestureLayout = view as? SwipeGestureLayout ?: return
+        val contentLayout = homepageComposeView ?: return
+        gestureLayout.addGestureListener(
+            org.mozilla.fenix.components.toolbar.gestures.ToolbarVerticalGesturesHandler(
+                appStore = requireComponents.appStore,
+                toolbarLayout = contentLayout,
+                navBarLayout = null,
+                toolbarPosition = requireComponents.settings.toolbarPosition,
+                navController = findNavController(),
+                toolbarLayoutRect = { toolbarBoundsInRoot.toScreenRect(contentLayout) },
+                navBarLayoutRect = { navbarBoundsInRoot.toScreenRect(contentLayout) },
+            )
+        )
+    }
+
+    private fun Rect?.toScreenRect(contentLayout: ComposeView): Rect? {""")
+
     # A QUIET FIRST RUN (2026-11-16, first run on a real phone showed "Welcome
     # to Firefox", Firefox's terms card and an unasked "Set as default
     # browser?"). The person just starts using eubrowser, as on desktop.
