@@ -2804,3 +2804,11 @@ The keyboard hidden goes back to the first language (`fit/EuBase.kt`), and the c
 contraction that is no word of the language without its apostrophe is always given it (`EuCorrect.apostrophe`). English
 (Canada) reads the American dictionary beside the British one. The emoji page's bottom row is lower and its space bar
 shorter (`edits_emoji.py`).
+
+### 27.2 A letter for the space, and two slips (T66, T71; 2027/01/01)
+
+**Why "seebyou" stayed.** The typing engine reads a letter as the space only while it trusts the language wholly (a
+weight of 0.99 or more), and HeliBoard gives two dictionaries on one keyboard 0.85 to 0.925 each, always. English
+(Canada) has read two since T15, as does English with French: there no word was ever split. On the bench 89 of 100 such
+slips are put right with one dictionary and none with two. Now a dictionary counts whole unless the other language is
+being typed (`edits_typing.py`, `getWeightForLocale`).

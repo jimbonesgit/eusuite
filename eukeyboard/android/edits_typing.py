@@ -43,6 +43,17 @@ def edits(edit, must, J):
          "    /** eukeyboard: the main dictionary of the language being typed has [word] (not the history, not another language). */\n"
          "    fun euMain(word: String): Boolean = isValidWord(word, arrayOf(Dictionary.TYPE_MAIN), currentlyPreferredDictionaryGroup)\n")
 
+    # ── T66 (Jim, 2027-01-01): a letter hit for the space was put right at the desk and not in his typing. HeliBoard's
+    # engine only looks for two words in one where its language has the full weight (typing_traversal.h, 0.99), and
+    # HeliBoard gave two dictionaries on one keyboard 0.85 to 0.925 each as long as neither was ahead: English and
+    # French, and English (Canada), which reads two since T15, never had it, and searched a third as far for every
+    # slip. The language being typed has its full weight, and so has each of two that are level or the same language. ──
+    edit(J + "latin/DictionaryFacilitatorImpl.kt", "the language being typed has the engine's full weight",
+         "        if (groups.size == 1) return 1f\n",
+         "        if (groups.size == 1) return 1f\n"
+         "        val mine = groups.filter { it.locale.language == locale.language }.maxOf { it.confidence } // eukeyboard\n"
+         "        if (groups.all { it.locale.language == locale.language || it.confidence <= mine }) return 1f // eukeyboard\n")
+
     # ── T16: back on a word the keyboard corrected, the strip offers what was really typed, and words near THAT ──
     must(IL, "a word gone back into is still marked as resumed",
          "        mWordComposer.setComposingWord(codePoints, mLatinIME.getCoordinatesForCurrentKeyboard(codePoints));\n")
