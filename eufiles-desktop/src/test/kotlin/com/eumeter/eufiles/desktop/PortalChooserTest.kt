@@ -64,9 +64,16 @@ class PortalChooserTest {
     private fun connect(addr: String): DBusConnection = DBusConnectionBuilder.forAddress(addr).withShared(false).build().also { opened += it }
     private fun until(what: String, ms: Long = 30_000, ok: () -> Boolean) { val end = System.currentTimeMillis() + ms; while (!ok()) { if (System.currentTimeMillis() > end) throw AssertionError("never: $what"); Thread.sleep(50) } }
 
+    /** Ends [p] and what it started: the service inside bwrap is a program of its own, and stays when only bwrap is ended. */
+    private fun stop(p: Process) {
+        val all = p.descendants().toList() + p.toHandle()
+        all.forEach { it.destroy() }
+        all.forEach { h -> runCatching { h.onExit().get(5, TimeUnit.SECONDS) }.onFailure { h.destroyForcibly() } }
+    }
+
     @After fun end() {
         opened.reversed().forEach { runCatching { it.close() } }
-        started.reversed().forEach { it.destroy(); if (!it.waitFor(5, TimeUnit.SECONDS)) it.destroyForcibly() }
+        started.reversed().forEach { stop(it) }
         tmp.deleteRecursively()
     }
 
@@ -116,9 +123,11 @@ class PortalChooserTest {
     /**
      * The real xdg-desktop-portal on the private bus, with [config] as the person's ~/.config.
      * [alone]: without the computer's own /usr/share/xdg-desktop-portal, which the service reads besides the folders it is
-     * given: once eufiles is installed here, "eufiles removed" would find the installed one (2027-01-01).
+     * given: once eufiles is installed here, "eufiles removed" would find the installed one (2027-01-01). A service
+     * hidden so can say what it chose, and answer nobody: it may not look at who asks.
+     * [only]: everything from this one folder instead, the .portal files and the settings file: such a one answers.
      */
-    private fun service(addr: String, config: File, alone: Boolean = false): Service {
+    private fun service(addr: String, config: File, alone: Boolean = false, only: File? = null): Service {
         val xdp = File("/usr/libexec/xdg-desktop-portal"); assumeTrue("no xdg-desktop-portal here", xdp.canExecute())
         val out = File(tmp, "xdp${started.size}.out")
         val own = "/usr/share/xdg-desktop-portal"
@@ -126,6 +135,7 @@ class PortalChooserTest {
         val p = ProcessBuilder(hide + listOf(xdp.path, "-v")).apply {
             environment() += mapOf("DBUS_SESSION_BUS_ADDRESS" to addr, "XDG_CURRENT_DESKTOP" to "ubuntu:GNOME", "XDG_DATA_DIRS" to File(tmp, "share").path, "XDG_CONFIG_HOME" to config.path,
                 "XDG_CONFIG_DIRS" to File(tmp, "xdg").path, "XDG_DATA_HOME" to File(tmp, "data").path, "GSETTINGS_SCHEMA_DIR" to "/usr/share/glib-2.0/schemas", "GSETTINGS_BACKEND" to "memory", "XDG_RUNTIME_DIR" to runtime.path)
+            if (only != null) environment()["XDG_DESKTOP_PORTAL_DIR"] = only.path
             environment().remove("DISPLAY"); environment().remove("WAYLAND_DISPLAY")
         }.redirectErrorStream(true).redirectOutput(out).start().also { started += it }
         val names = connect(addr).getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
@@ -143,11 +153,11 @@ class PortalChooserTest {
 
     @Test fun `the real desktop service - on, a program's ask comes to eufiles - eufiles removed with the switch still on, the desktop's own answers - and nothing else ever changes`() {
         val config = File(tmp, "config"); val addr = bus()
-        fun restarted(old: Service): Service {
-            old.process.destroy(); old.process.waitFor()
+        fun restarted(old: Service, alone: Boolean = false, only: File? = null): Service {
+            stop(old.process)
             val names = connect(addr).getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
             until("the old one left") { !names.NameHasOwner("org.freedesktop.portal.Desktop") }
-            return service(addr, config, alone = true)
+            return service(addr, config, alone, only)
         }
         // installed, the switch off: as without eufiles
         share(withEufiles = true)
@@ -165,7 +175,11 @@ class PortalChooserTest {
         eufiles.stop(); share(withEufiles = false); assertTrue(role.on)
         // (the service that runs since the login still names eufiles: it says the chooser could not be shown, and hangs nobody)
         assertEquals(2, ask(addr, "Attach now").response.toInt())
-        s = restarted(s); assertEquals(before, s.chose())
+        s = restarted(s, alone = true); assertEquals(before, s.chose())
+        // (the same files in one folder: the desktop's, and the settings file the switch left)
+        val one = File(tmp, "one"); File(tmp, "share/xdg-desktop-portal/portals").copyRecursively(one)
+        File(config, "xdg-desktop-portal").listFiles().orEmpty().also { assertTrue(it.isNotEmpty()) }.forEach { it.copyTo(File(one, it.name)) }
+        s = restarted(s, only = one); assertEquals(before, s.chose())
         val asked = CopyOnWriteArrayList<String>(); standInGtk(addr, asked, "org.eu.test.gnome")
         assertEquals(listOf("file:///made-up/by-gtk/OpenFile"), chosen(ask(addr, "Attach again"))); assertEquals(listOf("OpenFile: Attach again"), asked.toList())
     }

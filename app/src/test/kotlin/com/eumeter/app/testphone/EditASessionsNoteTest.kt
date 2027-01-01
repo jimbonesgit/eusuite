@@ -3,6 +3,7 @@ package com.eumeter.app.testphone
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import com.eumeter.app.data.local.dao.PanelDao
+import com.eumeter.app.data.local.EumeterDatabase
 import com.eumeter.app.data.local.dao.RoomDao
 import com.eumeter.app.data.local.entity.PanelEntity
 import com.eumeter.app.data.local.entity.PanelMetricEntity
@@ -54,7 +55,15 @@ class EditASessionsNoteTest {
         val place get() = phone.get<ActiveRoomStore>()
         var home = homeScreen()
         /** The home screen shown: it watches what its composable watches. */
-        private fun homeScreen() = phone.screen<HomeViewModel>().also { h -> for (f in listOf(h.activeSessions, h.rooms, h.uiState)) watching.launch { f.collect {} } }
+        private fun homeScreen() = phone.screen<HomeViewModel>().also { h -> for (f in listOf(h.activeSessions, h.rooms, h.uiState)) watching.launch { f.collect {} }; watched() }
+        /**
+         * Room 2.6.1 lets the second watcher of a table read before the first one's triggers are made: a write in that
+         * millisecond shows only at the next one (4 runs in 400, 2027-01-02). Nobody writes that soon after eumeter
+         * opens; a test does, so it waits for the triggers.
+         */
+        private fun watched() { until("home watches its tables") {
+            phone.get<EumeterDatabase>().openHelper.writableDatabase.query("SELECT name FROM sqlite_temp_master WHERE name IN ('room_table_modification_trigger_rooms_INSERT', 'room_table_modification_trigger_room_sessions_INSERT')").count.takeIf { it == 2 }
+        } }
 
         init {
             runBlocking {
