@@ -31,6 +31,7 @@ import org.json.JSONObject
  */
 object EumailPeople {
     private const val NEWEST = 8000
+    private const val TEXTS = 300
     private const val FRESH_MS = 60_000L
     private const val SENT = 1500
     private const val INBOX = 500
@@ -40,8 +41,9 @@ object EumailPeople {
     internal class Book(val people: EumailPeopleCore.Directory, val mails: List<Mail>)
 
     private val behind = Executors.newSingleThreadExecutor { r -> Thread(r, "eumail-people").apply { priority = Thread.MIN_PRIORITY + 1; isDaemon = true } }
-    private var book: Book? = null
-    private var readAt = 0L
+    private val again = Executors.newSingleThreadExecutor { r -> Thread(r, "eumail-people-again").apply { isDaemon = true } } // (not behind what is learnt from a server)
+    @Volatile private var book: Book? = null // (read without waiting for one being made)
+    @Volatile private var readAt = 0L
     private val tried = HashMap<String, Long>()
 
     /** [recipients] (the contacts found for [query]) and the people of the mails, as one list, best first. */
@@ -73,11 +75,10 @@ object EumailPeople {
 
     /** What is known now. Older than a minute: used as it is, and read again behind it. */
     internal fun book(fresh: Long = FRESH_MS, after: (() -> Unit)? = null): Book {
-        val have = synchronized(this) { book }
-        if (have == null) return read()
+        val have = book ?: return synchronized(this) { book ?: read() }
         if (System.currentTimeMillis() - readAt > fresh) {
             readAt = System.currentTimeMillis()
-            behind.execute { runCatching { read() }; after?.invoke() }
+            again.execute { runCatching { read() }; after?.invoke() }
         }
         return have
     }
@@ -94,13 +95,10 @@ object EumailPeople {
         val before = book?.mails.orEmpty().associateBy { it.key }
         for (account in accounts) {
             val left = listOfNotNull(account.spamFolderId, account.trashFolderId)
-            val where = if (left.isEmpty()) "1" else "messages.folder_id NOT IN (${left.joinToString(",")})"
-            mails += repository.getMessages(account.uuid, where, emptyArray(), "messages.date DESC LIMIT $NEWEST", MessageMapper { m ->
-                for (a in m.fromAddresses + m.toAddresses + m.ccAddresses) people.met(a.address, a.personal, m.messageDate)
-                before[EumailSearchCore.key(account.uuid, m.folderId, m.messageServerId)]?.takeIf { it.read == m.isRead && it.at == m.messageDate } ?: Mail(
-                    account.uuid, m.folderId, m.messageServerId, who(m.fromAddresses), who(m.toAddresses + m.ccAddresses),
-                    m.subject.orEmpty(), if (m.preview.isPreviewTextAvailable) m.preview.previewText.take(300) else "", m.messageDate, m.isRead, here = true,
-                )
+            // (their numbers first: put in order with all their columns, 50,000 mails were written to the disk and back)
+            val where = "messages.id IN (SELECT id FROM messages WHERE empty = 0 AND deleted = 0" + (if (left.isEmpty()) "" else " AND folder_id NOT IN (${left.joinToString(",")})") + " ORDER BY date DESC LIMIT $NEWEST)"
+            mails += repository.getMessages(account.uuid, where, emptyArray(), "messages.date DESC", MessageMapper { m ->
+                (before[EumailSearchCore.key(account.uuid, m.folderId, m.messageServerId)]?.takeIf { it.read == m.isRead && it.at == m.messageDate } ?: mail(account.uuid, m)).also { mail -> for (w in mail.from + mail.to) people.met(w.address, w.name, mail.at) }
             })
             val list = learnt.optJSONObject(account.uuid)?.optJSONArray("who") ?: continue
             for (i in 0 until list.length()) {
@@ -113,13 +111,18 @@ object EumailPeople {
         return Book(people, mails).also { book = it; readAt = System.currentTimeMillis() }
     }
 
-    /** The mails whose whole text on the phone has the words (Thunderbird's own index of it; the list above holds only how a text begins). */
-    internal fun withText(query: String): Set<String> {
-        val match = query.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }.joinToString(" ") { "$it*" }.ifEmpty { return emptySet() }
+    private fun mail(account: String, m: app.k9mail.legacy.mailstore.MessageDetailsAccessor) = Mail(
+        account, m.folderId, m.messageServerId, who(m.fromAddresses), who(m.toAddresses + m.ccAddresses),
+        m.subject.orEmpty(), if (m.preview.isPreviewTextAvailable) m.preview.previewText.take(300) else "", m.messageDate, m.isRead, here = true,
+    )
+
+    /** The latest mails to come whose whole text on the phone has the words (Thunderbird's own index of it; the list above holds only how a text begins). */
+    internal fun withText(query: String): List<Mail> {
+        val match = query.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }.joinToString(" ") { "$it*" }.ifEmpty { return emptyList() }
         val repository = DI.get(MessageListRepository::class.java)
-        return accounts().flatMapTo(HashSet()) { a ->
-            repository.getMessages(a.uuid, "messages.id IN (SELECT docid FROM messages_fulltext WHERE fulltext MATCH ?)", arrayOf(match), "messages.date DESC LIMIT 2000",
-                MessageMapper { m -> EumailSearchCore.key(a.uuid, m.folderId, m.messageServerId) })
+        return accounts().flatMap { a ->
+            repository.getMessages(a.uuid, "messages.id IN (SELECT docid FROM messages_fulltext WHERE fulltext MATCH ? ORDER BY docid DESC LIMIT $TEXTS)", arrayOf(match), "messages.date DESC",
+                MessageMapper { m -> if (m.folderId == a.spamFolderId || m.folderId == a.trashFolderId) null else mail(a.uuid, m) }).filterNotNull()
         }
     }
 

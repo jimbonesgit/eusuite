@@ -2579,7 +2579,7 @@ of its own, its neighbours after it. Its pages are the found list, both ways; Ba
 mails of every account on Thunderbird's list, where they can be selected, moved and deleted. A check of a folder leaves found
 mails on the phone as long as the search lasts (`EumailKept.kt`).
 
-**Measured** on this computer, the layer's own code against stand-in servers (`tests/search_bench.sh`: four accounts, 19,600
+**Measured on this computer, not on a phone** (on a good line; §30 has the bad ones), the layer's own code against stand-in servers (`tests/search_bench.sh`: four accounts, 19,600
 mails, 80 ms there and back, 8 Mbit/s, one server slow with texts; "before" is the old way kept in the test):
 
 | | first mails | everything | found |
@@ -2655,3 +2655,49 @@ asleep in between.
 **What is never in it:** an address, a name, a subject, a word searched for, a server, a line of a mail. Accounts are 1, 2, 3
 and a failure is its kind alone (`EumailTimes.kt`; `tests/TimesTest.kt`). It is one file of eumail's own on the phone, sent
 nowhere.
+
+## 30. Searching, from minutes down (T55 open again, 2027-01-01)
+
+Jim: "not oh just a tiny bit of lag … multi minute unusable on phone". §27 measured a good line on this computer. This round
+starts from what can add up to a minute on a phone, each wait with what bounds it now. **No phone has run it yet**: what is
+below is read in the source and tried against stand-in servers that misbehave.
+
+| the wait | before | now |
+|---|---|---|
+| a letter typed: the phone's own mails and their texts are looked through first, letter after letter on one thread, the servers only after that | with 50,000 mails on this computer up to 1.5 s a letter for a beginning many words share; a phone takes several times that, for every letter | the servers are asked 0.35 s after the last letter, and wait 1.5 s at most for the addresses a name is known by; texts are looked through once, for the last word, on a thread of their own |
+| the newest 8000 mails read anew while searching, every 5 s | 0.55 s here, and nothing else of the phone's answered meanwhile | 0.3 s here, every 20 s at most, the list already there answers meanwhile |
+| a server's addresses that do not answer | 30 s each, one after another | 1 to 8 s each, 10 s the last |
+| a server that lets connect and says nothing | 60 s for each word of the sign-in, for each folder | 12 s, once more, then that account is said to be missing; its other folders are not tried |
+| a line the phone slept through | 60 s each | 4 s for all, none after two minutes' rest |
+| a server slow to answer a search | 60 s, then the account was given up | 60 s for who and subject, 180 s for texts, on lines of their own; no other account or folder waits |
+| more connections than the server allows | the account was given up | the folder waits for a line |
+| a word given up for the next | its searches ran to their end, the new ones behind them | its lines are cut at once |
+| up to 200 headers of each folder before the next folder's first | all of it | each folder's newest 25 first, the rest behind |
+| a mail tapped while headers come | shared the line with them | they pause; its text is the first thing asked (12 s to reach the server, 15 s to read) |
+| a mail of more than 256 KB, pictures and all | whole | its words first, as before this round |
+
+Gmail: where the server says it can (X-GM-EXT-1) it is asked in Gmail's own way (X-GM-RAW), in All Mail alone, one question
+for the whole account: the index Gmail's own app asks.
+
+**What a big mailbox costs** (50,000 made-up mails, 372 MB, this computer): the people and newest mails shown while typing
+come from memory; read at the first search after eumail starts, 0.3 s; whole texts 0.08 s for a rare word, 1.3 s for a beginning many
+words share. Mails older than the newest 8000 on the phone are found by their text there, or by the server.
+
+**When things go wrong** (`tests/search_bench.sh bad`: 300 ms there and back, 1 Mbit/s shared by every line, four answers in a
+hundred held up 1 to 5 s; one person in 190 mails of four accounts; the machine otherwise idle, 2027-01-01):
+
+| | first mails | the other accounts whole | the bad one |
+|---|---|---|---|
+| a poor line, eumail looking for new mail meanwhile | 2.6 s | all four after 15.4 s | |
+| the same, the old way | 3.3 s | over after 25 s, 172 of 190 found | |
+| one server takes 20 s over every question | 2.6 s | 7.5 s | its 17 folders after 128 s, as they come |
+| one server never says a word | 2.6 s | 13.3 s | given up after 24 s and said; asked again, 4.7 s |
+| one server lets two lines in, one of them taken | 2.6 s | 5.7 s | whole after 21.8 s |
+| three words typed, a server of 20 s | 1.8 s | 4.4 s | its turn comes last |
+| a mail tapped two seconds into a search | | | its text after 1.9 s |
+
+The old way took 25 s here, not minutes: this computer's bench does not reproduce what Jim met. What it lacks is the phone's own
+processor and database, and the first rows of the table above are about those.
+
+**Only the phone can tell:** how long its own database takes, what its network does between rooms, and how quickly Jim's own
+servers answer. The page of §29 says each of them; one ordinary search copied from it names the wait that is left.

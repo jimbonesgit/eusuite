@@ -9,8 +9,16 @@ import java.text.Normalizer
  * (X-GM-RAW), so that it answers as its pages do.
  */
 object EumailImapAsk {
+    /** This folder's line: how long its server may say nothing from now on (the next to take the line has the usual again). */
+    fun wait(folder: ImapFolder, ms: Int) = (folder as RealImapFolder).eumailLine().setSocketReadTimeout(ms)
+
+    fun cut(folder: ImapFolder) { runCatching { ((folder as RealImapFolder).eumailLine() as? RealImapConnection)?.eumailCut() } }
+
     /** The server said no to the question or the folder; the line itself is well. */
     fun refused(e: Throwable): Boolean = e is NegativeImapResponseException
+
+    /** Refused for now: more lines than the server allows, or it is busy. (A folder that is not there has other codes.) */
+    fun busy(e: Throwable): Boolean = e is NegativeImapResponseException && ResponseCodeExtractor.getResponseCode(e.lastResponse)?.uppercase() in setOf("ALERT", "LIMIT", "UNAVAILABLE", "INUSE", "THROTTLED")
 
     /**
      * The numbers of the mails that answer, newest number first. [text] false: by who and subject; true: by the mail's text.

@@ -4,6 +4,7 @@ import com.fsck.k9.backend.api.BackendStorage
 import com.fsck.k9.backend.api.EumailHeader
 import com.fsck.k9.backend.api.EumailQuestion
 import com.fsck.k9.backend.api.EumailRefused
+import com.fsck.k9.mail.EumailPatience
 import com.fsck.k9.mail.EumailTimes
 import com.fsck.k9.mail.FetchProfile
 import com.fsck.k9.mail.Message
@@ -30,32 +31,39 @@ internal object EumailHeaders {
     }
 
     /**
-     * Every mail of the folder that answers [question], newest first. Their headers are handed to [got] in pieces, the
-     * newest at once, until [most] are read; the numbers of the rest come back. [text]: look in the mails' texts too, which
+     * Every mail of the folder that answers [question]: the headers of the newest few are handed to [got], the numbers of
+     * the rest come back, for [read] once every folder has shown its newest. [text]: look in the mails' texts too, which
      * many servers do slowly, so it is asked on its own; nothing is asked where the first question covered it.
      */
     fun find(
-        store: ImapStore, folderServerId: String, question: EumailQuestion, text: Boolean, most: Int, had: Set<String>,
+        store: ImapStore, folderServerId: String, question: EumailQuestion, text: Boolean, had: Set<String>,
         live: () -> Boolean, got: (List<EumailHeader>) -> Unit,
     ): List<String> = opened(store, folderServerId) { folder ->
+        EumailImapAsk.wait(folder, if (text) TEXTS_MS else SEARCH_MS)
         val numbers = (EumailTimes.timed("the server searched", { n: List<Long>? -> if (n == null) " (covered already)" else ", ${n.size} found" }) { EumailImapAsk.find(folder, question.each, question.isAddress, question.addresses, text) } ?: return@opened emptyList()).map { it.toString() }.filter { it !in had }
         if (numbers.isEmpty() || !live()) return@opened emptyList()
-        // the newest numbers first, at once; a folder that took in older mail has them out of order, so the rest goes by date
-        val first = numbers.take(FIRST)
-        got(fetched(folder, first.map(folder::getMessage)))
-        val rest = numbers.drop(FIRST)
-        if (rest.isEmpty() || !live()) return@opened rest
-        val ordered = EumailTimes.timed("dates of ${rest.size} read") { EumailImapAsk.newestFirst(folder, rest.map { it.toLong() }).map { it.toString() } }
-        read(folder, ordered.take(most - FIRST), live, got)
-        ordered.drop(most - FIRST)
+        EumailImapAsk.wait(folder, READ_MS)
+        // the newest numbers, at once; a folder that took in older mail has them out of order, so the rest goes by date
+        got(fetched(folder, numbers.take(FIRST).map(folder::getMessage)))
+        numbers.drop(FIRST)
     }
 
-    /** The headers of [uids], in pieces as they come. */
-    fun read(store: ImapStore, folderServerId: String, uids: List<String>, live: () -> Boolean, got: (List<EumailHeader>) -> Unit) =
-        opened(store, folderServerId) { read(it, uids, live, got) }
+    /** The headers of the first [most] of [uids], in pieces as they come; what is left comes back. [dated]: by date first. */
+    fun read(
+        store: ImapStore, folderServerId: String, uids: List<String>, most: Int, dated: Boolean,
+        live: () -> Boolean, got: (List<EumailHeader>) -> Unit,
+    ): List<String> = opened(store, folderServerId) { folder ->
+        val ordered = if (!dated) uids else EumailTimes.timed("dates of ${uids.size} read") { EumailImapAsk.newestFirst(folder, uids.map { it.toLong() }).map { it.toString() } }
+        for (piece in ordered.take(most).chunked(PIECE)) { if (!live()) break; got(fetched(folder, piece.map(folder::getMessage))) }
+        ordered.drop(most)
+    }
 
-    private fun read(folder: ImapFolder, uids: List<String>, live: () -> Boolean, got: (List<EumailHeader>) -> Unit) {
-        for (piece in uids.chunked(PIECE)) { if (!live()) return; got(fetched(folder, piece.map(folder::getMessage))) }
+    /** One mail whole on the phone, text and all. */
+    fun whole(store: ImapStore, storage: BackendStorage, folderServerId: String, uid: String) = opened(store, folderServerId, OPEN_NOW_MS) { folder ->
+        EumailImapAsk.wait(folder, READ_NOW_MS)
+        val mail = folder.getMessage(uid)
+        EumailTimes.timed("its text read") { runBlocking { folder.fetch(listOf(mail), FetchProfile().apply { add(FetchProfile.Item.FLAGS); add(FetchProfile.Item.BODY) }, null, 0) } }
+        EumailTimes.timed("put on the phone") { runBlocking { storage.getFolder(folderServerId).saveMessage(mail, MessageDownloadState.FULL) } }
     }
 
     /** Puts [uids] on the phone as a folder's own list has them (no text), so that they can be selected, moved and deleted. */
@@ -71,13 +79,13 @@ internal object EumailHeaders {
         }
     }
 
-    private fun <T> opened(store: ImapStore, folderServerId: String, use: (ImapFolder) -> T): T {
+    private fun <T> opened(store: ImapStore, folderServerId: String, wait: Int = OPEN_MS, use: (ImapFolder) -> T): T {
         val folder = store.getFolder(folderServerId)
         try {
-            EumailTimes.timed("folder opened", { ", ${folder.messageCount} mails" }) { folder.open(OpenMode.READ_ONLY) }
-            return use(folder)
+            EumailTimes.timed("folder opened", { ", ${folder.messageCount} mails" }) { EumailPatience.of(wait) { folder.open(OpenMode.READ_ONLY) } }
+            return EumailPatience.line({ EumailImapAsk.cut(folder) }) { use(folder) }
         } catch (e: MessagingException) {
-            throw if (EumailImapAsk.refused(e)) EumailRefused(e) else e
+            throw if (EumailImapAsk.refused(e)) EumailRefused(e, EumailImapAsk.busy(e)) else e
         } finally {
             folder.close()
         }
@@ -104,5 +112,14 @@ internal object EumailHeaders {
     }
 
     private const val FIRST = 25
-    private const val PIECE = 100
+    private const val PIECE = 50
+
+    // how long a server may say nothing: while a line is opened, a folder searched by who and subject, by its texts (some
+    // look through every mail), and while a mail someone has tapped is read
+    private const val OPEN_MS = 12_000
+    private const val SEARCH_MS = 60_000
+    private const val TEXTS_MS = 180_000
+    private const val READ_MS = 30_000
+    private const val OPEN_NOW_MS = 12_000
+    private const val READ_NOW_MS = 15_000
 }

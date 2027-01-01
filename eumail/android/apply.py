@@ -97,7 +97,7 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
   - one search of every account, kept beside the screens (Jim, 2027-01-01; docs/EUMAIL.md §27): EumailFound,
     EumailFind, EumailImapAsk, EumailKept; RealImapFolder +1, RealImapStore 4, ImapSync 1 changed,
     MessagingController 2 changed, LocalMessageLoader +1, MessageViewContainerFragment +1, MessageHomeActivity +1,
-    MessageListLoader +3; RealImapConnection 3 changed (times, §29); DefaultGlobalCssStyleProvider +1, MessageWebView +6.
+    MessageListLoader +3; RealImapConnection 5 changed + 3 (times, §29; waits, §30); DefaultGlobalCssStyleProvider +1, MessageWebView +6.
   - the tones follow the day and the seasons (eu-look EuTide; docs/EUMAIL.md §18): tide() below. Layer files
     EumailTide (theme library), EumailTones + generated overlays (legacy/ui/base), EumailTonesSetting + texts;
     SelectThemeColorScheme, legacy/ui/base's build file, BaseActivity, MessageViewFragment, MessageCompose,
@@ -418,10 +418,12 @@ def main(src):
          "    fun createPusher(callback: BackendPusherCallback): BackendPusher\n\n"
          "    /** eumail: the newest mails' headers; nothing is stored (EumailHeaders). */\n"
          "    fun eumailHeaders(folderServerId: String, newest: Int): List<EumailHeader> = emptyList()\n\n"
-         "    /** eumail: every mail the server finds, newest first, handed over in pieces; what comes back is not read yet (EumailHeaders.find). */\n"
-         "    fun eumailFind(folderServerId: String, question: EumailQuestion, text: Boolean, most: Int, had: Set<String>, live: () -> Boolean, got: (List<EumailHeader>) -> Unit): List<String> = emptyList()\n\n"
-         "    /** eumail: the headers of these mails, in pieces. */\n"
-         "    fun eumailRead(folderServerId: String, uids: List<String>, live: () -> Boolean, got: (List<EumailHeader>) -> Unit) = Unit\n\n"
+         "    /** eumail: every mail the server finds: the newest few are handed over at once, the numbers of the rest come back (EumailHeaders.find). */\n"
+         "    fun eumailFind(folderServerId: String, question: EumailQuestion, text: Boolean, had: Set<String>, live: () -> Boolean, got: (List<EumailHeader>) -> Unit): List<String> = emptyList()\n\n"
+         "    /** eumail: the headers of the first [most] of these mails, in pieces ([dated]: put by date first); those left over come back in order. */\n"
+         "    fun eumailRead(folderServerId: String, uids: List<String>, most: Int, dated: Boolean, live: () -> Boolean, got: (List<EumailHeader>) -> Unit): List<String> = uids\n\n"
+         "    /** eumail: this mail is put on the phone whole. */\n"
+         "    fun eumailWhole(folderServerId: String, uid: String) = Unit\n\n"
          "    /** eumail: these mails are put on the phone as a folder's list has them, and stay while the search does (EumailKept). */\n"
          "    fun eumailKeep(folderServerId: String, uids: List<String>) = Unit\n\n"
          "    fun eumailHold(folderServerId: String, uids: List<String>) = Unit\n")
@@ -430,9 +432,10 @@ def main(src):
          "    // eumail (layer file EumailHeaders)\n"
          "    private val eumailStorage = backendStorage\n"
          "    override fun eumailHeaders(folderServerId: String, newest: Int) = EumailHeaders.read(imapStore, folderServerId, newest)\n"
-         "    override fun eumailFind(folderServerId: String, question: com.fsck.k9.backend.api.EumailQuestion, text: Boolean, most: Int, had: Set<String>, live: () -> Boolean, got: (List<com.fsck.k9.backend.api.EumailHeader>) -> Unit) =\n"
-         "        EumailHeaders.find(imapStore, folderServerId, question, text, most, had, live, got)\n"
-         "    override fun eumailRead(folderServerId: String, uids: List<String>, live: () -> Boolean, got: (List<com.fsck.k9.backend.api.EumailHeader>) -> Unit) = EumailHeaders.read(imapStore, folderServerId, uids, live, got)\n"
+         "    override fun eumailFind(folderServerId: String, question: com.fsck.k9.backend.api.EumailQuestion, text: Boolean, had: Set<String>, live: () -> Boolean, got: (List<com.fsck.k9.backend.api.EumailHeader>) -> Unit) =\n"
+         "        EumailHeaders.find(imapStore, folderServerId, question, text, had, live, got)\n"
+         "    override fun eumailRead(folderServerId: String, uids: List<String>, most: Int, dated: Boolean, live: () -> Boolean, got: (List<com.fsck.k9.backend.api.EumailHeader>) -> Unit) = EumailHeaders.read(imapStore, folderServerId, uids, most, dated, live, got)\n"
+         "    override fun eumailWhole(folderServerId: String, uid: String) = EumailHeaders.whole(imapStore, eumailStorage, folderServerId, uid)\n"
          "    override fun eumailHold(folderServerId: String, uids: List<String>) = com.fsck.k9.backend.api.EumailKept.hold(accountName, folderServerId, uids)\n"
          "    override fun eumailKeep(folderServerId: String, uids: List<String>) { eumailHold(folderServerId, uids); EumailHeaders.keep(imapStore, eumailStorage, folderServerId, uids) }\n\n"
          "    override fun refreshFolderList(): FolderPathDelimiter? {\n")
@@ -478,6 +481,19 @@ def main(src):
          "            } catch (ioe: IOException) {\n                connection.close()\n"
          "                synchronized(connections) { connections.toList().also { connections.clear() } }.forEach { it.close() } // eumail: those beside it went with it\n"
          "            }\n        }\n")
+    # no wait without an end a person would stay for (§30)
+    edit(f"{imap}/RealImapConnection.kt", "a dead address is left quickly", "        socket.connect(socketAddress, socketConnectTimeout)\n",
+         "        socket.connect(socketAddress, minOf(socketConnectTimeout, com.fsck.k9.mail.EumailPatience.reach(--eumailLeft, eumailAll))) // eumail\n")
+    edit(f"{imap}/RealImapConnection.kt", "a line whose answer nobody wants any more", "    private fun adjustDNSCacheTTL() {\n",
+         "    /** eumail: whoever waits on it is told at once that it is gone. */\n"
+         "    internal fun eumailCut() { runCatching { socket?.close() } }\n\n"
+         "    private fun adjustDNSCacheTTL() {\n")
+    edit(f"{imap}/RealImapConnection.kt", "how many addresses there are", "        val inetAddresses = InetAddress.getAllByName(settings.host)\n",
+         "        val inetAddresses = InetAddress.getAllByName(settings.host)\n        eumailAll = inetAddresses.size; eumailLeft = eumailAll\n")
+    edit(f"{imap}/RealImapConnection.kt", "kept while they are tried", "    private var retryOAuthWithNewToken = true\n",
+         "    private var retryOAuthWithNewToken = true\n    private var eumailAll = 1\n    private var eumailLeft = 1\n")
+    edit(f"{imap}/RealImapConnection.kt", "a silent server is waited for as long as this thread would", "        setSocketReadTimeout(socketReadTimeout)\n",
+         "        setSocketReadTimeout(com.fsck.k9.mail.EumailPatience.silence(socketReadTimeout)) // eumail\n")
     # how long each took on this phone (§29)
     for what, old, step in (("the way to the server", "            socket = connect()\n", "connected"),
                             ("its first words", "            readInitialResponse()\n", "line made safe, first word of the server"),
@@ -1146,6 +1162,7 @@ SEARCH_KT = (
     ("backend/api/src/main/java/com/fsck/k9/backend/api/EumailKept.kt", "EumailKept.kt"),
     # how long each step took on this phone, and the page that shows it (§29)
     ("mail/common/src/main/java/com/fsck/k9/mail/EumailTimes.kt", "EumailTimes.kt"),
+    ("mail/common/src/main/java/com/fsck/k9/mail/EumailPatience.kt", "EumailPatience.kt"), # how long a silent server is waited for (§30)
     ("legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messageview/EumailTimesPage.kt", "EumailTimesPage.kt"),
 )
 CONVERSATION = "legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messageview/EumailConversation.kt"

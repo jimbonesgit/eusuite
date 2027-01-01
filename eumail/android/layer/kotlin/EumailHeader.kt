@@ -27,5 +27,5 @@ class EumailQuestion(val words: String, val addresses: List<String> = emptyList(
     }
 }
 
-/** The server answered, and said no: to this folder or this question, not to the account. */
-class EumailRefused(cause: Throwable) : Exception(cause)
+/** The server answered, and said no: to this folder or this question, not to the account. [busy]: not now (one line too many, as Gmail says it). */
+class EumailRefused(cause: Throwable, val busy: Boolean = false) : RuntimeException(cause)

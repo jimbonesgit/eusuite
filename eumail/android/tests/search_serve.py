@@ -9,6 +9,12 @@ harbour  Gmail's ways: everything in "[Gmail]/All Mail", labels as folders, X-GM
 quay     an ordinary server with twenty folders
 mill     an ordinary server whose inbox took in 900 older mails last (high numbers, old dates)
 fen      a small one that looks through texts very slowly
+What goes wrong is said, while it runs, by the file <truth file>.mode, words with a space between them:
+  loss=0.04        so many of the answers are held up for 1 to 5 seconds (parts lost on the way and sent again)
+  one=1            every connection shares the one line of [megabits] (else each has its own)
+  slow=quay:20     that server takes so many seconds over every SEARCH
+  dead=mill        that one lets connect and never says a word
+  most=quay:2      that one lets no more than so many connections in
 Writes what a whole answer would be for the questions the tests ask to the truth file (question, account, time, subject; one mail a line), then "ready".
 """
 import datetime, os, random, re, socketserver, sys, threading, time
@@ -95,13 +101,35 @@ def tokens(t):
     return re.findall(r'"(?:[^"\\]|\\.)*"|\{L\d+\}|[()]|[^\s()"]+', t)
 
 
+MODE = {}
+LINE, FREE, CH = threading.Lock(), [0.0], random.Random(5)
+
+
+def mode():
+    """Read again when the file has changed."""
+    try: t = os.stat(TRUTH + ".mode").st_mtime_ns
+    except OSError: return {}
+    if MODE.get("t") != t:
+        new = dict(w.split("=", 1) for w in open(TRUTH + ".mode").read().split()); MODE.clear(); MODE.update(new, t=t)
+    return MODE
+
+
+def of(key, who):
+    """The figure of "who:figure" in the mode [key], if it is this server's."""
+    a, _, b = mode().get(key, "").partition(":"); return (b or "1") if a == who else None
+
+
 class Imap(socketserver.StreamRequestHandler):
     boxes, gmail, slow = None, False, 0.25
     log = []
 
     def send(self, data):
         if isinstance(data, str): data = data.encode()
-        self.wfile.write(data); self.owed += len(data) / RATE
+        self.wfile.write(data)
+        if mode().get("one"):
+            with LINE: FREE[0] = max(FREE[0], time.time()) + len(data) / RATE; till = FREE[0]
+            self.wfile.flush(); time.sleep(max(0, till - time.time())); return
+        self.owed += len(data) / RATE
         if self.owed > 0.02: self.wfile.flush(); time.sleep(self.owed); self.owed = 0
 
     def line(self):
@@ -184,12 +212,16 @@ class Imap(socketserver.StreamRequestHandler):
         self.send(out + b")\r\n")
 
     def handle(self):
+        here = self.inside
         try: self.serve()
         except (BrokenPipeError, ConnectionResetError, OSError): pass
+        finally: here.discard(self)
 
     def serve(self):
         caps = "IMAP4rev1 UIDPLUS SPECIAL-USE LIST-EXTENDED AUTH=PLAIN SASL-IR NAMESPACE" + (" X-GM-EXT-1" if self.gmail else "")
-        self.box = None; time.sleep(RTT); self.send(f"* OK [CAPABILITY {caps}] stand-in\r\n"); self.wfile.flush()
+        self.box = None
+        while of("dead", self.who): time.sleep(0.5)
+        time.sleep(RTT); self.send(f"* OK [CAPABILITY {caps}] stand-in\r\n"); self.wfile.flush()
         while True:
             line, lits = self.line()
             if line is None: return
@@ -199,10 +231,12 @@ class Imap(socketserver.StreamRequestHandler):
             tag, _, rest = line.partition(" "); cmd, _, a = rest.partition(" "); cmd = cmd.upper(); uid = cmd == "UID"
             if uid: cmd, _, a = a.partition(" "); cmd = cmd.upper()
             time.sleep(RTT)
+            if CH.random() < float(mode().get("loss", 0)): time.sleep(CH.uniform(1, 5))
             name = re.match(r'(?:"((?:[^"\\]|\\.)*)"|(\S+))', a); name = (name.group(1) or name.group(2)) if name else ""
             ok = "OK done"
             if cmd == "AUTHENTICATE" and len(a.split()) < 2: self.send("+ \r\n"); self.wfile.flush(); self.rfile.readline()
-            if cmd in ("AUTHENTICATE", "LOGIN"): time.sleep(RTT * 2); ok = f"OK [CAPABILITY {caps}] in"   # (the two round trips of TLS)
+            if cmd in ("AUTHENTICATE", "LOGIN") and len(self.inside) >= int(of("most", self.who) or 99): ok = "NO [LIMIT] too many connections"
+            elif cmd in ("AUTHENTICATE", "LOGIN"): self.inside.add(self); time.sleep(RTT * 2); ok = f"OK [CAPABILITY {caps}] in"   # (the two round trips of TLS)
             elif cmd == "CAPABILITY": self.send(f"* CAPABILITY {caps}\r\n")
             elif cmd == "NAMESPACE": self.send('* NAMESPACE (("" "/")) NIL NIL\r\n')
             elif cmd in ("LIST", "LSUB"):
@@ -220,6 +254,7 @@ class Imap(socketserver.StreamRequestHandler):
                 wanted = any(x for _, x in rules)
                 hits = [m.uid if uid else n for n, m in enumerate(self.box.mails, 1) if all(f(n, m) for f, _ in rules)]
                 time.sleep(max(0, (0.3 if self.gmail and "X-GM-RAW" in a else len(self.box.mails) / 1000 * (self.slow if wanted else 0.02)) - (time.time() - t0 - RTT)))
+                time.sleep(float(of("slow", self.who) or 0))
                 self.send("* SEARCH " + " ".join(map(str, hits)) + "\r\n")
             elif cmd == "FETCH":
                 spec, _, items = a.partition(" ")
@@ -262,7 +297,7 @@ with open(TRUTH, "w") as f:
         for m in mails: f.write("\t".join([q, *map(str, m)]) + "\n")
 socketserver.ThreadingTCPServer.allow_reuse_address = True
 for i, (who, (boxes, gmail, slow)) in enumerate(ALL.items()):
-    srv = socketserver.ThreadingTCPServer(("127.0.0.1", PORT + i), type("Here", (Imap,), {"boxes": boxes, "gmail": gmail, "slow": slow, "who": who})); srv.daemon_threads = True
+    srv = socketserver.ThreadingTCPServer(("127.0.0.1", PORT + i), type("Here", (Imap,), {"boxes": boxes, "gmail": gmail, "slow": slow, "who": who, "inside": set()})); srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 if len(sys.argv) > 5: # (the made-up language files too, for a build with the stand-in translator)
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import standin_files; standin_files.serve(int(sys.argv[5]))
