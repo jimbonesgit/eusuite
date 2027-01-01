@@ -142,6 +142,9 @@ internal fun HomeEditGrid(
     carriedFor: (Long) -> CarriedPanel?,
     onDropOnDoor: (CarriedPanel, doorPanelId: Long, roomUid: String, roomName: String) -> Unit,
     onMoveToPage: (panelId: Long, direction: Int) -> Unit,
+    hasPageBeside: (direction: Int) -> Boolean = { false },
+    /** The side edge a carried tile is over (-1, +1), 0 over the page, null when nothing is carried. */
+    onEdgeHover: (Int?) -> Unit = {},
     /** Un-nest a child panel (a door included) back onto the grid. */
     onDetachChild: (childId: Long) -> Unit,
     /** Pull one metric out of a compound to its own panel. */
@@ -196,6 +199,8 @@ internal fun HomeEditGrid(
             PanelOps.undoable(store, id, "Undo resize", offer) { PanelOps.resizeWithPush(store, id, cs, rs) }
         },
         onMoveToPage = onMoveToPage,
+        hasPageBeside = hasPageBeside,
+        onEdgeHover = onEdgeHover,
         onDropOnDoor = { pid, doorId ->
             val room = doorRooms[doorId]
             val carried = carriedFor(pid)

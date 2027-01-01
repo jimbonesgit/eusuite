@@ -111,6 +111,15 @@ fun PanelWithContent.liveMetrics(): List<PanelMetric> = metrics.filter { !it.isA
 fun pagesOf(panels: List<PanelWithContent>): List<Int> =
     (panels.map { it.panel.gridPage } + 0).distinct().sorted()
 
+/**
+ * The page beside [current], [direction] -1 or +1: the next one THAT EXISTS, and a new one only past the last (or
+ * before the first). Page numbers have gaps (an emptied page leaves one), so current + 1 is not the next page: on
+ * the computer it made a new page between two (Jim, 2027-01-01).
+ */
+fun neighbourPage(pages: List<Int>, current: Int, direction: Int): Int =
+    if (direction > 0) pages.filter { it > current }.minOrNull() ?: (maxOf(pages.maxOrNull() ?: current, current) + 1)
+    else pages.filter { it < current }.maxOrNull() ?: (minOf(pages.minOrNull() ?: current, current) - 1)
+
 /** The panels on one page of a surface. */
 fun List<PanelWithContent>.onPage(page: Int): List<PanelWithContent> =
     filter { it.panel.gridPage == page }

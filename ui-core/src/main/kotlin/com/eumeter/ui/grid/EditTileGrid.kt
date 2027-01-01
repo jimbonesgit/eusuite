@@ -163,6 +163,8 @@ fun <T> EditTileGrid(
     onOpenSettings   : ((id: Long) -> Unit)?,
     onResizeWithPush : (panelId: Long, pcol: Int, prow: Int, finCs: Int, finRs: Int, pushes: List<Triple<Long, Int, Int>>) -> Unit = { _, _, _, _, _, _ -> },
     onMoveToPage     : ((id: Long, direction: Int) -> Unit)? = null,
+    /** Is there a page on that side (-1, +1)? Letting go at the edge goes to one that exists; a new one takes a hold. */
+    hasPageBeside    : (direction: Int) -> Boolean = { false },
     /** A tile was dropped on a door — the caller's informed flow. */
     onDropOnDoor     : (panelId: Long, doorPanelId: Long) -> Unit = { _, _ -> },
     onEdgeHover      : (Int?) -> Unit = {},
@@ -228,6 +230,9 @@ fun <T> EditTileGrid(
     val opensFolderLatest by rememberUpdatedState(newValue = opensFolder)
     val spanLimitLatest  by rememberUpdatedState(newValue = spanLimit)
     val hasSettingsLatest by rememberUpdatedState(newValue = hasSettings)
+    // (the gesture outlives a recomposition: a host that says "this page" in it would answer for a page long left)
+    val pageBesideLatest by rememberUpdatedState(newValue = hasPageBeside)
+    val moveToPageLatest by rememberUpdatedState(newValue = onMoveToPage)
     val pageCarry        = onMoveToPage != null
     val canRemove        = onRemove != null
     val canSettings      = onOpenSettings != null
@@ -322,9 +327,12 @@ fun <T> EditTileGrid(
             (if (openFolderId != null) 640.dp else 0.dp)
 
         // Ghost (landing target) cell — recomputes only when finger crosses a cell boundary.
+        var leaving by remember { mutableStateOf(false) }
         val ghost by remember(colStride, rowStride) {
             derivedStateOf {
                 val id = dragId ?: return@derivedStateOf null
+                // at a lit edge it goes to the page there: no place is drawn for it on this one
+                if (leaving) return@derivedStateOf null
                 val wx = fingerX - dragGrabX
                 val wy = fingerY - dragGrabY
                 val gc = (wx / colStride).roundToInt().coerceIn(0, GRID_COLUMNS - dragColSpan)
@@ -759,6 +767,7 @@ fun <T> EditTileGrid(
                                     val pid  = hit.id
                                     val pcs  = hit.colSpan
                                     val prs  = hit.rowSpan
+                                    leaving     = false
                                     dragId      = pid
                                     settlingBump = emptyList()
                                     onEdgeHover(0)
@@ -773,8 +782,8 @@ fun <T> EditTileGrid(
                                     // the tile to the adjacent page (creating it if needed) and
                                     // the pager slides there. This page's grid slides out with
                                     // the gesture, so the drag ends on the flip — re-grab the
-                                    // tile on the new page to fine-tune. Releasing at the edge
-                                    // does NOT flip; only the sustained hold does.
+                                    // tile on the new page to fine-tune. Letting go at the lit
+                                    // edge goes to a page that exists (below).
                                     var edgeDir    = 0
                                     var edgeFlipAt = Long.MAX_VALUE
                                     var edgeAnchorX = 0f
@@ -785,7 +794,7 @@ fun <T> EditTileGrid(
                                             if (remaining <= 0L) {
                                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 dragId = null
-                                                onMoveToPage?.invoke(pid, edgeDir)
+                                                moveToPageLatest?.invoke(pid, edgeDir)
                                                 break
                                             } else {
                                                 try {
@@ -800,12 +809,9 @@ fun <T> EditTileGrid(
                                         ch.consume()
                                         fingerX = ch.position.x
                                         fingerY = ch.position.y
-                                        val dir = when {
-                                            !pageCarry                     -> 0
-                                            fingerX < pageEdgePx           -> -1
-                                            fingerX > widthPx - pageEdgePx -> +1
-                                            else                           -> 0
-                                        }
+                                        val dir = if (!pageCarry) 0 else edgePushed(
+                                            fingerX, dx, fingerX - dragGrabX, tileW, widthPx, pageEdgePx, density.density,
+                                        )
                                         // A flip needs a STILL finger at the edge.
                                         val stirred = dir != 0 && dir == edgeDir &&
                                             kotlin.math.hypot(fingerX - edgeAnchorX, fingerY - edgeAnchorY) > tapSlopPx
@@ -817,6 +823,14 @@ fun <T> EditTileGrid(
                                             else Long.MAX_VALUE
                                         }
                                         onEdgeHover(dir)
+                                        leaving = dir != 0 && pageBesideLatest(dir)
+                                        // LET GO AT THE LIT EDGE: it goes to the page that is there, without the
+                                        // wait. Where there is none it lands here; a new page is made by holding.
+                                        if (!ch.pressed && leaving) {
+                                            dragId = null
+                                            moveToPageLatest?.invoke(pid, dir)
+                                            break
+                                        }
                                         if (!ch.pressed) {
                                             val wx = fingerX - dragGrabX
                                             val wy = fingerY - dragGrabY

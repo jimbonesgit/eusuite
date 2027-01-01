@@ -903,6 +903,23 @@ object PanelOps {
             put("panels", updated.toArray())
         }
 
+    /**
+     * Carry a panel to the page beside it, as the phone does (HomeViewModel.movePanelToAdjacentPage): the next page
+     * of [pages] that exists, a new one only past the end, and there the first place it fits, never on another tile.
+     * The page it went to, or null when it is not there to move.
+     */
+    fun carryToPage(store: DesktopStore, panelId: Long, pages: List<Int>, direction: Int): Int? {
+        val all = panelsOf(store.ownLayoutOrRoom())
+        val p = all.firstOrNull { it.optLong("id") == panelId } ?: return null
+        val to = com.eumeter.ui.model.neighbourPage(pages, p.optInt("gridPage"), direction)
+        val (c, r) = freeSlot(
+            all.filter { it.optLong("id") != panelId },
+            p.optString("drawerUid", "").takeIf { it.isNotBlank() }, to,
+            p.optInt("gridColSpan", 1), p.optInt("gridRowSpan", 1),
+        )
+        return to.takeIf { move(store, panelId, c, r, to) }
+    }
+
     /** Un-nest a child panel back onto the grid, at the nearest free cell
      *  on its parent's page — the phone's detachChildPanel. */
     fun detachChild(store: DesktopStore, childId: Long): Boolean = store.editOwnLayout {

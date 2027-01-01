@@ -108,6 +108,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import com.eumeter.ui.grid.PageEdgeZones
 import com.eumeter.ui.grid.PageIndicatorDots
 import com.eumeter.ui.grid.PanelGridItem
 import com.eumeter.ui.grid.PanelGridLayout
@@ -646,6 +647,8 @@ fun LayoutGridScreen(
     // flipPage: one page per step.
     var chosenPageWidth by remember { mutableStateOf(com.eumeter.desktop.store.Prefs.homePageWidth().dp) }
     val canFlip = pages.size > 1
+    /** A tile being carried: the side edge it is over, 0 over the page, null when none is (PageEdgeZones). */
+    var carryEdge by remember { mutableStateOf<Int?>(null) }
     // LIVE STATE, NOT THE COMPOSITION'S SNAPSHOT. This function is handed
     // to gesture nodes that keep the FIRST lambda they were given while
     // the grid box sits inside a BoxWithConstraints; `page` captured at
@@ -2293,6 +2296,7 @@ fun LayoutGridScreen(
             val windowHeight = maxHeight
             val pageWidth = pageWidthFor(windowWidth, chosenPageWidth)
             val gutter = if (paged) gutterFor(windowWidth, pageWidth) else 0.dp
+            val pagesHeight = ((surfacePanels.maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 0) * 44).dp
             Box(
                 Modifier
                     .fillMaxSize()
@@ -2337,7 +2341,9 @@ fun LayoutGridScreen(
                     .pageSwipe(enabled = canFlip, onFlip = ::flipPage)
                     .verticalScroll(gridScroll)
                     // Inset by the gutters; 12dp at the end for the scrollbar.
-                    .padding(start = gutter, end = maxOf(gutter, 12.dp)),
+                    .padding(start = gutter, end = maxOf(gutter, 12.dp))
+                    // EVERY PAGE SCROLLS AS FAR AS THE LOWEST ONE, as the phone's do (Jim, 2027-01-01)
+                    .heightIn(min = if (paged) pagesHeight else 0.dp),
             ) {
                 // PanelGridLayout is the phone's own grid: 8 columns, 36dp
                 // rows, 8dp gaps, spans measured in cells. Positioning panels
@@ -2428,11 +2434,12 @@ fun LayoutGridScreen(
                         },
                         onMoveToPage = { pid, dir ->
                             com.eumeter.desktop.store.PanelOps.undoable(contentStore, pid, "Undo move", layoutUndo::offer) {
-                                com.eumeter.desktop.store.PanelOps.setPage(
-                                    contentStore, pid, (page + dir).coerceAtLeast(0),
-                                )
+                                // the page follows the tile, as on the phone
+                                com.eumeter.desktop.store.PanelOps.carryToPage(contentStore, pid, pagesLive, dir)?.let { preferredPage = it }
                             }
                         },
+                        hasPageBeside = { dir -> pages.any { if (dir > 0) it > page else it < page } },
+                        onEdgeHover = { carryEdge = it },
                         onRemove = ::editRemove,
                         onDetachChild = { childId ->
                             com.eumeter.desktop.store.PanelOps.detachChild(contentStore, childId)
@@ -2695,6 +2702,10 @@ fun LayoutGridScreen(
                     modifier = Modifier.align(Alignment.CenterEnd),
                 )
             }
+            // where a carried tile would go: the gutters are the two edges
+            if (editMode) PageEdgeZones(
+                carryEdge, hasPrevious = pages.any { it < page }, hasNext = pages.any { it > page }, width = maxOf(gutter, 20.dp),
+            )
             androidx.compose.foundation.VerticalScrollbar(
                 androidx.compose.foundation.rememberScrollbarAdapter(gridScroll),
                 Modifier.align(Alignment.CenterEnd),

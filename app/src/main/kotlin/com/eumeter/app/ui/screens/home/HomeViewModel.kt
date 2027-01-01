@@ -2081,16 +2081,20 @@ class HomeViewModel @Inject constructor(
         (panels.map { it.panel.gridPage } + 0).distinct().sorted()
 
     /** Swipe navigation: step to the adjacent existing page in [direction] (±1), if any. */
-    fun stepPage(direction: Int) {
+    fun stepPage(direction: Int) { pageBeside(direction)?.let { activeRoomStore.setPage(it) } }
+
+    /** Is there a page on that side of the one shown? (A tile let go at the edge goes to one that exists.) */
+    fun hasPageBeside(direction: Int): Boolean = pageBeside(direction) != null
+
+    private fun pageBeside(direction: Int): Int? {
         val panels = (_uiState.value as? HomeUiState.Success)?.panels
             ?.filter {
                 it.panel.roomId == activeRoomStore.activeRoomId.value &&
                     it.panel.drawerUid == activeRoomStore.activeDrawerUid.value
-            } ?: return
+            } ?: return null
         val pages  = pagesOf(panels)
         val cur    = activeRoomStore.currentPage.value
-        val target = if (direction > 0) pages.firstOrNull { it > cur } else pages.lastOrNull { it < cur }
-        if (target != null) activeRoomStore.setPage(target)
+        return if (direction > 0) pages.firstOrNull { it > cur } else pages.lastOrNull { it < cur }
     }
 
     /**
@@ -2112,8 +2116,7 @@ class HomeViewModel @Inject constructor(
                 .filter { it.panel.roomId == panel.roomId && it.panel.drawerUid == panel.drawerUid }
             val pages     = pagesOf(allPanels)
             val cur       = panel.gridPage
-            val target    = if (direction > 0) pages.firstOrNull { it > cur } ?: (pages.max() + 1)
-                            else                pages.lastOrNull  { it < cur } ?: (pages.min() - 1)
+            val target    = com.eumeter.ui.model.neighbourPage(pages, cur, direction)
             val occupied = buildSet<Pair<Int, Int>> {
                 allPanels.forEach { pwm ->
                     if (pwm.panel.gridPage != target || pwm.panel.id == panelId) return@forEach

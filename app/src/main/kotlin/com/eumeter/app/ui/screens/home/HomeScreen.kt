@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.eumeter.app.ui.screens.home
 
+import com.eumeter.ui.grid.PageEdgeZones
 import com.eumeter.look.EuShapes
 import com.eumeter.ui.organise.*
 import com.eumeter.look.EuLabel
@@ -2086,10 +2087,9 @@ fun HomeScreen(
     // ── Page-edge drop-zone bars: full screen height, rendered at screen
     // level (the per-page grids only span their own content height).
     val dragEdgeDir by viewModel.dragEdgeDir.collectAsStateWithLifecycle()
-    if (dragEdgeDir != null) {
-        PageEdgeBar(hovered = dragEdgeDir == -1, modifier = Modifier.align(Alignment.CenterStart).zIndex(14f))
-        PageEdgeBar(hovered = dragEdgeDir == +1, modifier = Modifier.align(Alignment.CenterEnd).zIndex(14f))
-    }
+    PageEdgeZones(
+        dragEdgeDir, hasPrevious = dragEdgeDir == -1 && viewModel.hasPageBeside(-1), hasNext = dragEdgeDir == +1 && viewModel.hasPageBeside(+1),
+    )
 
     // Gradient fade — visually separates the scrolling grid from the
     // floating pulse/hue/note strip rendered above by PulseOverlay.
@@ -3041,19 +3041,6 @@ private fun PageIndicatorDots(
     modifier: Modifier = Modifier,
 ) = com.eumeter.ui.grid.PageIndicatorDots(pages, currentPage, onSelect, modifier, compact = true)
 
-/** Vertical page-edge drop-zone bar shown while a panel drag is in flight. */
-@Composable
-private fun PageEdgeBar(hovered: Boolean, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(20.dp)
-            .background(
-                MaterialTheme.colorScheme.primary.copy(alpha = if (hovered) 0.30f else 0.08f)
-            ),
-    )
-}
-
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun HomePanelGrid(
@@ -3203,9 +3190,11 @@ private fun HomePanelGrid(
     val colStride   = cellWidthPx + gapPx
     val rowStride   = cellHeightPx + gapPx
 
+    var tLeaving by remember { mutableStateOf(false) }
     // Where the hold-to-drag in hand would land, and as what — worked out
     // once per finger move, for the bump preview and the overlay's ghost.
-    val tGhost = tDragId?.let { tid ->
+    // (at a lit edge it goes to the page there: no place is drawn for it on this one)
+    val tGhost = tDragId?.takeUnless { tLeaving }?.let { tid ->
         val gc = ((tFingerX - tDragGrabX) / colStride).roundToInt().coerceIn(0, GRID_COLUMNS - tDragColSpan)
         val gr = ((tFingerY - tDragGrabY) / rowStride).roundToInt().coerceAtLeast(0)
         // The drop reads where the TILE is, not where the finger holds it.
@@ -3369,6 +3358,7 @@ private fun HomePanelGrid(
                                         val prs   = panel.gridRowSpan
                                         val tileX = pcol * colStride
                                         val tileY = prow * rowStride
+                                        tLeaving     = false
                                         tDragId      = pid
                                         viewModel.setDragEdgeDir(0)
                                         tDragColSpan = pcs
@@ -3381,8 +3371,8 @@ private fun HomePanelGrid(
 
                                         // Track moves until finger-up, then resolve the drop.
                                         // Dwelling at a screen edge (launcher-style) carries the
-                                        // panel to the adjacent home page. Releasing at the edge
-                                        // does NOT move pages — only a sustained edge-hold does.
+                                        // panel to the adjacent home page; letting go at the lit edge
+                                        // goes to one that exists (edgePushed, as in EditTileGrid).
                                         var edgeDir    = 0
                                         var edgeAnchorX = 0f
                                         var edgeAnchorY = 0f
@@ -3412,11 +3402,10 @@ private fun HomePanelGrid(
                                             ch.consume()
                                             tFingerX = tileX + ch.position.x
                                             tFingerY = tileY + ch.position.y
-                                            val dir = when {
-                                                tFingerX < pageEdgePx           -> -1
-                                                tFingerX > widthPx - pageEdgePx -> +1
-                                                else                            -> 0
-                                            }
+                                            val dir = com.eumeter.ui.grid.edgePushed(
+                                                tFingerX, tileX + startPos.x, tFingerX - tDragGrabX,
+                                                pcs * cellWidthPx + (pcs - 1) * gapPx, widthPx, pageEdgePx, density.density,
+                                            )
                                             // A flip needs a STILL finger at the edge: any
                                             // movement there starts the dwell over.
                                             val stirred = dir != 0 && dir == edgeDir &&
@@ -3429,6 +3418,12 @@ private fun HomePanelGrid(
                                                 else Long.MAX_VALUE
                                             }
                                             viewModel.setDragEdgeDir(dir)
+                                            tLeaving = dir != 0 && viewModel.hasPageBeside(dir)
+                                            if (!ch.pressed && tLeaving) {
+                                                tDragId = null
+                                                viewModel.movePanelToAdjacentPage(pid, dir)
+                                                break
+                                            }
                                             if (!ch.pressed) {
                                                 val wx = tFingerX - tDragGrabX
                                                 val wy = tFingerY - tDragGrabY
@@ -3706,6 +3701,7 @@ private fun HomePanelGrid(
                     viewModel.resizePanelWithPush(panelId, pcol, prow, finCs, finRs, pushes)
                 },
                 onMoveToPage      = { id, dir -> viewModel.movePanelToAdjacentPage(id, dir) },
+                hasPageBeside     = viewModel::hasPageBeside,
                 onDropOnDoor      = { pid, doorId ->
                     val rid = doorRoomIdOf(panels, doorId)
                     if (rid != null) viewModel.requestAddToRoom(pid, rid, doorId)
@@ -4643,6 +4639,7 @@ private fun EditPanelGrid(
     onOpenSettings   : (id: Long) -> Unit,
     onResizeWithPush  : (panelId: Long, pcol: Int, prow: Int, finCs: Int, finRs: Int, pushes: List<Triple<Long, Int, Int>>) -> Unit = { _, _, _, _, _, _ -> },
     onMoveToPage      : (id: Long, direction: Int) -> Unit = { _, _ -> },
+    hasPageBeside     : (direction: Int) -> Boolean = { false },
     /** A panel was dropped on a room door — open the informed flow. */
     onDropOnDoor      : (panelId: Long, doorPanelId: Long) -> Unit = { _, _ -> },
     onEdgeHover       : (Int?) -> Unit = {},
@@ -4727,6 +4724,7 @@ private fun EditPanelGrid(
         onOpenSettings   = onOpenSettings,
         onResizeWithPush = onResizeWithPush,
         onMoveToPage     = onMoveToPage,
+        hasPageBeside    = hasPageBeside,
         onDropOnDoor     = onDropOnDoor,
         onEdgeHover      = onEdgeHover,
         opensFolder      = { hit ->
